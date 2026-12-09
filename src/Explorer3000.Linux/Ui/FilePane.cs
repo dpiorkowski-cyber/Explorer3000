@@ -73,7 +73,30 @@ public sealed class FilePane : UserControl
 
     public bool IsShown { get; private set; } = true;
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
-    string DisplayPath => IsThisPc ? "Ten komputer" : State.CurrentPath;
+    string DisplayPath => IsThisPc ? "Ten komputer" : HomeShort(State.CurrentPath);
+
+    /// <summary>Folder domowy skrócony do "~" jak w Nemo/Nautilusie - krótszy pasek, widać koniec ścieżki.</summary>
+    static string HomeShort(string path)
+    {
+        var home = KnownPaths.Profile.TrimEnd('/');
+        if (home.Length > 1 && (path == home || path.StartsWith(home + "/", StringComparison.Ordinal)))
+            return "~" + path[home.Length..];
+        return path;
+    }
+
+    static string ExpandHome(string text)
+    {
+        text = text.Trim();
+        if (text == "~" || text.StartsWith("~/", StringComparison.Ordinal))
+            return KnownPaths.Profile.TrimEnd('/') + text[1..];
+        return text;
+    }
+
+    void ShowPath()
+    {
+        _pathBox.Text = DisplayPath;
+        _pathBox.CaretIndex = _pathBox.Text.Length;
+    }
 
     public FilePane(PaneState state)
     {
@@ -86,7 +109,7 @@ public sealed class FilePane : UserControl
         // ---------------- pasek panelu
         _pathBox = new TextBox { VerticalAlignment = VerticalAlignment.Center };
         _pathBox.KeyDown += PathBox_KeyDown;
-        _pathBox.LostFocus += (_, _) => _pathBox.Text = DisplayPath;
+        _pathBox.LostFocus += (_, _) => ShowPath();
 
         Button IconButton(Control icon, string tip, Action action)
         {
@@ -520,7 +543,7 @@ public sealed class FilePane : UserControl
         CloseSearch(reload: false);
         _deepCts?.Cancel();
         State.CurrentPath = full;
-        _pathBox.Text = DisplayPath;
+        ShowPath();
         if (IsThisPc)
         {
             _watcher?.Dispose();
@@ -559,13 +582,13 @@ public sealed class FilePane : UserControl
     {
         if (e.Key == Key.Enter)
         {
-            if (NavigateTo(_pathBox.Text ?? "")) _grid.Focus();
+            if (NavigateTo(ExpandHome(_pathBox.Text ?? ""))) _grid.Focus();
             else App.Ops.Warn($"Folder nie istnieje:\n{_pathBox.Text}");
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
         {
-            _pathBox.Text = DisplayPath;
+            ShowPath();
             _grid.Focus();
             e.Handled = true;
         }

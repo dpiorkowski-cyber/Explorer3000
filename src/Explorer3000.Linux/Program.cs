@@ -15,6 +15,19 @@ public static class Program
     {
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
+        // Diagnostyka: ścieżki i punkty montowania widziane przez aplikację.
+        if (Has("--diag"))
+        {
+            Console.WriteLine($"Profile   = {KnownPaths.Profile}");
+            Console.WriteLine($"Downloads = {KnownPaths.Downloads}");
+            Console.WriteLine($"Documents = {KnownPaths.Documents}");
+            Console.WriteLine($"Desktop   = {KnownPaths.Desktop}");
+            Console.WriteLine($"XDG docs  = {KnownPaths.XdgUserDir("XDG_DOCUMENTS_DIR") ?? "(brak)"}");
+            Console.WriteLine($"Config    = {ConfigService.Dir}");
+            foreach (var m in Mounts.List()) Console.WriteLine($"Mount     = {m.Name} [{m.Type}]");
+            return 0;
+        }
+
         // Tryby bez okna (skrypty pakietu, skrót "Przywróć menedżer plików").
         if (Has("--ustaw-domyslny") || Has("--przywroc-menedzer"))
         {

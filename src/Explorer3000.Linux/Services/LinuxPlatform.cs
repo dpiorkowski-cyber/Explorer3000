@@ -31,7 +31,9 @@ public static class Mounts
                 if (!d.IsReady) continue;
                 if (IgnoredFs.Contains(d.DriveFormat)) continue;
                 if (IgnoredPrefixes.Any(p => root == p || root.StartsWith(p + "/"))) continue;
-                if (root.StartsWith("/run/") && !root.StartsWith("/run/media/")) continue;
+                if ((root == "/run" || root.StartsWith("/run/")) && !root.StartsWith("/run/media/")) continue;
+                if (root is "/tmp" or "/var/tmp" or "/dev/shm") continue;
+                if (d.TotalSize <= 0) continue;
 
                 bool removable = root.StartsWith("/media/") || root.StartsWith("/run/media/");
                 bool network = d.DriveType == DriveType.Network ||

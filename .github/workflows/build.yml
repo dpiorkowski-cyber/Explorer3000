@@ -38,6 +38,7 @@ jobs:
           for i in 1 2 3 4 5; do echo "plik $i" > "$HOME/Pobrane/raport-$i.txt"; done
           cp Assets/icon-512.png "$HOME/Pobrane/obraz.png"
           mkdir -p "$HOME/Pobrane/Projekty" "$HOME/Dokumenty/Faktury"
+          cat "$HOME/.config/user-dirs.dirs"; ./out/explorer3000 --diag
           xvfb-run -a -s "-screen 0 1600x1000x24" bash -c '
             ./out/explorer3000 > app.log 2>&1 &
             PID=$!
