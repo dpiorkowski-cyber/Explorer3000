@@ -1,0 +1,347 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Explorer3000.Models;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Services;
+
+/// <summary>Punkt montowania widoczny w "Ten komputer" i na pasku bocznym.</summary>
+public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable);
+
+public static class Mounts
+{
+    static readonly HashSet<string> IgnoredFs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "pstore", "bpf", "securityfs",
+        "debugfs", "tracefs", "configfs", "fusectl", "mqueue", "hugetlbfs", "squashfs", "overlay", "autofs",
+        "binfmt_misc", "efivarfs", "nsfs", "ramfs", "rpc_pipefs", "fuse.portal", "fuse.gvfsd-fuse", "nsfs",
+    };
+
+    static readonly string[] IgnoredPrefixes = { "/proc", "/sys", "/dev", "/snap", "/boot", "/var/lib/docker", "/var/snap" };
+
+    public static List<MountInfo> List()
+    {
+        var list = new List<MountInfo>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                var root = d.Name;
+                if (!d.IsReady) continue;
+                if (IgnoredFs.Contains(d.DriveFormat)) continue;
+                if (IgnoredPrefixes.Any(p => root == p || root.StartsWith(p + "/"))) continue;
+                if (root.StartsWith("/run/") && !root.StartsWith("/run/media/")) continue;
+
+                bool removable = root.StartsWith("/media/") || root.StartsWith("/run/media/");
+                bool network = d.DriveType == DriveType.Network ||
+                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs";
+                string type = root == "/" ? "System" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
+                string name = root == "/" ? "System (/)" : $"{Path.GetFileName(root.TrimEnd('/'))} ({root})";
+                list.Add(new MountInfo(name, root, type, d.AvailableFreeSpace, d.TotalSize, removable));
+            }
+            catch
+            {
+                // punkt montowania niedostępny
+            }
+        }
+        return list.OrderBy(m => m.Root == "/" ? 0 : m.Removable ? 2 : 1).ThenBy(m => m.Root, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Punkt montowania, na którym leży ścieżka (najdłuższy pasujący).</summary>
+    public static string MountRootOf(string path)
+    {
+        try
+        {
+            return DriveInfo.GetDrives()
+                .Select(d => d.Name)
+                .Where(r => r == "/" || path == r.TrimEnd('/') || path.StartsWith(r.TrimEnd('/') + "/", StringComparison.Ordinal))
+                .OrderByDescending(r => r.Length)
+                .FirstOrDefault() ?? "/";
+        }
+        catch
+        {
+            return "/";
+        }
+    }
+}
+
+/// <summary>Rozszerzone atrybuty plików (xattr) przez libc.</summary>
+public static class XAttr
+{
+    [DllImport("libc", SetLastError = true)]
+    static extern nint getxattr(string path, string name, byte[]? value, nint size);
+
+    [DllImport("libc", SetLastError = true)]
+    static extern nint listxattr(string path, byte[]? list, nint size);
+
+    [DllImport("libc", SetLastError = true)]
+    static extern int removexattr(string path, string name);
+
+    public static string? Get(string path, string name)
+    {
+        try
+        {
+            var n = getxattr(path, name, null, 0);
+            if (n <= 0) return null;
+            var buf = new byte[n];
+            n = getxattr(path, name, buf, n);
+            return n > 0 ? Encoding.UTF8.GetString(buf, 0, (int)n).TrimEnd('\0') : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static List<string> Names(string path)
+    {
+        var result = new List<string>();
+        try
+        {
+            var n = listxattr(path, null, 0);
+            if (n <= 0) return result;
+            var buf = new byte[n];
+            n = listxattr(path, buf, n);
+            if (n <= 0) return result;
+            result.AddRange(Encoding.UTF8.GetString(buf, 0, (int)n).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch { }
+        return result;
+    }
+
+    public static bool Remove(string path, string name)
+    {
+        try { return removexattr(path, name) == 0; }
+        catch { return false; }
+    }
+}
+
+/// <summary>
+/// Analiza na Linuxie. Odpowiednik Mark-of-the-Web: atrybuty user.xdg.origin.url / user.xdg.referrer.url,
+/// które przeglądarki (Chrome, Firefox) ustawiają na pobranych plikach. Kolumna "ADS" pokazuje liczbę xattr.
+/// </summary>
+public sealed class LinuxInspector : IFileInspector
+{
+    public AnalysisResult Quick(string path) => new()
+    {
+        HostUrl = XAttr.Get(path, "user.xdg.origin.url"),
+        ReferrerUrl = XAttr.Get(path, "user.xdg.referrer.url"),
+        AdsCount = XAttr.Names(path).Count,
+        Signable = false,
+    };
+
+    public bool IsSignable(string path) => false;
+
+    public SignatureInfo VerifySignature(string path) => new("", null, false, false, false, new List<string>(), 0);
+}
+
+/// <summary>Integracja z pulpitem: otwieranie plików, terminal, systemowy menedżer plików.</summary>
+public static class Desktop
+{
+    public static string? Which(string exe)
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin").Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = Path.Combine(dir, exe);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    public static bool Run(string program, IEnumerable<string> args, string? workingDirectory = null)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(program) { UseShellExecute = false };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            if (workingDirectory != null && Directory.Exists(workingDirectory)) psi.WorkingDirectory = workingDirectory;
+            Process.Start(psi);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Otwiera plik domyślnym programem (xdg-open).</summary>
+    public static bool Open(string path) => Run("xdg-open", new[] { path });
+
+    public static void OpenUrl(string url) => Run("xdg-open", new[] { url });
+
+    static readonly string[] Terminals =
+    {
+        "x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "mate-terminal", "tilix", "kitty", "alacritty", "xterm",
+    };
+
+    public static string? TerminalName => Terminals.FirstOrDefault(t => Which(t) != null);
+
+    public static bool OpenTerminal(string dir)
+    {
+        var t = TerminalName;
+        return t != null && Run(t, Array.Empty<string>(), dir);
+    }
+
+    /// <summary>Uruchamia polecenie powłoki w terminalu; każdy emulator ma trochę inną składnię.</summary>
+    public static bool RunInTerminal(string command, string dir)
+    {
+        var t = TerminalName;
+        if (t == null) return false;
+        var real = t;
+        if (t == "x-terminal-emulator")
+        {
+            try
+            {
+                var target = new FileInfo(Which(t)!).ResolveLinkTarget(returnFinalTarget: true);
+                if (target != null) real = Path.GetFileName(target.FullName);
+            }
+            catch { }
+        }
+        string[] args = real switch
+        {
+            var n when n.StartsWith("gnome-terminal") => new[] { "--", "bash", "-c", command },
+            var n when n.StartsWith("xfce4-terminal") => new[] { "-x", "bash", "-c", command },
+            var n when n.StartsWith("kitty") => new[] { "bash", "-c", command },
+            _ => new[] { "-e", "bash", "-c", command },
+        };
+        return Run(Which(real) ?? t, args, dir);
+    }
+
+    static readonly string[] FileManagers = { "nemo", "nautilus", "dolphin", "thunar", "caja", "pcmanfm" };
+
+    /// <summary>Systemowy menedżer plików (nie przez xdg-open, bo ten mógłby wskazywać na nas).</summary>
+    public static bool OpenInSystemFileManager(string path)
+    {
+        var fm = FileManagers.FirstOrDefault(f => Which(f) != null);
+        return fm != null && Run(fm, new[] { path });
+    }
+
+    public static string? Capture(string program, params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p == null) return null;
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(5000);
+            return output.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Uprawnienia w stylu ls: rwxr-xr-x.</summary>
+    public static string Permissions(string path)
+    {
+        try
+        {
+            var m = File.GetUnixFileMode(path);
+            char F(UnixFileMode flag, char c) => (m & flag) != 0 ? c : '-';
+            return string.Concat(
+                F(UnixFileMode.UserRead, 'r'), F(UnixFileMode.UserWrite, 'w'), F(UnixFileMode.UserExecute, 'x'),
+                F(UnixFileMode.GroupRead, 'r'), F(UnixFileMode.GroupWrite, 'w'), F(UnixFileMode.GroupExecute, 'x'),
+                F(UnixFileMode.OtherRead, 'r'), F(UnixFileMode.OtherWrite, 'w'), F(UnixFileMode.OtherExecute, 'x'));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+}
+
+/// <summary>Wyszukiwanie po całym dysku przez plocate/locate (odpowiednik Everything).</summary>
+public static class Locate
+{
+    public static string? Tool => Desktop.Which("plocate") ?? Desktop.Which("locate");
+
+    public static async Task<List<string>> SearchAsync(string text, int limit, CancellationToken ct)
+    {
+        var tool = Tool ?? throw new InvalidOperationException("Brak plocate/locate. Zainstaluj: sudo apt install plocate");
+        var psi = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add("-l");
+        psi.ArgumentList.Add(limit.ToString());
+        psi.ArgumentList.Add("--");
+        psi.ArgumentList.Add(text);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić " + tool);
+        await using var reg = ct.Register(() =>
+        {
+            try { p.Kill(); } catch { }
+        });
+        var result = new List<string>();
+        string? line;
+        while ((line = await p.StandardOutput.ReadLineAsync(ct)) != null)
+        {
+            if (line.Length > 0) result.Add(line);
+            if (result.Count >= limit) break;
+        }
+        return result;
+    }
+}
+
+/// <summary>Explorer3000 jako domyślny menedżer plików (xdg-mime, typ inode/directory).</summary>
+public static class DefaultFileManager
+{
+    const string DesktopFile = "explorer3000.desktop";
+    const string Mime = "inode/directory";
+
+    public static string? CurrentDefault => Desktop.Capture("xdg-mime", "query", "default", Mime);
+
+    public static bool IsEnabled => string.Equals(CurrentDefault, DesktopFile, StringComparison.OrdinalIgnoreCase);
+
+    public static void Enable(AppConfig cfg)
+    {
+        var current = CurrentDefault;
+        if (!string.IsNullOrEmpty(current) && !current.Equals(DesktopFile, StringComparison.OrdinalIgnoreCase))
+            cfg.PreviousFileManager = current;
+        EnsureDesktopEntry();
+        if (Desktop.Capture("xdg-mime", "default", DesktopFile, Mime) == null)
+            throw new InvalidOperationException("Nie udało się uruchomić xdg-mime.");
+    }
+
+    public static void Disable(AppConfig cfg)
+    {
+        var target = cfg.PreviousFileManager;
+        if (string.IsNullOrEmpty(target) || target.Equals(DesktopFile, StringComparison.OrdinalIgnoreCase))
+            target = new[] { "nemo.desktop", "org.gnome.Nautilus.desktop", "org.kde.dolphin.desktop", "thunar.desktop", "caja-folder-handler.desktop", "pcmanfm.desktop" }
+                .FirstOrDefault(DesktopEntryExists) ?? "nemo.desktop";
+        Desktop.Capture("xdg-mime", "default", target, Mime);
+    }
+
+    static bool DesktopEntryExists(string name)
+    {
+        var dirs = new[]
+        {
+            "/usr/share/applications", "/usr/local/share/applications",
+            Path.Combine(KnownPaths.Profile, ".local/share/applications"),
+        };
+        return dirs.Any(d => File.Exists(Path.Combine(d, name)));
+    }
+
+    /// <summary>Pakiet .deb/AUR instaluje plik .desktop; przy wersji przenośnej tworzymy go w ~/.local.</summary>
+    static void EnsureDesktopEntry()
+    {
+        if (DesktopEntryExists(DesktopFile)) return;
+        var exe = Environment.ProcessPath ?? "explorer3000";
+        var dir = Path.Combine(KnownPaths.Profile, ".local/share/applications");
+        Directory.CreateDirectory(dir);
+        var icon = Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
+        File.WriteAllText(Path.Combine(dir, DesktopFile), $"""
+            [Desktop Entry]
+            Type=Application
+            Name=Explorer3000
+            Comment=Eksplorator plików z obszarami roboczymi
+            Exec="{exe}" %U
+            Icon={icon}
+            Terminal=false
+            Categories=System;FileTools;FileManager;Utility;
+            MimeType=inode/directory;
+            """);
+        Desktop.Capture("update-desktop-database", dir);
+    }
+}

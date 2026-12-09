@@ -1,0 +1,454 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using Avalonia.Controls;
+using Explorer3000.Linux.Ui;
+using Explorer3000.Models;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Services;
+
+/// <summary>Operacje na plikach na Linuxie: przenoszenie, kopiowanie, schowek, kosz z cofaniem, akcje.</summary>
+public sealed class Ops
+{
+    readonly MainWindow _w;
+    List<Trash.Entry>? _lastTrash;
+
+    /// <summary>Schowek plików wewnątrz aplikacji (między panelami i obszarami).</summary>
+    public static List<string> ClipboardPaths { get; } = new();
+    public static bool ClipboardCut { get; private set; }
+
+    public Ops(MainWindow window) => _w = window;
+
+    public Window Owner => _w;
+    public void Status(string text) => _w.SetStatus(text);
+    public void Save() => _w.ScheduleSave();
+    public async void Warn(string text) => await Dialogs.Info(_w, "Explorer3000", text);
+
+    public bool IsPinned(string path) => _w.IsPinned(path);
+    public void Pin(string path) => _w.PinFolder(path);
+    public void Unpin(string path) => _w.UnpinFolder(path);
+    public void EditCustomActions() => _w.EditCustomActions();
+
+    // ---------------------------------------------------------- przenieś / kopiuj
+
+    public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
+    {
+        if (sources.Count == 0) return;
+        if (!Directory.Exists(targetDir))
+        {
+            Warn("Folder docelowy nie istnieje.");
+            return;
+        }
+        string noun = isMove ? "Przenoszenie" : "Kopiowanie";
+        Status($"{noun}: przygotowanie...");
+
+        TransferPlan plan;
+        try
+        {
+            plan = await Task.Run(() => Transfer.Plan(sources, targetDir, isMove, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            Status("Gotowe");
+            Warn(ex.Message);
+            return;
+        }
+        if (plan.Steps.Count == 0)
+        {
+            Status("Nic do zrobienia");
+            return;
+        }
+
+        var conflicts = plan.Steps.Where(s => s.IsConflict).ToList();
+        if (conflicts.Count > 0 && !await Dialogs.Conflicts(_w, conflicts, plan.Steps.Count, plan.TargetDir))
+        {
+            Status("Anulowano");
+            return;
+        }
+
+        bool finished = false;
+        var progress = new Progress<(int Done, int Total)>(p =>
+        {
+            if (!finished) Status($"{noun}: {p.Done}/{p.Total}");
+        });
+        var result = await Task.Run(() => Transfer.Execute(plan, progress, CancellationToken.None));
+        finished = true;
+
+        var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
+        if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
+        if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        Status(summary);
+        _w.RefreshVisiblePanes();
+        if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+    }
+
+    // ---------------------------------------------------------- schowek
+
+    public async void CopyToClipboard(IReadOnlyList<string> paths, bool cut)
+    {
+        if (paths.Count == 0) return;
+        ClipboardPaths.Clear();
+        ClipboardPaths.AddRange(paths);
+        ClipboardCut = cut;
+        Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
+        try
+        {
+            // Ścieżki także jako tekst - do wklejenia w terminalu albo edytorze.
+            var clip = TopLevel.GetTopLevel(_w)?.Clipboard;
+            if (clip != null) await clip.SetTextAsync(string.Join("\n", paths));
+        }
+        catch { }
+    }
+
+    public static bool ClipboardHasFiles => ClipboardPaths.Count > 0;
+
+    public async Task PasteAsync(string targetDir)
+    {
+        if (ClipboardPaths.Count == 0) return;
+        var files = ClipboardPaths.ToList();
+        bool move = ClipboardCut;
+        await TransferAsync(files, targetDir, move);
+        if (move)
+        {
+            ClipboardPaths.Clear();
+            ClipboardCut = false;
+        }
+    }
+
+    // ---------------------------------------------------------- kosz i usuwanie
+
+    public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
+    {
+        if (paths.Count == 0) return;
+        string what = paths.Count == 1 ? $"„{Path.GetFileName(paths[0])}”" : Fmt.Count(paths.Count);
+
+        if (permanent)
+        {
+            if (!await Dialogs.Confirm(_w, "Usuwanie", $"Trwale usunąć {what}?\n\nTej operacji nie da się cofnąć.", "Usuń trwale", "Anuluj"))
+                return;
+            Status("Usuwanie...");
+            var errors = await Task.Run(() => DeletePermanently(paths));
+            Status(errors.Count == 0 ? $"Trwale usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+            _w.RefreshVisiblePanes();
+            if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+            return;
+        }
+
+        var entries = new List<Trash.Entry>();
+        var failed = new List<string>();
+        var messages = new List<string>();
+        await Task.Run(() =>
+        {
+            foreach (var p in paths)
+            {
+                try
+                {
+                    entries.Add(Trash.MoveToTrash(p));
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(p);
+                    messages.Add($"{Path.GetFileName(p)}: {ex.Message}");
+                }
+            }
+        });
+
+        if (entries.Count > 0)
+        {
+            _lastTrash = entries;
+            var text = entries.Count == 1 && paths.Count == 1 ? $"Przeniesiono do kosza {what}" : $"Przeniesiono do kosza {Fmt.Count(entries.Count)}";
+            _w.ShowToast(text, "Cofnij", Undo);
+            Status(text + " (Ctrl+Z cofa)");
+        }
+        _w.RefreshVisiblePanes();
+
+        if (failed.Count > 0)
+        {
+            // Np. dysk bez możliwości utworzenia kosza: zaproponuj usunięcie trwałe.
+            if (await Dialogs.Confirm(_w, "Nie można przenieść do kosza",
+                    "Nie udało się przenieść do kosza:\n\n" + string.Join("\n", messages.Take(10)) + "\n\nUsunąć te elementy trwale?",
+                    "Usuń trwale", "Zostaw"))
+            {
+                var errors = await Task.Run(() => DeletePermanently(failed));
+                _w.RefreshVisiblePanes();
+                if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+            }
+        }
+    }
+
+    public void Undo()
+    {
+        var batch = _lastTrash;
+        if (batch == null)
+        {
+            Status("Nie ma czego cofnąć");
+            return;
+        }
+        _lastTrash = null;
+        var errors = new List<string>();
+        int ok = 0;
+        foreach (var e in batch)
+        {
+            try
+            {
+                Trash.Restore(e);
+                ok++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(e.Original)}: {ex.Message}");
+            }
+        }
+        _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
+        Status($"Przywrócono {Fmt.Count(ok)}");
+        _w.RefreshVisiblePanes();
+        if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
+    }
+
+    static List<string> DeletePermanently(IReadOnlyList<string> paths)
+    {
+        var errors = new List<string>();
+        foreach (var p in paths)
+        {
+            try
+            {
+                if (Directory.Exists(p) && !new DirectoryInfo(p).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    Directory.Delete(p, recursive: true);
+                else
+                    File.Delete(p); // dowiązanie symboliczne usuwamy jako plik, bez wchodzenia do celu
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(p)}: {ex.Message}");
+            }
+        }
+        return errors;
+    }
+
+    // ---------------------------------------------------------- ZIP
+
+    public async Task ZipAsync(IReadOnlyList<string> paths, string dir)
+    {
+        var baseName = paths.Count == 1
+            ? (Directory.Exists(paths[0]) ? Path.GetFileName(paths[0].TrimEnd('/')) : Path.GetFileNameWithoutExtension(paths[0]))
+            : PathUtil.DisplayName(dir);
+        var dest = Path.Combine(dir, baseName + ".zip");
+        if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
+        Status($"Tworzę {Path.GetFileName(dest)}…");
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var zip = ZipFile.Open(dest, ZipArchiveMode.Create);
+                foreach (var p in paths)
+                {
+                    if (Directory.Exists(p))
+                    {
+                        var root = Path.GetFileName(p.TrimEnd('/'));
+                        foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories))
+                            zip.CreateEntryFromFile(f, Path.Combine(root, Path.GetRelativePath(p, f)));
+                    }
+                    else if (File.Exists(p))
+                    {
+                        zip.CreateEntryFromFile(p, Path.GetFileName(p));
+                    }
+                }
+            });
+            Status($"Utworzono {Path.GetFileName(dest)}");
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(dest); } catch { }
+            Status("Gotowe");
+            Warn("Nie udało się utworzyć archiwum:\n" + ex.Message);
+        }
+        _w.RefreshVisiblePanes();
+    }
+
+    public async Task UnzipAsync(IReadOnlyList<string> zips, string dir)
+    {
+        foreach (var zipPath in zips)
+        {
+            var dest = Path.Combine(dir, Path.GetFileNameWithoutExtension(zipPath));
+            if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
+            Status($"Rozpakowuję {Path.GetFileName(zipPath)}…");
+            try
+            {
+                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
+                Status($"Rozpakowano do {Path.GetFileName(dest)}");
+            }
+            catch (Exception ex)
+            {
+                Status("Gotowe");
+                Warn($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}");
+            }
+        }
+        _w.RefreshVisiblePanes();
+    }
+
+    // ---------------------------------------------------------- akcje analityka
+
+    public void ShowHashes(string path)
+    {
+        var w = new InfoWindow("Hash pliku", Path.GetFileName(path));
+        var sha256 = w.AddRow("SHA-256", "liczę…");
+        var sha1 = w.AddRow("SHA-1", "liczę…");
+        var md5 = w.AddRow("MD5", "liczę…");
+        var entropy = w.AddRow("Entropia", "liczę…", copyable: false);
+        string? hash = null;
+        w.AddAction("Sprawdź w VirusTotal", () =>
+        {
+            if (hash != null) Desktop.OpenUrl("https://www.virustotal.com/gui/file/" + hash);
+        });
+        w.Opened += async (_, _) =>
+        {
+            var r = await AnalysisWorker.Instance.AnalyzeNowAsync(path);
+            if (r.Hash != HashState.Done)
+            {
+                sha256.Text = sha1.Text = md5.Text = entropy.Text = "błąd odczytu pliku";
+                return;
+            }
+            hash = r.Sha256;
+            sha256.Text = r.Sha256;
+            sha1.Text = r.Sha1;
+            md5.Text = r.Md5;
+            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? "  (wysoka: plik spakowany lub zaszyfrowany?)" : "") : "";
+        };
+        w.Show(_w);
+    }
+
+    public async Task OpenVirusTotalAsync(FileItem item)
+    {
+        var sha = item.A is { Hash: HashState.Done, Sha256: string s } ? s : null;
+        if (sha == null)
+        {
+            Status($"Liczę SHA-256 dla {item.Name}…");
+            sha = (await AnalysisWorker.Instance.AnalyzeNowAsync(item.FullPath)).Sha256;
+        }
+        if (sha == null)
+        {
+            Warn("Nie udało się policzyć hasha pliku.");
+            return;
+        }
+        Status("Otwieram VirusTotal (wysłany tylko hash)");
+        Desktop.OpenUrl("https://www.virustotal.com/gui/file/" + sha);
+    }
+
+    /// <summary>Pochodzenie pliku: atrybuty, które przeglądarki ustawiają przy pobieraniu (odpowiednik Mark-of-the-Web).</summary>
+    public void ShowOrigin(string path)
+    {
+        var w = new InfoWindow("Pochodzenie pliku", Path.GetFileName(path));
+        var origin = XAttr.Get(path, "user.xdg.origin.url");
+        var referrer = XAttr.Get(path, "user.xdg.referrer.url");
+        if (origin == null && referrer == null)
+        {
+            w.AddRow("Stan", "Brak informacji o pochodzeniu (plik nie ma atrybutów user.xdg.origin.url).", copyable: false);
+        }
+        else
+        {
+            w.AddRow("Pobrano z", origin ?? "");
+            w.AddRow("Strona źródłowa", referrer ?? "");
+            w.AddAction("Usuń informację o pochodzeniu", async () =>
+            {
+                if (!await Dialogs.Confirm(w, "Pochodzenie pliku", "Usunąć atrybuty user.xdg.origin.url i user.xdg.referrer.url?", "Usuń", "Anuluj"))
+                    return;
+                XAttr.Remove(path, "user.xdg.origin.url");
+                XAttr.Remove(path, "user.xdg.referrer.url");
+                w.Close();
+                _w.RefreshVisiblePanes();
+            });
+        }
+        w.AddNote("Chrome, Chromium i Firefox zapisują adres pobrania w rozszerzonych atrybutach pliku (xattr). Kopiowanie na pendrive z FAT32 je usuwa.");
+        w.Show(_w);
+    }
+
+    public void ShowXattrs(string path)
+    {
+        var w = new InfoWindow("Rozszerzone atrybuty (xattr)", Path.GetFileName(path));
+        var names = XAttr.Names(path);
+        if (names.Count == 0) w.AddRow("Atrybuty", "Brak rozszerzonych atrybutów.", copyable: false);
+        foreach (var n in names) w.AddRow(n, XAttr.Get(path, n) ?? "(dane binarne)");
+        w.AddNote("Linuksowy odpowiednik alternatywnych strumieni danych NTFS. Odczyt w terminalu: getfattr -d \"plik\"");
+        w.Show(_w);
+    }
+
+    // ---------------------------------------------------------- własne akcje
+
+    public static bool CustomApplies(CustomAction a, List<FileItem> items, bool background)
+    {
+        if (string.IsNullOrWhiteSpace(a.Program)) return false;
+        switch (a.AppliesTo)
+        {
+            case "background": return background;
+            case "folders": return items.Count > 0 && items.All(i => i.IsDirectory);
+            case "both": return items.Count > 0;
+            default:
+                if (items.Count == 0 || items.Any(i => i.IsDirectory)) return false;
+                var exts = a.Extensions.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(e => e.StartsWith('.') ? e : "." + e).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return exts.Count == 0 || items.All(i => exts.Contains(Path.GetExtension(i.FullPath)));
+        }
+    }
+
+    public async void RunCustom(CustomAction a, List<string> targets, string folder)
+    {
+        if (a.Confirm)
+        {
+            var what = targets.Count == 1 ? Path.GetFileName(targets[0].TrimEnd('/')) : Fmt.Count(targets.Count);
+            if (!await Dialogs.Confirm(_w, "Własna akcja", $"Uruchomić „{a.Name}” dla: {what}?")) return;
+        }
+        var batches = a.MultiMode == "once" ? new List<List<string>> { targets } : targets.Select(p => new List<string> { p }).ToList();
+        foreach (var batch in batches)
+        {
+            var program = Expand(a.Program, batch, folder);
+            var args = Expand(a.Arguments, batch, folder);
+            var wd = Expand(a.WorkingDirectory, batch, folder);
+            if (!Directory.Exists(wd)) wd = folder;
+            try
+            {
+                if (a.RunAsAdmin)
+                {
+                    args = $"\"{program}\" {args}";
+                    program = "pkexec";
+                }
+                if (!a.HideWindow && Desktop.TerminalName != null)
+                {
+                    // W terminalu, z pauzą na końcu, żeby było widać wynik.
+                    var command = $"{QuoteSh(program)} {args}; echo; read -n1 -r -p 'Naciśnij dowolny klawisz…'";
+                    Desktop.RunInTerminal(command, wd);
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo(program, args) { UseShellExecute = false, WorkingDirectory = wd });
+                }
+            }
+            catch (Exception ex)
+            {
+                Warn($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}");
+                return;
+            }
+        }
+    }
+
+    static string QuoteSh(string s) => "'" + s.Replace("'", "'\\''") + "'";
+
+    static string Expand(string template, List<string> batch, string folder)
+    {
+        var first = batch.Count > 0 ? batch[0] : folder;
+        var name = Path.GetFileName(first.TrimEnd('/'));
+        return template
+            .Replace("{paths}", string.Join(" ", batch.Select(p => $"\"{p}\"")))
+            .Replace("{path}", first)
+            .Replace("{dir}", folder)
+            .Replace("{nameNoExt}", Path.GetFileNameWithoutExtension(name))
+            .Replace("{name}", name)
+            .Replace("{ext}", Path.GetExtension(name));
+    }
+
+    void ShowErrors(string header, List<string> errors)
+    {
+        var lines = errors.Take(15).ToList();
+        if (errors.Count > 15) lines.Add($"...i {errors.Count - 15} więcej");
+        Warn(header + "\n\n" + string.Join("\n", lines));
+    }
+}

@@ -1,0 +1,940 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Explorer3000.Linux.Services;
+using Explorer3000.Models;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Ui;
+
+public sealed class MainWindow : Window
+{
+    sealed class WorkspaceView
+    {
+        public required Grid Root { get; init; }
+        public required List<FilePane> Panes { get; init; }
+        public FilePane? Active { get; set; }
+        public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
+    }
+
+    static AppConfig Cfg => App.Config;
+
+    readonly Dictionary<Workspace, WorkspaceView> _views = new();
+    readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
+    readonly Grid _workspaceHost = new();
+    readonly Sidebar _sidebar;
+    readonly ColumnDefinition _sidebarColumn;
+    readonly ColumnDefinition _splitterColumn;
+    readonly GridSplitter _splitter;
+    readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
+    readonly TextBlock _info = Look.Text("", 12, muted: true);
+    readonly Border _toast;
+    readonly TextBlock _toastText = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _toastButton = new() { Margin = new Thickness(14, 0, 0, 0), Padding = new Thickness(12, 4) };
+    Action? _toastAction;
+
+    readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    readonly DispatcherTimer _mountTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    public MainWindow()
+    {
+        Title = "Explorer3000";
+        Width = Cfg.WindowWidth;
+        Height = Cfg.WindowHeight;
+        MinWidth = 700;
+        MinHeight = 450;
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
+        if (File.Exists(iconPath)) Icon = new WindowIcon(iconPath);
+        if (Cfg.WindowLeft is double l && Cfg.WindowTop is double t)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint((int)l, (int)t);
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+        if (Cfg.WindowMaximized) WindowState = WindowState.Maximized;
+
+        App.Ops = new Ops(this);
+
+        // ---------------- pasek obszarów
+        var sidebarToggle = new Button { Content = "☰", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(sidebarToggle, "Pokaż / ukryj pasek boczny (Ctrl+B)");
+        sidebarToggle.Click += (_, _) => ToggleSidebar();
+        ToolTip.SetTip(_settingsButton, "Ustawienia");
+        _settingsButton.Click += (_, _) => ShowSettings();
+        ToolTip.SetTip(_layoutButton, "Układ paneli (Ctrl+Shift+← / →)");
+        var flyout = new Flyout { Placement = PlacementMode.Bottom };
+        flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
+        _layoutButton.Flyout = flyout;
+
+        var add = new Button { Content = "+", FontSize = 16, Padding = new Thickness(10, 1), Margin = new Thickness(2, 0, 0, 0) };
+        ToolTip.SetTip(add, "Nowy obszar roboczy");
+        add.Click += async (_, _) => await AddWorkspace();
+        var tabsRow = new StackPanel { Orientation = Orientation.Horizontal };
+        tabsRow.Children.Add(_tabs);
+        tabsRow.Children.Add(add);
+
+        var topBar = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
+        DockPanel.SetDock(sidebarToggle, Dock.Left);
+        DockPanel.SetDock(_settingsButton, Dock.Right);
+        DockPanel.SetDock(_layoutButton, Dock.Right);
+        var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
+        DockPanel.SetDock(title, Dock.Right);
+        topBar.Children.Add(sidebarToggle);
+        topBar.Children.Add(_settingsButton);
+        topBar.Children.Add(_layoutButton);
+        topBar.Children.Add(title);
+        topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+
+        // ---------------- pasek stanu
+        var statusBar = new DockPanel { Margin = new Thickness(12, 3, 12, 7) };
+        DockPanel.SetDock(_info, Dock.Right);
+        statusBar.Children.Add(_info);
+        statusBar.Children.Add(_status);
+
+        // ---------------- środek: pasek boczny | panele
+        _sidebar = new Sidebar(Cfg);
+        _sidebar.NavigateRequested += NavigateActivePane;
+        _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
+        _sidebar.ConfigChanged += ScheduleSave;
+        _sidebar.MountsChanged += () =>
+        {
+            foreach (var v in _views.Values)
+                foreach (var p in v.Panes)
+                    p.RefreshIfThisPc();
+        };
+
+        _sidebarColumn = new ColumnDefinition(new GridLength(Cfg.SidebarWidth)) { MaxWidth = 600 };
+        _splitterColumn = new ColumnDefinition(new GridLength(6));
+        var center = new Grid { Margin = new Thickness(5, 0, 5, 0) };
+        center.ColumnDefinitions.Add(_sidebarColumn);
+        center.ColumnDefinitions.Add(_splitterColumn);
+        center.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
+        _splitter.DragCompleted += (_, _) =>
+        {
+            Cfg.SidebarWidth = Math.Clamp(_sidebarColumn.ActualWidth, 150, 600);
+            ScheduleSave();
+        };
+        Grid.SetColumn(_splitter, 1);
+        Grid.SetColumn(_workspaceHost, 2);
+        center.Children.Add(_sidebar);
+        center.Children.Add(_splitter);
+        center.Children.Add(_workspaceHost);
+
+        _toastButton.Click += (_, _) =>
+        {
+            var a = _toastAction;
+            HideToast();
+            a?.Invoke();
+        };
+        var toastContent = new StackPanel { Orientation = Orientation.Horizontal };
+        toastContent.Children.Add(_toastText);
+        toastContent.Children.Add(_toastButton);
+        _toast = new Border
+        {
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, 18),
+            Padding = new Thickness(16, 8),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Look.Accent,
+            Child = toastContent,
+        };
+        _toast.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
+        Grid.SetColumnSpan(_toast, 3);
+        center.Children.Add(_toast);
+
+        var root = new DockPanel();
+        DockPanel.SetDock(topBar, Dock.Top);
+        DockPanel.SetDock(statusBar, Dock.Bottom);
+        root.Children.Add(topBar);
+        root.Children.Add(statusBar);
+        root.Children.Add(center);
+        Content = root;
+
+        ApplySidebarVisibility();
+        RebuildTabs();
+        ShowWorkspace();
+
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            ConfigService.Save(Cfg);
+        };
+        _toastTimer.Tick += (_, _) => HideToast();
+        _mountTimer.Tick += (_, _) => _sidebar.RefreshMounts(); // podłączony / odłączony pendrive
+        _mountTimer.Start();
+
+        AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
+        Closing += (_, _) => OnClosingSave();
+        Opened += (_, _) => CurrentView?.Active?.FocusList();
+    }
+
+    WorkspaceView? CurrentView => _views.TryGetValue(CurrentWorkspace, out var v) ? v : null;
+    Workspace CurrentWorkspace => Cfg.Workspaces[Cfg.ActiveWorkspace];
+
+    // =====================================================================
+    // Stan, zapis, toast
+    // =====================================================================
+
+    public void SetStatus(string text) => _status.Text = text;
+
+    public void ScheduleSave()
+    {
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    public void ShowToast(string text, string? actionText, Action? action)
+    {
+        _toastText.Text = text;
+        _toastAction = action;
+        _toastButton.Content = actionText;
+        _toastButton.IsVisible = action != null;
+        _toast.IsVisible = true;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    void HideToast()
+    {
+        _toastTimer.Stop();
+        _toast.IsVisible = false;
+        _toastAction = null;
+    }
+
+    public void RefreshVisiblePanes()
+    {
+        if (CurrentView is { } v)
+            foreach (var p in v.Panes) p.Refresh();
+    }
+
+    void OnClosingSave()
+    {
+        Cfg.WindowMaximized = WindowState == WindowState.Maximized;
+        if (WindowState == WindowState.Normal)
+        {
+            Cfg.WindowLeft = Position.X;
+            Cfg.WindowTop = Position.Y;
+            Cfg.WindowWidth = Width;
+            Cfg.WindowHeight = Height;
+        }
+        _saveTimer.Stop();
+        ConfigService.Save(Cfg);
+        foreach (var v in _views.Values)
+            foreach (var p in v.AllPanes.Values)
+                p.Shutdown();
+    }
+
+    void Window_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
+        bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        bool inText = FocusManager?.GetFocusedElement() is TextBox;
+        int n = Cfg.Workspaces.Count;
+
+        if (shift && !inText && e.Key is Key.Left or Key.Right)
+        {
+            int i = LayoutTemplates.IndexOf(CurrentWorkspace.Template);
+            int count = LayoutTemplates.All.Length;
+            ApplyTemplate(LayoutTemplates.All[((i + (e.Key == Key.Right ? 1 : -1)) % count + count) % count].Id);
+        }
+        else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
+        else if (e.Key == Key.Z && !inText) App.Ops.Undo();
+        else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
+        else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
+        {
+            int i = e.Key - Key.D1;
+            if (i < n) SwitchWorkspace(i);
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    // =====================================================================
+    // Obszary robocze: widoki
+    // =====================================================================
+
+    void SwitchWorkspace(int index)
+    {
+        if (index < 0 || index >= Cfg.Workspaces.Count) return;
+        Cfg.ActiveWorkspace = index;
+        if (!Cfg.Workspaces[index].IsTemporary)
+            Cfg.LastPersistentActive = Cfg.Workspaces.Where(w => !w.IsTemporary).ToList().IndexOf(Cfg.Workspaces[index]);
+        ShowWorkspace();
+        RebuildTabs();
+        ScheduleSave();
+    }
+
+    void ShowWorkspace()
+    {
+        var ws = CurrentWorkspace;
+        if (!_views.TryGetValue(ws, out var view))
+        {
+            view = BuildView(ws, null);
+            _views[ws] = view;
+            _workspaceHost.Children.Add(view.Root);
+        }
+        foreach (var other in _views.Values)
+        {
+            bool visible = ReferenceEquals(other, view);
+            other.Root.IsVisible = visible;
+            foreach (var p in other.AllPanes.Values) p.SetShown(visible && other.Panes.Contains(p));
+        }
+        SetActivePane(view, view.Active ?? view.Panes.FirstOrDefault());
+        UpdateLayoutButton();
+        Dispatcher.UIThread.Post(() => view.Active?.FocusList(), DispatcherPriority.Input);
+    }
+
+    void SetActivePane(WorkspaceView view, FilePane? pane)
+    {
+        foreach (var p in view.Panes) p.IsActivePane = p == pane;
+        view.Active = pane;
+        _info.Text = pane?.InfoText ?? "";
+    }
+
+    WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
+
+    WorkspaceView BuildView(Workspace ws, Dictionary<PaneState, FilePane>? reuse)
+    {
+        ws.Normalize();
+        var def = LayoutTemplates.Get(ws.Template);
+        var root = new Grid();
+        var panes = new List<FilePane>();
+        var cols = new List<ColumnDefinition>();
+        var rows = new List<List<RowDefinition>>();
+        int index = 0;
+
+        void SaveSizes()
+        {
+            ws.ColumnSizes = cols.Select(c => Math.Max(1, c.ActualWidth)).ToList();
+            ws.RowSizes = rows.Select(r => r.Select(x => Math.Max(1, x.ActualHeight)).ToList()).ToList();
+            ScheduleSave();
+        }
+
+        for (int c = 0; c < def.RowsPerColumn.Length; c++)
+        {
+            if (c > 0)
+            {
+                root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(6)));
+                var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
+                splitter.DragCompleted += (_, _) => SaveSizes();
+                Grid.SetColumn(splitter, root.ColumnDefinitions.Count - 1);
+                root.Children.Add(splitter);
+            }
+            var cd = new ColumnDefinition(ws.ColumnSizes[c], GridUnitType.Star) { MinWidth = 160 };
+            root.ColumnDefinitions.Add(cd);
+            cols.Add(cd);
+
+            var colGrid = new Grid();
+            Grid.SetColumn(colGrid, root.ColumnDefinitions.Count - 1);
+            root.Children.Add(colGrid);
+            var rowDefs = new List<RowDefinition>();
+            rows.Add(rowDefs);
+
+            for (int r = 0; r < def.RowsPerColumn[c]; r++)
+            {
+                if (r > 0)
+                {
+                    colGrid.RowDefinitions.Add(new RowDefinition(new GridLength(6)));
+                    var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.Transparent };
+                    splitter.DragCompleted += (_, _) => SaveSizes();
+                    Grid.SetRow(splitter, colGrid.RowDefinitions.Count - 1);
+                    colGrid.Children.Add(splitter);
+                }
+                var rd = new RowDefinition(ws.RowSizes[c][r], GridUnitType.Star) { MinHeight = 110 };
+                colGrid.RowDefinitions.Add(rd);
+                rowDefs.Add(rd);
+
+                var state = ws.Panes[index++];
+                FilePane pane;
+                if (reuse != null && reuse.Remove(state, out var existing))
+                {
+                    if (existing.Parent is Panel old) old.Children.Remove(existing);
+                    pane = existing;
+                }
+                else
+                {
+                    pane = CreatePane(state);
+                }
+                Grid.SetRow(pane, colGrid.RowDefinitions.Count - 1);
+                colGrid.Children.Add(pane);
+                panes.Add(pane);
+            }
+        }
+
+        var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
+        foreach (var p in panes) view.AllPanes[p.State] = p;
+        if (reuse != null)
+        {
+            foreach (var (state, pane) in reuse)
+            {
+                if (pane.Parent is Panel old) old.Children.Remove(pane);
+                if (ws.SparePanes.Contains(state))
+                {
+                    pane.SetShown(false);
+                    view.AllPanes[state] = pane;
+                }
+                else
+                {
+                    pane.Shutdown();
+                }
+            }
+        }
+        return view;
+    }
+
+    FilePane CreatePane(PaneState state)
+    {
+        var pane = new FilePane(state);
+        pane.Activated += p =>
+        {
+            if (ViewOf(p) is { } v) SetActivePane(v, p);
+        };
+        pane.StateChanged += ScheduleSave;
+        pane.InfoChanged += p =>
+        {
+            if (CurrentView is { } v && v.Active == p) _info.Text = p.InfoText;
+        };
+        return pane;
+    }
+
+    void RebuildView(Workspace ws)
+    {
+        Dictionary<PaneState, FilePane>? reuse = null;
+        if (_views.Remove(ws, out var old))
+        {
+            _workspaceHost.Children.Remove(old.Root);
+            reuse = new Dictionary<PaneState, FilePane>(old.AllPanes);
+        }
+        var view = BuildView(ws, reuse);
+        _views[ws] = view;
+        _workspaceHost.Children.Add(view.Root);
+        if (ReferenceEquals(ws, CurrentWorkspace)) ShowWorkspace();
+        else view.Root.IsVisible = false;
+    }
+
+    void DropView(Workspace ws)
+    {
+        if (!_views.Remove(ws, out var view)) return;
+        _workspaceHost.Children.Remove(view.Root);
+        foreach (var p in view.AllPanes.Values) p.Shutdown();
+    }
+
+    // =====================================================================
+    // Zakładki
+    // =====================================================================
+
+    void RebuildTabs()
+    {
+        _tabs.Children.Clear();
+        for (int i = 0; i < Cfg.Workspaces.Count; i++) _tabs.Children.Add(CreateTab(i));
+    }
+
+    Control CreateTab(int index)
+    {
+        var ws = Cfg.Workspaces[index];
+        bool active = index == Cfg.ActiveWorkspace;
+        var text = new TextBlock
+        {
+            Text = ws.IsTemporary ? "📂 " + ws.Name : ws.Name,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal,
+            Foreground = active ? Brushes.White : null,
+        };
+        var content = new StackPanel { Orientation = Orientation.Horizontal };
+        content.Children.Add(text);
+        if (ws.IsTemporary)
+        {
+            var close = new TextBlock { Text = "✕", Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = active ? Brushes.White : Look.Muted };
+            var hit = new Border { Background = Brushes.Transparent, Child = close };
+            hit.PointerPressed += (_, e) =>
+            {
+                e.Handled = true;
+                CloseWorkspace(index);
+            };
+            content.Children.Add(hit);
+        }
+        var tab = new Border
+        {
+            Child = content,
+            Padding = new Thickness(16, 6),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            BorderBrush = active ? Look.Accent : Look.Stroke,
+            Background = active ? Look.Accent : Look.Card,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(tab, $"{ws.Name}  (Ctrl+{index + 1})\nDwuklik: zmień nazwę · Prawy klik: opcje");
+        tab.PointerPressed += async (_, e) =>
+        {
+            var props = e.GetCurrentPoint(tab).Properties;
+            if (props.IsRightButtonPressed)
+            {
+                ShowTabMenu(index, tab);
+                e.Handled = true;
+                return;
+            }
+            if (!props.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2 && !ws.IsTemporary)
+            {
+                e.Handled = true;
+                await RenameWorkspace(index);
+                return;
+            }
+            if (index != Cfg.ActiveWorkspace) SwitchWorkspace(index);
+        };
+
+        // Najechanie przeciąganym plikiem na zakładkę przełącza obszar.
+        DragDrop.SetAllowDrop(tab, true);
+        DispatcherTimer? hover = null;
+        tab.AddHandler(DragDrop.DragEnterEvent, (_, _) =>
+        {
+            hover?.Stop();
+            hover = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            hover.Tick += (_, _) =>
+            {
+                hover?.Stop();
+                if (index != Cfg.ActiveWorkspace && index < Cfg.Workspaces.Count) SwitchWorkspace(index);
+            };
+            hover.Start();
+        });
+        tab.AddHandler(DragDrop.DragLeaveEvent, (_, _) => hover?.Stop());
+        return tab;
+    }
+
+    void ShowTabMenu(int index, Control anchor)
+    {
+        var ws = Cfg.Workspaces[index];
+        var cm = new ContextMenu();
+        void Add(string header, Action action, bool enabled = true)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        if (ws.IsTemporary)
+        {
+            Add("Zachowaj jako obszar", () => _ = KeepTemporary(index));
+            Add("Zamknij zakładkę", () => CloseWorkspace(index));
+            cm.Open(anchor);
+            return;
+        }
+        Add("Zmień nazwę", () => _ = RenameWorkspace(index));
+        Add("Ustaw obecne foldery jako domowe", () =>
+        {
+            foreach (var p in ws.Panes) p.HomePath = p.CurrentPath;
+            ScheduleSave();
+            SetStatus($"„{ws.Name}”: obecne foldery są teraz domowe");
+        });
+        Add("Duplikuj obszar", () => DuplicateWorkspace(index));
+        Add("Przesuń w lewo", () => MoveWorkspace(index, index - 1), index > 0);
+        Add("Przesuń w prawo", () => MoveWorkspace(index, index + 1), index < Cfg.Workspaces.Count - 1);
+        cm.Items.Add(new Separator());
+        Add("Usuń obszar", () => _ = DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1);
+        cm.Open(anchor);
+    }
+
+    async Task AddWorkspace()
+    {
+        var name = await Dialogs.Input(this, "Nowy obszar roboczy", "Nazwa obszaru:", $"Obszar Roboczy {Cfg.Workspaces.Count + 1}");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var ws = new Workspace
+        {
+            Name = name.Trim(),
+            Template = "3col",
+            Panes = Enumerable.Range(0, 3).Select(i => PaneState.At(KnownPaths.DefaultFor(i))).ToList(),
+        };
+        ws.Normalize();
+        Cfg.Workspaces.Add(ws);
+        SwitchWorkspace(Cfg.Workspaces.Count - 1);
+        SetStatus("Foldery paneli zmienisz nawigując w nich, a potem prawy klik na zakładce → Ustaw obecne foldery jako domowe");
+    }
+
+    async Task RenameWorkspace(int index)
+    {
+        var ws = Cfg.Workspaces[index];
+        var name = await Dialogs.Input(this, "Zmień nazwę obszaru", "Nazwa:", ws.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        ws.Name = name.Trim();
+        RebuildTabs();
+        ScheduleSave();
+    }
+
+    void DuplicateWorkspace(int index)
+    {
+        var src = Cfg.Workspaces[index];
+        var copy = new Workspace
+        {
+            Name = src.Name + " (kopia)",
+            Template = src.Template,
+            ColumnSizes = src.ColumnSizes.ToList(),
+            RowSizes = src.RowSizes.Select(r => r.ToList()).ToList(),
+            Panes = src.Panes.Select(p => new PaneState
+            {
+                HomePath = p.HomePath,
+                CurrentPath = p.CurrentPath,
+                SortBy = p.SortBy,
+                SortDescending = p.SortDescending,
+            }).ToList(),
+        };
+        Cfg.Workspaces.Insert(index + 1, copy);
+        SwitchWorkspace(index + 1);
+    }
+
+    async Task DeleteWorkspace(int index)
+    {
+        if (Cfg.Workspaces.Count(w => !w.IsTemporary) <= 1) return;
+        var ws = Cfg.Workspaces[index];
+        if (!await Dialogs.Confirm(this, "Usuń obszar", $"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka.", "Usuń", "Anuluj"))
+            return;
+        var active = CurrentWorkspace;
+        DropView(ws);
+        Cfg.Workspaces.RemoveAt(index);
+        int i = Cfg.Workspaces.IndexOf(active);
+        SwitchWorkspace(i >= 0 ? i : Math.Min(index, Cfg.Workspaces.Count - 1));
+    }
+
+    void CloseWorkspace(int index)
+    {
+        if (index < 0 || index >= Cfg.Workspaces.Count) return;
+        var ws = Cfg.Workspaces[index];
+        if (!ws.IsTemporary)
+        {
+            _ = DeleteWorkspace(index);
+            return;
+        }
+        var active = CurrentWorkspace;
+        DropView(ws);
+        Cfg.Workspaces.RemoveAt(index);
+        int i = active == ws ? -1 : Cfg.Workspaces.IndexOf(active);
+        if (i < 0)
+        {
+            var persistent = Cfg.Workspaces.Where(w => !w.IsTemporary).ToList();
+            i = Cfg.Workspaces.IndexOf(persistent[Math.Clamp(Cfg.LastPersistentActive, 0, persistent.Count - 1)]);
+        }
+        SwitchWorkspace(i);
+    }
+
+    async Task KeepTemporary(int index)
+    {
+        var ws = Cfg.Workspaces[index];
+        var current = ws.Panes.FirstOrDefault()?.CurrentPath;
+        var name = await Dialogs.Input(this, "Zachowaj jako obszar", "Nazwa obszaru:",
+            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : "Nowy obszar");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        ws.Name = name.Trim();
+        ws.IsTemporary = false;
+        foreach (var p in ws.Panes) p.HomePath = p.CurrentPath;
+        SwitchWorkspace(index);
+    }
+
+    void MoveWorkspace(int from, int to)
+    {
+        if (to < 0 || to >= Cfg.Workspaces.Count) return;
+        var active = CurrentWorkspace;
+        var ws = Cfg.Workspaces[from];
+        Cfg.Workspaces.RemoveAt(from);
+        Cfg.Workspaces.Insert(to, ws);
+        Cfg.ActiveWorkspace = Cfg.Workspaces.IndexOf(active);
+        RebuildTabs();
+        ScheduleSave();
+    }
+
+    // =====================================================================
+    // Otwieranie z zewnątrz (menedżer plików, xdg-open, druga instancja)
+    // =====================================================================
+
+    public void OpenExternal(string message)
+    {
+        BringToFront();
+        if (string.IsNullOrWhiteSpace(message)) return;
+        string folder = message;
+        string? select = null;
+        if (File.Exists(message))
+        {
+            folder = Path.GetDirectoryName(message) ?? message;
+            select = Path.GetFileName(message);
+        }
+        if (!Directory.Exists(folder)) return;
+
+        int index = Cfg.Workspaces.FindIndex(w => w.IsTemporary);
+        if (index < 0)
+        {
+            var ws = new Workspace { Name = "Otwarte", Template = "1", IsTemporary = true, Panes = new List<PaneState> { PaneState.At(folder) } };
+            ws.Normalize();
+            Cfg.Workspaces.Add(ws);
+            SwitchWorkspace(Cfg.Workspaces.Count - 1);
+            if (select != null && CurrentView?.Panes.FirstOrDefault() is { } first) first.NavigateTo(folder, addHistory: false, selectName: select);
+            return;
+        }
+        if (index != Cfg.ActiveWorkspace) SwitchWorkspace(index);
+        var pane = CurrentView?.Panes.FirstOrDefault();
+        pane?.NavigateTo(folder, selectName: select);
+        pane?.FocusList();
+    }
+
+    void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = Cfg.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+        Show();
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+
+    void OpenInNewWorkspace(string path)
+    {
+        var ws = new Workspace { Name = PathUtil.DisplayName(path), Template = "1", Panes = new List<PaneState> { PaneState.At(path) } };
+        ws.Normalize();
+        Cfg.Workspaces.Add(ws);
+        SwitchWorkspace(Cfg.Workspaces.Count - 1);
+    }
+
+    void NavigateActivePane(string path)
+    {
+        var view = CurrentView;
+        var pane = view?.Active ?? view?.Panes.FirstOrDefault();
+        if (pane == null) return;
+        if (!pane.NavigateTo(path))
+        {
+            App.Ops.Warn($"Nie można otworzyć:\n{path}");
+            return;
+        }
+        pane.FocusList();
+    }
+
+    // =====================================================================
+    // Pasek boczny, przypięte, własne akcje
+    // =====================================================================
+
+    public bool IsPinned(string path) => _sidebar.IsPinned(path);
+
+    public void PinFolder(string path)
+    {
+        _sidebar.Pin(path);
+        SetStatus($"Przypięto: {PathUtil.DisplayName(path)}");
+    }
+
+    public void UnpinFolder(string path)
+    {
+        _sidebar.Unpin(path);
+        SetStatus($"Odpięto: {PathUtil.DisplayName(path)}");
+    }
+
+    public async void EditCustomActions()
+    {
+        var copy = Cfg.Menu.Clone();
+        if (await new CustomActionsWindow(copy).ShowDialog<bool>(this))
+        {
+            Cfg.Menu = copy;
+            Cfg.Menu.Normalize();
+            ScheduleSave();
+            SetStatus("Zapisano własne akcje");
+        }
+    }
+
+    void ApplySidebarVisibility()
+    {
+        bool visible = Cfg.SidebarVisible;
+        _sidebarColumn.MinWidth = visible ? 150 : 0;
+        _sidebarColumn.Width = visible ? new GridLength(Cfg.SidebarWidth) : new GridLength(0);
+        _splitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        _sidebar.IsVisible = visible;
+        _splitter.IsVisible = visible;
+    }
+
+    void ToggleSidebar()
+    {
+        Cfg.SidebarVisible = !Cfg.SidebarVisible;
+        ApplySidebarVisibility();
+        ScheduleSave();
+    }
+
+    // =====================================================================
+    // Układy
+    // =====================================================================
+
+    static Control Thumb(LayoutTemplate t, double width, double height, bool highlighted)
+    {
+        var grid = new Grid { Width = width, Height = height };
+        for (int c = 0; c < t.RowsPerColumn.Length; c++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            var col = new Grid();
+            Grid.SetColumn(col, c);
+            for (int r = 0; r < t.RowsPerColumn[c]; r++)
+            {
+                col.RowDefinitions.Add(new RowDefinition(1, GridUnitType.Star));
+                var cell = new Border { CornerRadius = new CornerRadius(1.5), Margin = new Thickness(1), Background = highlighted ? Look.Accent : Look.Muted };
+                Grid.SetRow(cell, r);
+                col.Children.Add(cell);
+            }
+            grid.Children.Add(col);
+        }
+        return grid;
+    }
+
+    void UpdateLayoutButton()
+    {
+        var t = LayoutTemplates.Get(CurrentWorkspace.Template);
+        _layoutButton.Content = Thumb(t, 24, 16, true);
+        ToolTip.SetTip(_layoutButton, $"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)");
+    }
+
+    Control BuildLayoutPicker(Flyout flyout)
+    {
+        var current = CurrentWorkspace.Template;
+        var grid = new UniformGrid { Columns = 4 };
+        foreach (var t in LayoutTemplates.All)
+        {
+            bool active = t.Id == current;
+            var stack = new StackPanel();
+            stack.Children.Add(Thumb(t, 60, 38, active));
+            stack.Children.Add(new TextBlock { Text = t.DisplayName, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) });
+            var b = new Button
+            {
+                Content = stack,
+                Margin = new Thickness(3),
+                Padding = new Thickness(8, 8, 8, 6),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                BorderThickness = new Thickness(active ? 2 : 1),
+                BorderBrush = active ? Look.Accent : null,
+            };
+            var id = t.Id;
+            b.Click += (_, _) =>
+            {
+                flyout.Hide();
+                ApplyTemplate(id);
+            };
+            grid.Children.Add(b);
+        }
+        var panel = new StackPanel();
+        panel.Children.Add(grid);
+        panel.Children.Add(Look.Text("Ctrl+Shift+← / → przełącza układy po kolei", 11, muted: true));
+        return panel;
+    }
+
+    void ApplyTemplate(string id)
+    {
+        var ws = CurrentWorkspace;
+        if (ws.Template == id) return;
+        int activeIndex = 0;
+        if (CurrentView is { Active: { } a } old) activeIndex = Math.Max(0, old.Panes.IndexOf(a));
+        ws.Template = id;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        RebuildView(ws);
+        if (CurrentView is { } view && view.Panes.Count > 0)
+        {
+            var pane = view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)];
+            SetActivePane(view, pane);
+            Dispatcher.UIThread.Post(pane.FocusList, DispatcherPriority.Input);
+        }
+        ScheduleSave();
+        SetStatus($"Układ: {LayoutTemplates.Get(id).DisplayName}");
+    }
+
+    // =====================================================================
+    // Ustawienia
+    // =====================================================================
+
+    void ShowSettings()
+    {
+        var cm = new ContextMenu();
+        MenuItem Add(ItemsControl parent, string header, Action action, bool? isChecked = null)
+        {
+            var mi = new MenuItem { Header = header };
+            if (isChecked is bool c)
+            {
+                mi.ToggleType = MenuItemToggleType.CheckBox;
+                mi.IsChecked = c;
+            }
+            mi.Click += (_, _) => action();
+            parent.Items.Add(mi);
+            return mi;
+        }
+
+        var theme = new MenuItem { Header = "Motyw" };
+        foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })
+            Add(theme, label, () =>
+            {
+                Cfg.ThemeMode = mode;
+                App.ApplyTheme(mode);
+                ScheduleSave();
+            }, Cfg.ThemeMode == mode);
+        cm.Items.Add(theme);
+
+        Add(cm, "Ustaw jako domyślny menedżer plików", () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
+        Add(cm, "Własne akcje menu…", EditCustomActions);
+
+        var analysis = new MenuItem { Header = "Analiza plików" };
+        Add(analysis, $"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…", async () =>
+        {
+            var value = await Dialogs.Input(this, "Limit analizy", "Pliki większe niż (MB) są liczone tylko na żądanie (F9):", Cfg.AnalystMaxFileSizeMb.ToString());
+            if (int.TryParse(value?.Trim(), out var mb) && mb > 0)
+            {
+                Cfg.AnalystMaxFileSizeMb = mb;
+                ScheduleSave();
+            }
+        });
+        Add(analysis, "Automatycznie na udziałach sieciowych", () =>
+        {
+            Cfg.AnalystAutoOnNetwork = !Cfg.AnalystAutoOnNetwork;
+            ScheduleSave();
+        }, Cfg.AnalystAutoOnNetwork);
+        Add(analysis, "Automatycznie na dyskach wymiennych", () =>
+        {
+            Cfg.AnalystAutoOnRemovable = !Cfg.AnalystAutoOnRemovable;
+            ScheduleSave();
+        }, Cfg.AnalystAutoOnRemovable);
+        cm.Items.Add(analysis);
+
+        cm.Items.Add(new Separator());
+        Add(cm, "Otwórz folder konfiguracji", () =>
+        {
+            Directory.CreateDirectory(ConfigService.Dir);
+            NavigateActivePane(ConfigService.Dir);
+        });
+        cm.Open(_settingsButton);
+    }
+
+    async Task ToggleDefaultFileManager()
+    {
+        try
+        {
+            if (DefaultFileManager.IsEnabled)
+            {
+                DefaultFileManager.Disable(Cfg);
+                SetStatus("Przywrócono poprzedni menedżer plików");
+            }
+            else
+            {
+                if (!await Dialogs.Confirm(this, "Domyślny menedżer plików",
+                        "Foldery otwierane z pulpitu, menu i innych programów (xdg-open) będą otwierać się w Explorer3000.\n\n" +
+                        "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
+                    return;
+                DefaultFileManager.Enable(Cfg);
+                SetStatus("Explorer3000 jest teraz domyślnym menedżerem plików");
+            }
+            ScheduleSave();
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+        }
+    }
+}

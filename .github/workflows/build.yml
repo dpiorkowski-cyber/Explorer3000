@@ -1,4 +1,4 @@
-# Sprawdza, czy projekt się kompiluje - przy każdym pushu i pull requeście.
+# Sprawdza, czy projekty się kompilują - przy każdym pushu do main i pull requeście.
 name: Build
 
 on:
@@ -8,14 +8,22 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Build
+      - name: Build (Windows, WPF)
         run: dotnet build src/Explorer3000.Windows/Explorer3000.csproj -c Release
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build (Linux, Avalonia)
+        run: dotnet build src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release

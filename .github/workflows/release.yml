@@ -12,6 +12,27 @@ permissions:
   contents: write
 
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Pakiety Linux (tar.gz, .deb, PKGBUILD)
+        run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publikacja w Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Explorer3000 ${{ github.ref_name }}
+          files: |
+            dist/Explorer3000-*-linux-x64.tar.gz
+            dist/explorer3000_*_amd64.deb
+            dist/explorer3000-bin-aur-*.tar.gz
+
   release:
     runs-on: windows-latest
     steps:

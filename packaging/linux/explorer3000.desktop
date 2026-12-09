@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Explorer3000
+GenericName=Menedżer plików
+Comment=Eksplorator plików z obszarami roboczymi i wieloma panelami
+Exec=/opt/explorer3000/explorer3000 %U
+Icon=explorer3000
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+Keywords=files;explorer;file manager;pliki;eksplorator;
+Actions=restore;
+
+[Desktop Action restore]
+Name=Przywróć poprzedni menedżer plików
+Exec=/opt/explorer3000/explorer3000 --przywroc-menedzer

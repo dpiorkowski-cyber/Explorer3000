@@ -1,0 +1,1513 @@
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Explorer3000.Linux.Services;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using AvPath = Avalonia.Controls.Shapes.Path;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>Panel z listą plików: nawigacja, sortowanie, przeciąganie, wyszukiwanie, widok analityka.</summary>
+public sealed class FilePane : UserControl
+{
+    public const string DragFormat = "application/x-explorer3000-paths";
+
+    public static event Action? AnyDragFinished;
+
+    public PaneState State { get; }
+    public event Action<FilePane>? Activated;
+    public event Action? StateChanged;
+    public event Action<FilePane>? InfoChanged;
+
+    // --- UI
+    readonly Border _frame;
+    readonly DataGrid _grid;
+    readonly TextBox _pathBox;
+    readonly DockPanel _searchBar;
+    readonly TextBox _searchBox;
+    readonly ComboBox _searchScope;
+    readonly TextBlock _searchStatus;
+    readonly TextBlock _error;
+    readonly Canvas _overlay;
+    readonly Border _dragLabel;
+    readonly TextBlock _dragText;
+    readonly Button _analystButton;
+    readonly Dictionary<DataGridColumn, string> _keys = new();
+    readonly Dictionary<DataGridColumn, string> _headers = new();
+
+    // --- dane
+    readonly Stack<string> _back = new();
+    List<FileItem> _items = new();
+    List<FileItem> _folderItems = new();
+    List<FileItem> _shown = new();
+    HashSet<FileItem> _shownSet = new();
+    bool _resultsMode;
+    string _filter = "";
+    bool _isActive;
+    bool _dirty;
+    FileSystemWatcher? _watcher;
+    CancellationTokenSource? _loadCts, _analysisCts, _deepCts, _searchCts;
+    readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    readonly DispatcherTimer _resortTimer = new() { Interval = TimeSpan.FromMilliseconds(900) };
+
+    // --- przeciąganie
+    Point _pressPoint;
+    bool _dragCandidate;
+    object? _pendingSelectOnly;
+
+    static readonly string[] LinuxColumns = { "Modified", "Created", "Type", "Size", "Attributes", "Sha256", "Sha1", "Md5", "Motw", "Ads", "Entropy" };
+    static readonly string[] LinuxAnalystDefault = { "Size", "Sha256", "Motw", "Ads", "Entropy" };
+
+    public bool IsShown { get; private set; } = true;
+    public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
+    string DisplayPath => IsThisPc ? "Ten komputer" : State.CurrentPath;
+
+    public FilePane(PaneState state)
+    {
+        State = state;
+        State.AnalystColumns ??= LinuxAnalystDefault.ToList();
+        State.NormalColumns ??= PaneState.DefaultNormalColumns.ToList();
+
+        Margin = new Thickness(3);
+
+        // ---------------- pasek panelu
+        _pathBox = new TextBox { VerticalAlignment = VerticalAlignment.Center };
+        _pathBox.KeyDown += PathBox_KeyDown;
+        _pathBox.LostFocus += (_, _) => _pathBox.Text = DisplayPath;
+
+        Button IconButton(Control icon, string tip, Action action)
+        {
+            var b = new Button { Content = icon, Padding = new Thickness(7, 5), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(b, tip);
+            b.Click += (_, _) => action();
+            return b;
+        }
+        Button TextButton(string text, string tip, Action action)
+        {
+            var b = new Button { Content = text, Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 2, 0), FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(b, tip);
+            b.Click += (_, _) => action();
+            return b;
+        }
+
+        var header = new DockPanel { Margin = new Thickness(6, 6, 6, 4) };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
+        left.Children.Add(TextButton("←", "Wstecz (Alt+←)", GoBack));
+        left.Children.Add(TextButton("↑", "W górę (Backspace)", GoUp));
+        left.Children.Add(IconButton(Look.Icon(Look.HomeGeo, Look.Muted, 15), "Folder domowy panelu", GoHome));
+        DockPanel.SetDock(left, Dock.Left);
+        header.Children.Add(left);
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
+        var searchIcon = new AvPath
+        {
+            Data = Geometry.Parse("M6.5,2 A4.5,4.5 0 1 1 6.49,2 Z M10,10 L14.5,14.5"),
+            Stroke = Look.Muted,
+            StrokeThickness = 1.8,
+            Width = 15,
+            Height = 15,
+            Stretch = Stretch.Uniform,
+        };
+        right.Children.Add(IconButton(searchIcon, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch));
+        var shield = Geometry.Parse("M8,1 L14,3 L14,8 C14,11.5 11.5,14 8,15 C4.5,14 2,11.5 2,8 L2,3 Z");
+        _analystButton = IconButton(Look.Icon(shield, Look.Muted, 15), "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
+        _analystButton.BorderThickness = new Thickness(1);
+        right.Children.Add(_analystButton);
+        right.Children.Add(TextButton("⟳", "Odśwież (F5)", Refresh));
+        DockPanel.SetDock(right, Dock.Right);
+        header.Children.Add(right);
+        header.Children.Add(_pathBox);
+
+        // ---------------- wyszukiwanie
+        _searchBox = new TextBox { Watermark = "Szukaj… (działają * i ?)" };
+        _searchBox.TextChanged += (_, _) =>
+        {
+            if (_suppressSearch) return;
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        };
+        _searchBox.KeyDown += SearchBox_KeyDown;
+        _searchScope = new ComboBox
+        {
+            ItemsSource = new[] { "Ten folder", "Z podfolderami", "Cały komputer (plocate)" },
+            SelectedIndex = 0,
+            Width = 210,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+        _searchScope.SelectionChanged += (_, _) =>
+        {
+            if (_searchBar != null && _searchBar.IsVisible) RunSearch();
+        };
+        _searchStatus = Look.Text("", 12, muted: true);
+        _searchStatus.Margin = new Thickness(8, 0, 0, 0);
+        var closeSearch = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0) };
+        closeSearch.Click += (_, _) => CloseSearch(reload: true);
+        _searchBar = new DockPanel { Margin = new Thickness(6, 0, 6, 4), IsVisible = false };
+        DockPanel.SetDock(closeSearch, Dock.Right);
+        DockPanel.SetDock(_searchScope, Dock.Right);
+        DockPanel.SetDock(_searchStatus, Dock.Right);
+        _searchBar.Children.Add(closeSearch);
+        _searchBar.Children.Add(_searchScope);
+        _searchBar.Children.Add(_searchStatus);
+        _searchBar.Children.Add(_searchBox);
+
+        // ---------------- lista
+        _grid = new DataGrid
+        {
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            SelectionMode = DataGridSelectionMode.Extended,
+            CanUserSortColumns = true,
+            CanUserReorderColumns = false,
+            CanUserResizeColumns = true,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+            GridLinesVisibility = DataGridGridLinesVisibility.None,
+            RowHeight = 28,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Margin = new Thickness(4, 0, 4, 4),
+        };
+        BuildColumns();
+        _grid.Sorting += Grid_Sorting;
+        _grid.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
+        _grid.DoubleTapped += Grid_DoubleTapped;
+        _grid.LoadingRow += (_, e) =>
+        {
+            if (NeedsAnalysis && e.Row.DataContext is FileItem f && _analysisCts != null)
+                AnalysisWorker.Instance.Enqueue(f, false, _analysisCts.Token, Post);
+        };
+        _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
+        _grid.AddHandler(PointerMovedEvent, Grid_PointerMoved, RoutingStrategies.Tunnel);
+        _grid.AddHandler(PointerReleasedEvent, Grid_PointerReleased, RoutingStrategies.Tunnel);
+        _grid.AddHandler(KeyDownEvent, Grid_KeyDown, RoutingStrategies.Tunnel);
+        _grid.AddHandler(TextInputEvent, Grid_TextInput, RoutingStrategies.Tunnel);
+
+        _error = new TextBlock
+        {
+            IsVisible = false,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(24),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Look.Muted,
+        };
+
+        // ---------------- etykieta przeciągania
+        _dragText = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeight.SemiBold };
+        _dragLabel = new Border { Background = Look.Accent, CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4), Child = _dragText, IsVisible = false };
+        _overlay = new Canvas { IsHitTestVisible = false };
+        _overlay.Children.Add(_dragLabel);
+
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+        Grid.SetRow(_searchBar, 1);
+        Grid.SetRow(_grid, 2);
+        Grid.SetRow(_error, 2);
+        Grid.SetRowSpan(_overlay, 3);
+        body.Children.Add(header);
+        body.Children.Add(_searchBar);
+        body.Children.Add(_grid);
+        body.Children.Add(_error);
+        body.Children.Add(_overlay);
+
+        _frame = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            Background = Look.Card,
+            BorderBrush = Look.Stroke,
+            Child = body,
+        };
+        Content = _frame;
+
+        // ---------------- zdarzenia panelu
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            Activate();
+            if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed)
+            {
+                GoBack();
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        GotFocus += (_, _) => Activate();
+        SizeChanged += (_, _) => UpdateColumns();
+
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, Pane_DragOver);
+        AddHandler(DragDrop.DragEnterEvent, Pane_DragOver);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideDragLabel());
+        AddHandler(DragDrop.DropEvent, Pane_Drop);
+        AnyDragFinished += HideDragLabel;
+
+        _refreshTimer.Tick += (_, _) =>
+        {
+            _refreshTimer.Stop();
+            if (!IsShown)
+            {
+                _dirty = true;
+                return;
+            }
+            _ = LoadAsync();
+        };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            RunSearch();
+        };
+        _resortTimer.Tick += (_, _) =>
+        {
+            _resortTimer.Stop();
+            ApplySort(SelectedPaths.ToHashSet());
+        };
+        AnalysisWorker.Instance.Updated += OnAnalysisUpdated;
+
+        var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p))) ?? KnownPaths.Profile;
+        NavigateTo(start, addHistory: false);
+    }
+
+    void Post(Action action) => Dispatcher.UIThread.Post(action);
+
+    // =====================================================================
+    // Kolumny
+    // =====================================================================
+
+    static readonly IValueConverter GeometryConv = new FuncValueConverter<object?, Geometry?>(o => Look.GeometryFor(o as FileItem));
+    static readonly IValueConverter BrushConv = new FuncValueConverter<object?, IBrush?>(o => Look.BrushFor(o as FileItem));
+    static readonly IValueConverter PermConv = new FuncValueConverter<object?, string?>(o =>
+        o is FileItem { IsDrive: false } f ? Desktop.Permissions(f.FullPath) : "");
+
+    void BuildColumns()
+    {
+        var name = new DataGridTemplateColumn
+        {
+            Header = "Nazwa",
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+            MinWidth = 140,
+            CanUserSort = true,
+            SortMemberPath = "Name",
+            CellTemplate = new FuncDataTemplate<FileItem>((_, _) =>
+            {
+                var icon = new AvPath { Width = 16, Height = 16, Stretch = Stretch.Uniform, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                icon.Bind(AvPath.DataProperty, new Binding { Converter = GeometryConv });
+                icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new Binding { Converter = BrushConv });
+                var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                text.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.Name)));
+                var bar = new ProgressBar { Height = 3, MinHeight = 3, MinWidth = 140, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 2, 0, 0) };
+                bar.Bind(RangeBase.ValueProperty, new Binding(nameof(FileItem.DriveUsage)));
+                bar.Bind(IsVisibleProperty, new Binding(nameof(FileItem.IsDrive)));
+                var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                texts.Children.Add(text);
+                texts.Children.Add(bar);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(icon);
+                sp.Children.Add(texts);
+                return sp;
+            }, supportsRecycling: true),
+        };
+        Add(name, "Name", "Nazwa");
+
+        DataGridTextColumn Text(string key, string header, string binding, double width, bool mono = false)
+        {
+            var c = new DataGridTextColumn
+            {
+                Header = header,
+                Binding = new Binding(binding),
+                Width = new DataGridLength(width),
+                CanUserSort = true,
+                SortMemberPath = key,
+                IsVisible = false,
+            };
+            if (mono) c.FontFamily = new FontFamily("monospace");
+            Add(c, key, header);
+            return c;
+        }
+
+        Text("Folder", "Folder", nameof(FileItem.ParentFolder), 220);
+        Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 135);
+        Text("Created", "Data utworzenia", nameof(FileItem.CreatedText), 135);
+        Text("Type", "Typ", nameof(FileItem.TypeName), 110);
+        Text("Size", "Rozmiar", nameof(FileItem.SizeText), 95);
+
+        var perms = new DataGridTemplateColumn
+        {
+            Header = "Uprawnienia",
+            Width = new DataGridLength(105),
+            CanUserSort = false,
+            SortMemberPath = "Attributes",
+            IsVisible = false,
+            CellTemplate = new FuncDataTemplate<FileItem>((_, _) =>
+            {
+                var t = new TextBlock { FontFamily = new FontFamily("monospace"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) };
+                t.Bind(TextBlock.TextProperty, new Binding { Converter = PermConv });
+                return t;
+            }, supportsRecycling: true),
+        };
+        Add(perms, "Attributes", "Uprawnienia");
+
+        Text("Sha256", "SHA-256", "A.Sha256Text", 150, mono: true);
+        Text("Sha1", "SHA-1", "A.Sha1Text", 300, mono: true);
+        Text("Md5", "MD5", "A.Md5Text", 250, mono: true);
+        Text("Motw", "Pochodzenie", "A.MotwText", 200);
+        Text("Ads", "xattr", "A.AdsText", 60);
+        Text("Entropy", "Entropia", "A.EntropyText", 80);
+
+        void Add(DataGridColumn c, string key, string header)
+        {
+            _keys[c] = key;
+            _headers[c] = header;
+            _grid.Columns.Add(c);
+        }
+    }
+
+    void UpdateColumns()
+    {
+        bool pc = IsThisPc;
+        var visible = State.GetActiveColumns();
+        double w = Bounds.Width;
+        foreach (var (col, key) in _keys)
+        {
+            bool show = key switch
+            {
+                "Name" => true,
+                "Folder" => _resultsMode,
+                _ => visible.Contains(key),
+            };
+            if (pc) show = key is "Name" or "Type" or "Size";
+            else if (!State.AnalystView && w > 0)
+            {
+                if (key == "Modified" && w < 430) show = false;
+                if (key == "Type" && w < 560) show = false;
+            }
+            col.IsVisible = show;
+            if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 95);
+            var header = key == "Size" && pc ? "Wolne miejsce" : _headers[col];
+            if (!pc && key == State.SortBy) header += State.SortDescending ? "  ▼" : "  ▲";
+            col.Header = header;
+        }
+        _analystButton.BorderBrush = State.AnalystView ? Look.Accent : null;
+    }
+
+
+    // =====================================================================
+    // Aktywność i widoczność
+    // =====================================================================
+
+    public bool IsActivePane
+    {
+        get => _isActive;
+        set
+        {
+            _isActive = value;
+            _frame.BorderBrush = value ? Look.Accent : Look.Stroke;
+        }
+    }
+
+    void Activate()
+    {
+        if (!_isActive) Activated?.Invoke(this);
+    }
+
+    public void FocusList() => _grid.Focus();
+
+    public void SetShown(bool shown)
+    {
+        if (IsShown == shown) return;
+        IsShown = shown;
+        if (shown)
+        {
+            if (_dirty)
+            {
+                _dirty = false;
+                Refresh();
+            }
+        }
+        else
+        {
+            _refreshTimer.Stop();
+            _analysisCts?.Cancel();
+            _deepCts?.Cancel();
+        }
+    }
+
+    public IReadOnlyList<string> SelectedPaths => _grid.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToList();
+    List<FileItem> SelectedFileItems => _grid.SelectedItems.Cast<FileItem>().ToList();
+
+    public string InfoText
+    {
+        get
+        {
+            var text = Fmt.Count(_shown.Count);
+            if (_resultsMode) text = $"Wyniki: {text}";
+            else if (_filter.Length > 0) text += $" (z {_folderItems.Count})";
+            int sel = _grid.SelectedItems.Count;
+            if (sel > 0)
+            {
+                long size = _grid.SelectedItems.Cast<FileItem>().Sum(i => i.Size ?? 0);
+                text += $" · zaznaczono {sel}" + (size > 0 ? $" ({Fmt.Size(size)})" : "");
+            }
+            return text;
+        }
+    }
+
+    public void Shutdown()
+    {
+        AnyDragFinished -= HideDragLabel;
+        AnalysisWorker.Instance.Updated -= OnAnalysisUpdated;
+        _loadCts?.Cancel();
+        _analysisCts?.Cancel();
+        _deepCts?.Cancel();
+        _searchCts?.Cancel();
+        _refreshTimer.Stop();
+        _searchTimer.Stop();
+        _resortTimer.Stop();
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    public void Refresh()
+    {
+        if (!IsShown)
+        {
+            _dirty = true;
+            return;
+        }
+        _ = LoadAsync();
+    }
+
+    public void RefreshIfThisPc()
+    {
+        if (IsThisPc) Refresh();
+    }
+
+    // =====================================================================
+    // Nawigacja
+    // =====================================================================
+
+    public bool NavigateTo(string path, bool addHistory = true, string? selectName = null)
+    {
+        string full;
+        var trimmed = path.Trim().Trim('"');
+        if (trimmed.StartsWith("~")) trimmed = KnownPaths.Profile + trimmed[1..];
+        if (KnownPaths.IsThisPc(trimmed) || trimmed.Equals("Ten komputer", StringComparison.CurrentCultureIgnoreCase))
+        {
+            full = KnownPaths.ThisPc;
+        }
+        else
+        {
+            try { full = PathUtil.Normalize(Environment.ExpandEnvironmentVariables(trimmed)); }
+            catch { return false; }
+            if (!Directory.Exists(full)) return false;
+        }
+
+        if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
+            _back.Push(State.CurrentPath);
+
+        CloseSearch(reload: false);
+        _deepCts?.Cancel();
+        State.CurrentPath = full;
+        _pathBox.Text = DisplayPath;
+        if (IsThisPc)
+        {
+            _watcher?.Dispose();
+            _watcher = null;
+        }
+        else
+        {
+            SetupWatcher(full);
+        }
+        UpdateColumns();
+        _ = LoadAsync(navigation: true, selectName: selectName);
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public void GoBack()
+    {
+        while (_back.Count > 0)
+            if (NavigateTo(_back.Pop(), addHistory: false)) return;
+    }
+
+    public void GoUp()
+    {
+        if (IsThisPc) return;
+        var parent = Directory.GetParent(State.CurrentPath)?.FullName;
+        if (parent != null) NavigateTo(parent, selectName: Path.GetFileName(State.CurrentPath));
+        else NavigateTo(KnownPaths.ThisPc, selectName: State.CurrentPath);
+    }
+
+    public void GoHome()
+    {
+        if (!NavigateTo(State.HomePath)) App.Ops.Warn($"Folder domowy panelu nie istnieje:\n{State.HomePath}");
+    }
+
+    void PathBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            if (NavigateTo(_pathBox.Text ?? "")) _grid.Focus();
+            else App.Ops.Warn($"Folder nie istnieje:\n{_pathBox.Text}");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            _pathBox.Text = DisplayPath;
+            _grid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    // =====================================================================
+    // Wczytywanie i sortowanie
+    // =====================================================================
+
+    async Task LoadAsync(bool navigation = false, string? selectName = null)
+    {
+        _loadCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+        var path = State.CurrentPath;
+        var keep = navigation ? new HashSet<string>(PathUtil.Comparer) : SelectedPaths.ToHashSet(PathUtil.Comparer);
+
+        List<FileItem> items;
+        try
+        {
+            items = await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives() : Enumerate(path, cts.Token), cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
+                ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
+            return;
+        }
+        if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+
+        // Odświeżenie bez zmian na dysku: nic nie przebudowuj.
+        if (!navigation && selectName == null && _grid.IsVisible && SameListing(_folderItems, items)) return;
+
+        foreach (var item in items)
+        {
+            if (!item.IsDrive) item.TypeName = Look.TypeName(item);
+            if (!item.IsDirectory && AnalysisWorker.Instance.TryGetCached(item, out var r)) item.A = r;
+        }
+
+        _error.IsVisible = false;
+        _grid.IsVisible = true;
+        _folderItems = items;
+        if (_resultsMode) return;
+        _items = items;
+        if (selectName != null) keep.Add(Path.Combine(path, selectName));
+        if (selectName != null && KnownPaths.IsThisPc(path)) keep.Add(selectName);
+        ApplySort(keep, scrollToSelection: selectName != null);
+    }
+
+    static List<FileItem> Enumerate(string path, CancellationToken ct)
+    {
+        var list = new List<FileItem>();
+        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+        foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
+        {
+            ct.ThrowIfCancellationRequested();
+            var item = ToItem(fsi);
+            if (item != null) list.Add(item);
+        }
+        return list;
+    }
+
+    static FileItem? ToItem(FileSystemInfo fsi)
+    {
+        try
+        {
+            bool dir = fsi is DirectoryInfo;
+            return new FileItem
+            {
+                Name = fsi.Name,
+                FullPath = fsi.FullName,
+                IsDirectory = dir,
+                Modified = fsi.LastWriteTime,
+                Created = fsi.CreationTime,
+                Attributes = fsi.Attributes,
+                Size = dir ? null : ((FileInfo)fsi).Length,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static List<FileItem> EnumerateDrives() => Mounts.List().Select(m => new FileItem
+    {
+        Name = m.Name,
+        FullPath = m.Root,
+        IsDirectory = true,
+        IsDrive = true,
+        TypeName = m.Type,
+        DriveUsage = m.Total > 0 ? 1.0 - (double)m.Free / m.Total : 0,
+        DriveSpaceText = $"{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}",
+    }).ToList();
+
+    static bool SameListing(List<FileItem> a, List<FileItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.Modified != y.Modified || x.Size != y.Size || !string.Equals(x.FullPath, y.FullPath, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    void ApplySort(HashSet<string>? select = null, bool scrollToSelection = false)
+    {
+        string key = State.SortBy;
+        bool desc = State.SortDescending;
+        var source = _items;
+        if (!_resultsMode && _filter.Length > 0)
+        {
+            var match = SearchMatcher(_filter);
+            source = source.Where(i => match(i.Name)).ToList();
+        }
+        var shown = source.ToList();
+        if (IsThisPc) shown.Sort((a, b) => string.CompareOrdinal(a.FullPath, b.FullPath));
+        else shown.Sort((a, b) => FileItem.Compare(a, b, key, desc));
+
+        _shown = shown;
+        _shownSet = shown.ToHashSet();
+        _analysisCts?.Cancel();
+        _analysisCts = new CancellationTokenSource();
+        _grid.ItemsSource = _shown;
+        UpdateColumns();
+
+        FileItem? first = null;
+        if (select is { Count: > 0 })
+        {
+            _grid.SelectedItems.Clear();
+            foreach (var item in _shown.Where(i => select.Contains(i.FullPath) || select.Contains(i.Name)))
+            {
+                _grid.SelectedItems.Add(item);
+                first ??= item;
+            }
+        }
+        if (first != null && scrollToSelection) _grid.ScrollIntoView(first, null);
+        InfoChanged?.Invoke(this);
+    }
+
+    void Grid_Sorting(object? sender, DataGridColumnEventArgs e)
+    {
+        e.Handled = true;
+        if (IsThisPc || !_keys.TryGetValue(e.Column, out var key) || key == "Attributes") return;
+        if (State.SortBy == key) State.SortDescending = !State.SortDescending;
+        else
+        {
+            State.SortBy = key;
+            State.SortDescending = key is "Modified" or "Size" or "Created" or "Ads" or "Entropy";
+        }
+        if (FileItem.AnalystKeys.Contains(key)) RequestFullAnalysis();
+        ApplySort(SelectedPaths.ToHashSet());
+        StateChanged?.Invoke();
+    }
+
+    void ShowError(string text)
+    {
+        _items = new List<FileItem>();
+        _folderItems = _items;
+        _shown = _items;
+        _shownSet = new HashSet<FileItem>();
+        _grid.ItemsSource = null;
+        _grid.IsVisible = false;
+        _error.Text = text;
+        _error.IsVisible = true;
+        InfoChanged?.Invoke(this);
+    }
+
+    // =====================================================================
+    // Odświeżanie na żywo
+    // =====================================================================
+
+    void SetupWatcher(string path)
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        try
+        {
+            var w = new FileSystemWatcher(path)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                IncludeSubdirectories = false,
+            };
+            w.Created += (_, _) => ScheduleRefresh();
+            w.Deleted += (_, _) => ScheduleRefresh();
+            w.Changed += (_, _) => ScheduleRefresh();
+            w.Renamed += (_, _) => ScheduleRefresh();
+            w.Error += (_, _) => ScheduleRefresh();
+            w.EnableRaisingEvents = true;
+            _watcher = w;
+        }
+        catch
+        {
+            // np. limit inotify - wtedy tylko ręczne odświeżanie
+        }
+    }
+
+    void ScheduleRefresh() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!IsShown)
+        {
+            _dirty = true;
+            return;
+        }
+        if (!_refreshTimer.IsEnabled) _refreshTimer.Start();
+    });
+
+    // =====================================================================
+    // Analiza
+    // =====================================================================
+
+    bool NeedsAnalysis => IsShown && !IsThisPc && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
+
+    void RequestFullAnalysis()
+    {
+        if (IsThisPc) return;
+        _deepCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _deepCts = cts;
+        foreach (var item in _shown) AnalysisWorker.Instance.Enqueue(item, false, cts.Token, Post);
+    }
+
+    /// <summary>Po włączeniu widoku analityka: pierwsze wiersze od razu (kolejne przez LoadingRow przy przewijaniu).</summary>
+    void RequestInitialAnalysis()
+    {
+        if (!NeedsAnalysis || _analysisCts == null) return;
+        foreach (var item in _shown.Take(80)) AnalysisWorker.Instance.Enqueue(item, false, _analysisCts.Token, Post);
+    }
+
+    void AnalyzeSelectedNow()
+    {
+        var files = SelectedFileItems.Where(i => !i.IsDirectory && !i.IsDrive).ToList();
+        foreach (var f in files) AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
+        if (files.Count > 0) App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");
+    }
+
+    void OnAnalysisUpdated(FileItem item)
+    {
+        if (_shownSet.Contains(item) && FileItem.AnalystKeys.Contains(State.SortBy))
+        {
+            _resortTimer.Stop();
+            _resortTimer.Start();
+        }
+    }
+
+    void ToggleAnalystView()
+    {
+        if (IsThisPc) return;
+        State.AnalystView = !State.AnalystView;
+        UpdateColumns();
+        StateChanged?.Invoke();
+        App.Ops.Status(State.AnalystView ? "Widok analityka (Ctrl+Shift+A wraca do zwykłego)" : "Zwykły widok");
+        if (State.AnalystView) RequestInitialAnalysis();
+    }
+
+    void ShowColumnMenu()
+    {
+        if (IsThisPc) return;
+        var cols = State.GetActiveColumns();
+        var cm = new ContextMenu();
+        cm.Items.Add(new MenuItem { Header = State.AnalystView ? "Kolumny widoku analityka" : "Kolumny zwykłego widoku", IsEnabled = false });
+        foreach (var (col, key) in _keys)
+        {
+            if (key is "Name" or "Folder" || !LinuxColumns.Contains(key)) continue;
+            var mi = new MenuItem { Header = _headers[col], ToggleType = MenuItemToggleType.CheckBox, IsChecked = cols.Contains(key), StaysOpenOnClick = true };
+            mi.Click += (_, _) =>
+            {
+                if (cols.Contains(key)) cols.Remove(key);
+                else cols.Add(key);
+                mi.IsChecked = cols.Contains(key);
+                UpdateColumns();
+                StateChanged?.Invoke();
+                if (FileItem.AnalystKeys.Contains(key)) RequestInitialAnalysis();
+            };
+            cm.Items.Add(mi);
+        }
+        cm.Items.Add(new Separator());
+        var toggle = new MenuItem { Header = State.AnalystView ? "Wróć do zwykłego widoku" : "Włącz widok analityka", InputGesture = new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift) };
+        toggle.Click += (_, _) => ToggleAnalystView();
+        cm.Items.Add(toggle);
+        cm.Open(_grid);
+    }
+
+    // =====================================================================
+    // Mysz i klawiatura
+    // =====================================================================
+
+    static FileItem? RowItem(object? source) =>
+        (source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext as FileItem;
+
+    void Grid_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(_grid).Properties;
+        var visual = e.Source as Visual;
+        if (visual?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) != null)
+        {
+            if (props.IsRightButtonPressed)
+            {
+                ShowColumnMenu();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (visual?.FindAncestorOfType<ScrollBar>(includeSelf: true) != null) return;
+
+        var item = RowItem(e.Source);
+        _pendingSelectOnly = null;
+        _dragCandidate = false;
+
+        if (props.IsRightButtonPressed)
+        {
+            if (item == null) _grid.SelectedItems.Clear();
+            else if (!_grid.SelectedItems.Contains(item)) _grid.SelectedItem = item;
+            _grid.Focus();
+            ShowContextMenu();
+            e.Handled = true;
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
+
+        if (item == null)
+        {
+            _grid.SelectedItems.Clear();
+            _grid.Focus();
+            return;
+        }
+
+        _pressPoint = e.GetPosition(_grid);
+        _dragCandidate = true;
+        if (_grid.SelectedItems.Contains(item) && e.KeyModifiers == KeyModifiers.None && _grid.SelectedItems.Count > 1)
+        {
+            // Klik w zaznaczony element nie zmienia od razu zaznaczenia - inaczej nie da się przeciągnąć kilku plików.
+            _pendingSelectOnly = item;
+            _grid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    async void Grid_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_dragCandidate) return;
+        if (!e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed)
+        {
+            _dragCandidate = false;
+            return;
+        }
+        var p = e.GetPosition(_grid);
+        if (Math.Abs(p.X - _pressPoint.X) < 5 && Math.Abs(p.Y - _pressPoint.Y) < 5) return;
+        _dragCandidate = false;
+        _pendingSelectOnly = null;
+
+        var paths = SelectedPaths;
+        if (paths.Count == 0 || IsThisPc) return;
+        var data = new DataObject();
+        data.Set(DragFormat, paths.ToArray());
+        try
+        {
+            await DragDrop.DoDragDrop(e, data, DragDropEffects.Copy | DragDropEffects.Move);
+        }
+        catch { }
+        finally
+        {
+            AnyDragFinished?.Invoke();
+        }
+    }
+
+    void Grid_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_pendingSelectOnly != null) _grid.SelectedItem = _pendingSelectOnly;
+        _pendingSelectOnly = null;
+        _dragCandidate = false;
+    }
+
+    void Grid_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (RowItem(e.Source) is FileItem item) OpenItem(item);
+    }
+
+    void Grid_KeyDown(object? sender, KeyEventArgs e)
+    {
+        bool ctrl = (e.KeyModifiers & KeyModifiers.Control) != 0;
+        bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        bool alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
+        bool files = !IsThisPc;
+
+        switch (e.Key)
+        {
+            case Key.Enter: OpenSelected(); break;
+            case Key.Back: GoUp(); break;
+            case Key.Left when alt: GoBack(); break;
+            case Key.Up when alt: GoUp(); break;
+            case Key.F5: Refresh(); break;
+            case Key.F9: AnalyzeSelectedNow(); break;
+            case Key.F2 when files: _ = RenameSelected(); break;
+            case Key.Delete when files: _ = App.Ops.DeleteAsync(SelectedPaths, permanent: shift); break;
+            case Key.F when ctrl && !shift: ShowSearch(""); break;
+            case Key.A when ctrl && shift: ToggleAnalystView(); break;
+            case Key.C when ctrl && shift: CopyPathsAsText(); break;
+            case Key.C when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: false); break;
+            case Key.X when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: true); break;
+            case Key.V when ctrl && files: _ = App.Ops.PasteAsync(State.CurrentPath); break;
+            case Key.N when ctrl && shift && files: _ = NewFolder(); break;
+            case Key.Escape when _filter.Length > 0 || _resultsMode: CloseSearch(reload: true); break;
+            case Key.Apps: ShowContextMenu(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    void Grid_TextInput(object? sender, TextInputEventArgs e)
+    {
+        if (IsThisPc || string.IsNullOrEmpty(e.Text)) return;
+        char c = e.Text[0];
+        if (char.IsControl(c) || char.IsWhiteSpace(c)) return;
+        ShowSearch(_searchBar.IsVisible ? (_searchBox.Text ?? "") + e.Text : e.Text);
+        e.Handled = true;
+    }
+
+    // =====================================================================
+    // Upuszczanie
+    // =====================================================================
+
+    public static string[] PathsFrom(IDataObject data)
+    {
+        if (data.Contains(DragFormat) && data.Get(DragFormat) is string[] own) return own;
+        try
+        {
+            var files = data.GetFiles();
+            if (files != null)
+                return files.Select(f => f.TryGetLocalPath()).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToArray();
+        }
+        catch { }
+        return Array.Empty<string>();
+    }
+
+    (string Target, string Name) ResolveDropTarget(DragEventArgs e, string[] paths)
+    {
+        if (RowItem(e.Source) is { IsDirectory: true } dir && !paths.Any(p => PathUtil.SamePath(p, dir.FullPath)))
+            return (dir.FullPath, dir.IsDrive ? dir.Name : dir.Name);
+        if (IsThisPc) return ("", "");
+        return (State.CurrentPath, PathUtil.DisplayName(State.CurrentPath));
+    }
+
+    public static DragDropEffects ComputeEffect(DragEventArgs e, DragDropEffects allowed, string[] paths, string target)
+    {
+        if (string.IsNullOrEmpty(target) || !Directory.Exists(target)) return DragDropEffects.None;
+        if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
+        bool copy = (e.KeyModifiers & KeyModifiers.Control) != 0;
+        var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
+        if ((allowed & effect) == 0)
+            effect = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
+                : (allowed & DragDropEffects.Move) != 0 ? DragDropEffects.Move
+                : DragDropEffects.None;
+        if (effect == DragDropEffects.Move && paths.All(p => PathUtil.SamePath(Path.GetDirectoryName(p.TrimEnd('/')), target)))
+            effect = DragDropEffects.None;
+        return effect;
+    }
+
+    void Pane_DragOver(object? sender, DragEventArgs e)
+    {
+        var allowed = e.DragEffects;
+        var paths = PathsFrom(e.Data);
+        if (paths.Length == 0)
+        {
+            e.DragEffects = DragDropEffects.None;
+            HideDragLabel();
+            return;
+        }
+        var (target, name) = ResolveDropTarget(e, paths);
+        var effect = ComputeEffect(e, allowed, paths, target);
+        e.DragEffects = effect;
+        e.Handled = true;
+        if (effect == DragDropEffects.None)
+        {
+            HideDragLabel();
+            return;
+        }
+        _dragText.Text = (effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name;
+        var p = e.GetPosition(_overlay);
+        Canvas.SetLeft(_dragLabel, p.X + 16);
+        Canvas.SetTop(_dragLabel, p.Y + 22);
+        _dragLabel.IsVisible = true;
+    }
+
+    void Pane_Drop(object? sender, DragEventArgs e)
+    {
+        HideDragLabel();
+        var allowed = e.DragEffects;
+        var paths = PathsFrom(e.Data);
+        if (paths.Length == 0) return;
+        var (target, _) = ResolveDropTarget(e, paths);
+        var effect = ComputeEffect(e, allowed, paths, target);
+        e.Handled = true;
+        if (effect == DragDropEffects.None)
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+        bool move = effect == DragDropEffects.Move;
+        // Operację wykonujemy sami - źródłu zgłaszamy kopię, żeby nie usuwało oryginałów.
+        e.DragEffects = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        Activate();
+        var list = paths.ToList();
+        Dispatcher.UIThread.Post(async () => await App.Ops.TransferAsync(list, target, move));
+    }
+
+    void HideDragLabel() => _dragLabel.IsVisible = false;
+
+    // =====================================================================
+    // Menu kontekstowe i akcje
+    // =====================================================================
+
+    void ShowContextMenu()
+    {
+        var selected = SelectedFileItems;
+        bool background = selected.Count == 0;
+        bool files = !IsThisPc;
+        var single = selected.Count == 1 ? selected[0] : null;
+        bool singleFile = single is { IsDirectory: false };
+        var folderTarget = single is { IsDirectory: true } d ? d.FullPath : background && files ? State.CurrentPath : null;
+        var cm = new ContextMenu();
+
+        MenuItem Add(ItemsControl parent, string header, Action action, string? gesture = null, bool enabled = true)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            if (gesture != null)
+            {
+                try { mi.InputGesture = KeyGesture.Parse(gesture); } catch { }
+            }
+            mi.Click += (_, _) => action();
+            parent.Items.Add(mi);
+            return mi;
+        }
+        void Sep() => cm.Items.Add(new Separator());
+
+        if (!background)
+        {
+            Add(cm, "Otwórz", OpenSelected, "Enter");
+            if (singleFile) Add(cm, "Otwórz w terminalu tutaj", () => Desktop.OpenTerminal(State.CurrentPath));
+        }
+
+        // Własne akcje użytkownika (z konfiguracji wspólnej z Windows).
+        var custom = App.Config.Menu.CustomActions.Where(a => Ops.CustomApplies(a, selected, background && files)).ToList();
+        if (custom.Count > 0)
+        {
+            Sep();
+            var targets = background ? new List<string> { State.CurrentPath } : selected.Select(i => i.FullPath).ToList();
+            foreach (var a in custom) Add(cm, a.Name, () => App.Ops.RunCustom(a, targets, IsThisPc ? KnownPaths.Profile : State.CurrentPath));
+        }
+
+        if (files)
+        {
+            Sep();
+            if (!background)
+            {
+                Add(cm, "Wytnij", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), "Ctrl+X");
+                Add(cm, "Kopiuj", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
+            }
+            Add(cm, "Wklej", () => _ = App.Ops.PasteAsync(folderTarget ?? State.CurrentPath), "Ctrl+V", Ops.ClipboardHasFiles);
+            if (single != null) Add(cm, "Zmień nazwę", () => _ = RenameSelected(), "F2");
+            if (!background)
+            {
+                Add(cm, "Przenieś do kosza", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: false), "Delete");
+                Add(cm, "Usuń trwale", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), "Shift+Delete");
+            }
+        }
+        Add(cm, selected.Count > 1 ? "Kopiuj ścieżki" : "Kopiuj ścieżkę", CopyPathsAsText, "Ctrl+Shift+C");
+
+        if (folderTarget != null)
+        {
+            Sep();
+            var target = folderTarget;
+            if (App.Ops.IsPinned(target)) Add(cm, "Odepnij z paska", () => App.Ops.Unpin(target));
+            else Add(cm, background ? "Przypnij ten folder do paska" : "Przypnij do paska", () => App.Ops.Pin(target));
+            Add(cm, "Otwórz terminal tutaj", () => Desktop.OpenTerminal(target));
+        }
+
+        if (singleFile)
+        {
+            Sep();
+            var analyst = new MenuItem { Header = "Akcje analityka" };
+            var path = single!.FullPath;
+            Add(analyst, "Oblicz hash", () => App.Ops.ShowHashes(path));
+            Add(analyst, "Sprawdź w VirusTotal", () => _ = App.Ops.OpenVirusTotalAsync(single));
+            Add(analyst, "Pochodzenie pliku", () => App.Ops.ShowOrigin(path));
+            Add(analyst, "Rozszerzone atrybuty (xattr)", () => App.Ops.ShowXattrs(path));
+            cm.Items.Add(analyst);
+        }
+
+        if (files)
+        {
+            Sep();
+            if (!background) Add(cm, "Utwórz archiwum ZIP", () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
+            if (!background && selected.All(i => !i.IsDirectory && i.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+                Add(cm, "Rozpakuj tutaj", () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
+            if (background)
+            {
+                Add(cm, "Nowy folder", () => _ = NewFolder(), "Ctrl+Shift+N");
+                Add(cm, "Ustaw ten folder jako domowy panelu", SetCurrentAsHome);
+            }
+        }
+
+        Sep();
+        Add(cm, "Pokaż w systemowym menedżerze plików", ShowInSystemFileManager);
+        Add(cm, "Odśwież", Refresh, "F5");
+        Add(cm, "Własne akcje…", () => App.Ops.EditCustomActions());
+
+        // Usuń separatory na początku, końcu i podwójne.
+        for (int i = cm.Items.Count - 1; i >= 0; i--)
+        {
+            bool sep = cm.Items[i] is Separator;
+            bool prevSep = i == 0 || cm.Items[i - 1] is Separator;
+            bool last = i == cm.Items.Count - 1;
+            if (sep && (prevSep || last)) cm.Items.RemoveAt(i);
+        }
+        cm.Open(_grid);
+    }
+
+    public void OpenSelected()
+    {
+        var selected = SelectedFileItems;
+        if (selected.Count == 0) return;
+        var dir = selected.FirstOrDefault(i => i.IsDirectory);
+        if (selected.Count == 1 || dir != null && selected.All(i => i.IsDirectory))
+        {
+            OpenItem(dir ?? selected[0]);
+            return;
+        }
+        foreach (var f in selected.Where(i => !i.IsDirectory).Take(15)) OpenItem(f);
+    }
+
+    void OpenItem(FileItem item)
+    {
+        if (item.IsDirectory)
+        {
+            if (!NavigateTo(item.FullPath)) Refresh();
+            return;
+        }
+        if (!Desktop.Open(item.FullPath)) App.Ops.Warn("Nie udało się otworzyć pliku (brak xdg-open?).");
+    }
+
+    async Task RenameSelected()
+    {
+        if (SelectedFileItems is not { Count: 1 } sel) return;
+        var item = sel[0];
+        var window = TopLevel.GetTopLevel(this) as Window;
+        if (window == null) return;
+        var newName = (await Dialogs.Input(window, "Zmień nazwę", "Nowa nazwa:", item.Name, selectWithoutExtension: !item.IsDirectory))?.Trim();
+        if (string.IsNullOrEmpty(newName) || newName == item.Name) return;
+        if (newName.Contains('/') || newName == "." || newName == "..")
+        {
+            App.Ops.Warn("Nazwa nie może zawierać znaku „/”.");
+            return;
+        }
+        var dest = Path.Combine(State.CurrentPath, newName);
+        try
+        {
+            if (PathUtil.Exists(dest))
+            {
+                App.Ops.Warn("Element o tej nazwie już istnieje.");
+                return;
+            }
+            PathUtil.Move(item.FullPath, dest);
+            _ = LoadAsync(selectName: newName);
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
+        }
+    }
+
+    async Task NewFolder()
+    {
+        var window = TopLevel.GetTopLevel(this) as Window;
+        if (window == null) return;
+        var suggested = Path.Combine(State.CurrentPath, "Nowy folder");
+        if (PathUtil.Exists(suggested)) suggested = PathUtil.UniqueName(suggested, true);
+        var name = (await Dialogs.Input(window, "Nowy folder", "Nazwa folderu:", Path.GetFileName(suggested)))?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        var path = Path.Combine(State.CurrentPath, name);
+        if (PathUtil.Exists(path))
+        {
+            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(path);
+            _ = LoadAsync(selectName: name);
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+        }
+    }
+
+    async void CopyPathsAsText()
+    {
+        var paths = SelectedPaths;
+        if (paths.Count == 0) paths = new[] { State.CurrentPath };
+        var clip = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clip == null) return;
+        await clip.SetTextAsync(string.Join("\n", paths));
+        App.Ops.Status(paths.Count == 1 ? "Skopiowano ścieżkę" : $"Skopiowano {paths.Count} ścieżek");
+    }
+
+    void SetCurrentAsHome()
+    {
+        State.HomePath = State.CurrentPath;
+        StateChanged?.Invoke();
+        App.Ops.Status($"Folder domowy panelu: {State.CurrentPath}");
+    }
+
+    void ShowInSystemFileManager()
+    {
+        var path = SelectedPaths.Count == 1 && Directory.Exists(SelectedPaths[0]) ? SelectedPaths[0]
+            : IsThisPc ? "/" : State.CurrentPath;
+        if (!Desktop.OpenInSystemFileManager(path)) App.Ops.Warn("Nie znaleziono systemowego menedżera plików (nemo, nautilus, dolphin…).");
+    }
+
+    // =====================================================================
+    // Wyszukiwanie
+    // =====================================================================
+
+    const int MaxResults = 5000;
+    bool _suppressSearch;
+
+    static Func<string, bool> SearchMatcher(string text)
+    {
+        if (text.Contains('*') || text.Contains('?'))
+        {
+            var rx = new Regex("^" + Regex.Escape(text).Replace("\\*", ".*").Replace("\\?", ".") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return name => rx.IsMatch(name);
+        }
+        return name => name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    void ToggleSearch()
+    {
+        if (_searchBar.IsVisible) CloseSearch(reload: true);
+        else ShowSearch("");
+    }
+
+    void ShowSearch(string initial)
+    {
+        if (IsThisPc) return;
+        _searchBar.IsVisible = true;
+        _searchBox.Focus();
+        if (initial.Length > 0)
+        {
+            _searchBox.Text = initial;
+            _searchBox.CaretIndex = initial.Length;
+        }
+        else
+        {
+            _searchBox.SelectAll();
+        }
+    }
+
+    void CloseSearch(bool reload)
+    {
+        _searchCts?.Cancel();
+        _searchTimer.Stop();
+        bool active = _resultsMode || _filter.Length > 0;
+        _filter = "";
+        _resultsMode = false;
+        if (!string.IsNullOrEmpty(_searchBox.Text))
+        {
+            _suppressSearch = true;
+            _searchBox.Text = "";
+            _suppressSearch = false;
+        }
+        _searchStatus.Text = "";
+        _searchBar.IsVisible = false;
+        if (!reload) return;
+        if (active)
+        {
+            _items = _folderItems;
+            ApplySort();
+        }
+        _grid.Focus();
+    }
+
+    void SearchBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CloseSearch(reload: true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            _searchTimer.Stop();
+            RunSearch();
+            _grid.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down)
+        {
+            _grid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    async void RunSearch()
+    {
+        _searchCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var text = (_searchBox.Text ?? "").Trim();
+        int scope = Math.Max(0, _searchScope.SelectedIndex);
+
+        if (text.Length == 0)
+        {
+            if (_resultsMode || _filter.Length > 0)
+            {
+                _filter = "";
+                _resultsMode = false;
+                _items = _folderItems;
+                ApplySort();
+            }
+            _searchStatus.Text = "";
+            return;
+        }
+
+        if (scope == 0)
+        {
+            _resultsMode = false;
+            _filter = text;
+            _items = _folderItems;
+            ApplySort();
+            _searchStatus.Text = $"pasuje: {_shown.Count}";
+            return;
+        }
+
+        if (scope == 2 && Locate.Tool == null)
+        {
+            _searchStatus.Text = "brak plocate (sudo apt install plocate)";
+            return;
+        }
+
+        _filter = "";
+        _resultsMode = true;
+        _items = new List<FileItem>();
+        ApplySort();
+
+        try
+        {
+            List<FileItem> results;
+            if (scope == 2)
+            {
+                _searchStatus.Text = "szukam (plocate)…";
+                var raw = await Locate.SearchAsync(text, MaxResults, cts.Token);
+                if (cts.IsCancellationRequested) return;
+                results = await Task.Run(() => raw.Select(MakeItem).OfType<FileItem>().ToList(), cts.Token);
+            }
+            else
+            {
+                _searchStatus.Text = "szukam…";
+                var bag = new List<FileItem>();
+                var root = State.CurrentPath;
+                var task = Task.Run(() => SearchRecursive(root, text, bag, cts.Token), cts.Token);
+                while (!task.IsCompleted)
+                {
+                    await Task.WhenAny(task, Task.Delay(500));
+                    if (cts.IsCancellationRequested) return;
+                    List<FileItem> snapshot;
+                    lock (bag) snapshot = bag.ToList();
+                    if (snapshot.Count != _items.Count)
+                    {
+                        SetResults(snapshot);
+                        _searchStatus.Text = $"szukam… {snapshot.Count}";
+                    }
+                }
+                await task;
+                lock (bag) results = bag.ToList();
+            }
+            if (cts.IsCancellationRequested) return;
+            SetResults(results);
+            _searchStatus.Text = $"wyniki: {results.Count}" + (results.Count >= MaxResults ? $" (pierwsze {MaxResults})" : "") + (scope == 2 ? " · plocate" : "");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested) _searchStatus.Text = "błąd: " + ex.Message;
+        }
+    }
+
+    void SetResults(List<FileItem> results)
+    {
+        foreach (var item in results)
+        {
+            item.TypeName = Look.TypeName(item);
+            if (!item.IsDirectory && AnalysisWorker.Instance.TryGetCached(item, out var r)) item.A = r;
+        }
+        _items = results;
+        ApplySort(SelectedPaths.ToHashSet());
+    }
+
+    static void SearchRecursive(string root, string text, List<FileItem> bag, CancellationToken ct)
+    {
+        var pattern = text.Contains('*') || text.Contains('?') ? text : $"*{text}*";
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            MatchType = MatchType.Win32,
+            MatchCasing = MatchCasing.CaseInsensitive,
+        };
+        foreach (var fsi in new DirectoryInfo(root).EnumerateFileSystemInfos(pattern, opts))
+        {
+            ct.ThrowIfCancellationRequested();
+            var item = ToItem(fsi);
+            if (item == null) continue;
+            lock (bag)
+            {
+                bag.Add(item);
+                if (bag.Count >= MaxResults) return;
+            }
+        }
+    }
+
+    static FileItem? MakeItem(string path)
+    {
+        try
+        {
+            FileSystemInfo fsi = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+            return fsi.Exists ? ToItem(fsi) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

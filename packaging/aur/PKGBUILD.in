@@ -1,0 +1,25 @@
+# Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
+pkgname=explorer3000-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Eksplorator plików z obszarami roboczymi, wieloma panelami i widokiem analityka"
+arch=('x86_64')
+url="https://github.com/dpiorkowski-cyber/Explorer3000"
+license=('MIT')
+depends=('icu' 'fontconfig' 'libx11' 'libice' 'libsm' 'xdg-utils')
+optdepends=('plocate: wyszukiwanie na całym komputerze')
+provides=('explorer3000')
+conflicts=('explorer3000')
+options=('!strip')
+source=("Explorer3000-${pkgver}-linux-x64.tar.gz::${url}/releases/download/v${pkgver}/Explorer3000-${pkgver}-linux-x64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+  install -d "${pkgdir}/opt/explorer3000"
+  cp -r "${srcdir}/explorer3000/." "${pkgdir}/opt/explorer3000/"
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/explorer3000/explorer3000 "${pkgdir}/usr/bin/explorer3000"
+  install -Dm644 "${srcdir}/explorer3000/explorer3000.desktop" "${pkgdir}/usr/share/applications/explorer3000.desktop"
+  install -Dm644 "${srcdir}/explorer3000/explorer3000.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/explorer3000.png"
+  install -Dm644 "${srcdir}/explorer3000/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
