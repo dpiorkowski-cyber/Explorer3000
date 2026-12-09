@@ -238,6 +238,7 @@ public static class Desktop
     /// <summary>Uprawnienia w stylu ls: rwxr-xr-x.</summary>
     public static string Permissions(string path)
     {
+        if (OperatingSystem.IsWindows()) return "";
         try
         {
             var m = File.GetUnixFileMode(path);

@@ -63,7 +63,10 @@ public static class Trash
         var info = Path.Combine(trash, "info");
         Directory.CreateDirectory(files);
         Directory.CreateDirectory(info);
-        try { File.SetUnixFileMode(trash, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(trash, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        }
 
         var baseName = Path.GetFileName(path);
         for (int i = 1; i < 10000; i++)
