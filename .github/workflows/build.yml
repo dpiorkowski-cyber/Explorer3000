@@ -33,6 +33,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick xdotool > /dev/null
           dotnet publish src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release -r linux-x64 --self-contained true -o out
           export HOME="$RUNNER_TEMP/home"
+          unset XDG_CONFIG_HOME
           mkdir -p "$HOME/Pobrane" "$HOME/Dokumenty" "$HOME/Pulpit" "$HOME/.config"
           printf 'XDG_DOWNLOAD_DIR="$HOME/Pobrane"\nXDG_DOCUMENTS_DIR="$HOME/Dokumenty"\nXDG_DESKTOP_DIR="$HOME/Pulpit"\n' > "$HOME/.config/user-dirs.dirs"
           for i in 1 2 3 4 5; do echo "plik $i" > "$HOME/Pobrane/raport-$i.txt"; done
@@ -47,6 +48,9 @@ jobs:
             import -window root shot-1.png
             WID=$(xdotool search --name Explorer3000 | head -1 || true)
             if [ -n "$WID" ]; then xdotool windowfocus $WID; xdotool key --window $WID ctrl+shift+Right; sleep 2; import -window root shot-2.png; fi
+            ./out/explorer3000 "$HOME/Pobrane"; echo "druga instancja: kod $?"
+            sleep 3
+            import -window root shot-3.png
             kill $PID; wait $PID 2>/dev/null || true
             cat app.log
           '
