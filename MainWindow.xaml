@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Explorer3000" Width="1500" Height="900" MinWidth="700" MinHeight="450"
+                 Icon="pack://application:,,,/Assets/app.ico"
                  ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round">
     <Grid>
         <Grid.RowDefinitions>
@@ -12,13 +13,22 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ui:TitleBar Grid.Row="0" Title="Explorer3000" />
+        <!-- Pasek tytułu: nazwa na środku, pogrubiona, w kolorze akcentu -->
+        <ui:TitleBar Grid.Row="0" Title="" />
+        <TextBlock Grid.Row="0" Text="Explorer3000" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   FontWeight="Bold" FontSize="14" IsHitTestVisible="False"
+                   Foreground="{DynamicResource E3AccentBrush}" />
 
         <!-- Pasek obszarów roboczych -->
         <DockPanel Grid.Row="1" Margin="8,0,8,6">
+            <Button DockPanel.Dock="Left" Padding="8,5" Margin="0,0,8,0" ToolTip="Pokaż / ukryj pasek boczny (Ctrl+B)" Click="ToggleSidebar_Click">
+                <ui:SymbolIcon Symbol="Navigation24" />
+            </Button>
             <Button x:Name="SettingsButton" DockPanel.Dock="Right" Padding="8,5" ToolTip="Ustawienia" Click="Settings_Click">
                 <ui:SymbolIcon Symbol="Settings24" />
             </Button>
+            <Button x:Name="LayoutButton" DockPanel.Dock="Right" Padding="9,7" Margin="0,0,6,0"
+                    ToolTip="Układ paneli (Ctrl+Shift+← / →)" Click="LayoutButton_Click" />
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
@@ -29,10 +39,24 @@
             </ScrollViewer>
         </DockPanel>
 
-        <!-- Panele aktywnego obszaru + toast "Cofnij" -->
+        <!-- Pasek boczny | panele aktywnego obszaru + toast "Cofnij" -->
         <Grid Grid.Row="2" Margin="5,0,5,0">
-            <ContentControl x:Name="WorkspaceHost" Focusable="False" />
-            <Border x:Name="Toast" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="240" MaxWidth="600" />
+                <ColumnDefinition x:Name="SidebarSplitterColumn" Width="6" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ContentControl x:Name="SidebarHost" Grid.Column="0" Focusable="False" />
+            <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="6"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          Background="Transparent" Cursor="SizeWE"
+                          DragCompleted="SidebarSplitter_DragCompleted" />
+            <ContentControl x:Name="WorkspaceHost" Grid.Column="2" Focusable="False" />
+
+            <Border x:Name="Toast" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
                     Margin="0,0,0,18" Padding="16,8" CornerRadius="8" BorderThickness="1"
                     Background="{DynamicResource ApplicationBackgroundBrush}"
                     BorderBrush="{DynamicResource E3AccentBrush}">

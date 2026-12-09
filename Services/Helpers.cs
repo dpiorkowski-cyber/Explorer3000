@@ -47,6 +47,40 @@ public static class ShellInfo
     }
 }
 
+public static class ShellPathIcons
+{
+    static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Prawdziwa ikona konkretnej ścieżki (dyski, Pobrane, Obrazy...). Wywoływać z wątku UI.</summary>
+    public static ImageSource? Get(string path)
+    {
+        if (Cache.TryGetValue(path, out var hit)) return hit;
+        ImageSource? icon = null;
+        try
+        {
+            var info = new NativeMethods.SHFILEINFO();
+            NativeMethods.SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<NativeMethods.SHFILEINFO>(),
+                NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_SMALLICON);
+            if (info.hIcon != IntPtr.Zero)
+            {
+                try
+                {
+                    var bmp = Imaging.CreateBitmapSourceFromHIcon(info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                    bmp.Freeze();
+                    icon = bmp;
+                }
+                finally { NativeMethods.DestroyIcon(info.hIcon); }
+            }
+        }
+        catch { }
+        icon ??= ShellInfo.Get("folder", true).Icon;
+        Cache[path] = icon;
+        return icon;
+    }
+
+    public static void Forget(string path) => Cache.Remove(path);
+}
+
 public static class Fmt
 {
     public static string Size(long bytes)
@@ -56,7 +90,9 @@ public static class Fmt
         if (kb < 1024) return $"{Math.Ceiling(kb):N0} KB";
         double mb = kb / 1024.0;
         if (mb < 1024) return $"{mb:N1} MB";
-        return $"{mb / 1024.0:N1} GB";
+        double gb = mb / 1024.0;
+        if (gb < 1024) return $"{gb:N1} GB";
+        return $"{gb / 1024.0:N1} TB";
     }
 
     /// <summary>1 element, 2 elementy, 5 elementów, 22 elementy...</summary>

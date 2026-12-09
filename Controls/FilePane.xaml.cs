@@ -77,8 +77,11 @@ public partial class FilePane : UserControl
         Drop += Pane_Drop;
         AnyDragFinished += HideDragLabel;
 
+        SizeChanged += (_, _) => UpdateColumns();
+
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
-            .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)) ?? KnownPaths.Profile;
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)))
+            ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
 
@@ -103,6 +106,14 @@ public partial class FilePane : UserControl
     }
 
     public void FocusList() => Files.Focus();
+
+    public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
+
+    /// <summary>Zmiana dysków (podłączony/odłączony pendrive) - odśwież widok "Ten komputer".</summary>
+    public void RefreshIfThisPc()
+    {
+        if (IsThisPc) Refresh();
+    }
 
     public IReadOnlyList<string> SelectedPaths =>
         Files.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToList();
@@ -140,22 +151,39 @@ public partial class FilePane : UserControl
     public bool NavigateTo(string path, bool addHistory = true, string? selectName = null)
     {
         string full;
-        try
+        var trimmed = path.Trim().Trim('"');
+        if (KnownPaths.IsThisPc(trimmed) || trimmed.Equals("Ten komputer", StringComparison.CurrentCultureIgnoreCase))
         {
-            full = PathUtil.Normalize(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+            full = KnownPaths.ThisPc;
         }
-        catch
+        else
         {
-            return false;
+            try
+            {
+                full = PathUtil.Normalize(Environment.ExpandEnvironmentVariables(trimmed));
+            }
+            catch
+            {
+                return false;
+            }
+            if (!Directory.Exists(full)) return false;
         }
-        if (!Directory.Exists(full)) return false;
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
             _back.Push(State.CurrentPath);
 
         State.CurrentPath = full;
-        PathBox.Text = full;
-        SetupWatcher(full);
+        PathBox.Text = DisplayPath;
+        if (IsThisPc)
+        {
+            _watcher?.Dispose();
+            _watcher = null;
+        }
+        else
+        {
+            SetupWatcher(full);
+        }
+        UpdateColumns();
         _ = LoadAsync(navigation: true, selectName: selectName);
         StateChanged?.Invoke();
         return true;
@@ -170,11 +198,16 @@ public partial class FilePane : UserControl
         }
     }
 
+    string DisplayPath => IsThisPc ? "Ten komputer" : State.CurrentPath;
+
     public void GoUp()
     {
+        if (IsThisPc) return;
         var parent = Directory.GetParent(State.CurrentPath)?.FullName;
         if (parent != null)
             NavigateTo(parent, selectName: Path.GetFileName(State.CurrentPath));
+        else
+            NavigateTo(KnownPaths.ThisPc, selectName: State.CurrentPath); // z C:\ w górę = Ten komputer
     }
 
     public void GoHome()
@@ -198,14 +231,14 @@ public partial class FilePane : UserControl
         }
         else if (e.Key == Key.Escape)
         {
-            PathBox.Text = State.CurrentPath;
+            PathBox.Text = DisplayPath;
             Files.Focus();
             e.Handled = true;
         }
     }
 
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
-        PathBox.Text = State.CurrentPath;
+        PathBox.Text = DisplayPath;
 
     void Drives_Click(object sender, RoutedEventArgs e)
     {
@@ -222,6 +255,7 @@ public partial class FilePane : UserControl
         AddPlace("Pobrane", KnownPaths.Downloads);
         AddPlace("Dokumenty", KnownPaths.Documents);
         AddPlace("Folder użytkownika", KnownPaths.Profile);
+        AddPlace("Ten komputer", KnownPaths.ThisPc);
         cm.Items.Add(new Separator());
 
         foreach (var d in DriveInfo.GetDrives())
@@ -258,7 +292,7 @@ public partial class FilePane : UserControl
         List<FileItem> items;
         try
         {
-            items = await Task.Run(() => Enumerate(path, cts.Token), cts.Token);
+            items = await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token) : Enumerate(path, cts.Token), cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -274,6 +308,11 @@ public partial class FilePane : UserControl
 
         foreach (var item in items)
         {
+            if (item.IsDrive)
+            {
+                item.Icon = ShellPathIcons.Get(item.FullPath);
+                continue;
+            }
             var (icon, type) = ShellInfo.Get(item.Name, item.IsDirectory);
             item.Icon = icon;
             item.TypeName = type;
@@ -317,17 +356,72 @@ public partial class FilePane : UserControl
         return list;
     }
 
+    static List<FileItem> EnumerateDrives(CancellationToken ct)
+    {
+        var list = new List<FileItem>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (!d.IsReady) continue; // np. pusty napęd DVD
+                string type = d.DriveType switch
+                {
+                    DriveType.Fixed => "Dysk lokalny",
+                    DriveType.Removable => "Dysk wymienny",
+                    DriveType.Network => "Dysk sieciowy",
+                    DriveType.CDRom => "Napęd CD/DVD",
+                    _ => "Dysk",
+                };
+                string letter = d.Name.TrimEnd('\\');
+                string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? type : d.VolumeLabel;
+                long total = d.TotalSize, free = d.AvailableFreeSpace;
+                list.Add(new FileItem
+                {
+                    Name = $"{label} ({letter})",
+                    FullPath = d.RootDirectory.FullName,
+                    IsDirectory = true,
+                    IsDrive = true,
+                    TypeName = type,
+                    DriveUsage = total > 0 ? 1.0 - (double)free / total : 0,
+                    DriveSpaceText = $"{Fmt.Size(free)} wolne z {Fmt.Size(total)}",
+                });
+            }
+            catch
+            {
+                // dysk odłączony w trakcie
+            }
+        }
+        return list;
+    }
+
+    /// <summary>W wąskich panelach chowa mniej ważne kolumny; w "Ten komputer" pokazuje miejsce na dysku.</summary>
+    void UpdateColumns()
+    {
+        if (Files.Columns.Count < 4) return;
+        double w = ActualWidth;
+        bool pc = IsThisPc;
+        Files.Columns[1].Visibility = pc || (w > 0 && w < 430) ? Visibility.Collapsed : Visibility.Visible; // data
+        Files.Columns[2].Visibility = w > 0 && w < 560 ? Visibility.Collapsed : Visibility.Visible;          // typ
+        Files.Columns[3].Visibility = !pc && w > 0 && w < 300 ? Visibility.Collapsed : Visibility.Visible;   // rozmiar
+        Files.Columns[3].Width = new DataGridLength(pc ? 175 : 82);
+        Files.Columns[3].Header = pc ? "Wolne miejsce" : "Rozmiar";
+    }
+
     void ApplySort(HashSet<string>? select = null, double offset = 0, bool scrollToSelection = false)
     {
         string key = State.SortBy;
         bool desc = State.SortDescending;
-        _items.Sort((a, b) => FileItem.Compare(a, b, key, desc));
+        if (IsThisPc)
+            _items.Sort((a, b) => string.Compare(a.FullPath, b.FullPath, StringComparison.OrdinalIgnoreCase));
+        else
+            _items.Sort((a, b) => FileItem.Compare(a, b, key, desc));
 
         Files.ItemsSource = null;
         Files.ItemsSource = _items;
 
         foreach (var col in Files.Columns)
-            col.SortDirection = col.SortMemberPath == key
+            col.SortDirection = !IsThisPc && col.SortMemberPath == key
                 ? (desc ? ListSortDirection.Descending : ListSortDirection.Ascending)
                 : null;
 
@@ -336,7 +430,7 @@ public partial class FilePane : UserControl
         {
             foreach (var item in _items)
             {
-                if (!select.Contains(item.Name)) continue;
+                if (!select.Contains(item.Name) && !select.Contains(item.FullPath)) continue;
                 Files.SelectedItems.Add(item);
                 first ??= item;
             }
@@ -363,6 +457,7 @@ public partial class FilePane : UserControl
     void Files_Sorting(object sender, DataGridSortingEventArgs e)
     {
         e.Handled = true;
+        if (IsThisPc) return;
         var key = e.Column.SortMemberPath;
         if (State.SortBy == key)
         {
@@ -434,6 +529,13 @@ public partial class FilePane : UserControl
         bool ctrl = (mods & ModifierKeys.Control) != 0;
         bool shift = (mods & ModifierKeys.Shift) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        // W "Ten komputer" nie ma operacji na plikach.
+        if (IsThisPc && (key is Key.Delete or Key.F2 || (ctrl && key is Key.X or Key.V or Key.N)))
+        {
+            e.Handled = true;
+            return;
+        }
 
         switch (key)
         {
@@ -564,7 +666,7 @@ public partial class FilePane : UserControl
         _pendingDeselect = null;
 
         var paths = SelectedPaths;
-        if (paths.Count == 0) return;
+        if (paths.Count == 0 || IsThisPc) return;
 
         var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
         try
@@ -589,11 +691,14 @@ public partial class FilePane : UserControl
             !paths.Any(p => PathUtil.SamePath(p, dir.FullPath)))
             return (dir.FullPath, dir.Name);
 
+        if (IsThisPc) return ("", ""); // w "Ten komputer" można upuszczać tylko na konkretny dysk
+
         return (State.CurrentPath, PathUtil.DisplayName(State.CurrentPath));
     }
 
     DragDropEffects ComputeEffect(DragEventArgs e, string[] paths, string target)
     {
+        if (string.IsNullOrEmpty(target)) return DragDropEffects.None;
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
 
@@ -712,6 +817,31 @@ public partial class FilePane : UserControl
             cm.Items.Add(mi);
         }
 
+        void AddPinItem(string folder)
+        {
+            if (App.Ops.IsPinned(folder))
+                Add("Odepnij z paska", "", () => App.Ops.Unpin(folder));
+            else
+                Add(selected.Count == 0 ? "Przypnij ten folder do paska" : "Przypnij do paska", "", () => App.Ops.Pin(folder));
+        }
+
+        // Folder, którego dotyczy przypinanie: zaznaczony folder albo bieżący.
+        var pinTarget = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath
+            : selected.Count == 0 && !IsThisPc ? State.CurrentPath
+            : null;
+
+        if (IsThisPc)
+        {
+            if (selected.Count > 0)
+            {
+                Add("Otwórz", "Enter", OpenSelected);
+                Add("Kopiuj ścieżkę", "Ctrl+Shift+C", CopyPathsAsText);
+            }
+            if (pinTarget != null) AddPinItem(pinTarget);
+            Add("Odśwież", "F5", Refresh);
+            return cm;
+        }
+
         if (selected.Count > 0)
         {
             Add("Otwórz", "Enter", OpenSelected);
@@ -733,6 +863,7 @@ public partial class FilePane : UserControl
         Add("Nowy folder", "Ctrl+Shift+N", NewFolder);
         Add("Odśwież", "F5", Refresh);
         cm.Items.Add(new Separator());
+        if (pinTarget != null) AddPinItem(pinTarget);
         Add("Ustaw ten folder jako domowy panelu", "", SetCurrentAsHome);
         Add("Pokaż w Eksploratorze Windows", "", ShowInWindowsExplorer);
         return cm;
@@ -885,7 +1016,9 @@ public partial class FilePane : UserControl
         try
         {
             var paths = SelectedPaths;
-            var args = paths.Count == 1 ? $"/select,\"{paths[0]}\"" : $"\"{State.CurrentPath}\"";
+            var args = paths.Count == 1 ? $"/select,\"{paths[0]}\""
+                : IsThisPc ? "shell:MyComputerFolder"
+                : $"\"{State.CurrentPath}\"";
             Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
         }
         catch (Exception ex)

@@ -37,6 +37,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\Assets\app.ico
 UninstallDisplayName={#AppName}
 LicenseFile=..\LICENSE
 CloseApplications=yes

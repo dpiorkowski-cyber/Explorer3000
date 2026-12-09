@@ -11,11 +11,16 @@ public sealed class FileItem
     public DateTime Modified { get; init; }
     public long? Size { get; init; }
 
+    /// <summary>Pozycja w widoku "Ten komputer".</summary>
+    public bool IsDrive { get; init; }
+    public double DriveUsage { get; init; }
+    public string DriveSpaceText { get; init; } = "";
+
     public ImageSource? Icon { get; set; }
     public string TypeName { get; set; } = "";
 
-    public string ModifiedText => Modified.ToString("dd.MM.yyyy HH:mm");
-    public string SizeText => Size is long s ? Fmt.Size(s) : "";
+    public string ModifiedText => Modified == default ? "" : Modified.ToString("dd.MM.yyyy HH:mm");
+    public string SizeText => IsDrive ? DriveSpaceText : Size is long s ? Fmt.Size(s) : "";
 
     /// <summary>
     /// Foldery zawsze nad plikami. Potem wybrana kolumna, a przy remisie nazwa

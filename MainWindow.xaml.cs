@@ -38,6 +38,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     Point _tabDragStart;
     int _tabPressIndex = -1;
 
+    readonly Sidebar _sidebar;
+    readonly DispatcherTimer _deviceTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    System.Windows.Controls.Primitives.Popup? _layoutPopup;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -54,6 +58,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _hoverTimer.Stop();
             if (_hoverIndex >= 0 && _hoverIndex < Cfg.Workspaces.Count && _hoverIndex != Cfg.ActiveWorkspace)
                 SwitchWorkspace(_hoverIndex);
+        };
+
+        _sidebar = new Sidebar(Cfg);
+        _sidebar.NavigateRequested += NavigateActivePane;
+        _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
+        _sidebar.ConfigChanged += ScheduleSave;
+        SidebarHost.Content = _sidebar;
+        ApplySidebarVisibility();
+
+        _deviceTimer.Tick += (_, _) =>
+        {
+            _deviceTimer.Stop();
+            _sidebar.RefreshDrives();
+            foreach (var v in _views.Values)
+                foreach (var p in v.Panes)
+                    p.RefreshIfThisPc();
         };
 
         RestoreWindowPlacement();
@@ -133,6 +153,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int WM_SETTINGCHANGE = 0x001A;
+        const int WM_DEVICECHANGE = 0x0219;
+        const int DBT_DEVICEARRIVAL = 0x8000;
+        const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
+
+        // Podłączony / odłączony pendrive -> odśwież dyski na pasku i w "Ten komputer".
+        if (msg == WM_DEVICECHANGE && (wParam.ToInt64() == DBT_DEVICEARRIVAL || wParam.ToInt64() == DBT_DEVICEREMOVECOMPLETE))
+            Dispatcher.InvokeAsync(() =>
+            {
+                _deviceTimer.Stop();
+                _deviceTimer.Start();
+            });
+
         // Zmiana jasny/ciemny w ustawieniach Windows -> przełącz motyw (akcent zostaje nasz).
         if (msg == WM_SETTINGCHANGE && ThemeService.Mode == "System" && lParam != IntPtr.Zero &&
             Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
@@ -187,7 +219,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
         int n = Cfg.Workspaces.Count;
 
-        if (e.Key == Key.Z && Keyboard.FocusedElement is not TextBox)
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        bool inText = Keyboard.FocusedElement is TextBox;
+
+        if (shift && !inText && (e.Key == Key.Left || e.Key == Key.Right))
+        {
+            int i = LayoutTemplates.IndexOf(CurrentWorkspace.Template);
+            int count = LayoutTemplates.All.Length;
+            int next = ((i + (e.Key == Key.Right ? 1 : -1)) % count + count) % count;
+            ApplyTemplate(LayoutTemplates.All[next].Id);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.B && !shift && !inText)
+        {
+            ToggleSidebar();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z && !inText)
         {
             App.Ops.Undo();
             e.Handled = true;
@@ -229,6 +277,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         WorkspaceHost.Content = view.Root;
         SetActivePane(view, view.Active ?? view.Panes.FirstOrDefault());
+        UpdateLayoutButton();
         Dispatcher.InvokeAsync(() => view.Active?.FocusList(), DispatcherPriority.Input);
     }
 
@@ -276,7 +325,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 root.Children.Add(splitter);
             }
 
-            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = 220 };
+            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = 160 };
             root.ColumnDefinitions.Add(cd);
             colDefs.Add(cd);
 
@@ -306,7 +355,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     colGrid.Children.Add(splitter);
                 }
 
-                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = 140 };
+                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = 110 };
                 colGrid.RowDefinitions.Add(rd);
                 rows.Add(rd);
 
@@ -588,6 +637,205 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Cfg.ActiveWorkspace = Cfg.Workspaces.IndexOf(active);
         RebuildTabs();
         ScheduleSave();
+    }
+
+    // =====================================================================
+    // Pasek boczny i przypięte foldery
+    // =====================================================================
+
+    Workspace CurrentWorkspace => Cfg.Workspaces[Cfg.ActiveWorkspace];
+
+    void NavigateActivePane(string path)
+    {
+        var view = CurrentView;
+        var pane = view?.Active ?? view?.Panes.FirstOrDefault();
+        if (pane == null) return;
+        if (!pane.NavigateTo(path))
+        {
+            App.Ops.Warn($"Nie można otworzyć:\n{path}");
+            return;
+        }
+        pane.FocusList();
+    }
+
+    void OpenInNewWorkspace(string path)
+    {
+        var ws = new Workspace
+        {
+            Name = PathUtil.DisplayName(path),
+            Template = "1",
+            Panes = new List<PaneState> { PaneState.At(path) },
+        };
+        ws.Normalize();
+        Cfg.Workspaces.Add(ws);
+        SwitchWorkspace(Cfg.Workspaces.Count - 1);
+    }
+
+    public bool IsPinned(string path) => _sidebar.IsPinned(path);
+
+    public void PinFolder(string path)
+    {
+        _sidebar.Pin(path);
+        SetStatus($"Przypięto: {PathUtil.DisplayName(path)}");
+    }
+
+    public void UnpinFolder(string path)
+    {
+        _sidebar.Unpin(path);
+        SetStatus($"Odpięto: {PathUtil.DisplayName(path)}");
+    }
+
+    void ApplySidebarVisibility()
+    {
+        bool visible = Cfg.SidebarVisible;
+        SidebarColumn.MinWidth = visible ? 150 : 0;
+        SidebarColumn.Width = visible ? new GridLength(Cfg.SidebarWidth) : new GridLength(0);
+        SidebarSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        SidebarHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SidebarSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void ToggleSidebar()
+    {
+        Cfg.SidebarVisible = !Cfg.SidebarVisible;
+        ApplySidebarVisibility();
+        ScheduleSave();
+    }
+
+    void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
+
+    void SidebarSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        Cfg.SidebarWidth = Math.Clamp(SidebarColumn.ActualWidth, 150, 600);
+        ScheduleSave();
+    }
+
+    // =====================================================================
+    // Układy paneli
+    // =====================================================================
+
+    static FrameworkElement BuildThumb(LayoutTemplate t, double width, double height, bool highlighted)
+    {
+        var grid = new Grid { Width = width, Height = height };
+        for (int c = 0; c < t.RowsPerColumn.Length; c++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var col = new Grid();
+            Grid.SetColumn(col, c);
+            for (int r = 0; r < t.RowsPerColumn[c]; r++)
+            {
+                col.RowDefinitions.Add(new RowDefinition());
+                var cell = new Border { CornerRadius = new CornerRadius(1.5), Margin = new Thickness(1) };
+                cell.SetResourceReference(Border.BackgroundProperty, highlighted ? "E3AccentBrush" : "TextFillColorSecondaryBrush");
+                Grid.SetRow(cell, r);
+                col.Children.Add(cell);
+            }
+            grid.Children.Add(col);
+        }
+        return grid;
+    }
+
+    void UpdateLayoutButton()
+    {
+        var t = LayoutTemplates.Get(CurrentWorkspace.Template);
+        LayoutButton.Content = BuildThumb(t, 24, 16, true);
+        LayoutButton.ToolTip = $"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)";
+    }
+
+    void LayoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        var current = CurrentWorkspace.Template;
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
+        foreach (var t in LayoutTemplates.All)
+        {
+            bool active = t.Id == current;
+            var stack = new StackPanel();
+            stack.Children.Add(BuildThumb(t, 60, 38, active));
+            var label = new TextBlock
+            {
+                Text = t.DisplayName,
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 5, 0, 0),
+            };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            stack.Children.Add(label);
+
+            var btn = new Button
+            {
+                Content = stack,
+                Margin = new Thickness(3),
+                Padding = new Thickness(8, 8, 8, 6),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                BorderThickness = new Thickness(active ? 2 : 1),
+            };
+            if (active) btn.SetResourceReference(Control.BorderBrushProperty, "E3AccentBrush");
+            var id = t.Id;
+            btn.Click += (_, _) =>
+            {
+                if (_layoutPopup != null) _layoutPopup.IsOpen = false;
+                ApplyTemplate(id);
+            };
+            grid.Children.Add(btn);
+        }
+
+        var hint = new TextBlock
+        {
+            Text = "Ctrl+Shift+← / → przełącza układy po kolei",
+            FontSize = 11,
+            Margin = new Thickness(4, 8, 4, 0),
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+
+        var panel = new StackPanel();
+        panel.Children.Add(grid);
+        panel.Children.Add(hint);
+
+        var border = new Border
+        {
+            Child = panel,
+            Padding = new Thickness(8),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+        };
+        border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+
+        _layoutPopup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = LayoutButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            Child = border,
+        };
+        _layoutPopup.IsOpen = true;
+    }
+
+    void ApplyTemplate(string templateId)
+    {
+        var ws = CurrentWorkspace;
+        if (ws.Template == templateId) return;
+
+        int activeIndex = 0;
+        if (CurrentView is { } oldView && oldView.Active != null)
+            activeIndex = Math.Max(0, oldView.Panes.IndexOf(oldView.Active));
+
+        ws.Template = templateId;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        ws.Normalize();
+
+        DropView(ws);
+        ShowWorkspace();
+        if (CurrentView is { } view && view.Panes.Count > 0)
+        {
+            var pane = view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)];
+            SetActivePane(view, pane);
+            Dispatcher.InvokeAsync(() => pane.FocusList(), DispatcherPriority.Input);
+        }
+        ScheduleSave();
+        SetStatus($"Układ: {LayoutTemplates.Get(templateId).DisplayName}");
     }
 
     // =====================================================================

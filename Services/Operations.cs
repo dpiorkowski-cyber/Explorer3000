@@ -14,6 +14,12 @@ public sealed class Operations
 
     public void Status(string text) => _w.SetStatus(text);
 
+    // ---------------------------------------------------------- przypięte foldery
+
+    public bool IsPinned(string path) => _w.IsPinned(path);
+    public void Pin(string path) => _w.PinFolder(path);
+    public void Unpin(string path) => _w.UnpinFolder(path);
+
     // ---------------------------------------------------------- przenieś / kopiuj
 
     public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)

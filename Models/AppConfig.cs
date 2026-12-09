@@ -16,6 +16,12 @@ public sealed class AppConfig
     public double WindowHeight { get; set; } = 900;
     public bool WindowMaximized { get; set; }
 
+    public List<PinnedFolder> Pinned { get; set; } = new();
+    public double SidebarWidth { get; set; } = 240;
+    public bool SidebarVisible { get; set; } = true;
+    public bool SidebarThisPcExpanded { get; set; } = true;
+    public bool SidebarUserExpanded { get; set; } = true;
+
     public static AppConfig CreateDefault()
     {
         var cfg = new AppConfig();
@@ -39,6 +45,8 @@ public sealed class AppConfig
             ThemeMode = "System";
         WindowWidth = Math.Max(700, WindowWidth);
         WindowHeight = Math.Max(450, WindowHeight);
+        SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
+        Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
     }
 }
 
@@ -55,6 +63,9 @@ public sealed class Workspace
 
     /// <summary>Panele w kolejności: kolumna po kolumnie, z góry na dół.</summary>
     public List<PaneState> Panes { get; set; } = new();
+
+    /// <summary>Panele "odłożone" przy zmianie na mniejszy układ - wracają, gdy układ znów się powiększy.</summary>
+    public List<PaneState> SparePanes { get; set; } = new();
 
     public void Normalize()
     {
@@ -76,9 +87,24 @@ public sealed class Workspace
         RowSizes = rows;
 
         while (Panes.Count < def.PaneCount)
-            Panes.Add(PaneState.At(KnownPaths.DefaultFor(Panes.Count)));
+        {
+            if (SparePanes.Count > 0)
+            {
+                Panes.Add(SparePanes[0]);
+                SparePanes.RemoveAt(0);
+            }
+            else
+            {
+                Panes.Add(PaneState.At(KnownPaths.DefaultFor(Panes.Count)));
+            }
+        }
         if (Panes.Count > def.PaneCount)
+        {
+            SparePanes.InsertRange(0, Panes.Skip(def.PaneCount));
             Panes.RemoveRange(def.PaneCount, Panes.Count - def.PaneCount);
+        }
+        if (SparePanes.Count > 12)
+            SparePanes.RemoveRange(12, SparePanes.Count - 12);
 
         foreach (var p in Panes)
             p.Normalize();
@@ -116,23 +142,51 @@ public sealed record LayoutTemplate(string Id, string DisplayName, int[] RowsPer
 
 public static class LayoutTemplates
 {
+    /// <summary>Kolejność = kolejność przełączania Ctrl+Shift+strzałkami.</summary>
     public static readonly LayoutTemplate[] All =
     {
+        new("1", "1 panel", new[] { 1 }),
         new("2col", "2 kolumny", new[] { 1, 1 }),
         new("3col", "3 kolumny", new[] { 1, 1, 1 }),
-        new("grid4", "Siatka 2x2", new[] { 2, 2 }),
-        new("big1plus2", "1 duży + 2 mniejsze", new[] { 1, 2 }),
+        new("4col", "4 kolumny", new[] { 1, 1, 1, 1 }),
+        new("6col", "6 kolumn", new[] { 1, 1, 1, 1, 1, 1 }),
+        new("2rows", "2 rzędy", new[] { 2 }),
+        new("grid4", "2x2", new[] { 2, 2 }),
+        new("3x2", "3x2", new[] { 2, 2, 2 }),
+        new("2x3", "2x3", new[] { 3, 3 }),
+        new("3x3", "3x3", new[] { 3, 3, 3 }),
+        new("big1plus2", "1 duży + 2", new[] { 1, 2 }),
+        new("2plusbig1", "2 + 1 duży", new[] { 2, 1 }),
     };
+
+    public static int IndexOf(string? id) => Math.Max(0, Array.FindIndex(All, t => t.Id == id));
 
     public static LayoutTemplate Get(string? id) => All.FirstOrDefault(t => t.Id == id) ?? All[1];
 }
 
+public sealed class PinnedFolder
+{
+    public string Path { get; set; } = "";
+
+    /// <summary>Własna nazwa wyświetlana na pasku; null = nazwa folderu.</summary>
+    public string? Name { get; set; }
+}
+
 public static class KnownPaths
 {
+    /// <summary>Wirtualna lokalizacja "Ten komputer" (lista dysków).</summary>
+    public const string ThisPc = "::thispc";
+
+    public static bool IsThisPc(string? path) => path == ThisPc;
+
     public static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static string Downloads => Path.Combine(Profile, "Downloads");
     public static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     public static string Desktop => Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+    public static string AppData => Path.Combine(Profile, "AppData");
+    public static string Pictures => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+    public static string Music => Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+    public static string Videos => Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
 
     public static string DefaultFor(int index) => (index % 3) switch
     {
