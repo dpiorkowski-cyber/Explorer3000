@@ -306,6 +306,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (index < 0 || index >= Cfg.Workspaces.Count) return;
         Cfg.ActiveWorkspace = index;
+        if (!Cfg.Workspaces[index].IsTemporary)
+            Cfg.LastPersistentActive = Cfg.Workspaces.Where(w => !w.IsTemporary).ToList().IndexOf(Cfg.Workspaces[index]);
         ShowWorkspace();
         RebuildTabs();
         ScheduleSave();
@@ -452,9 +454,36 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             VerticalAlignment = VerticalAlignment.Center,
             FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
         };
+        if (ws.IsTemporary) text.Text = "📂 " + ws.Name;
+        FrameworkElement content = text;
+        if (ws.IsTemporary)
+        {
+            var close = new TextBlock
+            {
+                Text = "✕",
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                ToolTip = "Zamknij zakładkę",
+                Foreground = text.Foreground,
+            };
+            if (!active) close.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            close.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            close.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                _tabPressIndex = -1;
+                CloseWorkspace(index);
+            };
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(text);
+            sp.Children.Add(close);
+            content = sp;
+        }
+
         var tab = new Border
         {
-            Child = text,
+            Child = content,
             Padding = new Thickness(16, 6, 16, 6),
             Margin = new Thickness(0, 0, 4, 0),
             CornerRadius = new CornerRadius(6),
@@ -469,6 +498,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             tab.SetResourceReference(Border.BackgroundProperty, "E3AccentBrush");
             tab.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
             text.Foreground = Brushes.White;
+            if (content is StackPanel tsp && tsp.Children.Count > 1 && tsp.Children[1] is TextBlock x) x.Foreground = Brushes.White;
         }
         else
         {
@@ -548,6 +578,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             cm.Items.Add(mi);
         }
 
+        if (ws.IsTemporary)
+        {
+            Add("Zachowaj jako obszar", () => KeepTemporary(index));
+            Add("Zamknij zakładkę", () => CloseWorkspace(index));
+            cm.IsOpen = true;
+            return;
+        }
         Add("Zmień nazwę", () => RenameWorkspace(index));
         Add("Edytuj układ i foldery domowe…", () => EditWorkspace(index));
         Add("Ustaw obecne foldery jako domowe", () =>
@@ -558,7 +595,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         });
         Add("Duplikuj obszar", () => DuplicateWorkspace(index));
         cm.Items.Add(new Separator());
-        Add("Usuń obszar", () => DeleteWorkspace(index), Cfg.Workspaces.Count > 1);
+        Add("Usuń obszar", () => DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1);
         cm.IsOpen = true;
     }
 
@@ -659,7 +696,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void DeleteWorkspace(int index)
     {
-        if (Cfg.Workspaces.Count <= 1) return;
+        if (Cfg.Workspaces.Count(w => !w.IsTemporary) <= 1) return;
         var ws = Cfg.Workspaces[index];
         if (MessageBox.Show(this, $"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka.",
                 "Usuń obszar", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -670,6 +707,91 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Cfg.Workspaces.RemoveAt(index);
         int newActive = Cfg.Workspaces.IndexOf(active);
         SwitchWorkspace(newActive >= 0 ? newActive : Math.Min(index, Cfg.Workspaces.Count - 1));
+    }
+
+    /// <summary>Zamyka obszar bez pytania (zakładka "Otwarte").</summary>
+    void CloseWorkspace(int index)
+    {
+        if (index < 0 || index >= Cfg.Workspaces.Count) return;
+        var ws = Cfg.Workspaces[index];
+        if (!ws.IsTemporary)
+        {
+            DeleteWorkspace(index);
+            return;
+        }
+        var active = Cfg.Workspaces[Cfg.ActiveWorkspace];
+        DropView(ws);
+        Cfg.Workspaces.RemoveAt(index);
+        int newActive = active == ws ? -1 : Cfg.Workspaces.IndexOf(active);
+        if (newActive < 0)
+        {
+            var persistent = Cfg.Workspaces.Where(w => !w.IsTemporary).ToList();
+            var back = persistent[Math.Clamp(Cfg.LastPersistentActive, 0, persistent.Count - 1)];
+            newActive = Cfg.Workspaces.IndexOf(back);
+        }
+        SwitchWorkspace(newActive);
+    }
+
+    void KeepTemporary(int index)
+    {
+        var ws = Cfg.Workspaces[index];
+        var current = ws.Panes.FirstOrDefault()?.CurrentPath;
+        var dlg = new InputDialog("Zachowaj jako obszar", "Nazwa obszaru:",
+            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : "Nowy obszar") { Owner = this };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
+        ws.Name = dlg.Value.Trim();
+        ws.IsTemporary = false;
+        foreach (var p in ws.Panes) p.HomePath = p.CurrentPath;
+        RebuildTabs();
+        SwitchWorkspace(index);
+    }
+
+    /// <summary>Folder (albo plik) otwarty spoza aplikacji: dwuklik na pulpicie, Win+E, drugi start programu.</summary>
+    public void OpenExternal(string message)
+    {
+        BringToFront();
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        string folder = message;
+        string? select = null;
+        if (File.Exists(message))
+        {
+            folder = Path.GetDirectoryName(message) ?? message;
+            select = Path.GetFileName(message);
+        }
+        if (!Directory.Exists(folder)) return;
+
+        int index = Cfg.Workspaces.FindIndex(w => w.IsTemporary);
+        if (index < 0)
+        {
+            var ws = new Workspace
+            {
+                Name = "Otwarte",
+                Template = "1",
+                IsTemporary = true,
+                Panes = new List<PaneState> { PaneState.At(folder) },
+            };
+            ws.Normalize();
+            Cfg.Workspaces.Add(ws);
+            SwitchWorkspace(Cfg.Workspaces.Count - 1);
+            if (select != null && CurrentView?.Panes.FirstOrDefault() is { } p0) p0.NavigateTo(folder, addHistory: false, selectName: select);
+            return;
+        }
+
+        if (index != Cfg.ActiveWorkspace) SwitchWorkspace(index);
+        var pane = CurrentView?.Panes.FirstOrDefault();
+        pane?.NavigateTo(folder, selectName: select);
+        pane?.FocusList();
+    }
+
+    void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = Cfg.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+        Show();
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
     }
 
     void MoveWorkspace(int from, int to)
@@ -727,6 +849,36 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         _sidebar.Unpin(path);
         SetStatus($"Odpięto: {PathUtil.DisplayName(path)}");
+    }
+
+    void ToggleDefaultExplorer(MenuItem item)
+    {
+        try
+        {
+            if (DefaultExplorer.IsEnabled)
+            {
+                DefaultExplorer.Disable();
+                SetStatus("Przywrócono Eksplorator Windows jako domyślny");
+            }
+            else
+            {
+                var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
+                          "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
+                          "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
+                if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    item.IsChecked = false;
+                    return;
+                }
+                DefaultExplorer.Enable(Environment.ProcessPath ?? "");
+                SetStatus("Explorer3000 jest teraz domyślnym eksploratorem");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+        }
+        item.IsChecked = DefaultExplorer.IsEnabled;
     }
 
     void ShowRecommended()
@@ -911,6 +1063,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         cm.Items.Add(new Separator());
+        var asDefault = new MenuItem { Header = "Ustaw jako domyślny eksplorator", IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
+        asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
+        cm.Items.Add(asDefault);
+
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
         cm.Items.Add(menuEditor);

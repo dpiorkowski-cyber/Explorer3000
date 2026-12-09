@@ -49,18 +49,26 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "defaultexplorer"; Description: "Ustaw Explorer3000 jako domyślny eksplorator (foldery i Win+E)"; GroupDescription: "Integracja z Windows:"; Flags: unchecked
 Name: "recommended"; Description: "Pokaż polecane programy po uruchomieniu (Everything, 7-Zip, Notepad++, Sysinternals...)"; GroupDescription: "Po instalacji:"
 
 [Files]
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "przywroc-explorer.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autoprograms}\Przywróć Eksplorator Windows"; Filename: "{app}\przywroc-explorer.cmd"; Comment: "Przywraca Eksplorator Windows jako domyślny, gdyby Explorer3000 nie działał"
 
 [Run]
+Filename: "{app}\{#AppExe}"; Parameters: "--ustaw-domyslny"; Flags: runhidden waituntilterminated; Tasks: defaultexplorer
 Filename: "{app}\{#AppExe}"; Parameters: "--polecane"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Tasks: recommended
 Filename: "{app}\{#AppExe}"; Parameters: "--bez-polecanych"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Tasks: not recommended
 
 ; Konfiguracja użytkownika (%APPDATA%\Explorer3000) celowo zostaje po deinstalacji,
 ; żeby po ponownej instalacji obszary robocze były na miejscu.
+
+[UninstallRun]
+; Deinstalacja zawsze przywraca Eksplorator Windows.
+Filename: "{app}\przywroc-explorer.cmd"; Parameters: "/quiet"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreExplorer"

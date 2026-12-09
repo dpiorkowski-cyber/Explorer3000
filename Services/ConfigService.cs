@@ -46,8 +46,20 @@ public static class ConfigService
 
     public static void Save(AppConfig cfg)
     {
+        // Tymczasowa zakładka "Otwarte" nie trafia do pliku.
+        var all = cfg.Workspaces;
+        int active = cfg.ActiveWorkspace;
         try
         {
+            if (all.Any(w => w.IsTemporary))
+            {
+                var persistent = all.Where(w => !w.IsTemporary).ToList();
+                var current = active >= 0 && active < all.Count ? all[active] : null;
+                cfg.Workspaces = persistent;
+                cfg.ActiveWorkspace = current is { IsTemporary: false }
+                    ? persistent.IndexOf(current)
+                    : Math.Clamp(cfg.LastPersistentActive, 0, Math.Max(0, persistent.Count - 1));
+            }
             Directory.CreateDirectory(Dir);
             var tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
@@ -56,6 +68,11 @@ public static class ConfigService
         catch
         {
             // Zapis konfiguracji nie może wywalić aplikacji.
+        }
+        finally
+        {
+            cfg.Workspaces = all;
+            cfg.ActiveWorkspace = active;
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Serialization;
 
 namespace Explorer3000.Models;
 
@@ -30,6 +31,10 @@ public sealed class AppConfig
     public bool AnalystAutoOnRemovable { get; set; }
 
     public bool RecommendedShown { get; set; }
+
+    /// <summary>Ostatni zwykły (nie tymczasowy) aktywny obszar - zapisywany zamiast zakładki "Otwarte".</summary>
+    [JsonIgnore]
+    public int LastPersistentActive { get; set; }
 
     public static AppConfig CreateDefault()
     {
@@ -78,6 +83,10 @@ public sealed class Workspace
 
     /// <summary>Panele "odłożone" przy zmianie na mniejszy układ - wracają, gdy układ znów się powiększy.</summary>
     public List<PaneState> SparePanes { get; set; } = new();
+
+    /// <summary>Zakładka "Otwarte" na foldery otwierane spoza aplikacji - nie jest zapisywana.</summary>
+    [JsonIgnore]
+    public bool IsTemporary { get; set; }
 
     public void Normalize()
     {

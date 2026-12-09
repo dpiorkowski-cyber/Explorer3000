@@ -20,7 +20,35 @@ public partial class App : Application
             args.Handled = true;
         };
 
+        var args = e.Args;
+        bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
+
+        // Tryby bez okna (wywoływane z instalatora).
+        if (Has("--ustaw-domyslny") || Has("--przywroc-explorer"))
+        {
+            try
+            {
+                if (Has("--ustaw-domyslny")) DefaultExplorer.Enable(Environment.ProcessPath ?? "");
+                else DefaultExplorer.Disable();
+            }
+            catch { }
+            Shutdown();
+            return;
+        }
+
+        // Jedna instancja: folder otwarty z pulpitu albo Win+E trafia do działającego okna.
+        var external = SingleInstance.ExtractPath(args);
+        if (!SingleInstance.TryBecomePrimary())
+        {
+            if (SingleInstance.SendToPrimary(external ?? ""))
+            {
+                Shutdown();
+                return;
+            }
+        }
+
         Config = ConfigService.Load();
+        Config.LastPersistentActive = Config.ActiveWorkspace;
         ThemeService.Apply(Config.ThemeMode);
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
@@ -29,5 +57,8 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+        if (external != null) window.OpenExternal(external);
+
+        SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }
 }

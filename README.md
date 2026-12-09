@@ -18,6 +18,7 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 - **Widok analityka** (Ctrl+Shift+A): SHA-256/SHA-1/MD5, podpis cyfrowy (także katalogowy plików systemowych), Mark-of-the-Web ze strefą i domeną, ADS, firma, wersja, **oryginalna nazwa z podświetleniem niezgodności**, entropia, atrybuty, data utworzenia. Kolumny wybierasz prawym klikiem na nagłówku. Liczone w tle tylko dla widocznych plików, z niskim priorytetem i bez zapytań do internetu.
 - **Wyszukiwanie** (Ctrl+F albo zacznij pisać): filtr w folderze, szukanie w podfolderach, a z uruchomionym [Everything](https://www.voidtools.com) natychmiastowe szukanie na całym komputerze.
 - **Polecane programy** (⚙): Everything, 7-Zip, Notepad++, Sysinternals, HxD, PowerToys, Obsidian, VS Code - z wykrywaniem i instalacją przez winget.
+- **Domyślny eksplorator** (⚙ albo checkbox w instalatorze): foldery z pulpitu i innych programów oraz Win+E otwierają się w Explorer3000, w tymczasowej zakładce „Otwarte”, która nie rusza Twoich obszarów. Skrót „Przywróć Eksplorator Windows” w menu Start działa nawet wtedy, gdy aplikacja by się nie uruchamiała, a deinstalacja przywraca Explorera automatycznie.
 - **Motyw** jasny/ciemny jak w systemie (albo na sztywno), akcent #007063.
 
 ## Skróty
