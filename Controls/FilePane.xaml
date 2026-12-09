@@ -1,0 +1,86 @@
+<UserControl x:Class="Explorer3000.Controls.FilePane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             AllowDrop="True" Margin="3">
+    <Border x:Name="Frame" CornerRadius="8" BorderThickness="1.5"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+        <Grid x:Name="RootGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież -->
+            <DockPanel Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Wstecz (Alt+←, boczny przycisk myszy)" Click="Back_Click">
+                    <ui:SymbolIcon Symbol="ArrowLeft24" />
+                </Button>
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="W górę (Backspace)" Click="Up_Click">
+                    <ui:SymbolIcon Symbol="ArrowUp24" />
+                </Button>
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Folder domowy panelu" Click="Home_Click">
+                    <ui:SymbolIcon Symbol="Home24" />
+                </Button>
+                <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="Dyski i szybkie lokalizacje" Content="Dyski ▾" Click="Drives_Click" />
+                <Button DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
+                    <ui:SymbolIcon Symbol="ArrowClockwise24" />
+                </Button>
+                <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
+                         ToolTip="Wpisz ścieżkę i naciśnij Enter"
+                         KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
+            </DockPanel>
+
+            <DataGrid x:Name="Files" Grid.Row="1" Margin="4,0,4,4"
+                      AutoGenerateColumns="False" IsReadOnly="True"
+                      SelectionMode="Extended" SelectionUnit="FullRow"
+                      HeadersVisibility="Column" GridLinesVisibility="None"
+                      CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
+                      CanUserReorderColumns="False" CanUserSortColumns="True"
+                      RowHeight="26" MinRowHeight="22"
+                      EnableRowVirtualization="True"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      Background="Transparent" BorderThickness="0">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Nazwa" Width="*" MinWidth="140" SortMemberPath="Name" CanUserSort="True">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Image Source="{Binding Icon}" Width="16" Height="16" Margin="2,0,7,0"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Data modyfikacji" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
+                    <DataGridTextColumn Header="Typ" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />
+                    <DataGridTextColumn Header="Rozmiar" Binding="{Binding SizeText}" Width="82" SortMemberPath="Size">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Right" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Margin" Value="0,0,6,0" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <TextBlock x:Name="ErrorText" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap"
+                       Margin="24" TextAlignment="Center"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+            <!-- Etykieta przy kursorze podczas przeciągania: "Przenieś do: ..." / "Kopiuj do: ..." -->
+            <Popup x:Name="DragLabelPopup" Grid.RowSpan="2" Placement="Relative"
+                   AllowsTransparency="True" IsHitTestVisible="False" StaysOpen="True">
+                <Border Background="{DynamicResource E3AccentBrush}" CornerRadius="5" Padding="9,4">
+                    <TextBlock x:Name="DragLabelText" Foreground="White" FontWeight="SemiBold" />
+                </Border>
+            </Popup>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,28 @@
+<ui:FluentWindow x:Class="Explorer3000.Dialogs.WorkspaceDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Width="680" SizeToContent="Height" ResizeMode="NoResize"
+                 WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica">
+    <StackPanel>
+        <ui:TitleBar x:Name="Bar" ShowMaximize="False" ShowMinimize="False" />
+        <StackPanel Margin="20,4,20,20">
+            <TextBlock Text="Nazwa obszaru" />
+            <TextBox x:Name="NameBox" Margin="0,4,0,14" />
+
+            <TextBlock Text="Układ paneli" />
+            <ComboBox x:Name="TemplateBox" Margin="0,4,0,14" HorizontalAlignment="Left" MinWidth="240"
+                      SelectionChanged="TemplateBox_SelectionChanged" />
+
+            <TextBlock Text="Foldery domowe paneli (przycisk ⌂ w panelu wraca do nich)" />
+            <StackPanel x:Name="PanesHost" Margin="0,6,0,0" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <ui:Button Content="Zapisz" Appearance="Primary" IsDefault="True" MinWidth="100"
+                           Margin="0,0,8,0" Click="Ok_Click" />
+                <Button Content="Anuluj" IsCancel="True" MinWidth="90" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</ui:FluentWindow>

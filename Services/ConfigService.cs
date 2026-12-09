@@ -1,0 +1,61 @@
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services;
+
+/// <summary>Konfiguracja w %APPDATA%\Explorer3000\config.json (czytelny JSON, łatwy do backupu).</summary>
+public static class ConfigService
+{
+    public static string Dir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Explorer3000");
+
+    static string FilePath => Path.Combine(Dir, "config.json");
+
+    static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // polskie znaki bez ą
+    };
+
+    public static AppConfig Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Options);
+                if (cfg != null)
+                {
+                    cfg.Normalize();
+                    return cfg;
+                }
+            }
+        }
+        catch
+        {
+            // Uszkodzony plik: zachowaj kopię do wglądu i wystartuj z domyślną konfiguracją.
+            try { File.Copy(FilePath, FilePath + ".broken", overwrite: true); } catch { }
+        }
+
+        var def = AppConfig.CreateDefault();
+        def.Normalize();
+        return def;
+    }
+
+    public static void Save(AppConfig cfg)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch
+        {
+            // Zapis konfiguracji nie może wywalić aplikacji.
+        }
+    }
+}

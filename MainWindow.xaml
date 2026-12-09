@@ -1,0 +1,54 @@
+<ui:FluentWindow x:Class="Explorer3000.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Explorer3000" Width="1500" Height="900" MinWidth="700" MinHeight="450"
+                 ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="Explorer3000" />
+
+        <!-- Pasek obszarów roboczych -->
+        <DockPanel Grid.Row="1" Margin="8,0,8,6">
+            <Button x:Name="SettingsButton" DockPanel.Dock="Right" Padding="8,5" ToolTip="Ustawienia" Click="Settings_Click">
+                <ui:SymbolIcon Symbol="Settings24" />
+            </Button>
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal">
+                    <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
+                    <Button Padding="8,5" Margin="2,0,0,0" ToolTip="Nowy obszar roboczy" Click="AddWorkspace_Click">
+                        <ui:SymbolIcon Symbol="Add24" />
+                    </Button>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- Panele aktywnego obszaru + toast "Cofnij" -->
+        <Grid Grid.Row="2" Margin="5,0,5,0">
+            <ContentControl x:Name="WorkspaceHost" Focusable="False" />
+            <Border x:Name="Toast" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,18" Padding="16,8" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource ApplicationBackgroundBrush}"
+                    BorderBrush="{DynamicResource E3AccentBrush}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ToastText" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <Button x:Name="ToastButton" Margin="14,0,0,0" Padding="12,4" Click="ToastButton_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Pasek stanu -->
+        <DockPanel Grid.Row="3" Margin="12,3,12,7">
+            <TextBlock x:Name="InfoText" DockPanel.Dock="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="StatusText" Text="Gotowe" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </DockPanel>
+    </Grid>
+</ui:FluentWindow>
