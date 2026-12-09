@@ -1,14 +1,18 @@
+using System.ComponentModel;
+using System.IO;
 using System.Windows.Media;
 using Explorer3000.Services;
 
 namespace Explorer3000.Models;
 
-public sealed class FileItem
+public sealed class FileItem : INotifyPropertyChanged
 {
     public required string Name { get; init; }
     public required string FullPath { get; init; }
     public bool IsDirectory { get; init; }
     public DateTime Modified { get; init; }
+    public DateTime Created { get; init; }
+    public FileAttributes Attributes { get; init; }
     public long? Size { get; init; }
 
     /// <summary>Pozycja w widoku "Ten komputer".</summary>
@@ -16,31 +20,109 @@ public sealed class FileItem
     public double DriveUsage { get; init; }
     public string DriveSpaceText { get; init; } = "";
 
+    /// <summary>Folder, w którym leży element (kolumna w wynikach wyszukiwania).</summary>
+    public string ParentFolder => System.IO.Path.GetDirectoryName(FullPath) ?? "";
+
     public ImageSource? Icon { get; set; }
     public string TypeName { get; set; } = "";
 
+    AnalysisResult? _a;
+
+    /// <summary>Wynik analizy (widok analityka). Podmieniany w całości, co odświeża kolumny.</summary>
+    public AnalysisResult? A
+    {
+        get => _a;
+        set
+        {
+            if (ReferenceEquals(_a, value)) return;
+            _a = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(A)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public string ModifiedText => Modified == default ? "" : Modified.ToString("dd.MM.yyyy HH:mm");
+    public string CreatedText => Created == default || IsDrive ? "" : Created.ToString("dd.MM.yyyy HH:mm");
     public string SizeText => IsDrive ? DriveSpaceText : Size is long s ? Fmt.Size(s) : "";
+
+    public string AttributesText
+    {
+        get
+        {
+            if (IsDrive) return "";
+            var a = Attributes;
+            return string.Concat(
+                a.HasFlag(FileAttributes.ReadOnly) ? "R" : "",
+                a.HasFlag(FileAttributes.Hidden) ? "H" : "",
+                a.HasFlag(FileAttributes.System) ? "S" : "",
+                a.HasFlag(FileAttributes.Archive) ? "A" : "",
+                a.HasFlag(FileAttributes.ReparsePoint) ? "L" : "",
+                a.HasFlag(FileAttributes.Encrypted) ? "E" : "",
+                a.HasFlag(FileAttributes.Compressed) ? "C" : "");
+        }
+    }
+
+    public static readonly HashSet<string> AnalystKeys = new()
+    {
+        "Sha256", "Sha1", "Md5", "Signature", "Motw", "Ads", "Company", "Version", "OrigName", "Entropy",
+    };
 
     /// <summary>
     /// Foldery zawsze nad plikami. Potem wybrana kolumna, a przy remisie nazwa
     /// (sortowanie "naturalne" jak w Explorerze: plik2 przed plik10).
+    /// Puste wartości analizy zawsze na końcu.
     /// </summary>
     public static int Compare(FileItem a, FileItem b, string key, bool descending)
     {
         if (a.IsDirectory != b.IsDirectory)
             return a.IsDirectory ? -1 : 1;
 
-        int r = key switch
+        int r;
+        if (AnalystKeys.Contains(key))
         {
-            "Modified" => a.Modified.CompareTo(b.Modified),
-            "Size" => (a.Size ?? -1).CompareTo(b.Size ?? -1),
-            "Type" => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
-            _ => NativeMethods.StrCmpLogicalW(a.Name, b.Name),
-        };
+            var (va, vb) = (a.AnalystValue(key), b.AnalystValue(key));
+            bool ea = va == null, eb = vb == null;
+            if (ea != eb) return ea ? 1 : -1; // brak wartości na koniec niezależnie od kierunku
+            r = ea ? 0 : va!.CompareTo(vb);
+        }
+        else
+        {
+            r = key switch
+            {
+                "Modified" => a.Modified.CompareTo(b.Modified),
+                "Created" => a.Created.CompareTo(b.Created),
+                "Size" => (a.Size ?? -1).CompareTo(b.Size ?? -1),
+                "Type" => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
+                "Attributes" => string.CompareOrdinal(a.AttributesText, b.AttributesText),
+                "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, StringComparison.OrdinalIgnoreCase),
+                _ => NativeMethods.StrCmpLogicalW(a.Name, b.Name),
+            };
+        }
         if (descending) r = -r;
         if (r == 0 && key != "Name")
             r = NativeMethods.StrCmpLogicalW(a.Name, b.Name);
         return r;
+    }
+
+    IComparable? AnalystValue(string key)
+    {
+        var x = A;
+        if (x == null) return null;
+        static IComparable? S(string? s) => string.IsNullOrEmpty(s) ? null : s.ToLowerInvariant();
+        return key switch
+        {
+            "Sha256" => x.Hash == HashState.Done ? S(x.Sha256) : null,
+            "Sha1" => x.Hash == HashState.Done ? S(x.Sha1) : null,
+            "Md5" => x.Hash == HashState.Done ? S(x.Md5) : null,
+            "Entropy" => x.Entropy,
+            "Signature" => x.SignatureDone ? S(x.SignatureStatus) : null,
+            "Motw" => S(x.MotwText),
+            "Ads" => x.AdsCount > 0 ? x.AdsCount : null,
+            "Company" => S(x.Company),
+            "Version" => S(x.Version),
+            "OrigName" => S(x.OrigName),
+            _ => null,
+        };
     }
 }

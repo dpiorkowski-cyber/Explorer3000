@@ -14,11 +14,13 @@ public static class ThemeService
     static readonly Color AccentOnDark = Color.FromRgb(0x12, 0x90, 0x7F);
 
     public static string Mode { get; private set; } = "System";
+    public static bool IsDark { get; private set; }
 
     public static void Apply(string mode)
     {
         Mode = mode;
         bool dark = mode == "Dark" || (mode == "System" && SystemPrefersDark());
+        IsDark = dark;
         var theme = dark ? ApplicationTheme.Dark : ApplicationTheme.Light;
 
         ApplicationThemeManager.Apply(theme, Wpf.Ui.Controls.WindowBackdropType.Mica, false);

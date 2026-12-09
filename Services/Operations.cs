@@ -13,6 +13,8 @@ public sealed class Operations
     public Operations(MainWindow window) => _w = window;
 
     public void Status(string text) => _w.SetStatus(text);
+    public void SaveConfig() => _w.ScheduleSave();
+    public void Prompt(string text, params (string Label, Action Action)[] buttons) => _w.ShowPrompt(text, buttons);
 
     // ---------------------------------------------------------- przypięte foldery
 

@@ -12,6 +12,7 @@
         <Grid x:Name="RootGrid">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -27,15 +28,36 @@
                     <ui:SymbolIcon Symbol="Home24" />
                 </Button>
                 <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="Dyski i szybkie lokalizacje" Content="Dyski ▾" Click="Drives_Click" />
-                <Button DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
+                <Button DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
                     <ui:SymbolIcon Symbol="ArrowClockwise24" />
+                </Button>
+                <Button x:Name="AnalystButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" BorderThickness="1"
+                        ToolTip="Widok analityka (Ctrl+Shift+A)" Click="Analyst_Click">
+                    <ui:SymbolIcon Symbol="Shield24" />
+                </Button>
+                <Button DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Szukaj (Ctrl+F albo zacznij pisać)" Click="Search_Click">
+                    <ui:SymbolIcon Symbol="Search24" />
                 </Button>
                 <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
                          ToolTip="Wpisz ścieżkę i naciśnij Enter"
                          KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
 
-            <DataGrid x:Name="Files" Grid.Row="1" Margin="4,0,4,4"
+            <!-- Wyszukiwanie -->
+            <DockPanel x:Name="SearchBar" Grid.Row="1" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="Zamknij wyszukiwanie (Esc)" Click="SearchClose_Click" />
+                <ComboBox x:Name="SearchScope" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
+                    <ComboBoxItem Content="Ten folder" />
+                    <ComboBoxItem Content="Z podfolderami" />
+                    <ComboBoxItem Content="Cały komputer (Everything)" />
+                </ComboBox>
+                <TextBlock x:Name="SearchStatus" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <ui:TextBox x:Name="SearchBox" PlaceholderText="Szukaj… (działają * i ?)"
+                            TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
+            </DockPanel>
+
+            <DataGrid x:Name="Files" Grid.Row="2" Margin="4,0,4,4"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       SelectionMode="Extended" SelectionUnit="FullRow"
                       HeadersVisibility="Column" GridLinesVisibility="None"
@@ -104,7 +126,9 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Folder" Binding="{Binding ParentFolder}" Width="220" SortMemberPath="Folder" Visibility="Collapsed" />
                     <DataGridTextColumn Header="Data modyfikacji" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
+                    <DataGridTextColumn Header="Data utworzenia" Binding="{Binding CreatedText}" Width="128" SortMemberPath="Created" Visibility="Collapsed" />
                     <DataGridTextColumn Header="Typ" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />
                     <DataGridTextColumn Header="Rozmiar" Binding="{Binding SizeText}" Width="82" SortMemberPath="Size">
                         <DataGridTextColumn.ElementStyle>
@@ -115,16 +139,70 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
+                    <DataGridTextColumn Header="Atrybuty" Binding="{Binding AttributesText}" Width="70" SortMemberPath="Attributes" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="SHA-256" Binding="{Binding A.Sha256Text}" Width="150" SortMemberPath="Sha256" Visibility="Collapsed">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+                                <Setter Property="ToolTip" Value="{Binding A.Sha256}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="SHA-1" Binding="{Binding A.Sha1Text}" Width="300" SortMemberPath="Sha1" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
+                    <DataGridTextColumn Header="MD5" Binding="{Binding A.Md5Text}" Width="250" SortMemberPath="Md5" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
+                    <DataGridTextColumn Header="Podpis" Binding="{Binding A.SignatureText}" Width="210" SortMemberPath="Signature" Visibility="Collapsed">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                <Setter Property="ToolTip" Value="{Binding A.SignatureText}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding A.SignatureAlert}" Value="True">
+                                        <Setter Property="Foreground" Value="#E8590C" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Mark-of-the-Web" Binding="{Binding A.MotwText}" Width="190" SortMemberPath="Motw" Visibility="Collapsed">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                <Setter Property="ToolTip" Value="{Binding A.HostUrl}" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="ADS" Binding="{Binding A.AdsText}" Width="48" SortMemberPath="Ads" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="Firma" Binding="{Binding A.Company}" Width="160" SortMemberPath="Company" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="Wersja" Binding="{Binding A.Version}" Width="110" SortMemberPath="Version" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="Oryginalna nazwa" Binding="{Binding A.OrigName}" Width="160" SortMemberPath="OrigName" Visibility="Collapsed">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding A.OrigNameAlert}" Value="True">
+                                        <Setter Property="Foreground" Value="#E8590C" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                        <Setter Property="ToolTip" Value="Nazwa pliku różni się od oryginalnej nazwy z metadanych" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Entropia" Binding="{Binding A.EntropyText}" Width="72" SortMemberPath="Entropy" Visibility="Collapsed" />
                 </DataGrid.Columns>
             </DataGrid>
 
-            <TextBlock x:Name="ErrorText" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap"
+            <TextBlock x:Name="ErrorText" Grid.Row="2" Visibility="Collapsed" TextWrapping="Wrap"
                        Margin="24" TextAlignment="Center"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
             <!-- Etykieta przy kursorze podczas przeciągania: "Przenieś do: ..." / "Kopiuj do: ..." -->
-            <Popup x:Name="DragLabelPopup" Grid.RowSpan="2" Placement="Relative"
+            <Popup x:Name="DragLabelPopup" Grid.RowSpan="3" Placement="Relative"
                    AllowsTransparency="True" IsHitTestVisible="False" StaysOpen="True">
                 <Border Background="{DynamicResource E3AccentBrush}" CornerRadius="5" Padding="9,4">
                     <TextBlock x:Name="DragLabelText" Foreground="White" FontWeight="SemiBold" />

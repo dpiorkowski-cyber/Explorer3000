@@ -4,7 +4,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Text.RegularExpressions;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Explorer3000.Dialogs;
 using Explorer3000.Models;
@@ -25,7 +27,21 @@ public partial class FilePane : UserControl
 
     readonly Stack<string> _back = new();
     readonly DispatcherTimer _refreshTimer;
+    /// <summary>Źródło listy: zawartość folderu albo wyniki wyszukiwania.</summary>
     List<FileItem> _items = new();
+    /// <summary>Zawartość bieżącego folderu (zachowana na czas wyszukiwania).</summary>
+    List<FileItem> _folderItems = new();
+    /// <summary>To, co faktycznie widać (po filtrze i sortowaniu).</summary>
+    List<FileItem> _shown = new();
+    HashSet<FileItem> _shownSet = new();
+    bool _resultsMode;
+    string _filter = "";
+    CancellationTokenSource? _analysisCts;
+    CancellationTokenSource? _deepCts;
+    CancellationTokenSource? _searchCts;
+    readonly DispatcherTimer _scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    readonly DispatcherTimer _resortTimer = new() { Interval = TimeSpan.FromMilliseconds(900) };
     CancellationTokenSource? _loadCts;
     FileSystemWatcher? _watcher;
     bool _isActive;
@@ -79,6 +95,31 @@ public partial class FilePane : UserControl
 
         SizeChanged += (_, _) => UpdateColumns();
 
+        Files.PreviewTextInput += Files_PreviewTextInput;
+        Files.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
+        {
+            if (!NeedsAnalysis) return;
+            _scrollTimer.Stop();
+            _scrollTimer.Start();
+        }));
+        _scrollTimer.Tick += (_, _) =>
+        {
+            _scrollTimer.Stop();
+            RequestVisibleAnalysis();
+        };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            RunSearch();
+        };
+        _resortTimer.Tick += (_, _) =>
+        {
+            _resortTimer.Stop();
+            ResortKeepingView();
+        };
+        AnalysisWorker.Instance.Updated += OnAnalysisUpdated;
+        SearchScope.SelectedIndex = 0;
+
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
             .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)))
             ?? KnownPaths.Profile;
@@ -122,7 +163,9 @@ public partial class FilePane : UserControl
     {
         get
         {
-            var text = Fmt.Count(_items.Count);
+            var text = Fmt.Count(_shown.Count);
+            if (_resultsMode) text = $"Wyniki: {text}";
+            else if (_filter.Length > 0) text += $" (z {_folderItems.Count})";
             int sel = Files.SelectedItems.Count;
             if (sel > 0)
             {
@@ -136,6 +179,13 @@ public partial class FilePane : UserControl
     public void Shutdown()
     {
         AnyDragFinished -= HideDragLabel;
+        AnalysisWorker.Instance.Updated -= OnAnalysisUpdated;
+        _analysisCts?.Cancel();
+        _deepCts?.Cancel();
+        _searchCts?.Cancel();
+        _scrollTimer.Stop();
+        _searchTimer.Stop();
+        _resortTimer.Stop();
         _watcher?.Dispose();
         _watcher = null;
         _loadCts?.Cancel();
@@ -172,6 +222,8 @@ public partial class FilePane : UserControl
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
             _back.Push(State.CurrentPath);
 
+        CloseSearch(reload: false);
+        _deepCts?.Cancel();
         State.CurrentPath = full;
         PathBox.Text = DisplayPath;
         if (IsThisPc)
@@ -318,8 +370,11 @@ public partial class FilePane : UserControl
             item.TypeName = type;
         }
 
+        ApplyCachedAnalysis(items);
         ErrorText.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
+        _folderItems = items;
+        if (_resultsMode) return; // wyniki wyszukiwania zostają na ekranie
         _items = items;
         ApplySort(keep, offset, scrollToSelection: selectName != null);
     }
@@ -345,6 +400,8 @@ public partial class FilePane : UserControl
                     FullPath = fsi.FullName,
                     IsDirectory = dir,
                     Modified = fsi.LastWriteTime,
+                    Created = fsi.CreationTime,
+                    Attributes = fsi.Attributes,
                     Size = dir ? null : ((FileInfo)fsi).Length,
                 });
             }
@@ -395,30 +452,71 @@ public partial class FilePane : UserControl
         return list;
     }
 
-    /// <summary>W wąskich panelach chowa mniej ważne kolumny; w "Ten komputer" pokazuje miejsce na dysku.</summary>
+    /// <summary>
+    /// Widoczność kolumn: wybrane dla bieżącego widoku (zwykły / analityka). W zwykłym widoku wąski panel
+    /// chowa mniej ważne kolumny. "Ten komputer" pokazuje tylko nazwę, typ i wolne miejsce.
+    /// </summary>
     void UpdateColumns()
     {
         if (Files.Columns.Count < 4) return;
         double w = ActualWidth;
         bool pc = IsThisPc;
-        Files.Columns[1].Visibility = pc || (w > 0 && w < 430) ? Visibility.Collapsed : Visibility.Visible; // data
-        Files.Columns[2].Visibility = w > 0 && w < 560 ? Visibility.Collapsed : Visibility.Visible;          // typ
-        Files.Columns[3].Visibility = !pc && w > 0 && w < 300 ? Visibility.Collapsed : Visibility.Visible;   // rozmiar
-        Files.Columns[3].Width = new DataGridLength(pc ? 175 : 82);
-        Files.Columns[3].Header = pc ? "Wolne miejsce" : "Rozmiar";
+        bool analyst = State.AnalystView;
+        var visible = State.GetActiveColumns();
+
+        foreach (var col in Files.Columns)
+        {
+            var key = col.SortMemberPath;
+            bool show = key switch
+            {
+                "Name" => true,
+                "Folder" => _resultsMode,
+                _ => visible.Contains(key),
+            };
+            if (pc)
+            {
+                show = key is "Name" or "Type" or "Size";
+            }
+            else if (!analyst && w > 0)
+            {
+                if (key == "Modified" && w < 430) show = false;
+                if (key == "Type" && w < 560) show = false;
+                if (key == "Size" && w < 300) show = false;
+            }
+            col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (key == "Size")
+            {
+                col.Width = new DataGridLength(pc ? 175 : 82);
+                col.Header = pc ? "Wolne miejsce" : "Rozmiar";
+            }
+        }
+
+        AnalystButton.BorderThickness = new Thickness(analyst ? 2 : 1);
+        if (analyst) AnalystButton.SetResourceReference(Control.BorderBrushProperty, "E3AccentBrush");
+        else AnalystButton.ClearValue(Control.BorderBrushProperty);
     }
 
     void ApplySort(HashSet<string>? select = null, double offset = 0, bool scrollToSelection = false)
     {
         string key = State.SortBy;
         bool desc = State.SortDescending;
-        if (IsThisPc)
-            _items.Sort((a, b) => string.Compare(a.FullPath, b.FullPath, StringComparison.OrdinalIgnoreCase));
-        else
-            _items.Sort((a, b) => FileItem.Compare(a, b, key, desc));
 
+        var source = _items;
+        if (!_resultsMode && _filter.Length > 0)
+        {
+            var match = SearchMatcher(_filter);
+            source = source.Where(i => match(i.Name)).ToList();
+        }
+        var shown = source.ToList();
+        if (IsThisPc)
+            shown.Sort((a, b) => string.Compare(a.FullPath, b.FullPath, StringComparison.OrdinalIgnoreCase));
+        else
+            shown.Sort((a, b) => FileItem.Compare(a, b, key, desc));
+
+        _shown = shown;
+        _shownSet = shown.ToHashSet();
         Files.ItemsSource = null;
-        Files.ItemsSource = _items;
+        Files.ItemsSource = _shown;
 
         foreach (var col in Files.Columns)
             col.SortDirection = !IsThisPc && col.SortMemberPath == key
@@ -428,7 +526,7 @@ public partial class FilePane : UserControl
         FileItem? first = null;
         if (select is { Count: > 0 })
         {
-            foreach (var item in _items)
+            foreach (var item in _shown)
             {
                 if (!select.Contains(item.Name) && !select.Contains(item.FullPath)) continue;
                 Files.SelectedItems.Add(item);
@@ -436,7 +534,7 @@ public partial class FilePane : UserControl
             }
         }
 
-        var current = first ?? _items.FirstOrDefault();
+        var current = first ?? _shown.FirstOrDefault();
         if (current != null && Files.Columns.Count > 0)
             Files.CurrentCell = new DataGridCellInfo(current, Files.Columns[0]);
 
@@ -452,6 +550,14 @@ public partial class FilePane : UserControl
         }
 
         InfoChanged?.Invoke(this);
+        Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
+    }
+
+    void ResortKeepingView()
+    {
+        var keep = Files.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        double offset = Visuals.FindChild<ScrollViewer>(Files)?.VerticalOffset ?? 0;
+        ApplySort(keep, offset);
     }
 
     void Files_Sorting(object sender, DataGridSortingEventArgs e)
@@ -466,8 +572,9 @@ public partial class FilePane : UserControl
         else
         {
             State.SortBy = key;
-            State.SortDescending = key is "Modified" or "Size"; // daty i rozmiary: od największych
+            State.SortDescending = key is "Modified" or "Size" or "Created" or "Ads" or "Entropy"; // od największych
         }
+        if (FileItem.AnalystKeys.Contains(key)) RequestFullAnalysis();
         var keep = Files.SelectedItems.Cast<FileItem>().Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         ApplySort(keep);
         StateChanged?.Invoke();
@@ -476,6 +583,9 @@ public partial class FilePane : UserControl
     void ShowError(string text)
     {
         _items = new List<FileItem>();
+        _folderItems = _items;
+        _shown = _items;
+        _shownSet = new HashSet<FileItem>();
         Files.ItemsSource = null;
         Files.Visibility = Visibility.Hidden;
         ErrorText.Text = text;
@@ -539,6 +649,22 @@ public partial class FilePane : UserControl
 
         switch (key)
         {
+            case Key.F when ctrl && !shift:
+                ShowSearch("");
+                break;
+            case Key.A when ctrl && shift:
+                ToggleAnalystView();
+                break;
+            case Key.F9:
+                AnalyzeSelectedNow();
+                break;
+            case Key.Apps:
+            case Key.F10 when shift:
+                ShowContextMenu();
+                break;
+            case Key.Escape when _filter.Length > 0 || _resultsMode:
+                CloseSearch(reload: true);
+                break;
             case Key.Enter:
                 OpenSelected();
                 break;
@@ -782,8 +908,12 @@ public partial class FilePane : UserControl
     {
         Activate();
         var src = e.OriginalSource as DependencyObject;
-        if (Visuals.FindAncestor<ScrollBar>(src) != null || Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
+        if (Visuals.FindAncestor<ScrollBar>(src) != null) return;
+        if (Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
+        {
+            e.Handled = true;
             return;
+        }
 
         var row = Visuals.FindAncestor<DataGridRow>(src);
         if (row == null) Files.UnselectAll();
@@ -795,81 +925,31 @@ public partial class FilePane : UserControl
     void Files_PreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         var src = e.OriginalSource as DependencyObject;
-        if (Visuals.FindAncestor<ScrollBar>(src) != null || Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
-            return;
-
-        var cm = BuildContextMenu();
-        cm.PlacementTarget = Files;
-        cm.Placement = PlacementMode.MousePoint;
-        cm.IsOpen = true;
+        if (Visuals.FindAncestor<ScrollBar>(src) != null) return;
         e.Handled = true;
+        if (Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
+        {
+            ShowColumnMenu();
+            return;
+        }
+        ShowContextMenu();
     }
 
-    ContextMenu BuildContextMenu()
+    void ShowContextMenu()
     {
-        var selected = Files.SelectedItems.Cast<FileItem>().ToList();
-        var cm = new ContextMenu();
-
-        void Add(string header, string gesture, Action action, bool enabled = true)
+        var window = Window.GetWindow(this);
+        if (window == null) return;
+        var target = new MenuTarget
         {
-            var mi = new MenuItem { Header = header, InputGestureText = gesture, IsEnabled = enabled };
-            mi.Click += (_, _) => action();
-            cm.Items.Add(mi);
-        }
-
-        void AddPinItem(string folder)
-        {
-            if (App.Ops.IsPinned(folder))
-                Add("Odepnij z paska", "", () => App.Ops.Unpin(folder));
-            else
-                Add(selected.Count == 0 ? "Przypnij ten folder do paska" : "Przypnij do paska", "", () => App.Ops.Pin(folder));
-        }
-
-        // Folder, którego dotyczy przypinanie: zaznaczony folder albo bieżący.
-        var pinTarget = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath
-            : selected.Count == 0 && !IsThisPc ? State.CurrentPath
-            : null;
-
-        if (IsThisPc)
-        {
-            if (selected.Count > 0)
-            {
-                Add("Otwórz", "Enter", OpenSelected);
-                Add("Kopiuj ścieżkę", "Ctrl+Shift+C", CopyPathsAsText);
-            }
-            if (pinTarget != null) AddPinItem(pinTarget);
-            Add("Odśwież", "F5", Refresh);
-            return cm;
-        }
-
-        if (selected.Count > 0)
-        {
-            Add("Otwórz", "Enter", OpenSelected);
-            cm.Items.Add(new Separator());
-            Add("Wytnij", "Ctrl+X", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true));
-            Add("Kopiuj", "Ctrl+C", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false));
-        }
-        Add("Wklej", "Ctrl+V", () => _ = App.Ops.PasteAsync(State.CurrentPath), Operations.ClipboardHasFiles());
-        if (selected.Count == 1)
-            Add("Zmień nazwę", "F2", RenameSelected);
-        if (selected.Count > 0)
-        {
-            Add("Usuń", "Del", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: false));
-            Add("Usuń trwale", "Shift+Del", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true));
-            Add(selected.Count == 1 ? "Kopiuj ścieżkę" : "Kopiuj ścieżki", "Ctrl+Shift+C", CopyPathsAsText);
-        }
-
-        cm.Items.Add(new Separator());
-        Add("Nowy folder", "Ctrl+Shift+N", NewFolder);
-        Add("Odśwież", "F5", Refresh);
-        cm.Items.Add(new Separator());
-        if (pinTarget != null) AddPinItem(pinTarget);
-        Add("Ustaw ten folder jako domowy panelu", "", SetCurrentAsHome);
-        Add("Pokaż w Eksploratorze Windows", "", ShowInWindowsExplorer);
-        return cm;
+            Pane = this,
+            Items = Files.SelectedItems.Cast<FileItem>().ToList(),
+            Folder = State.CurrentPath,
+            IsThisPc = IsThisPc,
+        };
+        ShellContextMenu.Show(window, target);
     }
 
-    void OpenSelected()
+    public void OpenSelected()
     {
         var selected = Files.SelectedItems.Cast<FileItem>().ToList();
         if (selected.Count == 0) return;
@@ -913,7 +993,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    void RenameSelected()
+    public void RenameSelected()
     {
         if (Files.SelectedItems.Count != 1 || Files.SelectedItem is not FileItem item) return;
 
@@ -958,7 +1038,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    void NewFolder()
+    public void NewFolder()
     {
         var suggested = Path.GetFileName(PathUtil.Exists(Path.Combine(State.CurrentPath, "Nowy folder"))
             ? PathUtil.UniqueName(Path.Combine(State.CurrentPath, "Nowy folder"), isDirectory: true)
@@ -992,7 +1072,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    void CopyPathsAsText()
+    public void CopyPathsAsText()
     {
         var paths = SelectedPaths;
         if (paths.Count == 0) paths = new[] { State.CurrentPath };
@@ -1004,14 +1084,14 @@ public partial class FilePane : UserControl
         catch { }
     }
 
-    void SetCurrentAsHome()
+    public void SetCurrentAsHome()
     {
         State.HomePath = State.CurrentPath;
         StateChanged?.Invoke();
         App.Ops.Status($"Folder domowy panelu: {State.CurrentPath}");
     }
 
-    void ShowInWindowsExplorer()
+    public void ShowInWindowsExplorer()
     {
         try
         {
@@ -1024,6 +1104,415 @@ public partial class FilePane : UserControl
         catch (Exception ex)
         {
             App.Ops.Warn(ex.Message);
+        }
+    }
+
+    // =====================================================================
+    // Widok analityka
+    // =====================================================================
+
+    bool NeedsAnalysis => !IsThisPc && Files.Visibility == Visibility.Visible &&
+                          State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
+
+    static void ApplyCachedAnalysis(IEnumerable<FileItem> items)
+    {
+        foreach (var i in items)
+            if (!i.IsDirectory && AnalysisWorker.Instance.TryGetCached(i, out var r))
+                i.A = r;
+    }
+
+    /// <summary>Liczy w tle tylko to, co widać na ekranie. Przewinięcie porzuca stare zadania.</summary>
+    void RequestVisibleAnalysis()
+    {
+        if (!NeedsAnalysis || _shown.Count == 0) return;
+        _analysisCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _analysisCts = cts;
+
+        var sv = Visuals.FindChild<ScrollViewer>(Files);
+        int first = sv == null ? 0 : Math.Max(0, (int)sv.VerticalOffset);
+        if (first >= _shown.Count) first = 0;
+        int count = sv == null || sv.ViewportHeight <= 0 ? 40 : (int)Math.Ceiling(sv.ViewportHeight) + 2;
+        if (count > 200) count = 60;
+        for (int i = first; i < Math.Min(_shown.Count, first + count); i++)
+            AnalysisWorker.Instance.Enqueue(_shown[i], false, cts.Token, Dispatcher);
+    }
+
+    /// <summary>Sortowanie po kolumnie analizy: dolicz brakujące wartości dla całego folderu.</summary>
+    void RequestFullAnalysis()
+    {
+        if (IsThisPc) return;
+        _deepCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _deepCts = cts;
+        foreach (var item in _shown)
+            AnalysisWorker.Instance.Enqueue(item, false, cts.Token, Dispatcher);
+    }
+
+    void AnalyzeSelectedNow()
+    {
+        var files = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).ToList();
+        if (files.Count == 0) return;
+        foreach (var f in files)
+            AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Dispatcher);
+        App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");
+    }
+
+    void OnAnalysisUpdated(FileItem item)
+    {
+        if (_shownSet.Contains(item) && FileItem.AnalystKeys.Contains(State.SortBy))
+        {
+            _resortTimer.Stop();
+            _resortTimer.Start();
+        }
+    }
+
+    void ToggleAnalystView()
+    {
+        if (IsThisPc) return;
+        State.AnalystView = !State.AnalystView;
+        UpdateColumns();
+        StateChanged?.Invoke();
+        App.Ops.Status(State.AnalystView ? "Widok analityka (Ctrl+Shift+A wraca do zwykłego)" : "Zwykły widok");
+        if (State.AnalystView) Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
+    }
+
+    void Analyst_Click(object sender, RoutedEventArgs e) => ToggleAnalystView();
+
+    void ShowColumnMenu()
+    {
+        if (IsThisPc) return;
+        var cols = State.GetActiveColumns();
+        var cm = new ContextMenu { PlacementTarget = Files, Placement = PlacementMode.MousePoint };
+        cm.Items.Add(new MenuItem { Header = State.AnalystView ? "Kolumny widoku analityka" : "Kolumny zwykłego widoku", IsEnabled = false });
+
+        foreach (var col in Files.Columns)
+        {
+            var key = col.SortMemberPath;
+            if (key is "Name" or "Folder") continue;
+            var mi = new MenuItem
+            {
+                Header = col.Header?.ToString(),
+                IsCheckable = true,
+                IsChecked = cols.Contains(key),
+                StaysOpenOnClick = true,
+            };
+            mi.Click += (_, _) =>
+            {
+                if (mi.IsChecked)
+                {
+                    if (!cols.Contains(key)) cols.Add(key);
+                }
+                else
+                {
+                    cols.Remove(key);
+                }
+                UpdateColumns();
+                StateChanged?.Invoke();
+                if (mi.IsChecked && FileItem.AnalystKeys.Contains(key))
+                    Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
+            };
+            cm.Items.Add(mi);
+        }
+
+        cm.Items.Add(new Separator());
+        var reset = new MenuItem { Header = "Przywróć domyślne kolumny" };
+        reset.Click += (_, _) =>
+        {
+            if (State.AnalystView) State.AnalystColumns = null;
+            else State.NormalColumns = null;
+            UpdateColumns();
+            StateChanged?.Invoke();
+            Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
+        };
+        cm.Items.Add(reset);
+        var toggle = new MenuItem
+        {
+            Header = State.AnalystView ? "Wróć do zwykłego widoku" : "Włącz widok analityka",
+            InputGestureText = "Ctrl+Shift+A",
+        };
+        toggle.Click += (_, _) => ToggleAnalystView();
+        cm.Items.Add(toggle);
+        cm.IsOpen = true;
+    }
+
+    // =====================================================================
+    // Wyszukiwanie
+    // =====================================================================
+
+    const int MaxResults = 5000;
+    bool _suppressSearch;
+
+    static Func<string, bool> SearchMatcher(string text)
+    {
+        if (text.Contains('*') || text.Contains('?'))
+        {
+            var rx = new Regex("^" + Regex.Escape(text).Replace("\\*", ".*").Replace("\\?", ".") + "$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return name => rx.IsMatch(name);
+        }
+        return name => name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    void Search_Click(object sender, RoutedEventArgs e)
+    {
+        if (SearchBar.Visibility == Visibility.Visible) CloseSearch(reload: true);
+        else ShowSearch("");
+    }
+
+    void SearchClose_Click(object sender, RoutedEventArgs e) => CloseSearch(reload: true);
+
+    void ShowSearch(string initial)
+    {
+        if (IsThisPc) return;
+        SearchBar.Visibility = Visibility.Visible;
+        SearchBox.Focus();
+        if (initial.Length > 0)
+        {
+            SearchBox.Text = initial;
+            SearchBox.CaretIndex = initial.Length;
+        }
+        else
+        {
+            SearchBox.SelectAll();
+        }
+    }
+
+    void CloseSearch(bool reload)
+    {
+        _searchCts?.Cancel();
+        _searchTimer.Stop();
+        bool active = _resultsMode || _filter.Length > 0;
+        _filter = "";
+        _resultsMode = false;
+        if (SearchBox.Text.Length > 0)
+        {
+            _suppressSearch = true;
+            SearchBox.Text = "";
+            _suppressSearch = false;
+        }
+        SearchStatus.Text = "";
+        SearchBar.Visibility = Visibility.Collapsed;
+        if (!reload) return;
+        if (active)
+        {
+            _items = _folderItems;
+            UpdateColumns();
+            ApplySort();
+        }
+        Files.Focus();
+    }
+
+    void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressSearch) return;
+        _searchTimer.Stop();
+        _searchTimer.Start();
+    }
+
+    void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CloseSearch(reload: true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            _searchTimer.Stop();
+            RunSearch();
+            Files.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down)
+        {
+            Files.Focus();
+            e.Handled = true;
+        }
+    }
+
+    void SearchScope_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SearchBox == null || SearchStatus == null || !IsLoaded) return;
+        RunSearch();
+    }
+
+    void Files_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (IsThisPc || string.IsNullOrEmpty(e.Text)) return;
+        char c = e.Text[0];
+        if (char.IsControl(c) || char.IsWhiteSpace(c)) return;
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return;
+        ShowSearch(SearchBar.Visibility == Visibility.Visible ? SearchBox.Text + e.Text : e.Text);
+        e.Handled = true;
+    }
+
+    int Scope => Math.Max(0, SearchScope.SelectedIndex);
+
+    async void RunSearch()
+    {
+        _searchCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var text = SearchBox.Text.Trim();
+
+        if (text.Length == 0)
+        {
+            if (_resultsMode || _filter.Length > 0)
+            {
+                _filter = "";
+                _resultsMode = false;
+                _items = _folderItems;
+                UpdateColumns();
+                ApplySort();
+            }
+            SearchStatus.Text = "";
+            return;
+        }
+
+        if (Scope == 0)
+        {
+            _resultsMode = false;
+            _filter = text;
+            _items = _folderItems;
+            UpdateColumns();
+            ApplySort();
+            SearchStatus.Text = $"pasuje: {_shown.Count}";
+            return;
+        }
+
+        bool everything = EverythingClient.IsAvailable;
+        if (Scope == 2 && !everything)
+        {
+            SearchStatus.Text = "Everything nie jest uruchomione";
+            return;
+        }
+
+        _filter = "";
+        _resultsMode = true;
+        _items = new List<FileItem>();
+        UpdateColumns();
+        ApplySort();
+
+        try
+        {
+            List<FileItem> results;
+            if (everything)
+            {
+                SearchStatus.Text = "szukam (Everything)…";
+                var query = Scope == 1 ? $"\"{State.CurrentPath.TrimEnd('\\')}\\\" {text}" : text;
+                var window = Window.GetWindow(this);
+                if (window == null) return;
+                var raw = await EverythingClient.QueryAsync(query, new WindowInteropHelper(window).Handle, MaxResults);
+                if (cts.IsCancellationRequested) return;
+                results = await Task.Run(() => raw.Select(r => MakeItem(r.Path, r.IsFolder)).OfType<FileItem>().ToList(), cts.Token);
+            }
+            else
+            {
+                SearchStatus.Text = "szukam…";
+                var bag = new List<FileItem>();
+                var root = State.CurrentPath;
+                var task = Task.Run(() => SearchRecursive(root, text, bag, cts.Token), cts.Token);
+                while (!task.IsCompleted)
+                {
+                    await Task.WhenAny(task, Task.Delay(400));
+                    if (cts.IsCancellationRequested) return;
+                    List<FileItem> snapshot;
+                    lock (bag) snapshot = bag.ToList();
+                    if (snapshot.Count != _items.Count)
+                    {
+                        SetResults(snapshot);
+                        SearchStatus.Text = $"szukam… {snapshot.Count}";
+                    }
+                }
+                await task;
+                lock (bag) results = bag.ToList();
+            }
+
+            if (cts.IsCancellationRequested) return;
+            SetResults(results);
+            SearchStatus.Text = $"wyniki: {results.Count}" + (results.Count >= MaxResults ? $" (pierwsze {MaxResults})" : "") + (everything ? " · Everything" : "");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested) SearchStatus.Text = "błąd: " + ex.Message;
+        }
+    }
+
+    void SetResults(List<FileItem> results)
+    {
+        foreach (var item in results)
+        {
+            if (item.Icon != null) continue;
+            var (icon, type) = ShellInfo.Get(item.Name, item.IsDirectory);
+            item.Icon = icon;
+            item.TypeName = type;
+        }
+        ApplyCachedAnalysis(results);
+        _items = results;
+        ResortKeepingView();
+    }
+
+    static void SearchRecursive(string root, string text, List<FileItem> bag, CancellationToken ct)
+    {
+        var pattern = text.Contains('*') || text.Contains('?') ? text : $"*{text}*";
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            MatchType = MatchType.Win32,
+            MatchCasing = MatchCasing.CaseInsensitive,
+        };
+        foreach (var fsi in new DirectoryInfo(root).EnumerateFileSystemInfos(pattern, opts))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (fsi.FullName.Contains(DeleteService.StagingName, StringComparison.OrdinalIgnoreCase)) continue;
+            var item = ToItem(fsi);
+            if (item == null) continue;
+            lock (bag)
+            {
+                bag.Add(item);
+                if (bag.Count >= MaxResults) return;
+            }
+        }
+    }
+
+    static FileItem? MakeItem(string path, bool isFolder)
+    {
+        try
+        {
+            FileSystemInfo fsi = isFolder ? new DirectoryInfo(path) : new FileInfo(path);
+            return fsi.Exists ? ToItem(fsi) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static FileItem? ToItem(FileSystemInfo fsi)
+    {
+        try
+        {
+            bool dir = fsi is DirectoryInfo;
+            return new FileItem
+            {
+                Name = fsi.Name,
+                FullPath = fsi.FullName,
+                IsDirectory = dir,
+                Modified = fsi.LastWriteTime,
+                Created = fsi.CreationTime,
+                Attributes = fsi.Attributes,
+                Size = dir ? null : ((FileInfo)fsi).Length,
+            };
+        }
+        catch
+        {
+            return null;
         }
     }
 }

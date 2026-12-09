@@ -86,6 +86,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             ThemeService.Apply(Cfg.ThemeMode);
             CurrentView?.Active?.FocusList();
+            var args = Environment.GetCommandLineArgs();
+            bool requested = args.Any(a => a.Equals("--polecane", StringComparison.OrdinalIgnoreCase));
+            bool declined = args.Any(a => a.Equals("--bez-polecanych", StringComparison.OrdinalIgnoreCase));
+            if (declined && !Cfg.RecommendedShown)
+            {
+                Cfg.RecommendedShown = true;
+                ScheduleSave();
+            }
+            else if (requested || !Cfg.RecommendedShown)
+            {
+                Cfg.RecommendedShown = true;
+                ScheduleSave();
+                Dispatcher.InvokeAsync(ShowRecommended, DispatcherPriority.ApplicationIdle);
+            }
         };
     }
 
@@ -152,6 +166,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // Podmenu powłoki ("Wyślij do", "Nowy"...) potrzebują komunikatów rysowania i inicjalizacji.
+        if (ShellContextMenu.HandleMenuMessage(msg, wParam, lParam, out var menuResult))
+        {
+            handled = true;
+            return menuResult;
+        }
+        const int WM_COPYDATA = 0x004A;
+        if (msg == WM_COPYDATA && EverythingClient.HandleCopyData(lParam))
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+
         const int WM_SETTINGCHANGE = 0x001A;
         const int WM_DEVICECHANGE = 0x0219;
         const int DBT_DEVICEARRIVAL = 0x8000;
@@ -187,6 +214,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Toast.Visibility = Visibility.Visible;
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    {
+        PromptText.Text = text;
+        PromptButtons.Children.Clear();
+        foreach (var (label, action) in buttons)
+        {
+            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
+            b.Click += (_, _) =>
+            {
+                PromptBar.Visibility = Visibility.Collapsed;
+                action();
+            };
+            PromptButtons.Children.Add(b);
+        }
+        PromptBar.Visibility = Visibility.Visible;
     }
 
     void HideToast()
@@ -685,6 +729,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SetStatus($"Odpięto: {PathUtil.DisplayName(path)}");
     }
 
+    void ShowRecommended()
+    {
+        new RecommendedDialog { Owner = this }.ShowDialog();
+        AppDetect.Reset();
+    }
+
     void ApplySidebarVisibility()
     {
         bool visible = Cfg.SidebarVisible;
@@ -859,6 +909,43 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             };
             cm.Items.Add(mi);
         }
+
+        cm.Items.Add(new Separator());
+        var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
+        menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
+        cm.Items.Add(menuEditor);
+
+        var analysis = new MenuItem { Header = "Analiza plików" };
+        var limit = new MenuItem { Header = $"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…" };
+        limit.Click += (_, _) =>
+        {
+            var dlg = new InputDialog("Limit analizy", "Pliki większe niż (MB) są liczone tylko na żądanie (F9):", Cfg.AnalystMaxFileSizeMb.ToString()) { Owner = this };
+            if (dlg.ShowDialog() == true && int.TryParse(dlg.Value.Trim(), out var mb) && mb > 0)
+            {
+                Cfg.AnalystMaxFileSizeMb = mb;
+                ScheduleSave();
+            }
+        };
+        var net = new MenuItem { Header = "Automatycznie na dyskach sieciowych", IsCheckable = true, IsChecked = Cfg.AnalystAutoOnNetwork };
+        net.Click += (_, _) =>
+        {
+            Cfg.AnalystAutoOnNetwork = net.IsChecked;
+            ScheduleSave();
+        };
+        var removable = new MenuItem { Header = "Automatycznie na dyskach wymiennych", IsCheckable = true, IsChecked = Cfg.AnalystAutoOnRemovable };
+        removable.Click += (_, _) =>
+        {
+            Cfg.AnalystAutoOnRemovable = removable.IsChecked;
+            ScheduleSave();
+        };
+        analysis.Items.Add(limit);
+        analysis.Items.Add(net);
+        analysis.Items.Add(removable);
+        cm.Items.Add(analysis);
+
+        var recommended = new MenuItem { Header = "Polecane programy…" };
+        recommended.Click += (_, _) => ShowRecommended();
+        cm.Items.Add(recommended);
 
         cm.Items.Add(new Separator());
         var open = new MenuItem { Header = "Otwórz folder konfiguracji" };

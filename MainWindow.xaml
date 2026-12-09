@@ -66,6 +66,19 @@
                     <Button x:Name="ToastButton" Margin="14,0,0,0" Padding="12,4" Click="ToastButton_Click" />
                 </StackPanel>
             </Border>
+
+            <!-- Pasek pytania (np. propozycja dodania pozycji do menu) -->
+            <Border x:Name="PromptBar" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Margin="0,8,0,0" Padding="16,8" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource ApplicationBackgroundBrush}"
+                    BorderBrush="{DynamicResource E3AccentBrush}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="PromptText" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <StackPanel x:Name="PromptButtons" Orientation="Horizontal" Margin="12,0,0,0" />
+                </StackPanel>
+            </Border>
         </Grid>
 
         <!-- Pasek stanu -->

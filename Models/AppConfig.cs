@@ -22,6 +22,15 @@ public sealed class AppConfig
     public bool SidebarThisPcExpanded { get; set; } = true;
     public bool SidebarUserExpanded { get; set; } = true;
 
+    public MenuConfig Menu { get; set; } = MenuConfig.CreateDefault();
+
+    /// <summary>Pliki większe niż limit nie są hashowane automatycznie (tylko F9 / "Oblicz").</summary>
+    public int AnalystMaxFileSizeMb { get; set; } = 200;
+    public bool AnalystAutoOnNetwork { get; set; }
+    public bool AnalystAutoOnRemovable { get; set; }
+
+    public bool RecommendedShown { get; set; }
+
     public static AppConfig CreateDefault()
     {
         var cfg = new AppConfig();
@@ -47,6 +56,9 @@ public sealed class AppConfig
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
+        Menu ??= MenuConfig.CreateDefault();
+        Menu.Normalize();
+        AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
     }
 }
 
@@ -120,13 +132,30 @@ public sealed class PaneState
     public string SortBy { get; set; } = "Modified";
     public bool SortDescending { get; set; } = true;
 
+    /// <summary>Włączony "Widok analityka".</summary>
+    public bool AnalystView { get; set; }
+
+    /// <summary>Widoczne kolumny (poza Nazwą) w zwykłym widoku i w widoku analityka.</summary>
+    public List<string>? NormalColumns { get; set; }
+    public List<string>? AnalystColumns { get; set; }
+
+    public static readonly string[] DefaultNormalColumns = { "Modified", "Type", "Size" };
+    public static readonly string[] DefaultAnalystColumns = { "Size", "Sha256", "Signature", "Motw", "Company", "OrigName" };
+
+    public List<string> GetActiveColumns()
+    {
+        if (AnalystView) return AnalystColumns ??= DefaultAnalystColumns.ToList();
+        return NormalColumns ??= DefaultNormalColumns.ToList();
+    }
+
     public static PaneState At(string path) => new() { HomePath = path, CurrentPath = path };
 
     public void Normalize()
     {
         if (string.IsNullOrWhiteSpace(HomePath)) HomePath = KnownPaths.Profile;
         if (string.IsNullOrWhiteSpace(CurrentPath)) CurrentPath = HomePath;
-        if (SortBy is not ("Name" or "Modified" or "Type" or "Size"))
+        if (SortBy is not ("Name" or "Modified" or "Type" or "Size" or "Created" or "Attributes" or "Folder")
+            && !FileItem.AnalystKeys.Contains(SortBy))
         {
             SortBy = "Modified";
             SortDescending = true;

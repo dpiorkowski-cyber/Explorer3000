@@ -1,0 +1,499 @@
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Microsoft.Win32;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
+using ListBox = System.Windows.Controls.ListBox;
+using ListBoxItem = System.Windows.Controls.ListBoxItem;
+using MessageBox = System.Windows.MessageBox;
+using TextBlock = System.Windows.Controls.TextBlock;
+
+namespace Explorer3000.Dialogs;
+
+/// <summary>Edytor menu kontekstowego: kolejność, włączanie, pozycje z Windows, własne akcje, import/eksport.</summary>
+public sealed class MenuEditorDialog : DialogBase
+{
+    const string DragFormat = "Explorer3000.MenuEntryIndex";
+
+    MenuConfig _menu;
+    readonly ListBox _list = new() { SelectionMode = SelectionMode.Single, AllowDrop = true };
+    readonly TextBlock _preview = new() { FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, LineHeight = 20 };
+    readonly Button _editCustom = new() { Content = "Edytuj akcję…" };
+    readonly Button _remove = new() { Content = "Usuń z listy" };
+    readonly Button _toAnalyst = new() { Content = "Do / z podmenu analityka" };
+    Point _dragStart;
+    int _dragIndex = -1;
+
+    public MenuConfig Result => _menu;
+
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public MenuEditorDialog(MenuConfig menu) : base("Edytor menu kontekstowego", 1040)
+    {
+        _menu = menu;
+        Height = 760;
+        MinHeight = 560;
+        MinWidth = 860;
+
+        // --- lista
+        _list.SelectionChanged += (_, _) => UpdateButtons();
+        _list.MouseDoubleClick += (_, _) =>
+        {
+            if (Selected is { Kind: MenuEntryKind.Custom }) EditCustom();
+        };
+        _list.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _dragStart = e.GetPosition(_list);
+            _dragIndex = _list.SelectedIndex;
+            var item = Services.Visuals.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            if (item != null) _dragIndex = _list.ItemContainerGenerator.IndexFromContainer(item);
+        };
+        _list.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || _dragIndex < 0) return;
+            if (Services.Visuals.FindAncestor<CheckBox>(e.OriginalSource as DependencyObject) != null) return;
+            var p = e.GetPosition(_list);
+            if (Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            var from = _dragIndex;
+            _dragIndex = -1;
+            DragDrop.DoDragDrop(_list, new DataObject(DragFormat, from), DragDropEffects.Move);
+        };
+        _list.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        _list.Drop += (_, e) =>
+        {
+            if (e.Data.GetData(DragFormat) is not int from) return;
+            var target = Services.Visuals.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            int to = target != null ? _list.ItemContainerGenerator.IndexFromContainer(target) : _menu.Entries.Count - 1;
+            Move(from, to);
+        };
+
+        var listBorder = new Border { Child = _list, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) };
+        listBorder.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+
+        // --- przyciski
+        Button B(string text, Action action)
+        {
+            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 6) };
+            b.Click += (_, _) => action();
+            return b;
+        }
+
+        var side = new StackPanel { Width = 230, Margin = new Thickness(12, 0, 0, 0) };
+        side.Children.Add(B("▲  W górę", () => MoveSelected(-1)));
+        side.Children.Add(B("▼  W dół", () => MoveSelected(+1)));
+        side.Children.Add(B("Wstaw separator", InsertSeparator));
+        _toAnalyst.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _toAnalyst.Margin = new Thickness(0, 0, 0, 6);
+        _toAnalyst.Click += (_, _) => ToggleAnalyst();
+        side.Children.Add(_toAnalyst);
+        _remove.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _remove.Margin = new Thickness(0, 0, 0, 16);
+        _remove.Click += (_, _) => RemoveSelected();
+        side.Children.Add(_remove);
+
+        side.Children.Add(Label("Z menu Windows", secondary: true, size: 12));
+        side.Children.Add(B("Wczytaj z pliku…", () => LoadFromWindows(background: false, folder: false)));
+        side.Children.Add(B("Wczytaj z folderu…", () => LoadFromWindows(background: false, folder: true)));
+        side.Children.Add(B("Wczytaj z pustego miejsca…", () => LoadFromWindows(background: true, folder: true)));
+
+        side.Children.Add(new FrameworkElement { Height = 10 });
+        side.Children.Add(Label("Własne akcje", secondary: true, size: 12));
+        side.Children.Add(B("Dodaj własną akcję…", AddCustom));
+        _editCustom.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _editCustom.Margin = new Thickness(0, 0, 0, 16);
+        _editCustom.Click += (_, _) => EditCustom();
+        side.Children.Add(_editCustom);
+
+        side.Children.Add(Label("Konfiguracja", secondary: true, size: 12));
+        side.Children.Add(B("Eksportuj menu…", Export));
+        side.Children.Add(B("Importuj menu…", Import));
+        side.Children.Add(B("Przywróć domyślne", ResetDefaults));
+
+        // --- podgląd
+        var previewBox = new Border
+        {
+            Child = new ScrollViewer { Content = _preview, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Padding = new Thickness(12, 8, 12, 8),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Width = 260,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        previewBox.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        _preview.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        var previewPanel = new DockPanel();
+        var previewTitle = Label("Podgląd (kolejność pozycji)", secondary: true, size: 12);
+        previewTitle.Margin = new Thickness(12, 0, 0, 6);
+        DockPanel.SetDock(previewTitle, Dock.Top);
+        previewPanel.Children.Add(previewTitle);
+        previewPanel.Children.Add(previewBox);
+
+        var center = new DockPanel();
+        DockPanel.SetDock(previewPanel, Dock.Right);
+        DockPanel.SetDock(side, Dock.Right);
+        center.Children.Add(previewPanel);
+        center.Children.Add(side);
+        center.Children.Add(listBorder);
+
+        var hint = Label("Zaznacz, co ma się pokazywać. Kolejność zmieniasz przeciąganiem albo strzałkami. Pozycje „Windows: …” pojawiają się tylko wtedy, gdy są w natywnym menu danego pliku; resztę zawsze znajdziesz w „Wszystkie opcje Windows ▸”.", secondary: true, size: 12);
+        hint.Margin = new Thickness(0, 0, 0, 10);
+
+        var ok = new Wpf.Ui.Controls.Button { Content = "Zapisz", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 110, Margin = new Thickness(0, 0, 8, 0) };
+        ok.Click += (_, _) => DialogResult = true;
+        var cancel = new Button { Content = "Anuluj", IsCancel = true, MinWidth = 90 };
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        footer.Children.Add(ok);
+        footer.Children.Add(cancel);
+
+        var body = new DockPanel { Margin = new Thickness(20, 4, 20, 20) };
+        DockPanel.SetDock(hint, Dock.Top);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        body.Children.Add(hint);
+        body.Children.Add(footer);
+        body.Children.Add(center);
+        SetBody(body);
+
+        Rebuild(0);
+    }
+
+    MenuEntry? Selected => _list.SelectedIndex >= 0 && _list.SelectedIndex < _menu.Entries.Count ? _menu.Entries[_list.SelectedIndex] : null;
+
+    void Rebuild(int select)
+    {
+        _list.Items.Clear();
+        foreach (var e in _menu.Entries)
+        {
+            var row = new DockPanel { LastChildFill = true };
+            if (e.Kind != MenuEntryKind.Separator)
+            {
+                var cb = new CheckBox { IsChecked = e.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), MinWidth = 0 };
+                var entry = e;
+                cb.Click += (_, _) =>
+                {
+                    entry.Enabled = cb.IsChecked == true;
+                    UpdatePreview();
+                };
+                row.Children.Add(cb);
+            }
+            var text = new TextBlock
+            {
+                Text = (e.InAnalystSubmenu ? "      ↳ " : "") + MenuCatalog.Describe(e, _menu),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            text.SetResourceReference(TextBlock.ForegroundProperty,
+                e.Kind == MenuEntryKind.Separator ? "TextFillColorTertiaryBrush" : "TextFillColorPrimaryBrush");
+            if (e.Kind == MenuEntryKind.Extra && MenuCatalog.Extras.TryGetValue(e.Id, out var x))
+                text.ToolTip = x.Description;
+            if (e.Kind == MenuEntryKind.Custom)
+            {
+                var c = _menu.CustomActions.FirstOrDefault(a => a.Id == e.Id);
+                if (c != null) text.ToolTip = $"{c.Program} {c.Arguments}";
+            }
+            row.Children.Add(text);
+            _list.Items.Add(new ListBoxItem { Content = row, Padding = new Thickness(8, 3, 8, 3) });
+        }
+        _list.SelectedIndex = Math.Clamp(select, -1, _list.Items.Count - 1);
+        UpdateButtons();
+        UpdatePreview();
+    }
+
+    void UpdateButtons()
+    {
+        var e = Selected;
+        _editCustom.IsEnabled = e is { Kind: MenuEntryKind.Custom };
+        _remove.IsEnabled = e is { Kind: MenuEntryKind.Windows or MenuEntryKind.Custom or MenuEntryKind.Separator };
+        _toAnalyst.IsEnabled = e is { Kind: MenuEntryKind.Extra or MenuEntryKind.Custom };
+    }
+
+    void UpdatePreview()
+    {
+        var lines = new List<string>();
+        var analyst = _menu.Entries.Where(e => e.Enabled && e.InAnalystSubmenu).ToList();
+        bool lastSep = true;
+        foreach (var e in _menu.Entries.Where(e => e.Enabled && !e.InAnalystSubmenu))
+        {
+            if (e.Kind == MenuEntryKind.Separator)
+            {
+                if (!lastSep) lines.Add("────────────");
+                lastSep = true;
+                continue;
+            }
+            lastSep = false;
+            switch (e.Kind)
+            {
+                case MenuEntryKind.AnalystGroup:
+                    if (analyst.Count == 0) continue;
+                    lines.Add("Akcje analityka  ▸");
+                    foreach (var a in analyst) lines.Add("      " + Clean(MenuCatalog.Describe(a, _menu)));
+                    break;
+                case MenuEntryKind.WindowsAll:
+                    lines.Add("Wszystkie opcje Windows  ▸");
+                    break;
+                default:
+                    lines.Add(Clean(MenuCatalog.Describe(e, _menu)));
+                    break;
+            }
+        }
+        lines.Add("────────────");
+        lines.Add("Dostosuj to menu…");
+        _preview.Text = string.Join("\n", lines);
+
+        static string Clean(string s) => s.Replace("Własna: ", "").Replace("Windows: ", "⊞ ");
+    }
+
+    void Move(int from, int to)
+    {
+        if (from < 0 || from >= _menu.Entries.Count) return;
+        to = Math.Clamp(to, 0, _menu.Entries.Count - 1);
+        if (from == to) return;
+        var e = _menu.Entries[from];
+        _menu.Entries.RemoveAt(from);
+        _menu.Entries.Insert(to, e);
+        Rebuild(to);
+    }
+
+    void MoveSelected(int delta)
+    {
+        int i = _list.SelectedIndex;
+        if (i < 0) return;
+        Move(i, i + delta);
+    }
+
+    void InsertSeparator()
+    {
+        int at = Math.Max(0, _list.SelectedIndex + 1);
+        _menu.Entries.Insert(at, new MenuEntry { Kind = MenuEntryKind.Separator });
+        Rebuild(at);
+    }
+
+    void ToggleAnalyst()
+    {
+        if (Selected is not { Kind: MenuEntryKind.Extra or MenuEntryKind.Custom } e) return;
+        e.InAnalystSubmenu = !e.InAnalystSubmenu;
+        Rebuild(_list.SelectedIndex);
+    }
+
+    void RemoveSelected()
+    {
+        if (Selected is not { } e) return;
+        if (e.Kind == MenuEntryKind.Custom)
+        {
+            var name = _menu.CustomActions.FirstOrDefault(a => a.Id == e.Id)?.Name ?? "";
+            if (MessageBox.Show(this, $"Usunąć własną akcję „{name}”?", "Edytor menu", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            _menu.CustomActions.RemoveAll(a => a.Id == e.Id);
+        }
+        else if (e.Kind is not (MenuEntryKind.Windows or MenuEntryKind.Separator))
+        {
+            return;
+        }
+        int i = _list.SelectedIndex;
+        _menu.Entries.RemoveAt(i);
+        Rebuild(Math.Min(i, _menu.Entries.Count - 1));
+    }
+
+    void AddCustom()
+    {
+        var dlg = new CustomActionDialog(new CustomAction()) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        _menu.CustomActions.Add(dlg.Result);
+        _menu.InsertCustomEntry(dlg.Result.Id);
+        Rebuild(_menu.Entries.FindIndex(e => e.Kind == MenuEntryKind.Custom && e.Id == dlg.Result.Id));
+    }
+
+    void EditCustom()
+    {
+        if (Selected is not { Kind: MenuEntryKind.Custom } e) return;
+        int idx = _menu.CustomActions.FindIndex(a => a.Id == e.Id);
+        if (idx < 0) return;
+        var dlg = new CustomActionDialog(_menu.CustomActions[idx]) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        _menu.CustomActions[idx] = dlg.Result;
+        Rebuild(_list.SelectedIndex);
+    }
+
+    void LoadFromWindows(bool background, bool folder)
+    {
+        string? path;
+        if (folder)
+        {
+            var dlg = new OpenFolderDialog { Title = background ? "Wybierz folder (menu pustego miejsca)" : "Wybierz przykładowy folder" };
+            path = dlg.ShowDialog(this) == true ? dlg.FolderName : null;
+        }
+        else
+        {
+            var dlg = new OpenFileDialog { Title = "Wybierz przykładowy plik (np. .exe, .zip, .txt)" };
+            path = dlg.ShowDialog(this) == true ? dlg.FileName : null;
+        }
+        if (path == null) return;
+
+        var labels = ShellContextMenu.ReadNativeLabels(this, new List<string> { path }, background);
+        if (labels.Count == 0)
+        {
+            MessageBox.Show(this, "Nie udało się odczytać menu Windows dla tego elementu.", "Edytor menu", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        bool IsOn(string label) => _menu.Entries.Any(e => e.Kind == MenuEntryKind.Windows &&
+            string.Equals(ShellNative.NormalizeLabel(e.Id), label, StringComparison.CurrentCultureIgnoreCase));
+
+        var picker = new WindowsItemsPicker(labels, IsOn, Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path) { Owner = this };
+        if (picker.ShowDialog() != true) return;
+
+        foreach (var (label, on) in picker.Choices)
+        {
+            bool was = IsOn(label);
+            if (on && !was)
+            {
+                int at = _menu.Entries.FindLastIndex(e => e.Kind == MenuEntryKind.Windows);
+                if (at < 0) at = _menu.Entries.FindIndex(e => e.Kind == MenuEntryKind.Extra) - 1;
+                _menu.Entries.Insert(Math.Clamp(at + 1, 0, _menu.Entries.Count), new MenuEntry { Kind = MenuEntryKind.Windows, Id = label });
+            }
+            else if (!on && was)
+            {
+                _menu.Entries.RemoveAll(e => e.Kind == MenuEntryKind.Windows &&
+                    string.Equals(ShellNative.NormalizeLabel(e.Id), label, StringComparison.CurrentCultureIgnoreCase));
+            }
+        }
+        Rebuild(_list.SelectedIndex);
+    }
+
+    sealed class MenuExport
+    {
+        public string Format { get; set; } = "Explorer3000.Menu";
+        public int Version { get; set; } = 1;
+        public List<MenuEntry> Entries { get; set; } = new();
+        public List<CustomAction> CustomActions { get; set; } = new();
+    }
+
+    void Export()
+    {
+        var dlg = new SaveFileDialog { Filter = "Menu Explorer3000 (*.json)|*.json", FileName = "explorer3000-menu.json" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var data = new MenuExport { Entries = _menu.Entries, CustomActions = _menu.CustomActions };
+            File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(data, JsonOpts));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Nie udało się zapisać pliku:\n" + ex.Message, "Eksport", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    void Import()
+    {
+        var dlg = new OpenFileDialog { Filter = "Menu Explorer3000 (*.json)|*.json|Wszystkie pliki|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+
+        MenuExport? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<MenuExport>(File.ReadAllText(dlg.FileName), JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "To nie jest poprawny plik menu:\n" + ex.Message, "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (data == null || data.Format != "Explorer3000.Menu" || data.Entries.Count == 0)
+        {
+            MessageBox.Show(this, "To nie jest plik menu Explorer3000.", "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Cudzy plik menu to w praktyce cudzy skrypt: pokaż dokładnie, co będzie uruchamiane.
+        var text = "Import zastąpi obecne menu.";
+        if (data.CustomActions.Count > 0)
+        {
+            text += $"\n\nPlik zawiera {data.CustomActions.Count} akcji uruchamiających programy:\n\n" +
+                    string.Join("\n", data.CustomActions.Take(20).Select(a =>
+                        $"• {a.Name}{(a.RunAsAdmin ? "  [JAKO ADMINISTRATOR]" : "")}\n    {a.Program} {a.Arguments}")) +
+                    (data.CustomActions.Count > 20 ? $"\n…i {data.CustomActions.Count - 20} więcej" : "") +
+                    "\n\nImportuj tylko pliki z zaufanego źródła.";
+        }
+        text += "\n\nZaimportować?";
+        if (MessageBox.Show(this, text, "Import menu", MessageBoxButton.YesNo,
+                data.CustomActions.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
+        var imported = new MenuConfig
+        {
+            Entries = data.Entries,
+            CustomActions = data.CustomActions,
+            WindowsUsage = _menu.WindowsUsage,
+            WindowsNever = _menu.WindowsNever,
+        };
+        imported.Normalize();
+        _menu = imported;
+        Rebuild(0);
+    }
+
+    void ResetDefaults()
+    {
+        if (MessageBox.Show(this, "Przywrócić domyślne menu? Własne akcje zostaną zachowane.", "Edytor menu",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        var def = MenuConfig.CreateDefault();
+        def.CustomActions = _menu.CustomActions;
+        def.WindowsUsage = _menu.WindowsUsage;
+        def.WindowsNever = _menu.WindowsNever;
+        def.Normalize();
+        _menu = def;
+        Rebuild(0);
+    }
+}
+
+/// <summary>Lista pozycji z natywnego menu do zaznaczenia.</summary>
+public sealed class WindowsItemsPicker : DialogBase
+{
+    readonly List<(string Label, CheckBox Box)> _boxes = new();
+
+    public List<(string Label, bool On)> Choices => _boxes.Select(b => (b.Label, b.Box.IsChecked == true)).ToList();
+
+    public WindowsItemsPicker(List<string> labels, Func<string, bool> isOn, string sample) : base("Pozycje z menu Windows", 520)
+    {
+        SizeToContent = SizeToContent.Height;
+        MaxHeight = 760;
+
+        var list = new StackPanel();
+        foreach (var label in labels)
+        {
+            var cb = new CheckBox { Content = label, IsChecked = isOn(label), Margin = new Thickness(0, 2, 0, 2) };
+            _boxes.Add((label, cb));
+            list.Children.Add(cb);
+        }
+
+        var intro = Label($"Pozycje natywnego menu dla „{sample}”. Zaznaczone pojawią się w głównym menu, pozostałe zostaną w „Wszystkie opcje Windows ▸”.", secondary: true, size: 13);
+        intro.Margin = new Thickness(0, 0, 0, 10);
+
+        var ok = new Wpf.Ui.Controls.Button { Content = "Zastosuj", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
+        ok.Click += (_, _) => DialogResult = true;
+        var cancel = new Button { Content = "Anuluj", IsCancel = true, MinWidth = 90 };
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        footer.Children.Add(ok);
+        footer.Children.Add(cancel);
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(intro);
+        body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        body.Children.Add(footer);
+        SetBody(body);
+    }
+}

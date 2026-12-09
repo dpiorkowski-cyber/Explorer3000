@@ -1,0 +1,621 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using Explorer3000.Dialogs;
+using Explorer3000.Models;
+using Microsoft.Win32;
+
+namespace Explorer3000.Services;
+
+public readonly record struct MenuAction(string Label, Action Run, bool Enabled = true);
+
+/// <summary>Implementacje pozycji menu: nasze, dodatkowe i własne akcje użytkownika.</summary>
+public static class MenuActions
+{
+    static string L(string id)
+    {
+        var (label, gesture) = MenuCatalog.Builtins[id];
+        return gesture.Length > 0 ? $"{label}\t{gesture}" : label;
+    }
+
+    static string X(string id) => MenuCatalog.Extras[id].Label;
+
+    // =====================================================================
+    // Nasze akcje podstawowe
+    // =====================================================================
+
+    public static MenuAction? Builtin(string id, MenuTarget t)
+    {
+        var pane = t.Pane;
+        bool items = t.Items.Count > 0;
+        bool files = !t.IsThisPc; // w "Ten komputer" nie ma operacji na plikach
+
+        switch (id)
+        {
+            case "open" when items:
+                return new MenuAction(L(id), pane.OpenSelected);
+            case "cut" when items && files:
+                return new MenuAction(L(id), () => App.Ops.CopyToClipboard(t.Paths, cut: true));
+            case "copy" when items && files:
+                return new MenuAction(L(id), () => App.Ops.CopyToClipboard(t.Paths, cut: false));
+            case "paste" when files:
+                return new MenuAction(L(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
+            case "rename" when t.Single != null && files:
+                return new MenuAction(L(id), pane.RenameSelected);
+            case "delete" when items && files:
+                return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
+            case "deletePermanent" when items && files:
+                return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: true));
+            case "copyPath":
+                return new MenuAction(items && t.Items.Count > 1 ? "Kopiuj ścieżki\tCtrl+Shift+C" : L(id), pane.CopyPathsAsText);
+            case "pin" when t.FolderTarget is string folder:
+                return App.Ops.IsPinned(folder)
+                    ? new MenuAction("Odepnij z paska", () => App.Ops.Unpin(folder))
+                    : new MenuAction(items ? "Przypnij do paska" : "Przypnij ten folder do paska", () => App.Ops.Pin(folder));
+            case "newFolder" when files:
+                return new MenuAction(L(id), pane.NewFolder);
+            case "refresh" when !items:
+                return new MenuAction(L(id), pane.Refresh);
+            case "setHome" when !items && files:
+                return new MenuAction(L(id), pane.SetCurrentAsHome);
+            case "showInExplorer":
+                return new MenuAction(L(id), pane.ShowInWindowsExplorer);
+        }
+        return null;
+    }
+
+    /// <summary>Polecenia z menu Windows, które robimy po swojemu (Kosz z cofaniem, okno konfliktów...).</summary>
+    public static bool HandleNativeVerb(string verb, MenuTarget t)
+    {
+        if (t.IsThisPc) return false;
+        switch (verb.ToLowerInvariant())
+        {
+            case "delete" when t.Items.Count > 0:
+                _ = App.Ops.DeleteAsync(t.Paths, permanent: (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+                return true;
+            case "rename" when t.Single != null:
+                t.Pane.RenameSelected();
+                return true;
+            case "cut" when t.Items.Count > 0:
+                App.Ops.CopyToClipboard(t.Paths, cut: true);
+                return true;
+            case "copy" when t.Items.Count > 0:
+                App.Ops.CopyToClipboard(t.Paths, cut: false);
+                return true;
+            case "paste":
+                _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder);
+                return true;
+        }
+        return false;
+    }
+
+    // =====================================================================
+    // Dodatkowe akcje od nas
+    // =====================================================================
+
+    public static MenuAction? Extra(string id, MenuTarget t, Window owner)
+    {
+        var single = t.Single;
+        bool singleFile = single is { IsDirectory: false };
+
+        switch (id)
+        {
+            case "terminal":
+            {
+                var dir = single is { IsDirectory: true } d ? d.FullPath : !t.IsThisPc && t.IsBackground ? t.Folder : null;
+                return dir == null ? null : new MenuAction(X(id), () => OpenTerminal(dir));
+            }
+            case "notepadpp" when t.AllFiles && AppDetect.NotepadPlusPlus is string npp:
+                return new MenuAction(X(id), () => Start(npp, string.Join(" ", t.Paths.Select(Quote))));
+            case "obsidian" when singleFile && single!.FullPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+                                 && AppDetect.ObsidianVaultFor(single.FullPath) != null:
+                return new MenuAction(X(id), () => OpenUrl("obsidian://open?path=" + Uri.EscapeDataString(single.FullPath)));
+            case "notepad" when t.AllFiles && t.Items.Count <= 10:
+                return new MenuAction(X(id), () =>
+                {
+                    foreach (var p in t.Paths) Start("notepad.exe", Quote(p));
+                });
+            case "zip" when t.Items.Count > 0 && !t.IsThisPc:
+                return new MenuAction(X(id), () => _ = ZipAsync(t));
+            case "unzip" when t.AllFiles && t.Items.All(i => i.FullPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
+                return new MenuAction(X(id), () => _ = UnzipAsync(t));
+            case "hash" when singleFile:
+                return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
+            case "virustotal" when singleFile:
+                return new MenuAction(X(id), () => _ = OpenVirusTotalAsync(single!));
+            case "signature" when singleFile && Analyzer.IsSignable(single!.FullPath):
+                return new MenuAction(X(id), () => ShowSignature(single.FullPath, owner));
+            case "motw" when singleFile:
+                return new MenuAction(X(id), () => ShowMotw(single!.FullPath, owner, t.Pane));
+            case "ads" when singleFile:
+                return new MenuAction(X(id), () => ShowAds(single!.FullPath, owner));
+            case "properties":
+            {
+                var path = single?.FullPath ?? (t.Items.Count > 0 ? t.Items[0].FullPath : t.IsThisPc ? null : t.Folder);
+                return path == null ? null : new MenuAction(X(id), () =>
+                    ShellNative.SHObjectProperties(new WindowInteropHelper(owner).Handle, 0x2, path, null));
+            }
+        }
+        return null;
+    }
+
+    static string Quote(string p) => p.Contains(' ') || p.Contains('&') ? $"\"{p}\"" : p;
+
+    static void Start(string program, string args)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(program, args) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się uruchomić {Path.GetFileName(program)}:\n{ex.Message}");
+        }
+    }
+
+    public static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się otworzyć adresu:\n" + ex.Message);
+        }
+    }
+
+    static void OpenTerminal(string dir)
+    {
+        // "C:\" w cudzysłowie zjadłby cudzysłów - dla katalogu głównego dopisz kropkę
+        var safe = dir.EndsWith('\\') ? dir + "." : dir;
+        var wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\wt.exe");
+        try
+        {
+            if (File.Exists(wt))
+                Process.Start(new ProcessStartInfo(wt, $"-d \"{safe}\"") { UseShellExecute = true });
+            else
+                Process.Start(new ProcessStartInfo("powershell.exe", "-NoExit") { UseShellExecute = true, WorkingDirectory = dir });
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się otworzyć terminala:\n" + ex.Message);
+        }
+    }
+
+    static async Task ZipAsync(MenuTarget t)
+    {
+        var paths = t.Paths;
+        var dir = t.Folder;
+        var baseName = paths.Count == 1
+            ? (Directory.Exists(paths[0]) ? Path.GetFileName(paths[0].TrimEnd('\\')) : Path.GetFileNameWithoutExtension(paths[0]))
+            : PathUtil.DisplayName(dir);
+        var dest = Path.Combine(dir, baseName + ".zip");
+        if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
+
+        App.Ops.Status($"Tworzę {Path.GetFileName(dest)}…");
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var zip = ZipFile.Open(dest, ZipArchiveMode.Create);
+                foreach (var p in paths)
+                {
+                    if (Directory.Exists(p))
+                    {
+                        var root = Path.GetFileName(p.TrimEnd('\\'));
+                        foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories))
+                            zip.CreateEntryFromFile(f, Path.Combine(root, Path.GetRelativePath(p, f)).Replace('\\', '/'));
+                    }
+                    else if (File.Exists(p))
+                    {
+                        zip.CreateEntryFromFile(p, Path.GetFileName(p));
+                    }
+                }
+            });
+            App.Ops.Status($"Utworzono {Path.GetFileName(dest)}");
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(dest); } catch { }
+            App.Ops.Status("Gotowe");
+            App.Ops.Warn("Nie udało się utworzyć archiwum:\n" + ex.Message);
+        }
+    }
+
+    static async Task UnzipAsync(MenuTarget t)
+    {
+        foreach (var zipPath in t.Paths)
+        {
+            var dest = Path.Combine(t.Folder, Path.GetFileNameWithoutExtension(zipPath));
+            if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
+            App.Ops.Status($"Rozpakowuję {Path.GetFileName(zipPath)}…");
+            try
+            {
+                // ExtractToDirectory blokuje ścieżki wychodzące poza folder docelowy (zip slip).
+                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
+                App.Ops.Status($"Rozpakowano do {Path.GetFileName(dest)}");
+            }
+            catch (Exception ex)
+            {
+                App.Ops.Status("Gotowe");
+                App.Ops.Warn($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}");
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- akcje analityka
+
+    static void ShowHashes(string path, Window owner)
+    {
+        var dlg = new InfoDialog("Hash pliku", Path.GetFileName(path)) { Owner = owner };
+        var sha256 = dlg.AddRow("SHA-256", "liczę…");
+        var sha1 = dlg.AddRow("SHA-1", "liczę…");
+        var md5 = dlg.AddRow("MD5", "liczę…");
+        var entropy = dlg.AddRow("Entropia", "liczę…", copyable: false);
+        string? hash = null;
+        dlg.AddButton("Sprawdź w VirusTotal", () =>
+        {
+            if (hash != null) OpenUrl("https://www.virustotal.com/gui/file/" + hash);
+        });
+        dlg.Loaded += async (_, _) =>
+        {
+            var r = await AnalysisWorker.Instance.AnalyzeNowAsync(path);
+            if (r.Hash != HashState.Done)
+            {
+                sha256.Text = sha1.Text = md5.Text = entropy.Text = "błąd odczytu pliku";
+                return;
+            }
+            hash = r.Sha256;
+            sha256.Text = r.Sha256 ?? "";
+            sha1.Text = r.Sha1 ?? "";
+            md5.Text = r.Md5 ?? "";
+            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? "  (wysoka: plik spakowany lub zaszyfrowany?)" : "") : "";
+        };
+        dlg.Show();
+    }
+
+    static async Task OpenVirusTotalAsync(FileItem item)
+    {
+        var sha = item.A is { Hash: HashState.Done, Sha256: string s } ? s : null;
+        if (sha == null)
+        {
+            App.Ops.Status($"Liczę SHA-256 dla {item.Name}…");
+            var r = await AnalysisWorker.Instance.AnalyzeNowAsync(item.FullPath);
+            sha = r.Sha256;
+        }
+        if (sha == null)
+        {
+            App.Ops.Warn("Nie udało się policzyć hasha pliku.");
+            return;
+        }
+        App.Ops.Status("Otwieram VirusTotal (wysłany tylko hash)");
+        OpenUrl("https://www.virustotal.com/gui/file/" + sha);
+    }
+
+    static void ShowSignature(string path, Window owner)
+    {
+        var dlg = new InfoDialog("Podpis cyfrowy", Path.GetFileName(path)) { Owner = owner };
+        var status = dlg.AddRow("Stan", "sprawdzam…", copyable: false);
+        var signer = dlg.AddRow("Podpisał", "");
+        var kind = dlg.AddRow("Rodzaj", "", copyable: false);
+        var chain = dlg.AddRow("Łańcuch", "", multiline: true);
+        dlg.AddNote("Sprawdzanie odwołanych certyfikatów korzysta tylko z lokalnej pamięci Windows, bez zapytań do internetu.");
+        dlg.Loaded += async (_, _) =>
+        {
+            var sig = await Task.Run(() => Analyzer.VerifySignature(path));
+            status.Text = sig.Status;
+            signer.Text = sig.Signer ?? "";
+            kind.Text = !sig.Valid && sig.Signer == null ? "" : sig.Catalog ? "Podpis katalogowy Windows (plik systemowy)" : "Podpis osadzony w pliku (Authenticode)";
+            chain.Text = string.Join(Environment.NewLine, sig.Chain.Select((c, i) => new string(' ', i * 2) + c));
+        };
+        dlg.Show();
+    }
+
+    static void ShowMotw(string path, Window owner, Controls.FilePane pane)
+    {
+        var raw = Analyzer.ReadMotwRaw(path);
+        var dlg = new InfoDialog("Mark-of-the-Web", Path.GetFileName(path)) { Owner = owner };
+        if (raw == null)
+        {
+            dlg.AddRow("Stan", "Brak znacznika: plik nie jest oznaczony jako pobrany z internetu.", copyable: false);
+        }
+        else
+        {
+            var (zone, host, referrer) = Analyzer.ReadMotw(path);
+            dlg.AddRow("Strefa", zone is int z ? $"{z} - {Analyzer.ZoneName(z)}" : "brak", copyable: false);
+            dlg.AddRow("Pobrano z (HostUrl)", host ?? "");
+            dlg.AddRow("Strona źródłowa (ReferrerUrl)", referrer ?? "");
+            dlg.AddRow("Zone.Identifier", raw.Trim(), multiline: true);
+            dlg.AddButton("Odblokuj (usuń znacznik)", () =>
+            {
+                if (MessageBox.Show(dlg, "Usunąć Mark-of-the-Web?\n\nWindows przestanie ostrzegać przy otwieraniu tego pliku, a SmartScreen i Office nie potraktują go jako pobranego z internetu.",
+                        "Odblokuj plik", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
+                try
+                {
+                    Analyzer.RemoveMotw(path);
+                    dlg.Close();
+                    pane.Refresh();
+                    App.Ops.Status($"Odblokowano {Path.GetFileName(path)}");
+                }
+                catch (Exception ex)
+                {
+                    App.Ops.Warn("Nie udało się usunąć znacznika:\n" + ex.Message);
+                }
+            });
+        }
+        dlg.Show();
+    }
+
+    static void ShowAds(string path, Window owner)
+    {
+        var streams = Analyzer.ListStreams(path);
+        var dlg = new InfoDialog("Alternatywne strumienie danych", Path.GetFileName(path)) { Owner = owner };
+        if (streams.Count == 0)
+            dlg.AddRow("Strumienie", "Brak - plik ma tylko główny strumień danych.", copyable: false);
+        foreach (var (name, size) in streams)
+            dlg.AddRow(name, $"{Fmt.Size(size)} ({size:N0} B)", copyable: false);
+        if (streams.Count > 0)
+            dlg.AddNote("Odczyt strumienia w PowerShellu: Get-Content -Path \"plik\" -Stream NAZWA");
+        dlg.Show();
+    }
+
+    // =====================================================================
+    // Własne akcje użytkownika
+    // =====================================================================
+
+    public static bool CustomApplies(CustomAction a, MenuTarget t)
+    {
+        if (string.IsNullOrWhiteSpace(a.Program)) return false;
+        switch (a.AppliesTo)
+        {
+            case "background":
+                return t.IsBackground && !t.IsThisPc;
+            case "folders":
+                return t.AllFolders;
+            case "both":
+                return t.Items.Count > 0;
+            default:
+                if (!t.AllFiles) return false;
+                var exts = a.Extensions.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(e => e.StartsWith('.') ? e : "." + e)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return exts.Count == 0 || t.Items.All(i => exts.Contains(Path.GetExtension(i.FullPath)));
+        }
+    }
+
+    public static void RunCustom(CustomAction a, MenuTarget t, Window owner)
+    {
+        var targets = t.IsBackground ? new List<string> { t.Folder } : t.Paths;
+        if (a.Confirm)
+        {
+            var what = targets.Count == 1 ? Path.GetFileName(targets[0].TrimEnd('\\')) : Fmt.Count(targets.Count);
+            if (MessageBox.Show(owner, $"Uruchomić „{a.Name}” dla: {what}?", "Własna akcja",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+        }
+
+        var batches = a.MultiMode == "once" || t.IsBackground
+            ? new List<List<string>> { targets }
+            : targets.Select(p => new List<string> { p }).ToList();
+
+        foreach (var batch in batches)
+        {
+            var program = Expand(a.Program, batch, t);
+            var args = Expand(a.Arguments, batch, t);
+            var wd = Expand(a.WorkingDirectory, batch, t);
+            if (!Directory.Exists(wd)) wd = t.IsThisPc ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : t.Folder;
+            try
+            {
+                var psi = new ProcessStartInfo(program, args) { WorkingDirectory = wd };
+                if (a.HideWindow && !a.RunAsAdmin)
+                {
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                }
+                else
+                {
+                    psi.UseShellExecute = true;
+                    if (a.RunAsAdmin) psi.Verb = "runas";
+                    if (a.HideWindow) psi.WindowStyle = ProcessWindowStyle.Hidden;
+                }
+                Process.Start(psi);
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                return; // anulowano okno UAC
+            }
+            catch (Exception ex)
+            {
+                App.Ops.Warn($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}");
+                return;
+            }
+        }
+    }
+
+    public static string Expand(string template, List<string> batch, MenuTarget t)
+    {
+        var first = batch.Count > 0 ? batch[0] : t.Folder;
+        var name = Path.GetFileName(first.TrimEnd('\\'));
+        return template
+            .Replace("{paths}", string.Join(" ", batch.Select(p => $"\"{p}\"")))
+            .Replace("{path}", first)
+            .Replace("{dir}", t.IsThisPc ? "" : t.Folder)
+            .Replace("{nameNoExt}", Path.GetFileNameWithoutExtension(name))
+            .Replace("{name}", name)
+            .Replace("{ext}", Path.GetExtension(name));
+    }
+
+    // =====================================================================
+    // "Wszystkie opcje Windows": propozycja dodania często używanych
+    // =====================================================================
+
+    public static void RecordWindowsUsage(string label)
+    {
+        var m = App.Config.Menu;
+        if (m.Entries.Any(e => e.Kind == MenuEntryKind.Windows &&
+                               string.Equals(ShellNative.NormalizeLabel(e.Id), label, StringComparison.CurrentCultureIgnoreCase)))
+            return;
+        if (m.WindowsNever.Contains(label, StringComparer.CurrentCultureIgnoreCase)) return;
+
+        m.WindowsUsage.TryGetValue(label, out var n);
+        m.WindowsUsage[label] = ++n;
+        App.Ops.SaveConfig();
+        if (n < MenuConfig.SuggestAfterUses) return;
+
+        App.Ops.Prompt($"Często używasz „{label}” z „Wszystkie opcje Windows”. Dodać do menu?",
+            ("Tak", () =>
+            {
+                int at = m.Entries.FindLastIndex(e => e.Kind == MenuEntryKind.Windows);
+                if (at < 0) at = m.Entries.FindIndex(e => e.Kind == MenuEntryKind.Extra) - 1;
+                m.Entries.Insert(Math.Clamp(at + 1, 0, m.Entries.Count), new MenuEntry { Kind = MenuEntryKind.Windows, Id = label });
+                m.WindowsUsage.Remove(label);
+                App.Ops.SaveConfig();
+                App.Ops.Status($"Dodano „{label}” do menu");
+            }),
+            ("Nie teraz", () =>
+            {
+                m.WindowsUsage[label] = 0;
+                App.Ops.SaveConfig();
+            }),
+            ("Nigdy", () =>
+            {
+                m.WindowsNever.Add(label);
+                m.WindowsUsage.Remove(label);
+                App.Ops.SaveConfig();
+            }));
+    }
+
+    public static void OpenMenuEditor(Window owner)
+    {
+        var dlg = new MenuEditorDialog(App.Config.Menu.Clone()) { Owner = owner };
+        if (dlg.ShowDialog() != true) return;
+        App.Config.Menu = dlg.Result;
+        App.Config.Menu.Normalize();
+        App.Ops.SaveConfig();
+        App.Ops.Status("Zapisano menu kontekstowe");
+    }
+}
+
+/// <summary>Wykrywanie zainstalowanych programów (dla akcji i okna "Polecane programy").</summary>
+public static class AppDetect
+{
+    static string? _npp;
+    static bool _nppChecked;
+    static List<string>? _vaults;
+    static DateTime _vaultsStamp;
+
+    public static void Reset()
+    {
+        _nppChecked = false;
+        _vaults = null;
+    }
+
+    public static string? NotepadPlusPlus
+    {
+        get
+        {
+            if (_nppChecked) return _npp;
+            _nppChecked = true;
+            _npp = null;
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                    using var key = hklm.OpenSubKey(@"SOFTWARE\Notepad++");
+                    if (key?.GetValue(null) is string dir)
+                    {
+                        var exe = Path.Combine(dir, "notepad++.exe");
+                        if (File.Exists(exe)) return _npp = exe;
+                    }
+                }
+                catch { }
+            }
+            foreach (var pf in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+            {
+                var exe = Path.Combine(Environment.GetFolderPath(pf), "Notepad++", "notepad++.exe");
+                if (File.Exists(exe)) return _npp = exe;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Vault Obsidiana zawierający plik (z %APPDATA%\obsidian\obsidian.json) albo null.</summary>
+    public static string? ObsidianVaultFor(string path)
+    {
+        var cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obsidian", "obsidian.json");
+        try
+        {
+            if (!File.Exists(cfg)) return null;
+            var stamp = File.GetLastWriteTimeUtc(cfg);
+            if (_vaults == null || stamp != _vaultsStamp)
+            {
+                _vaults = new List<string>();
+                using var doc = JsonDocument.Parse(File.ReadAllText(cfg));
+                if (doc.RootElement.TryGetProperty("vaults", out var vaults))
+                    foreach (var v in vaults.EnumerateObject())
+                        if (v.Value.TryGetProperty("path", out var p) && p.GetString() is string s)
+                            _vaults.Add(s);
+                _vaultsStamp = stamp;
+            }
+            return _vaults.FirstOrDefault(v => PathUtil.IsSameOrInside(path, v));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Czy w rejestrze odinstalowywania jest program o nazwie zaczynającej się od prefix.</summary>
+    public static bool InstalledByDisplayName(string prefix)
+    {
+        var roots = new[]
+        {
+            (RegistryHive.LocalMachine, RegistryView.Registry64),
+            (RegistryHive.LocalMachine, RegistryView.Registry32),
+            (RegistryHive.CurrentUser, RegistryView.Registry64),
+        };
+        foreach (var (hive, view) in roots)
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var uninstall = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (uninstall == null) continue;
+                foreach (var name in uninstall.GetSubKeyNames())
+                {
+                    using var k = uninstall.OpenSubKey(name);
+                    if (k?.GetValue("DisplayName") is string dn && dn.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch { }
+        }
+        return false;
+    }
+
+    /// <summary>Program dostępny w PATH, w aliasach WindowsApps albo w linkach winget.</summary>
+    public static bool OnPath(string exe)
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var candidates = new List<string>
+        {
+            Path.Combine(local, "Microsoft", "WindowsApps", exe),
+            Path.Combine(local, "Microsoft", "WinGet", "Links", exe),
+        };
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            candidates.Add(Path.Combine(dir.Trim(), exe));
+        return candidates.Any(c =>
+        {
+            try { return File.Exists(c); }
+            catch { return false; }
+        });
+    }
+}
