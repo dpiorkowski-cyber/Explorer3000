@@ -11,7 +11,7 @@ Set-Location $PSScriptRoot
 
 Write-Host "==> Publikacja aplikacji (self-contained, jeden plik)..." -ForegroundColor Cyan
 if (Test-Path publish) { Remove-Item publish -Recurse -Force }
-dotnet publish Explorer3000.csproj -c Release -r win-x64 --self-contained true `
+dotnet publish src/Explorer3000.Windows/Explorer3000.csproj -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:Version=$Version -o publish
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish nie powiódł się" }

@@ -220,14 +220,23 @@ public static class Transfer
 
     static void MoveDirectory(string src, string dest, CancellationToken ct)
     {
-        if (PathUtil.SameVolume(src, dest))
+        if (OperatingSystem.IsWindows() && !PathUtil.SameVolume(src, dest))
         {
-            Directory.Move(src, dest);
+            // Między dyskami: kopia + usunięcie źródła.
+            CopyDirectory(src, dest, ct, 0);
+            Directory.Delete(src, recursive: true);
             return;
         }
-        // Między dyskami: kopia + usunięcie źródła.
-        CopyDirectory(src, dest, ct, 0);
-        Directory.Delete(src, recursive: true);
+        try
+        {
+            Directory.Move(src, dest);
+        }
+        catch (IOException) when (!OperatingSystem.IsWindows() && Directory.Exists(src) && !Directory.Exists(dest))
+        {
+            // Linux: inny punkt montowania (rename zwraca EXDEV) - kopia + usunięcie źródła.
+            CopyDirectory(src, dest, ct, 0);
+            Directory.Delete(src, recursive: true);
+        }
     }
 
     static void CopyDirectory(string src, string dest, CancellationToken ct, int depth)

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.IO;
-using System.Windows.Media;
 using Explorer3000.Services;
 
 namespace Explorer3000.Models;
@@ -23,7 +22,8 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>Folder, w którym leży element (kolumna w wynikach wyszukiwania).</summary>
     public string ParentFolder => System.IO.Path.GetDirectoryName(FullPath) ?? "";
 
-    public ImageSource? Icon { get; set; }
+    /// <summary>Ikona w formacie frameworka UI (ImageSource w WPF, IImage w Avalonii).</summary>
+    public object? Icon { get; set; }
     public string TypeName { get; set; } = "";
 
     AnalysisResult? _a;
@@ -95,13 +95,13 @@ public sealed class FileItem : INotifyPropertyChanged
                 "Size" => (a.Size ?? -1).CompareTo(b.Size ?? -1),
                 "Type" => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
                 "Attributes" => string.CompareOrdinal(a.AttributesText, b.AttributesText),
-                "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, StringComparison.OrdinalIgnoreCase),
-                _ => NativeMethods.StrCmpLogicalW(a.Name, b.Name),
+                "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, PathUtil.Cmp),
+                _ => NaturalComparer.Compare(a.Name, b.Name),
             };
         }
         if (descending) r = -r;
         if (r == 0 && key != "Name")
-            r = NativeMethods.StrCmpLogicalW(a.Name, b.Name);
+            r = NaturalComparer.Compare(a.Name, b.Name);
         return r;
     }
 

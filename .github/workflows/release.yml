@@ -30,7 +30,7 @@ jobs:
       - name: Publikacja aplikacji
         shell: pwsh
         run: |
-          dotnet publish Explorer3000.csproj -c Release -r win-x64 --self-contained true `
+          dotnet publish src/Explorer3000.Windows/Explorer3000.csproj -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:Version=$env:APP_VERSION -o publish
 
