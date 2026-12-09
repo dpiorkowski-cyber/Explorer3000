@@ -1,3 +1,5 @@
+<p align="center"><img src="Assets/icon-512.png" width="128" alt="Explorer3000"></p>
+
 # Explorer3000
 
 Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każdy obszar to zakładka na górnym pasku z własnym układem paneli, np. „Pobrane | Do wrzucenia | Backup” obok siebie. Jedno kliknięcie przełącza cały zestaw folderów. Nie ma drzewa po lewej, nie ma okienek otwierających się raz w karcie, a raz w nowym oknie.
@@ -5,7 +7,9 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 ## Funkcje
 
 - **Obszary robocze na pasku zakładek.** Każdy obszar pamięta, gdzie byłeś w każdym panelu, także po zamknięciu aplikacji. Przycisk ⌂ wraca do folderu domowego panelu.
-- **Szablony układu:** 2 kolumny, 3 kolumny, siatka 2x2, 1 duży + 2 mniejsze. Granice paneli przesuwasz myszką, układ się zapisuje.
+- **12 szablonów układu** (1 panel, 2/3/4/6 kolumn, 2 rzędy, 2x2, 3x2, 2x3, 3x3, 1 duży + 2, 2 + 1 duży) wybieranych z miniaturek albo skrótem Ctrl+Shift+← / →. Granice paneli przesuwasz myszką. Przy zmianie na mniejszy układ odłożone panele wracają ze swoimi folderami, gdy układ znów się powiększy.
+- **Pasek boczny:** Ten komputer (z dyskami, także pendrive'ami po podłączeniu), folder użytkownika (AppData, Pobrane, Pulpit, Dokumenty, Obrazy, Muzyka, Wideo) i **Przypięte**. Kliknięcie otwiera folder w aktywnym panelu. Pliki można upuszczać prosto na foldery z paska. Folder przypinasz prawym klikiem albo przeciągając go na sekcję „Przypięte”, a kolejność zmieniasz przeciąganiem.
+- **Ten komputer:** widok dysków z wolnym miejscem i paskiem zajętości. „W górę” z `C:\` prowadzi właśnie tutaj.
 - **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze, kliknięcie w nagłówek zmienia sortowanie.
 - **Przeciąganie między panelami:** zawsze przenosi, **Ctrl = kopiuj**. Przy kursorze widać etykietę „Przenieś do: …” / „Kopiuj do: …”. Upuszczenie na folder z listy wrzuca do tego folderu. Działa też z Explorerem i innymi programami.
 - **Konflikty nazw w jednym oknie** dla całej operacji: Zastąp / Pomiń / Zachowaj oba / **Zastąp tylko starsze**. Przy przeciąganiu folderu do istniejącego folderu zawartość jest scalana.
@@ -27,6 +31,8 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 | Ctrl+Shift+N | Nowy folder |
 | F5 | Odśwież |
 | Ctrl+1…9, Ctrl+Tab | Przełącz obszar roboczy |
+| Ctrl+Shift+← / → | Poprzedni / następny układ paneli |
+| Ctrl+B | Pokaż / ukryj pasek boczny |
 
 Zakładki obszarów: **dwuklik** zmienia nazwę, **prawy klik** otwiera opcje (edycja układu i folderów domowych, duplikowanie, usuwanie), **przeciąganie** zmienia kolejność. Gdy przytrzymasz przeciągany plik nad zakładką, obszar się przełączy.
 
