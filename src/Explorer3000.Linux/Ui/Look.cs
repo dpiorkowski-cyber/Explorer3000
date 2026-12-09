@@ -68,15 +68,20 @@ public static class Look
         VerticalAlignment = VerticalAlignment.Center,
     };
 
-    public static TextBlock Text(string text, double size = 14, bool bold = false, bool muted = false) => new()
+    public static TextBlock Text(string text, double size = 14, bool bold = false, bool muted = false)
     {
-        Text = text,
-        FontSize = size,
-        FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
-        Foreground = muted ? Muted : null,
-        TextWrapping = TextWrapping.Wrap,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
+        var t = new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        // Bez ustawiania null: lokalna wartość null wyłącza dziedziczenie koloru z motywu.
+        if (muted) t.Foreground = Muted;
+        return t;
+    }
 
     public static Button Button(string text, Action onClick, string? tip = null)
     {

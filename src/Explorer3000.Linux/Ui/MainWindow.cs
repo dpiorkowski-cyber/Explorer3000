@@ -453,8 +453,8 @@ public sealed class MainWindow : Window
             Text = ws.IsTemporary ? "📂 " + ws.Name : ws.Name,
             VerticalAlignment = VerticalAlignment.Center,
             FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal,
-            Foreground = active ? Brushes.White : null,
         };
+        if (active) text.Foreground = Brushes.White;
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(text);
         if (ws.IsTemporary)
@@ -812,7 +812,7 @@ public sealed class MainWindow : Window
                 Padding = new Thickness(8, 8, 8, 6),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 BorderThickness = new Thickness(active ? 2 : 1),
-                BorderBrush = active ? Look.Accent : null,
+                BorderBrush = active ? Look.Accent : Look.Stroke,
             };
             var id = t.Id;
             b.Click += (_, _) =>

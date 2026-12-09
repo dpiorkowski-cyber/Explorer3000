@@ -32,6 +32,14 @@ public sealed class App : Application
         {
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
         });
+        // Bez czarnej ramki "bieżącej komórki" - zaznaczenie wiersza wystarcza (jak w Eksploratorze).
+        foreach (var name in new[] { "FocusVisual", "CurrentFocusVisual" })
+        {
+            Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridCell>().Template().Name(name))
+            {
+                Setters = { new Setter(Visual.IsVisibleProperty, false) },
+            });
+        }
     }
 
     public static void ApplyTheme(string mode)
