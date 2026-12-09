@@ -1,0 +1,63 @@
+﻿; Instalator Explorer3000 (Inno Setup 6)
+; Kompilacja: ISCC.exe /DAppVersion=0.1.0 installer\Explorer3000.iss
+; Wcześniej: dotnet publish do folderu publish\ (robi to build-installer.ps1 albo GitHub Actions).
+
+#ifndef AppVersion
+  #define AppVersion "0.1.0"
+#endif
+
+#define AppName "Explorer3000"
+#define AppExe "Explorer3000.exe"
+#define AppPublisher "Dominik Piórkowski"
+#define AppUrl "https://github.com/dpiorkowski-cyber/Explorer3000"
+
+[Setup]
+; Stały identyfikator aplikacji - nie zmieniać, inaczej aktualizacje zainstalują się obok starej wersji.
+AppId={{54B1CC9C-C5A4-4368-AFC2-55FEA986179B}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppPublisher}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}/issues
+AppUpdatesURL={#AppUrl}/releases
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+; Domyślnie instalacja dla bieżącego użytkownika, bez uprawnień administratora.
+; Użytkownik może wybrać instalację dla wszystkich (wtedy Windows zapyta o admina).
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+OutputDir=..\dist
+OutputBaseFilename=Explorer3000-Setup-{#AppVersion}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+LicenseFile=..\LICENSE
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+; Konfiguracja użytkownika (%APPDATA%\Explorer3000) celowo zostaje po deinstalacji,
+; żeby po ponownej instalacji obszary robocze były na miejscu.

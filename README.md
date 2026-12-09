@@ -30,6 +30,14 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 
 Zakładki obszarów: **dwuklik** zmienia nazwę, **prawy klik** otwiera opcje (edycja układu i folderów domowych, duplikowanie, usuwanie), **przeciąganie** zmienia kolejność. Gdy przytrzymasz przeciągany plik nad zakładką, obszar się przełączy.
 
+## Instalacja
+
+Pobierz `Explorer3000-Setup-<wersja>.exe` z zakładki [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i uruchom. Nie trzeba nic doinstalowywać ani mieć uprawnień administratora. Jest też wersja przenośna (zip) do uruchamiania bez instalacji.
+
+Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij **Więcej informacji → Uruchom mimo to**.
+
+Ustawienia i obszary robocze zostają po odinstalowaniu, więc po ponownej instalacji wszystko jest na miejscu.
+
 ## Budowanie
 
 Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) i Windows 10/11.
@@ -38,13 +46,24 @@ Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) i Window
 dotnet run
 ```
 
-Jeden plik `.exe`:
+Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+.\build-installer.ps1 -Version 0.1.0
 ```
 
-`--self-contained false` daje mały plik, ale wymaga zainstalowanego .NET 8 Desktop Runtime. Z `--self-contained true` exe działa wszędzie, ale waży ~150 MB.
+Wynik trafia do `dist\`.
+
+## Wydawanie wersji
+
+Wypchnij tag z numerem wersji:
+
+```powershell
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub Actions zbuduje instalator oraz wersję przenośną i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
 
 ## Konfiguracja
 
