@@ -56,6 +56,13 @@ jobs:
           '
           for f in shot-*.png; do echo "===SHOT $f"; convert "$f" -resize 1200x -quality 70 jpg:- | base64 -w 0; echo; echo "===END"; done
 
+      - name: Test pakowania (.deb, tar.gz, PKGBUILD)
+        run: |
+          packaging/linux/build-linux.sh 0.5.0
+          dpkg-deb -I dist/explorer3000_0.5.0_amd64.deb
+          dpkg-deb -c dist/explorer3000_0.5.0_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
+          cat dist/aur/PKGBUILD | grep -E "pkgver|sha256"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
