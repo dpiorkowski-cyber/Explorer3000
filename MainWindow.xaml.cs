@@ -24,6 +24,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         public required Grid Root { get; init; }
         public required List<FilePane> Panes { get; init; }
         public FilePane? Active { get; set; }
+
+        /// <summary>Wszystkie panele obszaru, także odłożone przy zmianie na mniejszy układ.</summary>
+        public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
     }
 
     static AppConfig Cfg => App.Config;
@@ -146,7 +149,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ConfigService.Save(Cfg);
 
         foreach (var view in _views.Values)
-            foreach (var pane in view.Panes)
+            foreach (var pane in view.AllPanes.Values)
                 pane.Shutdown();
 
         DeleteService.Instance.CommitNow();
@@ -318,10 +321,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var ws = Cfg.Workspaces[Cfg.ActiveWorkspace];
         if (!_views.TryGetValue(ws, out var view))
         {
-            view = BuildView(ws);
+            view = BuildView(ws, null);
             _views[ws] = view;
+            WorkspaceHost.Children.Add(view.Root);
         }
-        WorkspaceHost.Content = view.Root;
+
+        // Przełączanie przez widoczność: bez wyjmowania z drzewa i bez ponownego stylowania tysięcy wierszy.
+        foreach (var (otherWs, other) in _views)
+        {
+            bool visible = ReferenceEquals(other, view);
+            other.Root.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var p in other.AllPanes.Values)
+                p.SetShown(visible && other.Panes.Contains(p));
+        }
         SetActivePane(view, view.Active ?? view.Panes.FirstOrDefault());
         UpdateLayoutButton();
         Dispatcher.InvokeAsync(() => view.Active?.FocusList(), DispatcherPriority.Input);
@@ -334,7 +346,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         InfoText.Text = pane?.InfoText ?? "";
     }
 
-    WorkspaceView BuildView(Workspace ws)
+    WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
+
+    /// <summary>
+    /// Buduje układ obszaru. Panele z <paramref name="reuse"/> (ten sam PaneState) są przenoszone, a nie tworzone
+    /// od nowa: zachowują wczytaną listę, przewinięcie i historię, więc zmiana układu jest natychmiastowa.
+    /// </summary>
+    WorkspaceView BuildView(Workspace ws, Dictionary<PaneState, FilePane>? reuse)
     {
         ws.Normalize();
         var def = LayoutTemplates.Get(ws.Template);
@@ -405,7 +423,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 colGrid.RowDefinitions.Add(rd);
                 rows.Add(rd);
 
-                var pane = new FilePane(ws.Panes[paneIndex++]);
+                var state = ws.Panes[paneIndex++];
+                FilePane pane;
+                if (reuse != null && reuse.Remove(state, out var existing))
+                {
+                    if (existing.Parent is Panel oldParent) oldParent.Children.Remove(existing);
+                    pane = existing;
+                }
+                else
+                {
+                    pane = CreatePane(state);
+                }
                 Grid.SetRow(pane, colGrid.RowDefinitions.Count - 1);
                 colGrid.Children.Add(pane);
                 panes.Add(pane);
@@ -413,23 +441,66 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
-        foreach (var p in panes)
+        foreach (var p in panes) view.AllPanes[p.State] = p;
+
+        // Panele odłożone (SparePanes) zostają żywe, ale ukryte - wrócą natychmiast przy większym układzie.
+        if (reuse != null)
         {
-            p.Activated += pane => SetActivePane(view, pane);
-            p.StateChanged += ScheduleSave;
-            p.InfoChanged += pane =>
+            foreach (var (state, pane) in reuse)
             {
-                if (view.Active == pane && CurrentView == view) InfoText.Text = pane.InfoText;
-            };
+                if (pane.Parent is Panel oldParent) oldParent.Children.Remove(pane);
+                if (ws.SparePanes.Contains(state))
+                {
+                    pane.SetShown(false);
+                    view.AllPanes[state] = pane;
+                }
+                else
+                {
+                    pane.Shutdown();
+                }
+            }
         }
         return view;
     }
 
+    FilePane CreatePane(PaneState state)
+    {
+        var pane = new FilePane(state);
+        pane.Activated += p =>
+        {
+            if (ViewOf(p) is { } v) SetActivePane(v, p);
+        };
+        pane.StateChanged += ScheduleSave;
+        pane.InfoChanged += p =>
+        {
+            if (CurrentView is { } v && v.Active == p) InfoText.Text = p.InfoText;
+        };
+        return pane;
+    }
+
+    /// <summary>Przebudowa układu obszaru z ponownym użyciem istniejących paneli.</summary>
+    void RebuildView(Workspace ws)
+    {
+        Dictionary<PaneState, FilePane>? reuse = null;
+        if (_views.Remove(ws, out var old))
+        {
+            WorkspaceHost.Children.Remove(old.Root);
+            reuse = new Dictionary<PaneState, FilePane>(old.AllPanes);
+        }
+        ws.Normalize();
+        var view = BuildView(ws, reuse);
+        _views[ws] = view;
+        WorkspaceHost.Children.Add(view.Root);
+        if (ReferenceEquals(ws, CurrentWorkspace)) ShowWorkspace();
+        else view.Root.Visibility = Visibility.Collapsed;
+    }
+
     void DropView(Workspace ws)
     {
-        if (_views.Remove(ws, out var view))
-            foreach (var pane in view.Panes)
-                pane.Shutdown();
+        if (!_views.Remove(ws, out var view)) return;
+        WorkspaceHost.Children.Remove(view.Root);
+        foreach (var pane in view.AllPanes.Values)
+            pane.Shutdown();
     }
 
     // =====================================================================
@@ -667,8 +738,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ws.Panes = panes;
         ws.Normalize();
 
-        DropView(ws);
-        if (index == Cfg.ActiveWorkspace) ShowWorkspace();
+        RebuildView(ws);
         RebuildTabs();
         ScheduleSave();
     }
@@ -1026,10 +1096,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ws.Template = templateId;
         ws.ColumnSizes.Clear();
         ws.RowSizes.Clear();
-        ws.Normalize();
-
-        DropView(ws);
-        ShowWorkspace();
+        RebuildView(ws);
         if (CurrentView is { } view && view.Panes.Count > 0)
         {
             var pane = view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)];
