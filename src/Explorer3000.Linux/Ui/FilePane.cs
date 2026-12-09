@@ -361,7 +361,7 @@ public sealed class FilePane : UserControl
         }
 
         Text("Folder", "Folder", nameof(FileItem.ParentFolder), 220);
-        Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 135);
+        Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 160);
         Text("Created", "Data utworzenia", nameof(FileItem.CreatedText), 135);
         Text("Type", "Typ", nameof(FileItem.TypeName), 110);
         Text("Size", "Rozmiar", nameof(FileItem.SizeText), 95);
