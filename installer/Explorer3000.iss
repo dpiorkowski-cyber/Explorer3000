@@ -65,9 +65,17 @@ Name: "{autoprograms}\Przywróć Eksplorator Windows"; Filename: "{app}\przywroc
 Filename: "{app}\{#AppExe}"; Parameters: "--ustaw-domyslny"; Flags: runhidden waituntilterminated; Tasks: defaultexplorer
 Filename: "{app}\{#AppExe}"; Parameters: "--polecane"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Tasks: recommended
 Filename: "{app}\{#AppExe}"; Parameters: "--bez-polecanych"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Tasks: not recommended
+; Aktualizacja z poziomu aplikacji (/SILENT /RESTARTAPP=1): po instalacji uruchom nową wersję.
+Filename: "{app}\{#AppExe}"; Parameters: "--bez-polecanych"; Flags: nowait runasoriginaluser; Check: ShouldRestartApp
 
 ; Konfiguracja użytkownika (%APPDATA%\Explorer3000) celowo zostaje po deinstalacji,
 ; żeby po ponownej instalacji obszary robocze były na miejscu.
+
+[Code]
+function ShouldRestartApp: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RESTARTAPP|0}') = '1');
+end;
 
 [UninstallRun]
 ; Deinstalacja zawsze przywraca Eksplorator Windows.

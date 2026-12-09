@@ -100,6 +100,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ScheduleSave();
                 Dispatcher.InvokeAsync(ShowRecommended, DispatcherPriority.ApplicationIdle);
             }
+            CheckForUpdatesOnStartup();
         };
     }
 
@@ -1102,6 +1103,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var recommended = new MenuItem { Header = "Polecane programy…" };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);
+        cm.Items.Add(BuildUpdatesMenu());
 
         cm.Items.Add(new Separator());
         var open = new MenuItem { Header = "Otwórz folder konfiguracji" };
