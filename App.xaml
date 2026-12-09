@@ -12,6 +12,9 @@
 
             <!-- Akcent Explorer3000; ThemeService podmienia go przy zmianie motywu -->
             <SolidColorBrush x:Key="E3AccentBrush" Color="#007063" />
+            <SolidColorBrush x:Key="E3SelectionBrush" Color="#66007063" />
+            <SolidColorBrush x:Key="E3SelectionInactiveBrush" Color="#33007063" />
+            <SolidColorBrush x:Key="E3HoverBrush" Color="#1A808080" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

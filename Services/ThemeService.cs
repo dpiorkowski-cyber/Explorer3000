@@ -24,7 +24,12 @@ public static class ThemeService
         ApplicationThemeManager.Apply(theme, Wpf.Ui.Controls.WindowBackdropType.Mica, false);
         ApplicationAccentColorManager.Apply(Accent, theme);
 
-        Application.Current.Resources["E3AccentBrush"] = new SolidColorBrush(dark ? AccentOnDark : Accent);
+        var accent = dark ? AccentOnDark : Accent;
+        var res = Application.Current.Resources;
+        res["E3AccentBrush"] = new SolidColorBrush(accent);
+        res["E3SelectionBrush"] = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x80 : (byte)0x5C, accent.R, accent.G, accent.B));
+        res["E3SelectionInactiveBrush"] = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x40 : (byte)0x2E, accent.R, accent.G, accent.B));
+        res["E3HoverBrush"] = new SolidColorBrush(dark ? Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x14, 0x00, 0x00, 0x00));
     }
 
     static bool SystemPrefersDark()
