@@ -45,10 +45,11 @@ jobs:
             if ! kill -0 $PID 2>/dev/null; then echo "Aplikacja zakończyła się przedwcześnie:"; cat app.log; exit 1; fi
             import -window root shot-1.png
             WID=$(xdotool search --name Explorer3000 | head -1 || true)
-            if [ -n "$WID" ]; then xdotool windowactivate --sync $WID key ctrl+shift+Right; sleep 2; import -window root shot-2.png; fi
+            if [ -n "$WID" ]; then xdotool windowfocus $WID; xdotool key --window $WID ctrl+shift+Right; sleep 2; import -window root shot-2.png; fi
             kill $PID; wait $PID 2>/dev/null || true
             cat app.log
           '
+          for f in shot-*.png; do echo "===SHOT $f"; convert "$f" -resize 1200x -quality 70 jpg:- | base64 -w 0; echo; echo "===END"; done
 
       - uses: actions/upload-artifact@v4
         if: always()
