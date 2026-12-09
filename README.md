@@ -14,6 +14,10 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 - **Przeciąganie między panelami:** zawsze przenosi, **Ctrl = kopiuj**. Przy kursorze widać etykietę „Przenieś do: …” / „Kopiuj do: …”. Upuszczenie na folder z listy wrzuca do tego folderu. Działa też z Explorerem i innymi programami.
 - **Konflikty nazw w jednym oknie** dla całej operacji: Zastąp / Pomiń / Zachowaj oba / **Zastąp tylko starsze**. Przy przeciąganiu folderu do istniejącego folderu zawartość jest scalana.
 - **Usuwanie:** Delete idzie do Kosza bez pytania, z paskiem „Cofnij” (Ctrl+Z działa przez 60 s). Shift+Delete usuwa trwale z potwierdzeniem. Na dyskach bez Kosza (sieciowe, pendrive'y) aplikacja zawsze pyta.
+- **Konfigurowalne menu kontekstowe:** nasze akcje, wybrane pozycje z natywnego menu Windows (7-Zip, VS Code, „Otwórz za pomocą”…), własne akcje (dowolny program z parametrami `{path}`, `{paths}`, `{dir}`…) i podmenu „Akcje analityka”. Reszta menu Windows jest zawsze w „Wszystkie opcje Windows ▸”, a często używane pozycje aplikacja sama proponuje przenieść wyżej. Edytor menu z importem i eksportem (⚙ → Edytuj menu kontekstowe albo „Dostosuj to menu…”).
+- **Widok analityka** (Ctrl+Shift+A): SHA-256/SHA-1/MD5, podpis cyfrowy (także katalogowy plików systemowych), Mark-of-the-Web ze strefą i domeną, ADS, firma, wersja, **oryginalna nazwa z podświetleniem niezgodności**, entropia, atrybuty, data utworzenia. Kolumny wybierasz prawym klikiem na nagłówku. Liczone w tle tylko dla widocznych plików, z niskim priorytetem i bez zapytań do internetu.
+- **Wyszukiwanie** (Ctrl+F albo zacznij pisać): filtr w folderze, szukanie w podfolderach, a z uruchomionym [Everything](https://www.voidtools.com) natychmiastowe szukanie na całym komputerze.
+- **Polecane programy** (⚙): Everything, 7-Zip, Notepad++, Sysinternals, HxD, PowerToys, Obsidian, VS Code - z wykrywaniem i instalacją przez winget.
 - **Motyw** jasny/ciemny jak w systemie (albo na sztywno), akcent #007063.
 
 ## Skróty
@@ -33,6 +37,10 @@ Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każd
 | Ctrl+1…9, Ctrl+Tab | Przełącz obszar roboczy |
 | Ctrl+Shift+← / → | Poprzedni / następny układ paneli |
 | Ctrl+B | Pokaż / ukryj pasek boczny |
+| Ctrl+F lub zacznij pisać | Szukaj (Esc zamyka) |
+| Ctrl+Shift+A | Widok analityka |
+| F9 | Oblicz hashe i podpis dla zaznaczonych (także dużych plików) |
+| Shift+prawy klik | Menu z rozszerzonymi opcjami Windows |
 
 Zakładki obszarów: **dwuklik** zmienia nazwę, **prawy klik** otwiera opcje (edycja układu i folderów domowych, duplikowanie, usuwanie), **przeciąganie** zmienia kolejność. Gdy przytrzymasz przeciągany plik nad zakładką, obszar się przełączy.
 
