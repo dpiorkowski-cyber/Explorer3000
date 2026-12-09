@@ -2,7 +2,7 @@
 
 # Explorer3000
 
-Eksplorator plików dla Windows zbudowany wokół **obszarów roboczych**. Każdy obszar to zakładka na górnym pasku z własnym układem paneli, np. „Pobrane | Do wrzucenia | Backup” obok siebie. Jedno kliknięcie przełącza cały zestaw folderów. Nie ma drzewa po lewej, nie ma okienek otwierających się raz w karcie, a raz w nowym oknie.
+Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych**. Każdy obszar to zakładka na górnym pasku z własnym układem paneli, np. „Pobrane | Do wrzucenia | Backup” obok siebie. Jedno kliknięcie przełącza cały zestaw folderów. Nie ma drzewa po lewej, nie ma okienek otwierających się raz w karcie, a raz w nowym oknie.
 
 ## Funkcje
 
@@ -53,12 +53,43 @@ Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może poka
 
 Ustawienia i obszary robocze zostają po odinstalowaniu, więc po ponownej instalacji wszystko jest na miejscu.
 
+## Linux
+
+Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi, przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem i widok analityka. Różnice względem Windows:
+
+- **Kosz** zgodny ze standardem freedesktop (ten sam co w Nemo/Nautilusie/Dolphinie), więc pliki da się przywrócić także z systemowego Kosza.
+- **Pochodzenie pliku** zamiast Mark-of-the-Web: atrybuty `user.xdg.origin.url` / `user.xdg.referrer.url`, które zapisują Chrome i Firefox. Prawy klik → Akcje analityka → Atrybuty rozszerzone pokazuje wszystkie xattr.
+- **Szukanie na całym komputerze** przez `plocate` (zamiast Everything), gdy jest zainstalowany.
+- **Domyślny menedżer plików** (⚙) ustawia `inode/directory` przez `xdg-mime` i pamięta poprzedni (np. `nemo.desktop`). Przywrócisz go z ⚙, z akcji „Przywróć poprzedni menedżer plików” na ikonie w menu albo poleceniem `explorer3000 --przywroc-menedzer`.
+- Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
+- Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów. Schowek plików działa wewnątrz aplikacji, a do innych programów trafiają ścieżki jako tekst.
+
+### Instalacja na Linuxie
+
+- **Linux Mint / Ubuntu / Debian:** pobierz `explorer3000_<wersja>_amd64.deb` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj dwuklikiem albo `sudo apt install ./explorer3000_<wersja>_amd64.deb`.
+- **Arch:** paczka `explorer3000-bin` (PKGBUILD jest w Releases w `explorer3000-bin-aur-<wersja>.tar.gz`, do wrzucenia na AUR albo `makepkg -si` lokalnie).
+- **Inne dystrybucje:** `Explorer3000-<wersja>-linux-x64.tar.gz`, rozpakuj i uruchom `explorer3000/explorer3000`.
+
+Konfiguracja: `~/.config/Explorer3000/config.json`. `explorer3000 --diag` wypisuje ścieżki i dyski, które widzi aplikacja.
+
 ## Budowanie
 
-Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) i Windows 10/11.
+Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+```
+src/Explorer3000.Core/     wspólny rdzeń: modele, konfiguracja, operacje na plikach, analiza
+src/Explorer3000.Windows/  aplikacja WPF (Windows 10/11)
+src/Explorer3000.Linux/    aplikacja Avalonia (Linux)
+packaging/                 skrypty .deb, tar.gz i PKGBUILD
+```
 
 ```powershell
-dotnet run
+dotnet run --project src/Explorer3000.Windows      # Windows
+```
+
+```bash
+dotnet run --project src/Explorer3000.Linux        # Linux
+packaging/linux/build-linux.sh 0.5.0               # .deb + tar.gz + PKGBUILD do dist/
 ```
 
 Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
@@ -78,7 +109,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-GitHub Actions zbuduje instalator oraz wersję przenośną i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
+GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
 
 ## Konfiguracja
 
@@ -86,7 +117,7 @@ GitHub Actions zbuduje instalator oraz wersję przenośną i opublikuje je w Rel
 
 ## Stack
 
-C# / WPF (.NET 8) + [WPF-UI](https://github.com/lepoco/wpfui) (MIT).
+C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) (MIT).
 
 ## Licencja
 
