@@ -48,6 +48,10 @@ Brak zaplanowanych. Przy zgłoszonym błędzie: osobna gałąź `fix/...`, PR do
      - **Lustrzana:** cel staje się dokładną kopią źródła, łącznie z usuwaniem plików, których w źródle nie ma.
      - **Uaktualnij:** kopiuje nowe i zmienione pliki do celu, niczego nie usuwa.
    - Przed uruchomieniem podgląd zmian (ile plików skopiuje, nadpisze i usunie). Przy trybie lustrzanym usuwane pliki trafiają do kosza.
+   - **Harmonogram:** w zadaniu opcja „Uruchamiaj automatycznie” (codziennie o godzinie, co tydzień, przy logowaniu). Program dopisuje zadanie do systemu i usuwa je, gdy usuniesz zadanie albo wyłączysz opcję:
+     - Windows: Harmonogram zadań przez `schtasks` albo COM `TaskScheduler`, w folderze `\Explorer3000\` (łatwo znaleźć i posprzątać). Bez uprawnień administratora, na koncie użytkownika.
+     - Linux: `crontab` użytkownika, z wierszami oznaczonymi komentarzem `# explorer3000:<id>`, żeby program edytował tylko swoje wpisy. Alternatywa: timer `systemd --user`, który nadrabia przegapione uruchomienia, gdy komputer był wyłączony.
+     - Uruchomienie z harmonogramu idzie bez okna: `Explorer3000 --sync <id>`. Tryb lustrzany i obustronny nie pytają o potwierdzenie, więc dla nich przed włączeniem harmonogramu ostrzeżenie. Wynik trafia do logu (ostatnie uruchomienie widać na liście zadań), a błąd daje powiadomienie systemowe.
    - Później, jeśli się przyda: import istniejącej konfiguracji FreeFileSync (`.ffs_batch` / `GlobalSettings.xml`), żeby nie wpisywać zadań od nowa.
    - Logika porównania i kopiowania w `Explorer3000.Core` (wspólna dla Windows i Linuksa, można ją sprawdzić programem testowym), interfejs osobno w WPF i Avalonii.
 
