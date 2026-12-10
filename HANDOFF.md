@@ -1,4 +1,4 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.6.0)
+# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.7.0)
 
 ## Stan
 
@@ -41,6 +41,7 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
 2. **Wydanie v0.7.0** (Windows i Linux razem): wersja w `.csproj`, `build-linux.sh` i `build.yml` jest już podbita (PR `chore/v0.7.0`). Po scaleniu tag `v0.7.0` robi właściciel repo.
 3. Kosmetyka: wąskie panele (np. 3x3 z otwartymi ulubionymi). Zrobione w `fix/narrow-pane-header`: `FitHeader` w `FilePane` (Windows i Linux) najpierw skraca „Dyski ▾” do „▾” (tylko Windows), potem chowa odśwież, dom i szukaj, aż pole ścieżki ma ≥ 110 px. Linux sprawdzony na zrzutach (panele 320 i 200 px), Windows tylko w CI.
 4. **Aktualizacje tar.gz i AUR** (`feat/linux-tarball-update`): `LinuxUpdates.DetectMethod` rozpoznaje sposób instalacji (`dpkg -S` → deb, `pacman -Qo` → AUR, układ folderu z `LICENSE` i `explorer3000.desktop` → tar.gz). Tar.gz pobiera archiwum, sprawdza SHA-256, rozpakowuje do `.explorer3000-update` obok folderu programu (`TarFile` odrzuca ścieżki z `../`), podmienia folder przez `.explorer3000-old` z wycofaniem przy błędzie i restartuje się z tego samego miejsca. Folder tylko do odczytu i AUR dostają podpowiedź zamiast przycisku „Zainstaluj”. Sprawdzone: program testowy na prawdziwym archiwum 0.7.0, uszkodzonym i złośliwym (11/11), oraz ręcznie 0.6.9 → 0.7.0 z tar.gz.
+5. **Wydanie v0.8.0** (PR `chore/v0.8.0`): Linux dostaje wspólny schowek z innymi menedżerami plików (#15), Avalonię 12 z przeciąganiem między programami (#16), okno polecanych programów (#17) i aktualizację tar.gz (#18). Wersja w `.csproj`, `build-linux.sh` i `build.yml` podbita. Po scaleniu tag `v0.8.0` robi właściciel repo. Systemowe menu kontekstowe na Linuksie odrzucone przez właściciela.
 
 ## Zasady pracy
 - Każda funkcja na osobnej gałęzi z PR do `main`. Scalanie i tagowanie wydań (`vX.Y.Z` uruchamia `release.yml`) robi właściciel repo.
