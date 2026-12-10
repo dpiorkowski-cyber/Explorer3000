@@ -40,6 +40,32 @@ public sealed class FileItem : INotifyPropertyChanged
         }
     }
 
+    bool _isCut, _isDropTarget;
+
+    /// <summary>Wycięty (Ctrl+X) i czeka na wklejenie - wyszarzony jak w Explorerze.</summary>
+    public bool IsCut
+    {
+        get => _isCut;
+        set
+        {
+            if (_isCut == value) return;
+            _isCut = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCut)));
+        }
+    }
+
+    /// <summary>Folder, na który właśnie upuszczono by przeciągane pliki - podświetlony.</summary>
+    public bool IsDropTarget
+    {
+        get => _isDropTarget;
+        set
+        {
+            if (_isDropTarget == value) return;
+            _isDropTarget = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDropTarget)));
+        }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string ModifiedText => Modified == default ? "" : Modified.ToString("dd.MM.yyyy HH:mm");

@@ -81,6 +81,12 @@ public sealed class Operations
         var summary = $"{past} {Fmt.Count(result.Done)}";
         if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
         if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        if (result.Completed.Count > 0)
+        {
+            PushUndo(new TransferUndo(isMove, result.Completed, PathUtil.DisplayName(plan.TargetDir)));
+            _w.ShowToast($"{summary} → {PathUtil.DisplayName(plan.TargetDir)}", "Cofnij", Undo);
+            summary += " (Ctrl+Z cofa)";
+        }
         Status(summary);
         _w.RefreshVisiblePanes();
 
@@ -102,6 +108,7 @@ public sealed class Operations
             // Ten sam format co Explorer: 2 = wytnij, 5 = kopiuj. Dzięki temu działa też wklejanie w Explorerze.
             data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)));
             Clipboard.SetDataObject(data, true);
+            SetCut(cut ? paths : null, cut ? data : null);
             Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         }
         catch (Exception ex)
@@ -144,7 +151,50 @@ public sealed class Operations
         if (move)
         {
             try { Clipboard.Clear(); } catch { }
+            SetCut(null, null);
         }
+    }
+
+    // ---------------------------------------------------------- wycięte (Ctrl+X)
+
+    HashSet<string> _cut = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool HasCut => _cut.Count > 0;
+    public bool IsCut(string path) => _cut.Count > 0 && _cut.Contains(path);
+
+    void SetCut(IReadOnlyList<string>? paths, DataObject? data)
+    {
+        if (paths == null && _cut.Count == 0) return;
+        _cut = paths == null ? new(StringComparer.OrdinalIgnoreCase) : new(paths, StringComparer.OrdinalIgnoreCase);
+        _w.UpdateCutMarks();
+    }
+
+    /// <summary>
+    /// Po powrocie do okna: jeśli w schowku nie ma już tych wyciętych plików (inny program coś skopiował,
+    /// Explorer je wkleił), zdejmij wyszarzenie.
+    /// </summary>
+    public void CheckClipboard()
+    {
+        if (_cut.Count == 0) return;
+        bool still;
+        try
+        {
+            still = Clipboard.ContainsFileDropList() &&
+                    Clipboard.GetData("Preferred DropEffect") is MemoryStream ms && ReadEffect(ms) is int fx && (fx & 2) != 0 &&
+                    Clipboard.GetFileDropList().Cast<string>().ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_cut);
+        }
+        catch
+        {
+            return; // schowek zajęty - sprawdzimy następnym razem
+        }
+        if (!still) SetCut(null, null);
+    }
+
+    static int? ReadEffect(MemoryStream ms)
+    {
+        var buf = new byte[4];
+        ms.Position = 0;
+        return ms.Read(buf, 0, 4) == 4 ? BitConverter.ToInt32(buf, 0) : null;
     }
 
     // ---------------------------------------------------------- usuwanie
@@ -175,6 +225,9 @@ public sealed class Operations
         var (ok, errs) = DeleteService.Instance.Stage(paths);
         if (ok > 0)
         {
+            // Nowe usuwanie zatwierdza poprzednie (trafia do Kosza) - starszego wpisu nie da się już cofnąć.
+            _undo.RemoveAll(u => u is DeleteUndo);
+            PushUndo(new DeleteUndo());
             string text = ok == 1 && paths.Count == 1 ? $"Usunięto {what}" : $"Usunięto {Fmt.Count(ok)}";
             _w.ShowToast(text, "Cofnij", Undo);
             Status(text + " (Ctrl+Z cofa)");
@@ -183,18 +236,63 @@ public sealed class Operations
         if (errs.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errs);
     }
 
-    public void Undo()
+    // ---------------------------------------------------------- cofanie (Ctrl+Z)
+
+    abstract record UndoEntry;
+    sealed record DeleteUndo : UndoEntry;
+    sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
+
+    const int MaxUndo = 20;
+    readonly List<UndoEntry> _undo = new();
+
+    void PushUndo(UndoEntry entry)
     {
-        if (!DeleteService.Instance.CanUndo)
+        _undo.Add(entry);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+    }
+
+    /// <summary>Cofa ostatnią operację: usunięcie (do minuty), przeniesienie albo kopiowanie.</summary>
+    public async void Undo()
+    {
+        if (_undo.Count == 0)
         {
             Status("Nie ma czego cofnąć");
             return;
         }
-        var (ok, errors) = DeleteService.Instance.Undo();
-        _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
-        Status($"Przywrócono {Fmt.Count(ok)}");
-        _w.RefreshVisiblePanes();
-        if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
+        var entry = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+
+        switch (entry)
+        {
+            case DeleteUndo:
+            {
+                if (!DeleteService.Instance.CanUndo)
+                {
+                    Status("Usunięte pliki są już w Koszu - przywróć je z Kosza. Kolejne Ctrl+Z cofa wcześniejszą operację.");
+                    return;
+                }
+                var (ok, errors) = DeleteService.Instance.Undo();
+                _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
+                Status($"Przywrócono {Fmt.Count(ok)}");
+                _w.RefreshVisiblePanes();
+                if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
+                break;
+            }
+            case TransferUndo t:
+            {
+                Status(t.IsMove ? "Cofanie przeniesienia..." : "Cofanie kopiowania...");
+                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
+                var text = t.IsMove
+                    ? $"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce"
+                    : $"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii";
+                if (result.Skipped > 0) text += $", pominięto {result.Skipped} (zastąpiły istniejące pliki)";
+                _w.ShowToast(text, null, null);
+                Status(text);
+                _w.RefreshVisiblePanes();
+                if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się cofnąć:", result.Errors);
+                break;
+            }
+        }
     }
 
     // ---------------------------------------------------------- komunikaty

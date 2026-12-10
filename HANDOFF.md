@@ -1,55 +1,39 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10)
+# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.6.0)
 
 ## Stan
 
-- `main` jest po v0.5.0, a następne wydanie to **v0.6.0**. Wersja w `.csproj` i `build-linux.sh` już podbita. Przy wydaniu i tak liczy się tag, z którego `release.yml` bierze numer.
+- **v0.6.0 wydane** (2026-12-10). Aktualizacja 0.5.0 → 0.6.0 instalatorem na Windows potwierdzona przez właściciela. Zadanie Windows w `release.yml` padło raz na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
-  - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer, `Updates` (logika aktualizacji) i `FavoritesStore` (panel ulubionych).
+  - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore` i `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów).
   - `src/Explorer3000.Windows`: aplikacja WPF.
   - `src/Explorer3000.Linux`: aplikacja Avalonia.
   - `packaging/`: pliki dla `.deb`, `tar.gz` i AUR.
-- Projekt nie ma testów automatycznych. Sprawdzamy build obu aplikacji i robimy testy ręczne.
+- Projekt nie ma testów automatycznych. Sprawdzamy build obu aplikacji, logikę Core w jednorazowym programie testowym i robimy testy ręczne.
 
-## Zrobione od v0.5.0
+## W toku: gałąź `feat/ux-poprawki` (uwagi z testów 0.6.0, na razie Windows)
 
-1. **Aktualizacje na Linuksie** (PR #4). Wspólna logika jest w `Core/Services/Updates.cs`: `releases/latest`, porównanie wersji, pobranie z SHA-256, sprawdzanie raz na dobę, „Pomiń tę wersję”. Instalacja z `.deb` idzie przez `pkexec apt install`. Dla `tar.gz` i AUR jest tylko powiadomienie.
-2. **Praca w tle i Super+E na Linuksie** (PR #5): autostart przez `~/.config/autostart`, `TrayIcon`, ukrywanie okna przy zamknięciu, skrót przez `gsettings` (Cinnamon i GNOME).
-3. **Kosmetyka** (PR #6): ukryta ramka bieżącej komórki DataGrid na Linuksie, czyli kreska przy kolumnie „Nazwa”.
-4. **Panel ulubionych** na Windows i Linux (PR #7): link do oryginału, „Zachowaj kopię” w katalogu danych programu (`Ulubione/`), kopia zapasowa, gdy oryginał zniknie.
+1. **Ctrl+Z** cofa przeniesienie, kopiowanie i usunięcie (stos do 20 operacji, `Transfer.Undo` w Core). Po każdym przeniesieniu i kopiowaniu jest dymek „Cofnij”. Cofnięcie przeniesienia nie nadpisuje pliku, który pojawił się w starym miejscu. Cofnięcie kopiowania nie usuwa kopii, która zastąpiła istniejący plik.
+2. **Ctrl+X** wyszarza wycięte pliki (`FileItem.IsCut`). Wyszarzenie znika po wklejeniu i po zmianie schowka w innym programie (sprawdzane przy aktywacji okna).
+3. **Przeciąganie na folder** podświetla folder docelowy na liście (`FileItem.IsDropTarget`).
+4. **Panel ulubionych:**
+   - znacznik „kopia” z obrysem, gdy kopia zapasowa jest włączona, i wypełniony, gdy oryginał zniknął,
+   - zmiana kolejności przeciąganiem (tylko własny format danych, nigdy `FileDrop`),
+   - poprawka gubionego pierwszego kliknięcia po powrocie do okna: `Refresh` przy aktywacji przebudowywał wiersze w trakcie kliknięcia, teraz przebudowuje tylko przy zmianie.
+5. **Sortowanie:**
+   - przycisk na górnym pasku (na lewo od gwiazdki) z domyślnym sortowaniem, bez wyboru data od najnowszych,
+   - klik w nagłówek zapamiętuje sortowanie dla folderu, we wszystkich panelach i obszarach (`AppConfig.FolderSorts`),
+   - opcja „Domyślne sortowanie w tym folderze” w menu nagłówka,
+   - aktywny nagłówek w kolorze akcentu, pogrubiony, ze strzałką ▲/▼ (`SortHeaderTemplate`, nie `ColumnHeaderStyle`, bo ten gubi styl motywu WPF-UI).
 
-## Testy przed wydaniem v0.6.0
+Sprawdzone: build Windows i Linux, logika Core 15/15 (cofanie przeniesień, kopii i scaleń folderów, `SortPrefs`, zgodność starej konfiguracji). W interfejsie przez UI Automation: przycisk sortowania, strzałka i kolor nagłówka, zapamiętanie sortowania po kliknięciu w nagłówek, obrysowany znacznik „kopia”.
 
-### Wykonane (2026-12-10, Windows 11)
-- Build Windows i Linux: 0 błędów, 0 ostrzeżeń.
-- Logika Core, 38/38 przypadków w jednorazowym programie testowym spoza repo:
-  - `Updates`: parsowanie tagów, wybór instalatora z zasobów, pomijanie szkiców i wydań testowych, reguła „raz na dobę” (także cofnięty zegar), „Pomiń tę wersję”.
-  - Na prawdziwym GitHub Releases: odczyt v0.5.0, pobranie `Explorer3000-Setup-0.5.0.exe` ze zgodną sumą SHA-256, odrzucenie złej sumy i usunięcie pliku `.part`.
-  - `FavoritesStore`: dodawanie (bez duplikatów, folderów i nieistniejących plików), kopia przy „Zachowaj kopię”, odświeżanie zmienionej kopii, przełączenie na kopię po usunięciu oryginału, usuwanie razem z kopią, zmiana kolejności, zapis i odczyt JSON.
+Do sprawdzenia ręcznie na Windows: Ctrl+X z wyszarzeniem, przeniesienie z dymkiem „Cofnij” i Ctrl+Z, podświetlenie folderu przy przeciąganiu, przeciąganie w panelu ulubionych, pojedyncze kliknięcie w `.md` i `.json` po powrocie z innego programu, zmiana domyślnego sortowania.
 
-### Windows, interfejs (build Debug 0.6.0, sterowany przez UI Automation, 2026-12-10)
-Najpierw zamknąć zainstalowaną wersję, w tym ikonę w zasobniku. Inaczej SingleInstance przekaże uruchomienie do niej.
-- [x] Gwiazdka na górnym pasku pokazuje i ukrywa panel. Pusty panel ma podpowiedź.
-- [x] `FavoritesVisible` zapisuje się od razu, a panel jest widoczny po restarcie.
-- [x] Wszystkie stany wpisów: zwykły link, własna nazwa ze znacznikiem ▶ dla skryptu, oznaczenie „kopia” (oryginał zniknął, kopia jest), wyszarzone „brak”.
-- [x] ⚙ → Aktualizacje: wersja („0.6.0 (przenośna)”), „Sprawdź teraz…” daje komunikat „Masz najnowszą wersję (0.6.0)”, jest przełącznik przy starcie i strona wydań.
-- [x] Praca w tle: zamknięcie okna je chowa. Drugie uruchomienie z `--w-tle` kończy się po cichu (kod 0). Zwykłe drugie uruchomienie pokazuje okno.
-- [ ] Do sprawdzenia ręcznie (mysz i klawiatura): przypięcie z menu kontekstowego, Ctrl+D i przeciąganiem; otwarcie i uruchomienie jednym kliknięciem; zmiana kolejności i szerokości; „Zachowaj kopię” z menu; odpięcie; Win+E; przeciąganie plików między panelami.
-- [ ] Po wydaniu 0.6.0: aktualizacja instalatorem z 0.5.0.
-- Uwaga (kosmetyka, nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. `DockPanel` z paskiem panelu (`FilePane.xaml`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
+Do zrobienia: te same funkcje w wersji Linux (Avalonia). Core jest już wspólny.
 
-### Do zrobienia ręcznie: Linux Mint
-- [ ] Aktualizacja z `.deb` przez `pkexec apt install` i restart (w pełni da się sprawdzić dopiero na 0.5.0 → 0.6.0).
-- [ ] Instalacja z `tar.gz`: tylko powiadomienie z linkiem.
-- [ ] Autostart z `--w-tle`, ikona w zasobniku, zamknięcie okna chowa je, „Zakończ” kończy program.
-- [ ] Super+E w Cinnamonie, usunięcie skrótu po wyłączeniu funkcji.
-- [ ] Drugie uruchomienie z `--w-tle` kończy się bez komunikatu.
-- [ ] Brak kreski przy kolumnie „Nazwa”.
-- [ ] Panel ulubionych: te same przypadki co na Windows, a do tego prawa wykonywania kopii skryptu.
-
-## Następne kroki
-1. Testy ręczne z powyższej listy.
-2. Wydanie v0.6.0: scalenie i tag `v0.6.0` robi właściciel repo.
-3. Brak zaplanowanych dalszych zadań. Właściciel ustala kolejne.
+## Otwarte z poprzednich wersji
+- Testy ręczne na Linux Mint: aktualizacja z `.deb`, zasobnik, Super+E, autostart, kreska przy „Nazwa”, panel ulubionych (w tym prawa wykonywania kopii skryptu).
+- Kosmetyka: przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
 ## Zasady pracy
 - Każda funkcja na osobnej gałęzi z PR do `main`. Scalanie i tagowanie wydań (`vX.Y.Z` uruchamia `release.yml`) robi właściciel repo.

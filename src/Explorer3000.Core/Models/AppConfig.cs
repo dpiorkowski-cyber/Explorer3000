@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json.Serialization;
+using Explorer3000.Services;
 
 namespace Explorer3000.Models;
 
@@ -27,6 +28,16 @@ public sealed class AppConfig
     public List<FavoriteFile> Favorites { get; set; } = new();
     public bool FavoritesVisible { get; set; }
     public double FavoritesWidth { get; set; } = 240;
+
+    /// <summary>Sortowanie folderów bez własnego ustawienia (lista na górnym pasku). Domyślnie: najnowsze pierwsze.</summary>
+    public string DefaultSortBy { get; set; } = "Modified";
+    public bool DefaultSortDescending { get; set; } = true;
+
+    /// <summary>
+    /// Sortowanie wybrane ręcznie (klik w nagłówek) dla konkretnego folderu - obowiązuje w każdym panelu
+    /// i obszarze roboczym. Klucz: znormalizowana ścieżka.
+    /// </summary>
+    public Dictionary<string, FolderSort> FolderSorts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public MenuConfig Menu { get; set; } = MenuConfig.CreateDefault();
 
@@ -85,6 +96,16 @@ public sealed class AppConfig
         Favorites ??= new();
         Favorites.RemoveAll(f => f == null || string.IsNullOrWhiteSpace(f.Path));
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
+        if (!SortPrefs.IsValidKey(DefaultSortBy))
+        {
+            DefaultSortBy = "Modified";
+            DefaultSortDescending = true;
+        }
+        // Deserializacja tworzy słownik bez porównywania bez wielkości liter - odtwarzamy go.
+        FolderSorts = new Dictionary<string, FolderSort>(
+            (FolderSorts ?? new()).Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null && SortPrefs.IsValidKey(kv.Value.By))
+                .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()),
+            StringComparer.OrdinalIgnoreCase);
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
@@ -187,8 +208,7 @@ public sealed class PaneState
     {
         if (string.IsNullOrWhiteSpace(HomePath)) HomePath = KnownPaths.Profile;
         if (string.IsNullOrWhiteSpace(CurrentPath)) CurrentPath = HomePath;
-        if (SortBy is not ("Name" or "Modified" or "Type" or "Size" or "Created" or "Attributes" or "Folder")
-            && !FileItem.AnalystKeys.Contains(SortBy))
+        if (!SortPrefs.IsValidKey(SortBy))
         {
             SortBy = "Modified";
             SortDescending = true;

@@ -50,8 +50,16 @@ public sealed class FavoritesPanel : UserControl
         frame.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         Content = frame;
+        PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            if (!_rebuildAfterClick) return;
+            _rebuildAfterClick = false;
+            Dispatcher.InvokeAsync(Rebuild); // po obsłużeniu kliknięcia
+        };
         Rebuild();
     }
+
+    bool _rebuildAfterClick;
 
     static Brush Freeze(Brush b)
     {
@@ -97,7 +105,13 @@ public sealed class FavoritesPanel : UserControl
         try
         {
             int copied = _cfg.Favorites.Any(f => f.KeepCopy) ? await Task.Run(() => FavoritesStore.SyncAll(_cfg)) : 0;
-            Rebuild();
+            // Przebudowa tylko przy zmianie: Refresh przychodzi przy aktywacji okna, czyli często w trakcie
+            // kliknięcia w wiersz - podmiana wierszy między wciśnięciem a puszczeniem gubiła to kliknięcie.
+            if (Signature() != _signature)
+            {
+                if (Mouse.LeftButton == MouseButtonState.Pressed && IsMouseOver) _rebuildAfterClick = true;
+                else Rebuild();
+            }
             if (copied > 0) ConfigChanged?.Invoke();
         }
         catch { }
@@ -111,8 +125,15 @@ public sealed class FavoritesPanel : UserControl
     // Budowanie listy
     // =====================================================================
 
+    string _signature = "";
+
+    /// <summary>Wszystko, co widać w wierszach - porównywane, żeby nie przebudowywać panelu bez potrzeby.</summary>
+    string Signature() => string.Join("\n", _cfg.Favorites.Select(f =>
+        $"{f.Path}|{f.Name}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"));
+
     public void Rebuild()
     {
+        _signature = Signature();
         _rows.Children.Clear();
 
         var header = new TextBlock
@@ -123,7 +144,7 @@ public sealed class FavoritesPanel : UserControl
         };
         header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         var headerBox = new Border { Child = header, Background = Brushes.Transparent };
-        AttachDrop(headerBox);
+        AttachDrop(headerBox, 0);
         _rows.Children.Add(headerBox);
 
         for (int i = 0; i < _cfg.Favorites.Count; i++)
@@ -141,7 +162,7 @@ public sealed class FavoritesPanel : UserControl
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
         var zone = new Border { Child = hint, MinHeight = 80, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
-        AttachDrop(zone);
+        AttachDrop(zone, _cfg.Favorites.Count - 1);
         _rows.Children.Add(zone);
     }
 
@@ -165,35 +186,45 @@ public sealed class FavoritesPanel : UserControl
         DockPanel.SetDock(iconEl, Dock.Left);
         dock.Children.Add(iconEl);
 
-        string? badge = source switch
+        // Znaczniki od prawej: ▶ (skrypt/program), „kopia” (obrys: kopia zapasowa jest; wypełnienie: oryginał
+        // zniknął i otworzy się kopia), „brak”.
+        Border Badge(string text, Brush? fill, Brush? outline)
         {
-            FavoriteSource.Backup => "kopia",
-            FavoriteSource.Missing => "brak",
-            _ => runnable ? "▶" : null,
-        };
-        if (badge != null)
-        {
-            var badgeText = new TextBlock { Text = badge, FontSize = 11 };
+            var t = new TextBlock { Text = text, FontSize = 11 };
             var b = new Border
             {
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(5, 0, 5, 1),
                 Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = badgeText,
+                Child = t,
+                Background = fill ?? Brushes.Transparent,
             };
-            if (source == FavoriteSource.Original)
+            if (fill != null) t.Foreground = Brushes.White;
+            else if (outline != null)
             {
-                b.Background = Brushes.Transparent;
-                badgeText.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
+                b.BorderBrush = outline;
+                b.BorderThickness = new Thickness(1);
+                t.Foreground = outline;
             }
-            else
-            {
-                b.Background = source == FavoriteSource.Backup ? BackupBrush : MissingBrush;
-                badgeText.Foreground = Brushes.White;
-            }
+            else t.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
             DockPanel.SetDock(b, Dock.Right);
             dock.Children.Add(b);
+            return b;
+        }
+
+        switch (source)
+        {
+            case FavoriteSource.Backup:
+                Badge("kopia", BackupBrush, null).ToolTip = "Oryginał zniknął - otworzy się kopia zapasowa";
+                break;
+            case FavoriteSource.Missing:
+                Badge("brak", MissingBrush, null);
+                break;
+            default:
+                if (runnable) Badge("▶", null, null);
+                if (fav.KeepCopy) Badge("kopia", null, BackupBrush).ToolTip = "Zachowana kopia zapasowa (odświeżana po zmianie pliku)";
+                break;
         }
 
         var label = new TextBlock
@@ -225,8 +256,27 @@ public sealed class FavoritesPanel : UserControl
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
 
         bool pressed = false;
-        row.MouseLeftButtonDown += (_, _) => pressed = true;
-        row.MouseLeave += (_, _) => pressed = false;
+        Point start = default;
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            pressed = true;
+            start = e.GetPosition(row);
+        };
+        row.MouseMove += (_, e) =>
+        {
+            if (!pressed || e.LeftButton != MouseButtonState.Pressed || _cfg.Favorites.Count < 2) return;
+            var p = e.GetPosition(row);
+            if (Math.Abs(p.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            pressed = false; // to przeciąganie, nie kliknięcie
+            // Tylko własny format: upuszczenie ulubionego na panel z folderem nie może przenieść oryginału.
+            DragDrop.DoDragDrop(row, new DataObject(ReorderFormat, index), DragDropEffects.Move);
+        };
+        row.MouseLeave += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) pressed = false;
+        };
         row.MouseLeftButtonUp += (_, e) =>
         {
             if (!pressed) return;
@@ -239,9 +289,11 @@ public sealed class FavoritesPanel : UserControl
             e.Handled = true;
             ShowMenu(row, fav, index);
         };
-        AttachDrop(row);
+        AttachDrop(row, index);
         return row;
     }
+
+    const string ReorderFormat = "Explorer3000.FavoriteIndex";
 
     // =====================================================================
     // Otwieranie i uruchamianie
@@ -420,10 +472,57 @@ public sealed class FavoritesPanel : UserControl
     // Upuszczanie
     // =====================================================================
 
-    /// <summary>Upuszczony plik zostaje dodany do ulubionych (sam plik nie jest ruszany).</summary>
-    void AttachDrop(Border zone)
+    /// <summary>
+    /// Upuszczony plik zostaje dodany do ulubionych (sam plik nie jest ruszany). Przeciągnięty wiersz panelu
+    /// trafia na pozycję <paramref name="targetIndex"/> - kreska pokazuje, gdzie wyląduje.
+    /// </summary>
+    void AttachDrop(Border zone, int targetIndex)
     {
         zone.AllowDrop = true;
+        var basePadding = zone.Padding;
+
+        int? ReorderFrom(DragEventArgs e) =>
+            e.Data.GetDataPresent(ReorderFormat) && e.Data.GetData(ReorderFormat) is int i ? i : null;
+
+        void ShowInsert(int from)
+        {
+            // Kreska nad wierszem przy przesuwaniu w górę, pod nim przy przesuwaniu w dół (bez skoku układu).
+            bool up = from > targetIndex;
+            zone.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+            zone.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
+            zone.Padding = up
+                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
+                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+        }
+
+        void HideInsert()
+        {
+            zone.BorderThickness = new Thickness(0);
+            zone.Padding = basePadding;
+        }
+
+        zone.DragEnter += (_, e) => ReorderOver(e);
+        zone.DragOver += (_, e) => ReorderOver(e);
+        zone.DragLeave += (_, _) => HideInsert();
+        zone.PreviewDrop += (_, e) =>
+        {
+            if (ReorderFrom(e) is not int from) return;
+            e.Handled = true;
+            HideInsert();
+            e.Effects = DragDropEffects.Move;
+            if (targetIndex >= 0 && from != targetIndex)
+                Dispatcher.InvokeAsync(() => Move(from, targetIndex));
+        };
+
+        void ReorderOver(DragEventArgs e)
+        {
+            if (ReorderFrom(e) is not int from) return;
+            e.Handled = true;
+            bool useful = targetIndex >= 0 && from != targetIndex;
+            e.Effects = useful ? DragDropEffects.Move : DragDropEffects.None;
+            if (useful) ShowInsert(from);
+            else HideInsert();
+        }
 
         string[] Files(DragEventArgs e) =>
             e.Data.GetData(DataFormats.FileDrop) is string[] paths
@@ -437,6 +536,7 @@ public sealed class FavoritesPanel : UserControl
 
         void Over(object sender, DragEventArgs e)
         {
+            if (ReorderFrom(e) != null) return; // zmiana kolejności - obsłużona wyżej
             e.Handled = true;
             var files = Files(e);
             e.Effects = files.Length > 0 ? Effect(e) : DragDropEffects.None;
