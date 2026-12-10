@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Explorer3000.Linux</RootNamespace>
     <AssemblyName>explorer3000</AssemblyName>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en;pl</SatelliteResourceLanguages>
