@@ -10,7 +10,7 @@
   - `packaging/`: pliki dla `.deb`, `tar.gz` i AUR.
 - Projekt nie ma testów automatycznych. Sprawdzamy build obu aplikacji, logikę Core w jednorazowym programie testowym i robimy testy ręczne.
 
-## W toku: gałąź `feat/ux-poprawki` (uwagi z testów 0.6.0, na razie Windows)
+## Zrobione po v0.6.0: poprawki z testów (PR #10, Windows, scalone do `main`, jeszcze niewydane)
 
 1. **Ctrl+Z** cofa przeniesienie, kopiowanie i usunięcie (stos do 20 operacji, `Transfer.Undo` w Core). Po każdym przeniesieniu i kopiowaniu jest dymek „Cofnij”. Cofnięcie przeniesienia nie nadpisuje pliku, który pojawił się w starym miejscu. Cofnięcie kopiowania nie usuwa kopii, która zastąpiła istniejący plik.
 2. **Ctrl+X** wyszarza wycięte pliki (`FileItem.IsCut`). Wyszarzenie znika po wklejeniu i po zmianie schowka w innym programie (sprawdzane przy aktywacji okna).
@@ -27,13 +27,20 @@
 
 Sprawdzone: build Windows i Linux, logika Core 15/15 (cofanie przeniesień, kopii i scaleń folderów, `SortPrefs`, zgodność starej konfiguracji). W interfejsie przez UI Automation: przycisk sortowania, strzałka i kolor nagłówka, zapamiętanie sortowania po kliknięciu w nagłówek, obrysowany znacznik „kopia”.
 
-Do sprawdzenia ręcznie na Windows: Ctrl+X z wyszarzeniem, przeniesienie z dymkiem „Cofnij” i Ctrl+Z, podświetlenie folderu przy przeciąganiu, przeciąganie w panelu ulubionych, pojedyncze kliknięcie w `.md` i `.json` po powrocie z innego programu, zmiana domyślnego sortowania.
+Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem, przeniesienie z dymkiem „Cofnij” i Ctrl+Z, cofnięcie kopiowania, podświetlenie folderu przy przeciąganiu, przeciąganie w panelu ulubionych, pojedyncze kliknięcie w `.md` i `.json` po powrocie z innego programu, domyślne i zapamiętane sortowanie.
 
-Do zrobienia: te same funkcje w wersji Linux (Avalonia). Core jest już wspólny.
+Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
-## Otwarte z poprzednich wersji
-- Testy ręczne na Linux Mint: aktualizacja z `.deb`, zasobnik, Super+E, autostart, kreska przy „Nazwa”, panel ulubionych (w tym prawa wykonywania kopii skryptu).
-- Kosmetyka: przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
+## Następne kroki
+1. Te same funkcje co w PR #10 w wersji Linux (Avalonia). Core jest wspólny, brakuje tylko interfejsu:
+   - Ctrl+Z dla przeniesień i kopii oraz dymek „Cofnij”,
+   - wyszarzenie wyciętych plików,
+   - podświetlenie folderu przy przeciąganiu,
+   - znacznik „kopia” z obrysem i przeciąganie w panelu ulubionych,
+   - sprawdzenie, czy ten sam problem z gubionym kliknięciem występuje w Avalonii,
+   - przycisk domyślnego sortowania, sortowanie zapamiętane dla folderu, strzałka w nagłówku.
+2. Wydanie v0.7.0 (Windows i Linux razem): tag robi właściciel repo.
+3. Kosmetyka (nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
 ## Zasady pracy
 - Każda funkcja na osobnej gałęzi z PR do `main`. Scalanie i tagowanie wydań (`vX.Y.Z` uruchamia `release.yml`) robi właściciel repo.
