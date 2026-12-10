@@ -238,7 +238,17 @@ public partial class FilePane : UserControl
             {
                 return false;
             }
-            if (!Directory.Exists(full)) return false;
+            if (!Directory.Exists(full))
+            {
+                // Dysk zablokowany BitLockerem: systemowe okno odblokowania, a po odblokowaniu lista dysków
+                // odświeży się sama (MainWindow pilnuje gotowości dysków).
+                if (DriveList.IsLocked(full))
+                {
+                    App.Ops.Status(DriveList.Unlock(full) ? $"Odblokuj dysk {full.TrimEnd('\\')} w oknie BitLockera" : $"Dysk {full.TrimEnd('\\')} jest zablokowany");
+                    return true;
+                }
+                return false;
+            }
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
@@ -365,16 +375,10 @@ public partial class FilePane : UserControl
         AddPlace("Ten komputer", KnownPaths.ThisPc);
         cm.Items.Add(new Separator());
 
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in DriveList.Get())
         {
-            try
-            {
-                if (!d.IsReady) continue;
-                var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? "" : $"  {d.VolumeLabel}";
-                var free = d.DriveType == DriveType.Network ? "" : $"  ({Fmt.Size(d.AvailableFreeSpace)} wolne)";
-                AddPlace($"{d.Name.TrimEnd('\\')}{label}{free}", d.RootDirectory.FullName);
-            }
-            catch { }
+            var free = d.Locked ? "  (zablokowany)" : d.Type == DriveType.Network ? "" : $"  ({Fmt.Size(d.Free)} wolne)";
+            AddPlace($"{d.Letter}  {d.Label}{free}", d.Root);
         }
         cm.IsOpen = true;
     }
@@ -478,38 +482,19 @@ public partial class FilePane : UserControl
     static List<FileItem> EnumerateDrives(CancellationToken ct)
     {
         var list = new List<FileItem>();
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in DriveList.Get())
         {
             ct.ThrowIfCancellationRequested();
-            try
+            list.Add(new FileItem
             {
-                if (!d.IsReady) continue; // np. pusty napęd DVD
-                string type = d.DriveType switch
-                {
-                    DriveType.Fixed => "Dysk lokalny",
-                    DriveType.Removable => "Dysk wymienny",
-                    DriveType.Network => "Dysk sieciowy",
-                    DriveType.CDRom => "Napęd CD/DVD",
-                    _ => "Dysk",
-                };
-                string letter = d.Name.TrimEnd('\\');
-                string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? type : d.VolumeLabel;
-                long total = d.TotalSize, free = d.AvailableFreeSpace;
-                list.Add(new FileItem
-                {
-                    Name = $"{label} ({letter})",
-                    FullPath = d.RootDirectory.FullName,
-                    IsDirectory = true,
-                    IsDrive = true,
-                    TypeName = type,
-                    DriveUsage = total > 0 ? 1.0 - (double)free / total : 0,
-                    DriveSpaceText = $"{Fmt.Size(free)} wolne z {Fmt.Size(total)}",
-                });
-            }
-            catch
-            {
-                // dysk odłączony w trakcie
-            }
+                Name = d.DisplayName,
+                FullPath = d.Root,
+                IsDirectory = true,
+                IsDrive = true,
+                TypeName = d.TypeName,
+                DriveUsage = d.Total > 0 ? 1.0 - (double)d.Free / d.Total : 0,
+                DriveSpaceText = d.Locked ? "Kliknij, aby odblokować" : $"{Fmt.Size(d.Free)} wolne z {Fmt.Size(d.Total)}",
+            });
         }
         return list;
     }

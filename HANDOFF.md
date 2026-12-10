@@ -34,6 +34,14 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
+## W toku: v1.1 (gałąź `feat/v1.1`), plan właściciela z 2026-12-10
+
+1. **Dyski zablokowane BitLockerem** (zrobione, czeka na test ręczny z dyskiem): `Services/DriveList.cs` pokazuje niegotowy dysk lokalny/wymienny, gdy właściwość powłoki `System.Volume.BitLockerProtection` = 6 (bez administratora). Kliknięcie otwiera systemowe „Odblokuj dysk” (czynność `unlock-bde`). Odblokowanie nie wysyła `WM_DEVICECHANGE`, więc `MainWindow` co 3 s porównuje gotowość lokalnych dysków (ok. 0,3 ms) i odświeża pasek i „Ten komputer”.
+2. **Podgląd synchronizacji jak lista w eksploratorze**: kolumny (akcja, nazwa, folder, rozmiar, data), sortowanie po kliknięciu w nagłówek.
+3. **Postęp jak w FreeFileSync**: dwa wykresy (MB/s i pliki/s), czas trwania i szacowany czas do końca.
+4. **Raport po synchronizacji** do obejrzenia od razu, log w Markdownie zamiast `.log`.
+
+Test ręczny punktu 1: zablokuj dysk zewnętrzny → widać „Dysk zablokowany (X:)” z kłódką → kliknięcie → okno BitLockera → po odblokowaniu dysk sam zmienia się na zwykły (bez restartu).
 ## Synchronizacja folderów (uproszczony FreeFileSync), v1.0.0
 
 Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kliknięciem. Teraz robi to Explorer3000. Decyzje właściciela: lista na dole panelu ulubionych, przy zmianie po obu stronach wygrywa nowszy (starszy do kosza), import z FFS od razu.
