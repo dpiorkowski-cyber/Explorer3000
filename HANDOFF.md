@@ -39,7 +39,7 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
    - Ulubione: znacznik „kopia” z obrysem, przeciąganie wierszy (format `application/x-explorer3000-favorite-index`, działa pod X11), `Refresh` przebudowuje tylko przy zmianie. Zdarzenia przeciągania w Avalonii tylko się wynurzają, więc procedury tunelowe na nich nigdy się nie wywołają.
    - Sortowanie: przycisk „⇅ Najnowsze ▾”, `SortPrefs` przy nawigacji i kliknięciu w nagłówek, „Domyślne sortowanie w tym folderze” w menu nagłówka. Aktywny nagłówek jest w kolorze akcentu, a strzałka jest osobnym elementem, żeby wąska kolumna nie ucinała jej.
 2. **Wydanie v0.7.0** (Windows i Linux razem): wersja w `.csproj`, `build-linux.sh` i `build.yml` jest już podbita (PR `chore/v0.7.0`). Po scaleniu tag `v0.7.0` robi właściciel repo.
-3. Kosmetyka (nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
+3. Kosmetyka: wąskie panele (np. 3x3 z otwartymi ulubionymi). Zrobione w `fix/narrow-pane-header`: `FitHeader` w `FilePane` (Windows i Linux) najpierw skraca „Dyski ▾” do „▾” (tylko Windows), potem chowa odśwież, dom i szukaj, aż pole ścieżki ma ≥ 110 px. Linux sprawdzony na zrzutach (panele 320 i 200 px), Windows tylko w CI.
 
 ## Zasady pracy
 - Każda funkcja na osobnej gałęzi z PR do `main`. Scalanie i tagowanie wydań (`vX.Y.Z` uruchamia `release.yml`) robi właściciel repo.
