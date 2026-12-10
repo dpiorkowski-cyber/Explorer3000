@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
-# Użycie: packaging/linux/build-linux.sh 0.5.0
+# Użycie: packaging/linux/build-linux.sh 0.6.0
 set -euo pipefail
 
-VERSION="${1:-0.5.0}"
+VERSION="${1:-0.6.0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/dist"
 WORK="$ROOT/obj/linux-package"
