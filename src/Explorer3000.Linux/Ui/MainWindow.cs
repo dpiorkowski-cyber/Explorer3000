@@ -12,7 +12,7 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     sealed class WorkspaceView
     {
@@ -39,6 +39,9 @@ public sealed class MainWindow : Window
     readonly TextBlock _toastText = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly Button _toastButton = new() { Margin = new Thickness(14, 0, 0, 0), Padding = new Thickness(12, 4) };
     Action? _toastAction;
+    readonly Border _prompt;
+    readonly TextBlock _promptText = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 };
+    readonly StackPanel _promptButtons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), Spacing = 6 };
 
     readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -157,6 +160,26 @@ public sealed class MainWindow : Window
         Grid.SetColumnSpan(_toast, 3);
         center.Children.Add(_toast);
 
+        // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
+        var promptContent = new StackPanel { Orientation = Orientation.Horizontal };
+        promptContent.Children.Add(_promptText);
+        promptContent.Children.Add(_promptButtons);
+        _prompt = new Border
+        {
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 8, 0, 0),
+            Padding = new Thickness(16, 8),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Look.Accent,
+            Child = promptContent,
+        };
+        _prompt.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
+        Grid.SetColumnSpan(_prompt, 3);
+        center.Children.Add(_prompt);
+
         var root = new DockPanel();
         DockPanel.SetDock(topBar, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
@@ -180,7 +203,11 @@ public sealed class MainWindow : Window
 
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
         Closing += (_, _) => OnClosingSave();
-        Opened += (_, _) => CurrentView?.Active?.FocusList();
+        Opened += (_, _) =>
+        {
+            CurrentView?.Active?.FocusList();
+            CheckForUpdatesOnStartup();
+        };
     }
 
     WorkspaceView? CurrentView => _views.TryGetValue(CurrentWorkspace, out var v) ? v : null;
@@ -207,6 +234,24 @@ public sealed class MainWindow : Window
         _toast.IsVisible = true;
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    /// <summary>Pytanie z kilkoma przyciskami u góry okna; znika po wybraniu odpowiedzi.</summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    {
+        _promptText.Text = text;
+        _promptButtons.Children.Clear();
+        foreach (var (label, action) in buttons)
+        {
+            var b = new Button { Content = label, Padding = new Thickness(12, 4) };
+            b.Click += (_, _) =>
+            {
+                _prompt.IsVisible = false;
+                action();
+            };
+            _promptButtons.Children.Add(b);
+        }
+        _prompt.IsVisible = true;
     }
 
     void HideToast()
@@ -902,6 +947,7 @@ public sealed class MainWindow : Window
             ScheduleSave();
         }, Cfg.AnalystAutoOnRemovable);
         cm.Items.Add(analysis);
+        cm.Items.Add(BuildUpdatesMenu());
 
         cm.Items.Add(new Separator());
         Add(cm, "Otwórz folder konfiguracji", () =>
