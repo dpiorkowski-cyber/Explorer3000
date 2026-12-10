@@ -106,7 +106,7 @@ public sealed partial class FavoritesPanel
         var run = new Button
         {
             Content = "▶",
-            FontSize = 11,
+            FontSize = 14,
             Padding = new Thickness(6, 0, 6, 1),
             Margin = new Thickness(6, 0, 0, 0),
             Foreground = Look.Accent,

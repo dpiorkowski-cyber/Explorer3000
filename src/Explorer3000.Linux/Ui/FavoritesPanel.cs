@@ -252,6 +252,7 @@ public sealed partial class FavoritesPanel : UserControl
 
         // Miejsce na ▶ zawsze zajęte (najwyżej niewidoczne), żeby „kopia” i „brak” stały w jednej kolumnie.
         var play = Badge("▶", null, null);
+        ((TextBlock)play.Child!).FontSize = 14; // tej samej wielkości co ▶ przy zadaniach synchronizacji
         if (!(runnable && source == FavoriteSource.Original)) play.Opacity = 0;
 
         switch (source)
