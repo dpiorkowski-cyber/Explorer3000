@@ -386,6 +386,7 @@ public sealed class SyncRunWindow : DialogWindow
     readonly ProgressBar _bar = new() { Height = 6, IsIndeterminate = true, Minimum = 0, Maximum = 1000 };
     readonly ListBox _list = new() { MaxHeight = 320, FontFamily = new FontFamily("monospace"), FontSize = 12, IsVisible = false };
     readonly SyncProgressPanel _progress = new() { IsVisible = false };
+    readonly SyncPreviewPanel _preview = new() { IsVisible = false };
     readonly Button _override;
     readonly Button _report;
     readonly Button _primary;
@@ -397,7 +398,7 @@ public sealed class SyncRunWindow : DialogWindow
 
     public SyncResult? Result { get; private set; }
 
-    public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 820)
+    public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 1000)
     {
         _job = job;
         _skipPreview = skipPreview;
@@ -406,6 +407,7 @@ public sealed class SyncRunWindow : DialogWindow
         Body.Children.Add(_info);
         Body.Children.Add(_bar);
         Body.Children.Add(_progress);
+        Body.Children.Add(_preview);
         Body.Children.Add(_list);
         _override = AddButton("Synchronizuj mimo to", Override);
         ToolTip.SetTip(_override, "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia");
@@ -451,6 +453,7 @@ public sealed class SyncRunWindow : DialogWindow
         _title.Text = "Analiza folderów…";
         _info.Foreground = Look.Muted;
         _list.IsVisible = false;
+        _preview.IsVisible = false;
         _bar.IsVisible = true;
         _bar.IsIndeterminate = true;
         _lock?.Dispose();
@@ -526,48 +529,14 @@ public sealed class SyncRunWindow : DialogWindow
         _title.Foreground = skipped > 0 ? Look.Alert : null;
         _override.IsVisible = plan.CanOverride;
 
-        var notes = new List<string>();
-        notes.AddRange(plan.Fatals.Select(f => "⚠ " + f));
-        if (plan.Conflicts > 0) notes.Add($"⚠ Konflikty do ręcznego rozstrzygnięcia (pominięte): {plan.Conflicts}");
-        int scanErrors = plan.Pairs.Sum(p => p.ScanErrors.Count);
-        if (scanErrors > 0) notes.Add($"⚠ Nie udało się odczytać: {scanErrors} (szczegóły na liście)");
-        if (notes.Count > 0)
-        {
-            _info.Text = string.Join("\n", notes);
-            _info.Foreground = Look.Alert;
-        }
-
-        var items = new List<string>();
-        foreach (var pp in plan.Pairs)
-        {
-            if (plan.Pairs.Count > 1) items.Add($"── {pp.Pair.Left} → {pp.Pair.Right}");
-            items.AddRange(pp.ScanErrors.Take(50).Select(e => "!  " + e));
-            items.AddRange(pp.Actions.OrderBy(a => a.Kind == SyncActionKind.Conflict ? 0 : a.IsDelete ? 1 : 2).Take(2000).Select(Line));
-            if (pp.Actions.Count > 2000) items.Add($"... i {pp.Actions.Count - 2000} więcej");
-        }
-        _list.ItemsSource = items;
-        _list.IsVisible = items.Count > 0;
+        // Podsumowanie po ludzku (z wstrzymanymi parami, konfliktami i błędami odczytu), filtr i lista zmian.
+        _list.IsVisible = false;
+        _preview.Show(plan);
+        _preview.IsVisible = true;
 
         _primary.IsVisible = plan.HasChanges;
         _cancel.Content = plan.HasChanges ? "Anuluj" : "Zamknij";
         if (plan.HasChanges) _primary.Focus();
-    }
-
-    static string Line(SyncAction a)
-    {
-        var sign = a.Kind switch
-        {
-            SyncActionKind.CopyToRight => a.Overwrite ? "→ zaktualizuj" : "→ kopiuj   ",
-            SyncActionKind.CopyToLeft => a.Overwrite ? "← zaktualizuj" : "← kopiuj   ",
-            SyncActionKind.CreateDirRight => "→ folder   ",
-            SyncActionKind.CreateDirLeft => "← folder   ",
-            SyncActionKind.DeleteRight => "✕ usuń z prawej",
-            SyncActionKind.DeleteLeft => "✕ usuń z lewej",
-            _ => "⚠ konflikt ",
-        };
-        var size = a.Bytes > 0 ? $"  ({Fmt.Size(a.Bytes)})" : "";
-        var note = a.Note != null ? $"  - {a.Note}" : "";
-        return $"{sign}  {a.Relative}{(a.IsDirectory ? "/" : "")}{size}{note}";
     }
 
     async void Primary()
@@ -578,6 +547,7 @@ public sealed class SyncRunWindow : DialogWindow
         _override.IsVisible = false;
         _cancel.Content = "Przerwij";
         _list.IsVisible = false;
+        _preview.IsVisible = false;
         _bar.IsVisible = false;
         _progress.IsVisible = true;
         _progress.Start();

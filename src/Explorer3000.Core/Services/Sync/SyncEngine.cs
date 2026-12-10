@@ -28,6 +28,9 @@ public enum SyncActionKind
 /// <summary>Jedna zmiana. <see cref="Bytes"/>: rozmiar kopiowanego pliku albo usuwanego elementu (folder: suma).</summary>
 public sealed record SyncAction(SyncActionKind Kind, string Relative, bool IsDirectory, long Bytes, bool Overwrite, string? Note = null)
 {
+    /// <summary>Data modyfikacji (UTC) do podglądu: źródła kopii albo usuwanego elementu. Foldery: brak.</summary>
+    public DateTime? Modified { get; init; }
+
     public bool IsDelete => Kind is SyncActionKind.DeleteLeft or SyncActionKind.DeleteRight;
     public bool IsCopy => Kind is SyncActionKind.CopyToLeft or SyncActionKind.CopyToRight;
 }
@@ -315,6 +318,20 @@ public static class SyncEngine
                 }
                 PlanTwoWay(pp, L, R, db);
                 break;
+        }
+
+        // Data do podglądu: kopia/folder - ze źródła, usunięcie - z usuwanego, konflikt - z lewej.
+        for (int i = 0; i < pp.Actions.Count; i++)
+        {
+            var a = pp.Actions[i];
+            var side = a.Kind switch
+            {
+                SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteLeft => L,
+                SyncActionKind.CopyToLeft or SyncActionKind.CreateDirLeft or SyncActionKind.DeleteRight => R,
+                _ => L.ContainsKey(a.Relative) ? L : R,
+            };
+            if (side.TryGetValue(a.Relative, out var e) && e.Modified != default)
+                pp.Actions[i] = a with { Modified = e.Modified };
         }
         return pp;
     }
