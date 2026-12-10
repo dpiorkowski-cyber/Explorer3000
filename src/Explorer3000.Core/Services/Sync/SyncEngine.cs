@@ -46,6 +46,9 @@ public sealed class SyncPairPlan
     /// <summary>Elementy, których nie udało się odczytać przy skanowaniu.</summary>
     public List<string> ScanErrors { get; } = new();
 
+    /// <summary>Ile plików policzono przy analizie (obie strony).</summary>
+    public long ScannedFiles { get; set; }
+
     internal string? StateFile { get; init; }
 }
 
@@ -55,6 +58,9 @@ public sealed class SyncPlan
     public List<SyncPairPlan> Pairs { get; } = new();
 
     public IEnumerable<SyncAction> All => Pairs.SelectMany(p => p.Actions);
+    /// <summary>Ile plików policzono przy analizie (wszystkie pary, obie strony) i ile to trwało.</summary>
+    public long ScannedFiles { get; set; }
+    public TimeSpan ScanTime { get; set; }
     public int Count(Func<SyncAction, bool> f) => All.Count(f);
     public int Copies => Count(a => a.IsCopy && !a.Overwrite);
     public int Overwrites => Count(a => a.IsCopy && a.Overwrite);
@@ -70,6 +76,13 @@ public sealed class SyncPlan
 }
 
 public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current);
+
+/// <summary>Postęp analizy: para <see cref="Pair"/> z <see cref="Pairs"/>, ile plików i bajtów policzono po każdej stronie.</summary>
+public sealed record SyncScanProgress(int Pair, int Pairs, long LeftFiles, long LeftBytes, long RightFiles, long RightBytes, string Current)
+{
+    /// <summary>Pliki policzone dotąd we wszystkich parach (obie strony) - do porównania z poprzednim skanem.</summary>
+    public long TotalFiles { get; init; }
+}
 
 /// <summary>Jedna wykonana operacja do dziennika (raport i log). <see cref="Error"/>: komunikat, gdy się nie udała.</summary>
 public sealed record SyncLogItem(DateTime Time, string Action, string Path, long Bytes = 0, string? Error = null);
@@ -133,19 +146,112 @@ public static class SyncEngine
     // =====================================================================
 
     /// <param name="allowEmptySide">Pomiń zabezpieczenie „pusta strona” (tylko na wyraźne życzenie z panelu, nigdy z harmonogramu).</param>
-    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false)
+    /// <param name="progress">Postęp analizy (ile plików i bajtów policzono po każdej stronie), mniej więcej co 200 ms.</param>
+    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false, IProgress<SyncScanProgress>? progress = null)
     {
         var plan = new SyncPlan { Job = job };
         var filter = new SyncFilter(job.Excludes);
-        foreach (var pair in job.Pairs)
+        var sw = Stopwatch.StartNew();
+        long before = 0;
+        for (int i = 0; i < job.Pairs.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            plan.Pairs.Add(PlanPair(job, pair, filter, ct, allowEmptySide));
+            var pair = job.Pairs[i];
+            int number = i + 1;
+            long prev = before;
+            var sideProgress = new Action<ScanCounter, ScanCounter>((l, r) =>
+                progress?.Report(new SyncScanProgress(number, job.Pairs.Count, l.Files, l.Bytes, r.Files, r.Bytes, r.Current ?? l.Current ?? "")
+                    { TotalFiles = prev + l.Files + r.Files }));
+            var pp = PlanPair(job, pair, filter, ct, allowEmptySide, sideProgress);
+            plan.Pairs.Add(pp);
+            before += pp.ScannedFiles;
         }
+        plan.ScannedFiles = before;
+        plan.ScanTime = sw.Elapsed;
         return plan;
     }
 
-    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct, bool allowEmptySide)
+    /// <summary>Licznik skanu jednej strony (czytany z innego wątku do raportu postępu).</summary>
+    internal sealed class ScanCounter
+    {
+        long _files, _bytes;
+        public long Files => Interlocked.Read(ref _files);
+        public long Bytes => Interlocked.Read(ref _bytes);
+        public volatile string? Current;
+        public void Add(long bytes)
+        {
+            Interlocked.Increment(ref _files);
+            Interlocked.Add(ref _bytes, bytes);
+        }
+    }
+
+    /// <summary>
+    /// Skan obu stron. Gdy leżą na różnych dyskach (np. SSD i dysk USB), równolegle - analiza trwa tyle, co wolniejszy
+    /// dysk, a nie suma obu. Na tym samym dysku po kolei (równoległe czytanie HDD tylko by go spowolniło).
+    /// </summary>
+    static (Dictionary<string, Entry> L, Dictionary<string, Entry> R) ScanBoth(string left, string? right, SyncFilter filter,
+        List<string> errors, CancellationToken ct, Action<ScanCounter, ScanCounter>? report)
+    {
+        var lc = new ScanCounter();
+        var rc = new ScanCounter();
+        var le = new List<string>();
+        var re = new List<string>();
+        var empty = new Dictionary<string, Entry>(PathUtil.Comparer);
+        Dictionary<string, Entry> L, R;
+        bool parallel = right != null && !PathUtil.Comparer.Equals(MountOf(left), MountOf(right));
+
+        if (report == null && !parallel)
+        {
+            L = Scan(left, filter, le, ct, lc);
+            R = right != null ? Scan(right, filter, re, ct, rc) : empty;
+        }
+        else
+        {
+            Task<Dictionary<string, Entry>> lt, rt;
+            if (parallel)
+            {
+                lt = Task.Run(() => Scan(left, filter, le, ct, lc));
+                rt = Task.Run(() => Scan(right!, filter, re, ct, rc));
+            }
+            else
+            {
+                lt = Task.Run(() => Scan(left, filter, le, ct, lc));
+                rt = lt.ContinueWith(_ => right != null ? Scan(right, filter, re, ct, rc) : empty, ct,
+                    TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            }
+            var both = Task.WhenAll(lt, rt);
+            while (!((IAsyncResult)both).AsyncWaitHandle.WaitOne(200)) report?.Invoke(lc, rc);
+            if (lt.IsCanceled || rt.IsCanceled) ct.ThrowIfCancellationRequested();
+            L = lt.GetAwaiter().GetResult();
+            R = rt.GetAwaiter().GetResult();
+            report?.Invoke(lc, rc);
+        }
+        errors.AddRange(le);
+        errors.AddRange(re);
+        return (L, R);
+    }
+
+    /// <summary>Punkt montowania (dysk), na którym leży ścieżka: najdłuższy pasujący korzeń z listy dysków.</summary>
+    static string MountOf(string path)
+    {
+        try
+        {
+            string best = Path.GetPathRoot(path) ?? "";
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                var n = d.Name;
+                if (n.Length > best.Length && PathUtil.IsSameOrInside(path, n)) best = n;
+            }
+            return best;
+        }
+        catch
+        {
+            return Path.GetPathRoot(path) ?? "";
+        }
+    }
+
+    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct, bool allowEmptySide,
+        Action<ScanCounter, ScanCounter>? report)
     {
         var pp = new SyncPairPlan { Pair = pair, StateFile = job.Mode == SyncMode.TwoWay ? StateFileFor(job, pair) : null };
         string left = Full(pair.Left), right = Full(pair.Right);
@@ -177,8 +283,8 @@ public static class SyncEngine
             return pp;
         }
 
-        var L = Scan(left, filter, pp.ScanErrors, ct);
-        var R = rightExists ? Scan(right, filter, pp.ScanErrors, ct) : new Dictionary<string, Entry>(PathUtil.Comparer);
+        var (L, R) = ScanBoth(left, rightExists ? right : null, filter, pp.ScanErrors, ct, report);
+        pp.ScannedFiles = L.Values.Count(e => !e.IsDir) + R.Values.Count(e => !e.IsDir);
 
         switch (job.Mode)
         {
@@ -378,7 +484,7 @@ public static class SyncEngine
     // Skanowanie
     // =====================================================================
 
-    static Dictionary<string, Entry> Scan(string root, SyncFilter filter, List<string> errors, CancellationToken ct)
+    static Dictionary<string, Entry> Scan(string root, SyncFilter filter, List<string> errors, CancellationToken ct, ScanCounter? counter = null)
     {
         var result = new Dictionary<string, Entry>(PathUtil.Comparer);
         var protectedDirs = new HashSet<string>(PathUtil.Comparer);
@@ -389,6 +495,7 @@ public static class SyncEngine
         {
             ct.ThrowIfCancellationRequested();
             var (dir, prefix) = stack.Pop();
+            if (counter != null) counter.Current = dir.FullName;
             IEnumerable<FileSystemInfo> items;
             try
             {
@@ -423,6 +530,7 @@ public static class SyncEngine
                     {
                         var fi = (FileInfo)item;
                         result[rel] = new Entry(false, fi.Length, fi.LastWriteTimeUtc);
+                        counter?.Add(fi.Length);
                     }
                 }
                 catch (Exception ex)
@@ -704,9 +812,7 @@ public static class SyncEngine
     /// <summary>Zapisuje to, co po synchronizacji jest takie samo po obu stronach (ponowny odczyt obu folderów).</summary>
     static void SaveState(string file, string left, string right, SyncFilter filter, CancellationToken ct)
     {
-        var ignored = new List<string>();
-        var L = Scan(left, filter, ignored, ct);
-        var R = Scan(right, filter, ignored, ct);
+        var (L, R) = ScanBoth(left, right, filter, new List<string>(), ct, null);
         var rows = new List<StateRow>();
         foreach (var (rel, l) in L)
         {

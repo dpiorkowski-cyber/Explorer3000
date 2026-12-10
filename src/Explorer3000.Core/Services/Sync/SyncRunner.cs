@@ -27,6 +27,49 @@ public static class SyncRunner
     /// <summary>Log tekstowy sprzed 1.1 - przy pierwszym zapisie przenoszony na koniec logu <c>.md</c>.</summary>
     static string LegacyLogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".log");
     static string LockFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".lock");
+    static string ScanFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".scan.json");
+
+    /// <summary>Ostatnia analiza: ile plików i ile trwała - przy następnej pasek analizy pokazuje procent i czas do końca.</summary>
+    public sealed record ScanStats(long Files, double Seconds);
+
+    public static ScanStats? LoadScanStats(SyncJob job)
+    {
+        try
+        {
+            var f = ScanFile(job);
+            return File.Exists(f) ? JsonSerializer.Deserialize<ScanStats>(File.ReadAllText(f)) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Zapamiętuje wynik analizy, o ile objęła wszystkie pary (wstrzymana para dałaby zaniżoną liczbę).</summary>
+    public static void SaveScanStats(SyncJob job, SyncPlan plan)
+    {
+        if (plan.Pairs.Any(p => p.Fatal != null) || plan.ScannedFiles == 0) return;
+        try
+        {
+            Directory.CreateDirectory(SyncEngine.StateDir);
+            File.WriteAllText(ScanFile(job), JsonSerializer.Serialize(new ScanStats(plan.ScannedFiles, plan.ScanTime.TotalSeconds)));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Postęp analizy względem poprzedniej: ułamek (najwyżej 0,99 - liczba plików mogła urosnąć) i szacowany czas
+    /// do końca (od 3 s analizy). Null, gdy nie ma poprzedniej analizy.
+    /// </summary>
+    public static (double Fraction, TimeSpan? Remaining)? ScanEstimate(ScanStats? last, long filesSoFar, TimeSpan elapsed)
+    {
+        if (last == null || last.Files <= 0) return null;
+        double f = Math.Clamp((double)filesSoFar / last.Files, 0, 0.99);
+        TimeSpan? rem = null;
+        if (elapsed.TotalSeconds >= 3 && f > 0.01)
+            rem = TimeSpan.FromSeconds(Math.Ceiling(elapsed.TotalSeconds * (1 - f) / f));
+        return (f, rem);
+    }
 
     /// <summary>Blokada zadania; null, gdy zadanie już trwa (w tym albo innym procesie).</summary>
     public static IDisposable? TryLock(SyncJob job)
@@ -101,6 +144,7 @@ public static class SyncRunner
         try
         {
             var plan = SyncEngine.Plan(job, ct);
+            SaveScanStats(job, plan);
             result = SyncEngine.Execute(plan, trash, null, ct);
         }
         catch (OperationCanceledException)
@@ -120,7 +164,7 @@ public static class SyncRunner
     public static void Forget(SyncJob job)
     {
         SyncEngine.ForgetState(job);
-        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job) })
+        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job), ScanFile(job) })
         {
             try { if (File.Exists(f)) File.Delete(f); } catch { }
         }

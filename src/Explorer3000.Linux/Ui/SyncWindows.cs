@@ -464,7 +464,25 @@ public sealed class SyncRunWindow : DialogWindow
         {
             _running = true;
             _cancel.Content = "Przerwij";
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide));
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var last = SyncRunner.LoadScanStats(_job);
+            var scan = new Progress<SyncScanProgress>(p =>
+            {
+                if (!_running) return;
+                var est = SyncRunner.ScanEstimate(last, p.TotalFiles, started.Elapsed);
+                _title.Text = $"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}"
+                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? $" · zostało ok. {SyncSpeedMeter.Clock(r)}" : "") : "")
+                    + (p.Pairs > 1 ? $" (para {p.Pair} z {p.Pairs})" : "");
+                if (est is { } e2)
+                {
+                    _bar.IsIndeterminate = false;
+                    _bar.Value = e2.Fraction * 1000;
+                }
+                _info.Text = $"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}";
+            });
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
+            SyncRunner.SaveScanStats(_job, _plan);
+            _info.Text = $"{SyncRunner.ModeName(_job.Mode)}: " + string.Join(", ", _job.Pairs.Select(p => $"{p.Left} → {p.Right}"));
         }
         catch (OperationCanceledException)
         {
