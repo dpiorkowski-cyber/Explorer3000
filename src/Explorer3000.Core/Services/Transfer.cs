@@ -35,7 +35,14 @@ public sealed class TransferPlan
     public List<string> SourceDirsToRemove { get; } = new();
 }
 
-public sealed record TransferResult(int Done, int Skipped, List<string> Errors);
+/// <summary>Jeden wykonany krok: skąd, dokąd (po ewentualnej zmianie nazwy) i czy coś w celu zastąpiono.</summary>
+public sealed record TransferDone(string Source, string Dest, bool IsDirectory, bool Overwrote);
+
+public sealed record TransferResult(int Done, int Skipped, List<string> Errors)
+{
+    /// <summary>Wykonane kroki - do cofnięcia (Ctrl+Z).</summary>
+    public List<TransferDone> Completed { get; init; } = new();
+}
 
 public static class Transfer
 {
@@ -150,6 +157,7 @@ public static class Transfer
     public static TransferResult Execute(TransferPlan plan, IProgress<(int Done, int Total)>? progress, CancellationToken ct)
     {
         var errors = new List<string>();
+        var completed = new List<TransferDone>();
         int done = 0, skipped = 0, total = plan.Steps.Count;
 
         foreach (var d in plan.DirsToCreate)
@@ -189,6 +197,7 @@ public static class Transfer
                 {
                     File.Copy(s.Source, dest, overwrite);
                 }
+                completed.Add(new TransferDone(s.Source, dest, s.IsDirectory, overwrite));
             }
             catch (Exception ex)
             {
@@ -215,7 +224,57 @@ public static class Transfer
             }
         }
 
-        return new TransferResult(done - skipped - errors.Count, skipped, errors);
+        return new TransferResult(done - skipped - errors.Count, skipped, errors) { Completed = completed };
+    }
+
+    /// <summary>
+    /// Cofa przeniesienie albo kopiowanie. Przeniesione elementy wracają na stare miejsce, kopie są usuwane
+    /// (tylko gdy oryginał nadal istnieje). Kroki, które coś w celu zastąpiły, przy kopiowaniu zostają
+    /// nietknięte - usunięcie kopii nie przywróciłoby zastąpionego pliku.
+    /// </summary>
+    public static TransferResult Undo(bool wasMove, IReadOnlyList<TransferDone> steps)
+    {
+        var errors = new List<string>();
+        int done = 0, skipped = 0;
+        foreach (var s in steps.Reverse())
+        {
+            var name = Path.GetFileName(s.Dest);
+            try
+            {
+                if (!PathUtil.Exists(s.Dest))
+                {
+                    errors.Add($"{name}: już go nie ma w miejscu docelowym");
+                    continue;
+                }
+                if (wasMove)
+                {
+                    if (PathUtil.Exists(s.Source))
+                    {
+                        errors.Add($"{name}: w pierwotnym miejscu jest już element o tej nazwie");
+                        continue;
+                    }
+                    if (Path.GetDirectoryName(s.Source) is { } parent) Directory.CreateDirectory(parent);
+                    if (s.IsDirectory) MoveDirectory(s.Dest, s.Source, CancellationToken.None);
+                    else File.Move(s.Dest, s.Source);
+                }
+                else
+                {
+                    if (s.Overwrote || !PathUtil.Exists(s.Source))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    if (s.IsDirectory) Directory.Delete(s.Dest, recursive: true);
+                    else File.Delete(s.Dest);
+                }
+                done++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{name}: {ex.Message}");
+            }
+        }
+        return new TransferResult(done, skipped, errors);
     }
 
     static void MoveDirectory(string src, string dest, CancellationToken ct)

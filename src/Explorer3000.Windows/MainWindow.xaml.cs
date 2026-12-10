@@ -80,7 +80,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Activated += (_, _) =>
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
+            App.Ops.CheckClipboard();
         };
+        FilePane.SortPrefsChanged += OnSortPrefsChanged;
+        BuildSortButton();
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -284,6 +287,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (CurrentView is { } view)
             foreach (var pane in view.Panes)
                 pane.Refresh();
+    }
+
+    /// <summary>Wszystkie żywe panele, ze wszystkich obszarów (także odłożone).</summary>
+    IEnumerable<FilePane> EveryPane => _views.Values.SelectMany(v => v.AllPanes.Values);
+
+    /// <summary>Wycięte pliki zmieniły się - przeszarz / odszarz je w każdym panelu.</summary>
+    public void UpdateCutMarks()
+    {
+        foreach (var pane in EveryPane) pane.UpdateCutMarks();
+    }
+
+    void OnSortPrefsChanged(FilePane? source)
+    {
+        foreach (var pane in EveryPane)
+            if (!ReferenceEquals(pane, source)) pane.ReapplySortPrefs();
+        ScheduleSave();
+        UpdateSortButton();
     }
 
     // =====================================================================
@@ -1057,6 +1077,52 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     void ToggleFavorites_Click(object sender, RoutedEventArgs e) => ToggleFavorites();
+
+    // =====================================================================
+    // Domyślne sortowanie (lista na górnym pasku)
+    // =====================================================================
+
+    void BuildSortButton() => UpdateSortButton();
+
+    void UpdateSortButton() => SortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+
+    void SortButton_Click(object sender, RoutedEventArgs e)
+    {
+        var cm = new ContextMenu { PlacementTarget = SortButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        cm.Items.Add(new MenuItem { Header = "Domyślne sortowanie folderów", IsEnabled = false });
+        foreach (var p in SortPrefs.Presets)
+        {
+            var mi = new MenuItem
+            {
+                Header = p.Label,
+                IsCheckable = true,
+                IsChecked = p.By == Cfg.DefaultSortBy && p.Descending == Cfg.DefaultSortDescending,
+            };
+            mi.Click += (_, _) =>
+            {
+                SortPrefs.SetDefault(Cfg, p.By, p.Descending);
+                OnSortPrefsChanged(null);
+                SetStatus($"Domyślne sortowanie: {p.Label}");
+            };
+            cm.Items.Add(mi);
+        }
+        cm.Items.Add(new Separator());
+        int own = Cfg.FolderSorts.Count;
+        var forget = new MenuItem
+        {
+            Header = own == 0 ? "Żaden folder nie ma własnego sortowania" : $"Zapomnij własne sortowanie folderów ({own})",
+            IsEnabled = own > 0,
+            ToolTip = "Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania",
+        };
+        forget.Click += (_, _) =>
+        {
+            Cfg.FolderSorts.Clear();
+            OnSortPrefsChanged(null);
+            SetStatus("Wszystkie foldery sortują się domyślnie");
+        };
+        cm.Items.Add(forget);
+        cm.IsOpen = true;
+    }
 
     void FavoritesSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {

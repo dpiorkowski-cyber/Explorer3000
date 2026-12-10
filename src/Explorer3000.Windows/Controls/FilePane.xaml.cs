@@ -70,6 +70,8 @@ public partial class FilePane : UserControl
         };
 
         Files.Sorting += Files_Sorting;
+        var headerTemplate = (DataTemplate)Resources["SortHeaderTemplate"];
+        foreach (var col in Files.Columns) col.HeaderTemplate = headerTemplate;
         Files.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         Files.PreviewKeyDown += Files_PreviewKeyDown;
         Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
@@ -240,6 +242,7 @@ public partial class FilePane : UserControl
         CloseSearch(reload: false);
         _deepCts?.Cancel();
         State.CurrentPath = full;
+        (State.SortBy, State.SortDescending) = SortPrefs.For(App.Config, full);
         PathBox.Text = DisplayPath;
         if (IsThisPc)
         {
@@ -391,6 +394,8 @@ public partial class FilePane : UserControl
         }
 
         ApplyCachedAnalysis(items);
+        if (App.Ops.HasCut)
+            foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
         ErrorText.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
         _folderItems = items;
@@ -594,12 +599,52 @@ public partial class FilePane : UserControl
         else
         {
             State.SortBy = key;
-            State.SortDescending = key is "Modified" or "Size" or "Created" or "Ads" or "Entropy"; // od największych
+            State.SortDescending = SortPrefs.NaturalDescending(key); // daty i rozmiary od największych
         }
         if (FileItem.AnalystKeys.Contains(key)) RequestFullAnalysis();
         var keep = Files.SelectedItems.Cast<FileItem>().Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         ApplySort(keep);
+        // Ręczny wybór zapamiętujemy dla tego folderu - także w innych panelach i obszarach roboczych.
+        if (!_resultsMode)
+        {
+            SortPrefs.Remember(App.Config, State.CurrentPath, State.SortBy, State.SortDescending);
+            SortPrefsChanged?.Invoke(this);
+        }
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Zmieniło się sortowanie zapamiętane dla folderu albo domyślne - pozostałe panele mają się dostosować.</summary>
+    public static event Action<FilePane>? SortPrefsChanged;
+
+    /// <summary>Ponownie odczytuje obowiązujące sortowanie bieżącego folderu i przesortowuje, gdy się zmieniło.</summary>
+    public void ReapplySortPrefs()
+    {
+        if (_resultsMode || IsThisPc) return;
+        var (by, desc) = SortPrefs.For(App.Config, State.CurrentPath);
+        if (by == State.SortBy && desc == State.SortDescending) return;
+        State.SortBy = by;
+        State.SortDescending = desc;
+        if (FileItem.AnalystKeys.Contains(by)) RequestFullAnalysis();
+        ResortKeepingView();
+        StateChanged?.Invoke();
+    }
+
+    public void UpdateCutMarks()
+    {
+        foreach (var item in _folderItems) item.IsCut = App.Ops.IsCut(item.FullPath);
+        if (!ReferenceEquals(_items, _folderItems))
+            foreach (var item in _items) item.IsCut = App.Ops.IsCut(item.FullPath);
+    }
+
+    /// <summary>Czy bieżący folder ma własne (ręcznie wybrane) sortowanie.</summary>
+    public bool HasOwnSort => !IsThisPc && SortPrefs.HasOwn(App.Config, State.CurrentPath);
+
+    /// <summary>Wraca do domyślnego sortowania w tym folderze (zapomina ręczny wybór).</summary>
+    public void ResetSortToDefault()
+    {
+        SortPrefs.Forget(App.Config, State.CurrentPath);
+        SortPrefsChanged?.Invoke(this);
+        ReapplySortPrefs();
     }
 
     void ShowError(string text)
@@ -938,6 +983,9 @@ public partial class FilePane : UserControl
             return;
         }
 
+        // Podświetl folder z listy, do którego trafią pliki (przy upuszczaniu w puste miejsce - żaden).
+        SetDropTarget(_shown.FirstOrDefault(i => i.IsDirectory && PathUtil.SamePath(i.FullPath, target)));
+
         DragLabelText.Text = (effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name;
         var p = e.GetPosition(RootGrid);
         DragLabelPopup.HorizontalOffset = p.X + 16;
@@ -973,6 +1021,17 @@ public partial class FilePane : UserControl
     void HideDragLabel()
     {
         if (DragLabelPopup.IsOpen) DragLabelPopup.IsOpen = false;
+        SetDropTarget(null);
+    }
+
+    FileItem? _dropItem;
+
+    void SetDropTarget(FileItem? item)
+    {
+        if (ReferenceEquals(_dropItem, item)) return;
+        if (_dropItem != null) _dropItem.IsDropTarget = false;
+        _dropItem = item;
+        if (item != null) item.IsDropTarget = true;
     }
 
     // =====================================================================
@@ -1301,6 +1360,14 @@ public partial class FilePane : UserControl
             Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
         };
         cm.Items.Add(reset);
+        var resetSort = new MenuItem
+        {
+            Header = "Domyślne sortowanie w tym folderze",
+            IsEnabled = HasOwnSort && !_resultsMode,
+            ToolTip = "Zapomina sortowanie wybrane kliknięciem w nagłówek; folder znów sortuje się jak na górnym pasku",
+        };
+        resetSort.Click += (_, _) => ResetSortToDefault();
+        cm.Items.Add(resetSort);
         var toggle = new MenuItem
         {
             Header = State.AnalystView ? "Wróć do zwykłego widoku" : "Włącz widok analityka",
