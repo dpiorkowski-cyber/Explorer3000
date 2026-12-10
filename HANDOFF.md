@@ -26,12 +26,16 @@
   - Na prawdziwym GitHub Releases: odczyt v0.5.0, pobranie `Explorer3000-Setup-0.5.0.exe` ze zgodną sumą SHA-256, odrzucenie złej sumy i usunięcie pliku `.part`.
   - `FavoritesStore`: dodawanie (bez duplikatów, folderów i nieistniejących plików), kopia przy „Zachowaj kopię”, odświeżanie zmienionej kopii, przełączenie na kopię po usunięciu oryginału, usuwanie razem z kopią, zmiana kolejności, zapis i odczyt JSON.
 
-### Do zrobienia ręcznie: Windows (interfejs)
+### Windows, interfejs (build Debug 0.6.0, sterowany przez UI Automation, 2026-12-10)
 Najpierw zamknąć zainstalowaną wersję, w tym ikonę w zasobniku. Inaczej SingleInstance przekaże uruchomienie do niej.
-- [ ] Panel ulubionych: pokazanie i ukrycie, zmiana szerokości, przypięcie z menu kontekstowego pliku, otwarcie jednym kliknięciem, zmiana kolejności, „Zachowaj kopię”, oznaczenie kopii zapasowej po usunięciu oryginału, odpięcie.
-- [ ] Ustawienia panelu (`FavoritesVisible`, `FavoritesWidth`) zostają po restarcie.
-- [ ] ⚙ → Aktualizacje po przeniesieniu logiki do Core: „Sprawdź teraz…” na 0.5.0 mówi, że wersja jest aktualna. Po wydaniu 0.6.0 instalacja z poziomu 0.5.0 powinna przejść.
-- [ ] Bez regresji: praca w tle, Win+E, przeciąganie plików.
+- [x] Gwiazdka na górnym pasku pokazuje i ukrywa panel. Pusty panel ma podpowiedź.
+- [x] `FavoritesVisible` zapisuje się od razu, a panel jest widoczny po restarcie.
+- [x] Wszystkie stany wpisów: zwykły link, własna nazwa ze znacznikiem ▶ dla skryptu, oznaczenie „kopia” (oryginał zniknął, kopia jest), wyszarzone „brak”.
+- [x] ⚙ → Aktualizacje: wersja („0.6.0 (przenośna)”), „Sprawdź teraz…” daje komunikat „Masz najnowszą wersję (0.6.0)”, jest przełącznik przy starcie i strona wydań.
+- [x] Praca w tle: zamknięcie okna je chowa. Drugie uruchomienie z `--w-tle` kończy się po cichu (kod 0). Zwykłe drugie uruchomienie pokazuje okno.
+- [ ] Do sprawdzenia ręcznie (mysz i klawiatura): przypięcie z menu kontekstowego, Ctrl+D i przeciąganiem; otwarcie i uruchomienie jednym kliknięciem; zmiana kolejności i szerokości; „Zachowaj kopię” z menu; odpięcie; Win+E; przeciąganie plików między panelami.
+- [ ] Po wydaniu 0.6.0: aktualizacja instalatorem z 0.5.0.
+- Uwaga (kosmetyka, nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. `DockPanel` z paskiem panelu (`FilePane.xaml`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
 ### Do zrobienia ręcznie: Linux Mint
 - [ ] Aktualizacja z `.deb` przez `pkexec apt install` i restart (w pełni da się sprawdzić dopiero na 0.5.0 → 0.6.0).
