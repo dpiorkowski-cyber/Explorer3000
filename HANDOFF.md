@@ -40,8 +40,11 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
 2. **Podgląd synchronizacji jak lista w eksploratorze**: kolumny (akcja, nazwa, folder, rozmiar, data), sortowanie po kliknięciu w nagłówek.
 3. **Postęp jak w FreeFileSync**: dwa wykresy (MB/s i pliki/s), czas trwania i szacowany czas do końca.
 4. **Raport po synchronizacji** do obejrzenia od razu, log w Markdownie zamiast `.log`.
+5. **Zaznaczanie prostokątem** (zgłoszone w trakcie, zrobione, czeka na test ręczny): przytrzymanie LPM i przeciągnięcie. Wcześniej przeciągnięcie zawsze zaczynało przenoszenie plików. Teraz prostokąt startuje w pustym miejscu pod listą albo na niezaznaczonym wierszu poza kolumną „Nazwa”. Z nazwy albo z zaznaczonego wiersza dalej przeciąga się pliki. Z Ctrl prostokąt dokłada do zaznaczenia, a przy krawędzi lista sama się przewija. Wiersze wyznacza indeks i stała wysokość wiersza, więc działa też dla wierszy poza ekranem (wirtualizacja). Windows: `Controls/FilePane.Marquee.cs`, nakładka `MarqueeRect` w XAML i `FileGrid.SetSelection` (zmienia tylko różnice). Linux: `Ui/FilePane.Marquee.cs` (pozycja liczona od widocznego wiersza, przewijanie przez `ScrollIntoView`).
 
 Test ręczny punktu 1: zablokuj dysk zewnętrzny → widać „Dysk zablokowany (X:)” z kłódką → kliknięcie → okno BitLockera → po odblokowaniu dysk sam zmienia się na zwykły (bez restartu).
+
+Test ręczny punktu 5: w folderze z kilkoma plikami przeciągnij od pustego miejsca pod listą w górę → zaznaczają się przecięte wiersze. Przeciągnij od kolumny „Data” niezaznaczonego pliku → prostokąt. Przeciągnij za nazwę → przenoszenie plików jak dotąd. Długa lista: przeciągnij poza dolną krawędź → lista przewija się i zaznacza dalej. Z Ctrl → dokłada do zaznaczenia.
 ## Synchronizacja folderów (uproszczony FreeFileSync), v1.0.0
 
 Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kliknięciem. Teraz robi to Explorer3000. Decyzje właściciela: lista na dole panelu ulubionych, przy zmianie po obu stronach wygrywa nowszy (starszy do kosza), import z FFS od razu.

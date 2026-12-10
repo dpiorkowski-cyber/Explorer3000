@@ -77,6 +77,10 @@ public partial class FilePane : UserControl
         Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
         Files.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
         Files.PreviewMouseMove += Files_PreviewMouseMove;
+        Files.LostMouseCapture += (_, _) =>
+        {
+            if (_marquee && Mouse.Captured != Files) EndMarquee();
+        };
         Files.PreviewMouseRightButtonDown += Files_PreviewMouseRightButtonDown;
         Files.PreviewMouseRightButtonUp += Files_PreviewMouseRightButtonUp;
 
@@ -860,6 +864,7 @@ public partial class FilePane : UserControl
         _pendingSelectOnly = null;
         _pendingDeselect = null;
         _dragCandidate = false;
+        EndMarquee();
 
         if (Visuals.FindAncestor<ScrollBar>(src) != null || Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
             return;
@@ -867,9 +872,12 @@ public partial class FilePane : UserControl
         var row = Visuals.FindAncestor<DataGridRow>(src);
         if (row == null)
         {
-            // klik w puste miejsce: odznacz wszystko, jak w Explorerze
-            Files.UnselectAll();
+            // klik w puste miejsce: odznacz wszystko, jak w Explorerze (z Ctrl zostaw - prostokąt dołoży);
+            // przytrzymanie i przeciągnięcie zaznacza prostokątem
+            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) Files.UnselectAll();
             Files.Focus();
+            _dragStart = e.GetPosition(Files);
+            _marqueeCandidate = true;
             e.Handled = true;
             return;
         }
@@ -882,6 +890,12 @@ public partial class FilePane : UserControl
         }
 
         _dragStart = e.GetPosition(Files);
+        if (MarqueeStartsOn(row, src))
+        {
+            // zwykły klik zaznaczy wiersz (obsługa DataGrid), przeciągnięcie zaznaczy prostokątem
+            _marqueeCandidate = true;
+            return;
+        }
         _dragCandidate = true;
 
         // Klik w już zaznaczony element nie może od razu zmieniać zaznaczenia,
@@ -905,6 +919,7 @@ public partial class FilePane : UserControl
 
     void Files_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        EndMarquee();
         if (_pendingSelectOnly != null)
             Files.SelectedItem = _pendingSelectOnly;
         else if (_pendingDeselect != null)
@@ -917,6 +932,26 @@ public partial class FilePane : UserControl
 
     void Files_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_marquee || _marqueeCandidate)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndMarquee();
+                return;
+            }
+            var p = e.GetPosition(Files);
+            if (!_marquee)
+            {
+                if (Math.Abs(p.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                    Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+                    return;
+                BeginMarquee(_dragStart);
+            }
+            UpdateMarquee(p);
+            e.Handled = true; // bez tego DataGrid rozszerzałby zaznaczenie po swojemu
+            return;
+        }
+
         if (!_dragCandidate) return;
         if (e.LeftButton != MouseButtonState.Pressed)
         {

@@ -22,7 +22,7 @@ using AvPath = Avalonia.Controls.Shapes.Path;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>Panel z listą plików: nawigacja, sortowanie, przeciąganie, wyszukiwanie, widok analityka.</summary>
-public sealed class FilePane : UserControl
+public sealed partial class FilePane : UserControl
 {
     /// <summary>Ścieżki przeciągane wewnątrz aplikacji (inne programy dostają pliki jako <c>DataFormat.File</c>).</summary>
     public static readonly DataFormat<string[]> DragFormat = DataFormat.CreateInProcessFormat<string[]>("explorer3000-paths");
@@ -1016,6 +1016,7 @@ public sealed class FilePane : UserControl
         var item = RowItem(e.Source);
         _pendingSelectOnly = null;
         _dragCandidate = false;
+        EndMarquee();
 
         if (props.IsRightButtonPressed)
         {
@@ -1028,14 +1029,22 @@ public sealed class FilePane : UserControl
         }
         if (!props.IsLeftButtonPressed) return;
 
+        _pressPoint = e.GetPosition(_grid);
         if (item == null)
         {
-            _grid.SelectedItems.Clear();
+            // puste miejsce: odznacz (z Ctrl zostaw), przytrzymanie i przeciągnięcie zaznacza prostokątem
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) _grid.SelectedItems.Clear();
             _grid.Focus();
+            _marqueeCandidate = true;
+            return;
+        }
+        if (MarqueeStartsOn(item, visual, e.KeyModifiers))
+        {
+            // zwykły klik zaznaczy wiersz (obsługa DataGrid), przeciągnięcie zaznaczy prostokątem
+            _marqueeCandidate = true;
             return;
         }
 
-        _pressPoint = e.GetPosition(_grid);
         _pressEvent = e;
         _dragCandidate = true;
         if (_grid.SelectedItems.Contains(item) && e.KeyModifiers == KeyModifiers.None && _grid.SelectedItems.Count > 1)
@@ -1049,6 +1058,24 @@ public sealed class FilePane : UserControl
 
     async void Grid_PointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_marquee || _marqueeCandidate)
+        {
+            if (!e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed)
+            {
+                EndMarquee();
+                return;
+            }
+            var mp = e.GetPosition(_grid);
+            if (!_marquee)
+            {
+                if (Math.Abs(mp.X - _pressPoint.X) < 5 && Math.Abs(mp.Y - _pressPoint.Y) < 5) return;
+                BeginMarquee(_pressPoint, e.KeyModifiers);
+            }
+            UpdateMarquee(mp);
+            e.Handled = true;
+            return;
+        }
+
         if (!_dragCandidate) return;
         if (!e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed)
         {
@@ -1107,6 +1134,7 @@ public sealed class FilePane : UserControl
 
     void Grid_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        EndMarquee();
         if (_pendingSelectOnly != null) _grid.SelectedItem = _pendingSelectOnly;
         _pendingSelectOnly = null;
         _dragCandidate = false;
