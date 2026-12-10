@@ -12,8 +12,7 @@ public partial class MainWindow
     /// <summary>Automatyczne sprawdzenie po starcie: najwyżej raz na dobę, bez komunikatów o błędach.</summary>
     async void CheckForUpdatesOnStartup()
     {
-        if (!Cfg.CheckUpdatesOnStartup) return;
-        if (Cfg.LastUpdateCheck is DateTime last && DateTime.UtcNow - last < TimeSpan.FromHours(24)) return;
+        if (!Updates.ShouldCheckOnStartup(Cfg, DateTime.UtcNow)) return;
 
         await Task.Delay(TimeSpan.FromSeconds(5)); // nie przeszkadzaj przy starcie (np. "Polecane programy")
         await CheckForUpdatesAsync(manual: false);
@@ -40,8 +39,7 @@ public partial class MainWindow
                 return;
             }
 
-            var ver = info.Version.ToString(3);
-            if (!manual && Cfg.SkippedUpdateVersion == ver) return;
+            if (!Updates.ShouldNotify(Cfg, info, manual)) return;
             if (manual) SetStatus("Gotowe");
             ShowUpdatePrompt(info, manual);
         }
