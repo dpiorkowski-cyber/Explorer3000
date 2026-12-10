@@ -50,8 +50,8 @@ public static class FfsImport
 
         var shared = job.Pairs.GroupBy(p => PathUtil.Normalize(p.Right), PathUtil.Comparer).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         foreach (var s in shared)
-            warnings.Add(job.Mode == SyncMode.TwoWay
-                ? $"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji obustronnej ich zawartość się wymiesza."
+            warnings.Add(job.Mode is SyncMode.TwoWay or SyncMode.Merge
+                ? $"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji w obie strony ich zawartość się wymiesza."
                 : $"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji lustrzanej będą się nawzajem usuwać.");
 
         return new Imported(job, warnings);
@@ -68,8 +68,9 @@ public static class FfsImport
                 return SyncMode.Mirror;
             if (A("LeftOnly") == "right" && A("LeftNewer") == "right" && A("RightOnly") == "none")
                 return SyncMode.Update;
+            // Brakujące w obie strony bez usuwania - to scalanie (w „Differences” FFS nie wykrywa usunięć).
             if (A("LeftOnly") == "right" && A("RightOnly") == "left")
-                return SyncMode.TwoWay;
+                return SyncMode.Merge;
             warnings.Add("Nietypowe ustawienia kierunków w FFS - przyjęto synchronizację lustrzaną. Sprawdź zadanie.");
             return SyncMode.Mirror;
         }
@@ -83,6 +84,8 @@ public static class FfsImport
             bool rightNone = R("Create") == "none" && R("Update") == "none" && R("Delete") == "none";
             if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "right" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "left")
                 return SyncMode.TwoWay;
+            if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "none" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "none")
+                return SyncMode.Merge;
             if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "none" && rightNone)
                 return SyncMode.Update;
             if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "right" && rightNone)

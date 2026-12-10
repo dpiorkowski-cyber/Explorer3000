@@ -52,11 +52,11 @@ public sealed class SyncJobDialog : DialogBase
         // --- rodzaj
         body.Children.Add(Header("Rodzaj synchronizacji"));
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _modes = new[] { SyncMode.Mirror, SyncMode.TwoWay, SyncMode.Update }.Select(m =>
+        _modes = SyncRunner.Modes.Select(m =>
         {
             var rb = new RadioButton
             {
-                Content = m switch { SyncMode.Mirror => "Lustrzana  →", SyncMode.TwoWay => "Obustronna  ⇄", _ => "Uaktualnij  ↗" },
+                Content = SyncRunner.ModeTitle(m),
                 Tag = m,
                 GroupName = "mode",
                 Margin = new Thickness(0, 0, 18, 0),
@@ -153,7 +153,7 @@ public sealed class SyncJobDialog : DialogBase
         }
         bool on = _scheduleRows.Count > 0;
         _noSchedule.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        _scheduleWarn.Text = on && Mode != SyncMode.Update
+        _scheduleWarn.Text = on && Mode is SyncMode.Mirror or SyncMode.TwoWay
             ? "Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta."
             : "";
         _scheduleWarn.Visibility = _scheduleWarn.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

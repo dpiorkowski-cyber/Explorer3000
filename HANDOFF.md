@@ -55,13 +55,14 @@ Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kl
 - ⚙ w nagłówku sekcji: dwa domyślne katalogi kopii (`SyncTargets`). Prawy klik na folderze → „Dodaj do synchronizacji…” (na Windows wbudowana pozycja `addSync` w edytorze menu) otwiera kreator: lustrzana, folder po lewej, `<katalog 1>\<nazwa folderu>` po prawej. W kreatorze przyciski „Kopia do:” dla obu katalogów.
 - Harmonogram: dowolnie wiele terminów na zadanie (`Schedules`, stare pojedyncze `Schedule` przechodzi samo), doszło „co X godzin / minut” (5, 10, 15, 30 min, 1, 2, 3, 4, 6, 12 h). Windows: jedno zadanie z wyzwalaczem na każdy termin. Linux: wiersz crontab na każdy termin.
 - Błąd z testów (obustronna po usunięciu pliku w B pokazywała „zsynchronizowane”): to było zabezpieczenie „jedna strona nagle pusta” z mylącym tytułem. Teraz tytuł mówi „Wstrzymano”, na pomarańczowo, a przycisk „Synchronizuj mimo to” analizuje jeszcze raz bez tego zabezpieczenia (po potwierdzeniu, z podglądem). Harmonogram dalej zawsze pomija taką parę.
-- Windows: ⚙ ustawień w belce tytułu obok przycisków okna (własny hook `WM_NCHITTEST` zwraca nad nim `HTCLIENT`, bo pasek tytułu WPF-UI 3.0.5 zgłasza cały swój obszar jako belkę i połyka kliknięcia; hook musi być dodany po `ContentRendered`, bo dopiero wtedy WPF-UI dokłada swój, a wygrywa ostatnio dodany), ★ przy prawej krawędzi. Linux: ★ przy prawej krawędzi, ⚙ obok (belkę tytułu rysuje tam menedżer okien).
+- Górny pasek, od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie. (Próba z ⚙ w belce tytułu została wycofana na życzenie właściciela. Gdyby wracać do pomysłu: pasek tytułu WPF-UI 3.0.5 zgłasza cały swój obszar jako belkę, więc trzeba własnego hooka `WM_NCHITTEST` dodanego po `ContentRendered`.)
+- Nowy rodzaj **Scalanie ⇉** (`SyncMode.Merge`): obustronna bez stanu, więc nic nie wygląda na usunięte. Brakujące pliki idą w obie strony, przy różnicy wygrywa nowszy, nic nie jest usuwane. Nie potrzebuje zabezpieczenia „pusta strona”. Import FFS: „Differences” z kopiowaniem w obie strony i „Changes” z wyłączonym usuwaniem dają scalanie.
 - ⚙ → „Pomoc - jak korzystać…”: okno z tematami (treść wspólna w `Core/Services/HelpContent.cs`) i tabelą skrótów.
 - Ulubione: „kopia” stoi w jednej kolumnie także w wierszach bez ▶.
 
 Sprawdzone automatycznie:
 
-- logika Core 64/64 (filtr, lustrzana, uaktualnij, obustronna w trzech przebiegach, zabezpieczenia i ich obejście, scenariusz właściciela z usunięciem w B, migracja `Schedule` → `Schedules`, opisy terminów, `NewJobFor`, import wszystkich 10 zadań FFS właściciela),
+- logika Core 71/71 (scalanie, filtr, lustrzana, uaktualnij, obustronna w trzech przebiegach, zabezpieczenia i ich obejście, scenariusz właściciela z usunięciem w B, migracja `Schedule` → `Schedules`, opisy terminów, `NewJobFor`, import wszystkich 10 zadań FFS właściciela),
 - Windows: rejestracja zadania z czterema wyzwalaczami (codziennie, co 15 min, co tydzień, przy logowaniu) i polską nazwą, bez administratora, i jego usunięcie; `--sync` na zbudowanym programie (kopia, Kosz z poprawną lokalizacją, status, log),
 - Linux w WSL: crontab z kilkoma wierszami na zadanie (`0 12 * * *`, `*/15 * * * *`, `0 * * * *`, `0 */6 * * *`, `30 7 * * 5`), zmiana i usunięcie tylko swoich wierszy (pusty crontab znika), autostart i `--sync`.
 
@@ -72,8 +73,9 @@ Sprawdzone automatycznie:
 3. ⚙ sekcji → dwa katalogi; prawy klik na folderze → Dodaj do synchronizacji → po prawej `<katalog>\<folder>`; przycisk „Kopia do:” drugiego katalogu.
 4. Obustronna: usuń plik w B → ▶ → „Wstrzymano” (na pomarańczowo) → „Synchronizuj mimo to” → podgląd usunięcia w A → wykonanie.
 5. Harmonogram: „codziennie 12:00” + „co 15 minut” → `taskschd.msc` → Explorer3000 → jedno zadanie z dwoma wyzwalaczami; usunięcie terminów usuwa wpis.
-6. ⚙ w belce tytułu, ★ przy prawej krawędzi, ⚙ → Pomoc.
-7. Linux Mint: to samo, plus `crontab -l`.
+6. Górny pasek: ★ przy prawej krawędzi, ⚙ między układem paneli a sortowaniem, ⚙ → Pomoc.
+7. Scalanie: plik usunięty po jednej stronie wraca z drugiej, nowszy wygrywa.
+8. Linux Mint: to samo, plus `crontab -l`.
 Po testach: PR do `main`, potem podbicie wersji do 0.9.0 (osobny PR `chore/v0.9.0`) i tag robi właściciel.
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)

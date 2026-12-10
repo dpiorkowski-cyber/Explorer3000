@@ -12,6 +12,11 @@ public enum SyncMode
     Mirror,
     /// <summary>Nowe i nowsze pliki ze źródła trafiają do celu, nic nie jest usuwane.</summary>
     Update,
+    /// <summary>
+    /// Obie strony kończą z sumą plików: brakujące są kopiowane w obie strony, przy różnicy wygrywa nowszy,
+    /// nic nie jest usuwane (plik skasowany po jednej stronie wraca z drugiej).
+    /// </summary>
+    Merge,
 }
 
 /// <summary>Zadanie synchronizacji: jedna lub więcej par folderów, rodzaj, wykluczenia i harmonogram.</summary>

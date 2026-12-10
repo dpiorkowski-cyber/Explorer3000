@@ -49,7 +49,7 @@ public static class HelpContent
             new("Synchronizacja folderów", new[]
             {
                 "Dół panelu ulubionych: uproszczony FreeFileSync. Zielona belka zmienia podział, kliknięcie w „Synchronizacja” zwija sekcję.",
-                "Rodzaje: lustrzana → (prawy folder staje się kopią lewego), obustronna ⇄ (zmiany z obu stron, wygrywa nowszy) i uaktualnij ↗ (tylko nowe i nowsze pliki, nic nie jest usuwane).",
+                "Rodzaje: lustrzana → (prawy folder staje się kopią lewego), obustronna ⇄ (zmiany i usunięcia z obu stron, wygrywa nowszy), scalanie ⇉ (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) i uaktualnij ↗ (tylko nowe i nowsze pliki z lewej, nic nie jest usuwane).",
                 "Kliknięcie w zadanie otwiera edycję, ▶ pokazuje podgląd zmian i synchronizuje. Kolejność zmieniasz przeciąganiem.",
                 "Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi).",
                 "„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch.",

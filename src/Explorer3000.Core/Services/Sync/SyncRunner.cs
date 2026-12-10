@@ -116,13 +116,37 @@ public static class SyncRunner
     {
         SyncMode.TwoWay => "obustronna",
         SyncMode.Mirror => "lustrzana",
+        SyncMode.Merge => "scalanie",
         _ => "uaktualnij",
     };
+
+    /// <summary>Kolejność trybów w kreatorze.</summary>
+    public static readonly SyncMode[] Modes = { SyncMode.Mirror, SyncMode.TwoWay, SyncMode.Merge, SyncMode.Update };
+
+    public static string ModeGlyph(SyncMode mode) => mode switch
+    {
+        SyncMode.TwoWay => "⇄",
+        SyncMode.Merge => "⇉",
+        SyncMode.Update => "↗",
+        _ => "→",
+    };
+
+    /// <summary>Strzałka między folderami pary w podpowiedziach: ⇄ gdy pliki płyną w obie strony, inaczej →.</summary>
+    public static string PairArrow(SyncMode mode) => mode is SyncMode.TwoWay or SyncMode.Merge ? "⇄" : "→";
+
+    public static string ModeTitle(SyncMode mode) => mode switch
+    {
+        SyncMode.TwoWay => "Obustronna",
+        SyncMode.Merge => "Scalanie",
+        SyncMode.Update => "Uaktualnij",
+        _ => "Lustrzana",
+    } + "  " + ModeGlyph(mode);
 
     public static string ModeDescription(SyncMode mode) => mode switch
     {
         SyncMode.TwoWay => "Zmiany z obu stron trafiają na drugą stronę. Usunięcie po jednej stronie usuwa plik po drugiej (do kosza). Gdy plik zmienił się po obu stronach, wygrywa nowszy.",
         SyncMode.Mirror => "Prawy folder staje się dokładną kopią lewego. Pliki, których nie ma po lewej, są usuwane z prawego (do kosza).",
+        SyncMode.Merge => "Oba foldery dostają pliki z drugiej strony, których im brakuje. Gdy plik różni się po obu stronach, wygrywa nowszy (starsza wersja do kosza). Nic nie jest usuwane: plik skasowany po jednej stronie wraca z drugiej.",
         _ => "Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane.",
     };
 

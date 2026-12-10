@@ -119,12 +119,11 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_sortButton, Dock.Right);
         var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
         DockPanel.SetDock(title, Dock.Right);
-        // Gwiazdka (ulubione i synchronizacja) przy prawej krawędzi okna, ⚙ obok. Belkę tytułu rysuje tu
-        // menedżer okien, więc ⚙ nie może stać w jednej linii z przyciskami okna jak na Windows.
+        // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie.
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_favoritesButton);
-        topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_layoutButton);
+        topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_sortButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });

@@ -91,7 +91,7 @@ public sealed partial class FavoritesPanel
         var dock = new DockPanel();
         var glyph = new TextBlock
         {
-            Text = job.Mode switch { SyncMode.TwoWay => "⇄", SyncMode.Update => "↗", _ => "→" },
+            Text = SyncRunner.ModeGlyph(job.Mode),
             FontSize = 15,
             Width = 16,
             TextAlignment = TextAlignment.Center,
@@ -140,7 +140,7 @@ public sealed partial class FavoritesPanel
         dock.Children.Add(new TextBlock { Text = job.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
 
         var tip = new List<string> { $"{job.Name} - {SyncRunner.ModeName(job.Mode)}" };
-        tip.AddRange(job.Pairs.Select(p => $"{p.Left}  {(job.Mode == SyncMode.TwoWay ? "⇄" : "→")}  {p.Right}"));
+        tip.AddRange(job.Pairs.Select(p => $"{p.Left}  {SyncRunner.PairArrow(job.Mode)}  {p.Right}"));
         tip.Add(job.IsScheduled ? "Automatycznie: " + job.DescribeSchedules() : "Tylko ręcznie");
         if (status != null)
             tip.Add($"Ostatnio: {status.LastRunUtc.ToLocalTime():g}{(status.Scheduled ? " (z harmonogramu)" : "")} - {status.Summary}");

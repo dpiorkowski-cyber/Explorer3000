@@ -188,6 +188,11 @@ public static class SyncEngine
             case SyncMode.Update:
                 PlanOneWay(pp, L, R, mirror: false);
                 break;
+            case SyncMode.Merge:
+                // Obustronna bez stanu: nic nie wygląda na usunięte, więc wszystko, czego brakuje, jest kopiowane.
+                // Niczego nie usuwa, więc zabezpieczenie „pusta strona” nie jest potrzebne.
+                PlanTwoWay(pp, L, R, new Dictionary<string, Entry>(PathUtil.Comparer));
+                break;
             default:
                 var db = LoadState(pp.StateFile!);
                 if (db.Count > 0 && (L.Count == 0) != (R.Count == 0) && !allowEmptySide)
