@@ -57,6 +57,17 @@ public static class Program
             return 0;
         }
 
+        // Synchronizacja z harmonogramu (cron, autostart): bez okna i obok działającej instancji.
+        if (Explorer3000.Services.Sync.SyncRunner.JobIdFromArgs(args) is { } syncId)
+        {
+            try { return SyncHeadless.Run(syncId); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
+        }
+
         BackgroundStart = Has(AppFlags.Background);
         StartupPath = SingleInstance.ExtractPath(args);
         if (!SingleInstance.TryBecomePrimary())
