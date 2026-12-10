@@ -61,6 +61,11 @@ public partial class FilePane : UserControl
         _refreshTimer.Tick += (_, _) =>
         {
             _refreshTimer.Stop();
+            if (!IsShown)
+            {
+                _dirty = true;
+                return;
+            }
             _ = LoadAsync();
         };
 
@@ -192,7 +197,15 @@ public partial class FilePane : UserControl
         _refreshTimer.Stop();
     }
 
-    public void Refresh() => _ = LoadAsync();
+    public void Refresh()
+    {
+        if (!IsShown)
+        {
+            _dirty = true;
+            return;
+        }
+        _ = LoadAsync();
+    }
 
     // =====================================================================
     // Nawigacja
@@ -358,6 +371,11 @@ public partial class FilePane : UserControl
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
 
+        // Odświeżenie, po którym na dysku nic się nie zmieniło (częste przy pobieraniu,
+        // indeksowaniu, antywirusie): nie przebudowuj listy.
+        if (!navigation && selectName == null && Files.Visibility == Visibility.Visible && SameListing(_folderItems, items))
+            return;
+
         foreach (var item in items)
         {
             if (item.IsDrive)
@@ -484,6 +502,11 @@ public partial class FilePane : UserControl
                 if (key == "Size" && w < 300) show = false;
             }
             col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (key == "Name")
+            {
+                var wanted = (DataTemplate)Resources[pc ? "DriveNameTemplate" : "NameTemplate"];
+                if (col is DataGridTemplateColumn tc && !ReferenceEquals(tc.CellTemplate, wanted)) tc.CellTemplate = wanted;
+            }
             if (key == "Size")
             {
                 col.Width = new DataGridLength(pc ? 175 : 82);
@@ -526,12 +549,9 @@ public partial class FilePane : UserControl
         FileItem? first = null;
         if (select is { Count: > 0 })
         {
-            foreach (var item in _shown)
-            {
-                if (!select.Contains(item.Name) && !select.Contains(item.FullPath)) continue;
-                Files.SelectedItems.Add(item);
-                first ??= item;
-            }
+            var toSelect = _shown.Where(i => select.Contains(i.Name) || select.Contains(i.FullPath)).ToList();
+            first = toSelect.FirstOrDefault();
+            if (toSelect.Count > 0) Files.SelectItems(toSelect); // jedno zdarzenie zamiast jednego na element
         }
 
         var current = first ?? _shown.FirstOrDefault();
@@ -626,8 +646,57 @@ public partial class FilePane : UserControl
 
     void ScheduleRefresh() => Dispatcher.InvokeAsync(() =>
     {
+        if (!IsShown)
+        {
+            _dirty = true; // ukryty obszar: odśwież dopiero, gdy wrócisz
+            return;
+        }
         if (!_refreshTimer.IsEnabled) _refreshTimer.Start();
     });
+
+    bool _dirty;
+
+    /// <summary>Czy panel jest w aktualnie widocznym obszarze. Ukryte panele nie odświeżają się i nie liczą analizy.</summary>
+    public bool IsShown { get; private set; } = true;
+
+    public void SetShown(bool shown)
+    {
+        if (IsShown == shown) return;
+        IsShown = shown;
+        if (shown)
+        {
+            if (_dirty)
+            {
+                _dirty = false;
+                Refresh();
+            }
+            else
+            {
+                Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
+            }
+        }
+        else
+        {
+            _refreshTimer.Stop();
+            _scrollTimer.Stop();
+            _analysisCts?.Cancel();
+            _deepCts?.Cancel();
+        }
+    }
+
+    static bool SameListing(List<FileItem> a, List<FileItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.Modified != y.Modified || x.Size != y.Size || x.Attributes != y.Attributes ||
+                !string.Equals(x.FullPath, y.FullPath, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
 
     // =====================================================================
     // Klawiatura
@@ -1124,7 +1193,7 @@ public partial class FilePane : UserControl
     /// <summary>Liczy w tle tylko to, co widać na ekranie. Przewinięcie porzuca stare zadania.</summary>
     void RequestVisibleAnalysis()
     {
-        if (!NeedsAnalysis || _shown.Count == 0) return;
+        if (!IsShown || !NeedsAnalysis || _shown.Count == 0) return;
         _analysisCts?.Cancel();
         var cts = new CancellationTokenSource();
         _analysisCts = cts;

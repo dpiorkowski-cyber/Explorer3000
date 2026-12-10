@@ -53,7 +53,8 @@
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                           Background="Transparent" Cursor="SizeWE"
                           DragCompleted="SidebarSplitter_DragCompleted" />
-            <ContentControl x:Name="WorkspaceHost" Grid.Column="2" Focusable="False" />
+            <!-- Wszystkie zbudowane obszary zostają w drzewie; przełączanie zmienia tylko widoczność -->
+            <Grid x:Name="WorkspaceHost" Grid.Column="2" />
 
             <Border x:Name="Toast" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed"
                     HorizontalAlignment="Center" VerticalAlignment="Bottom"
