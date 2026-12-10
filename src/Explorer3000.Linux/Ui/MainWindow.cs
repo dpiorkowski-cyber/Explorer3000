@@ -33,6 +33,11 @@ public sealed partial class MainWindow : Window
     readonly ColumnDefinition _sidebarColumn;
     readonly ColumnDefinition _splitterColumn;
     readonly GridSplitter _splitter;
+    readonly FavoritesPanel _favorites;
+    readonly ColumnDefinition _favoritesColumn;
+    readonly ColumnDefinition _favoritesSplitterColumn;
+    readonly GridSplitter _favoritesSplitter;
+    readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
     readonly TextBlock _info = Look.Text("", 12, muted: true);
     readonly Border _toast;
@@ -76,6 +81,8 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_settingsButton, "Ustawienia");
         _settingsButton.Click += (_, _) => ShowSettings();
         ToolTip.SetTip(_layoutButton, "Układ paneli (Ctrl+Shift+← / →)");
+        ToolTip.SetTip(_favoritesButton, "Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)");
+        _favoritesButton.Click += (_, _) => ToggleFavorites();
         var flyout = new Flyout { Placement = PlacementMode.Bottom };
         flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
         _layoutButton.Flyout = flyout;
@@ -91,11 +98,13 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(sidebarToggle, Dock.Left);
         DockPanel.SetDock(_settingsButton, Dock.Right);
         DockPanel.SetDock(_layoutButton, Dock.Right);
+        DockPanel.SetDock(_favoritesButton, Dock.Right);
         var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
         DockPanel.SetDock(title, Dock.Right);
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_layoutButton);
+        topBar.Children.Add(_favoritesButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -123,6 +132,23 @@ public sealed partial class MainWindow : Window
         center.ColumnDefinitions.Add(_sidebarColumn);
         center.ColumnDefinitions.Add(_splitterColumn);
         center.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+
+        // Panel ulubionych po prawej (zwijany).
+        _favorites = new FavoritesPanel(Cfg);
+        _favorites.ConfigChanged += ScheduleSave;
+        _favorites.ShowInFolderRequested += ShowFileInActivePane;
+        _favoritesSplitterColumn = new ColumnDefinition(new GridLength(6));
+        _favoritesColumn = new ColumnDefinition(new GridLength(Cfg.FavoritesWidth)) { MaxWidth = 600 };
+        center.ColumnDefinitions.Add(_favoritesSplitterColumn);
+        center.ColumnDefinitions.Add(_favoritesColumn);
+        _favoritesSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
+        _favoritesSplitter.DragCompleted += (_, _) =>
+        {
+            Cfg.FavoritesWidth = Math.Clamp(_favoritesColumn.ActualWidth, 150, 600);
+            ScheduleSave();
+        };
+        Grid.SetColumn(_favoritesSplitter, 3);
+        Grid.SetColumn(_favorites, 4);
         _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
         _splitter.DragCompleted += (_, _) =>
         {
@@ -134,6 +160,8 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_sidebar);
         center.Children.Add(_splitter);
         center.Children.Add(_workspaceHost);
+        center.Children.Add(_favoritesSplitter);
+        center.Children.Add(_favorites);
 
         _toastButton.Click += (_, _) =>
         {
@@ -157,7 +185,7 @@ public sealed partial class MainWindow : Window
             Child = toastContent,
         };
         _toast.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_toast, 3);
+        Grid.SetColumnSpan(_toast, 5);
         center.Children.Add(_toast);
 
         // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
@@ -177,7 +205,7 @@ public sealed partial class MainWindow : Window
             Child = promptContent,
         };
         _prompt.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_prompt, 3);
+        Grid.SetColumnSpan(_prompt, 5);
         center.Children.Add(_prompt);
 
         var root = new DockPanel();
@@ -189,6 +217,7 @@ public sealed partial class MainWindow : Window
         Content = root;
 
         ApplySidebarVisibility();
+        ApplyFavoritesVisibility();
         RebuildTabs();
         ShowWorkspace();
 
@@ -211,6 +240,11 @@ public sealed partial class MainWindow : Window
             }
             OnClosingSave();
             StopBackgroundServices();
+        };
+        // Powrót do okna: plik mógł zniknąć albo się zmienić (kopia zapasowa do odświeżenia).
+        Activated += (_, _) =>
+        {
+            if (Cfg.FavoritesVisible) _favorites.Refresh();
         };
         Opened += (_, _) =>
         {
@@ -319,6 +353,7 @@ public sealed partial class MainWindow : Window
             ApplyTemplate(LayoutTemplates.All[((i + (e.Key == Key.Right ? 1 : -1)) % count + count) % count].Id);
         }
         else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
+        else if (e.Key == Key.B && shift && !inText) ToggleFavorites();
         else if (e.Key == Key.Z && !inText) App.Ops.Undo();
         else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
         else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
@@ -828,6 +863,60 @@ public sealed partial class MainWindow : Window
         Cfg.SidebarVisible = !Cfg.SidebarVisible;
         ApplySidebarVisibility();
         ScheduleSave();
+    }
+
+    // =====================================================================
+    // Ulubione
+    // =====================================================================
+
+    void ApplyFavoritesVisibility()
+    {
+        bool visible = Cfg.FavoritesVisible;
+        _favoritesColumn.MinWidth = visible ? 150 : 0;
+        _favoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        _favoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        _favorites.IsVisible = visible;
+        _favoritesSplitter.IsVisible = visible;
+        _favoritesButton.Classes.Set("accent", visible);
+        if (visible) _favorites.Refresh();
+    }
+
+    void ToggleFavorites()
+    {
+        Cfg.FavoritesVisible = !Cfg.FavoritesVisible;
+        ApplyFavoritesVisibility();
+        ScheduleSave();
+    }
+
+    public bool IsFavorite(string path) => _favorites.IsFavorite(path);
+
+    public void AddFavorites(IReadOnlyList<string> paths)
+    {
+        var added = _favorites.Add(paths);
+        if (added.Count > 0 && !Cfg.FavoritesVisible) ToggleFavorites();
+        SetStatus(added.Count switch
+        {
+            0 => paths.Any(File.Exists) ? "Te pliki już są w ulubionych" : "Do ulubionych można dodać tylko pliki",
+            1 => $"Dodano do ulubionych: {Path.GetFileName(added[0])}",
+            _ => $"Dodano do ulubionych: {Fmt.Count(added.Count)}",
+        });
+    }
+
+    public void RemoveFavorite(string path)
+    {
+        _favorites.Remove(path);
+        SetStatus($"Usunięto z ulubionych: {Path.GetFileName(path)}");
+    }
+
+    /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    void ShowFileInActivePane(string file)
+    {
+        var dir = Path.GetDirectoryName(file);
+        if (dir == null || !Directory.Exists(dir)) return;
+        var pane = CurrentView?.Active ?? CurrentView?.Panes.FirstOrDefault();
+        if (pane == null) return;
+        pane.NavigateTo(dir, selectName: Path.GetFileName(file));
+        pane.FocusList();
     }
 
     // =====================================================================

@@ -1,0 +1,468 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Explorer3000.Dialogs;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
+using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
+
+namespace Explorer3000.Controls;
+
+/// <summary>
+/// Zwijany panel po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem. Domyślnie link do oryginału;
+/// z „Zachowaj kopię” plik ma kopię w %APPDATA%\Explorer3000\Ulubione, pokazywaną, gdy oryginał zniknie.
+/// </summary>
+public sealed class FavoritesPanel : UserControl
+{
+    /// <summary>Pokaż plik w aktywnym panelu (folder + zaznaczenie).</summary>
+    public event Action<string>? ShowInFolderRequested;
+    public event Action? ConfigChanged;
+
+    static readonly Brush BackupBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B)));
+    static readonly Brush MissingBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)));
+
+    readonly AppConfig _cfg;
+    readonly StackPanel _rows = new();
+    bool _syncing;
+
+    public FavoritesPanel(AppConfig cfg)
+    {
+        _cfg = cfg;
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = _rows,
+            Padding = new Thickness(4, 6, 4, 8),
+        };
+        var frame = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            Margin = new Thickness(3),
+            Child = scroll,
+        };
+        frame.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        Content = frame;
+        Rebuild();
+    }
+
+    static Brush Freeze(Brush b)
+    {
+        b.Freeze();
+        return b;
+    }
+
+    // =====================================================================
+    // Przypinanie - API dla reszty aplikacji
+    // =====================================================================
+
+    public bool IsFavorite(string path) => FavoritesStore.IsFavorite(_cfg, path);
+
+    /// <summary>Przypina pliki (foldery pomija). Zwraca dodane.</summary>
+    public List<string> Add(IEnumerable<string> paths)
+    {
+        var added = paths.Where(p => FavoritesStore.Add(_cfg, p)).ToList();
+        if (added.Count > 0)
+        {
+            Rebuild();
+            ConfigChanged?.Invoke();
+        }
+        return added;
+    }
+
+    public void Remove(string path)
+    {
+        if (FavoritesStore.Find(_cfg, path) is { } fav) Remove(fav);
+    }
+
+    void Remove(FavoriteFile fav)
+    {
+        FavoritesStore.Remove(_cfg, fav);
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    /// <summary>Odświeża kopie zapasowe zmienionych plików (w tle) i stan wierszy (np. oryginał zniknął).</summary>
+    public async void Refresh()
+    {
+        if (_syncing) return;
+        _syncing = true;
+        try
+        {
+            int copied = _cfg.Favorites.Any(f => f.KeepCopy) ? await Task.Run(() => FavoritesStore.SyncAll(_cfg)) : 0;
+            Rebuild();
+            if (copied > 0) ConfigChanged?.Invoke();
+        }
+        catch { }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    // =====================================================================
+    // Budowanie listy
+    // =====================================================================
+
+    public void Rebuild()
+    {
+        _rows.Children.Clear();
+
+        var header = new TextBlock
+        {
+            Text = "Ulubione",
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(8, 4, 6, 4),
+        };
+        header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var headerBox = new Border { Child = header, Background = Brushes.Transparent };
+        AttachDrop(headerBox);
+        _rows.Children.Add(headerBox);
+
+        for (int i = 0; i < _cfg.Favorites.Count; i++)
+            _rows.Children.Add(MakeRow(_cfg.Favorites[i], i));
+
+        var hint = new TextBlock
+        {
+            Text = _cfg.Favorites.Count == 0
+                ? "Przeciągnij tu plik albo użyj prawego kliku na pliku → Dodaj do ulubionych. Kliknięcie otwiera plik, a skrypt uruchamia."
+                : "Przeciągnij tu plik, aby go dodać",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 11,
+            Margin = new Thickness(8, 6, 8, 6),
+            Opacity = 0.8,
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+        var zone = new Border { Child = hint, MinHeight = 80, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
+        AttachDrop(zone);
+        _rows.Children.Add(zone);
+    }
+
+    Border MakeRow(FavoriteFile fav, int index)
+    {
+        var source = FavoritesStore.SourceOf(fav);
+        var resolved = FavoritesStore.Resolve(fav, out _);
+        var kind = resolved == null ? RunKind.None : KindOf(resolved);
+        bool runnable = kind != RunKind.None;
+
+        var dock = new DockPanel { LastChildFill = true };
+
+        FrameworkElement iconEl = source switch
+        {
+            FavoriteSource.Original => new Image { Source = ShellPathIcons.Get(fav.Path), Width = 16, Height = 16 },
+            FavoriteSource.Backup => new Image { Source = ShellInfo.Get(fav.Path, false).Icon, Width = 16, Height = 16 },
+            _ => new SymbolIcon { Symbol = SymbolRegular.Document24, FontSize = 16 },
+        };
+        iconEl.Margin = new Thickness(4, 0, 8, 0);
+        iconEl.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(iconEl, Dock.Left);
+        dock.Children.Add(iconEl);
+
+        string? badge = source switch
+        {
+            FavoriteSource.Backup => "kopia",
+            FavoriteSource.Missing => "brak",
+            _ => runnable ? "▶" : null,
+        };
+        if (badge != null)
+        {
+            var badgeText = new TextBlock { Text = badge, FontSize = 11 };
+            var b = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 0, 5, 1),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = badgeText,
+            };
+            if (source == FavoriteSource.Original)
+            {
+                b.Background = Brushes.Transparent;
+                badgeText.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
+            }
+            else
+            {
+                b.Background = source == FavoriteSource.Backup ? BackupBrush : MissingBrush;
+                badgeText.Foreground = Brushes.White;
+            }
+            DockPanel.SetDock(b, Dock.Right);
+            dock.Children.Add(b);
+        }
+
+        var label = new TextBlock
+        {
+            Text = FavoritesStore.DisplayName(fav),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        dock.Children.Add(label);
+
+        var row = new Border
+        {
+            Child = dock,
+            Padding = new Thickness(4, 5, 6, 5),
+            CornerRadius = new CornerRadius(5),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = source switch
+            {
+                FavoriteSource.Backup => $"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}",
+                FavoriteSource.Missing => $"{fav.Path}\nPlik niedostępny" + (fav.KeepCopy ? ", brak też kopii" : ""),
+                _ => fav.Path + (runnable ? "\nKliknięcie uruchamia" + (UseTerminal(fav, kind) ? " w terminalu" : "") : "")
+                     + (fav.KeepCopy ? "\nMa kopię zapasową" : ""),
+            },
+        };
+        if (source == FavoriteSource.Missing) row.Opacity = 0.55;
+        row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "E3HoverBrush");
+        row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+
+        bool pressed = false;
+        row.MouseLeftButtonDown += (_, _) => pressed = true;
+        row.MouseLeave += (_, _) => pressed = false;
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            Open(fav);
+        };
+        row.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowMenu(row, fav, index);
+        };
+        AttachDrop(row);
+        return row;
+    }
+
+    // =====================================================================
+    // Otwieranie i uruchamianie
+    // =====================================================================
+
+    enum RunKind { None, Script, Program }
+
+    /// <summary>Skrypty (.bat, .cmd, .ps1) i programy (.exe, .com). Reszta otwiera się skojarzonym programem.</summary>
+    static RunKind KindOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".bat" or ".cmd" or ".ps1" => RunKind.Script,
+        ".exe" or ".com" => RunKind.Program,
+        _ => RunKind.None,
+    };
+
+    /// <summary>Skrypt domyślnie w oknie, które zostaje otwarte po zakończeniu (widać wynik), program bez.</summary>
+    static bool UseTerminal(FavoriteFile fav, RunKind kind) => fav.RunInTerminal ?? kind == RunKind.Script;
+
+    void Open(FavoriteFile fav, bool? terminal = null)
+    {
+        var path = FavoritesStore.Resolve(fav, out var source);
+        if (path == null)
+        {
+            App.Ops.Warn($"Plik jest niedostępny:\n{fav.Path}" + (fav.KeepCopy ? "\n\nKopii zapasowej też nie ma." : ""));
+            return;
+        }
+        var dir = source == FavoriteSource.Original ? Path.GetDirectoryName(path) : Path.GetDirectoryName(fav.Path);
+        if (dir == null || !Directory.Exists(dir)) dir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        var kind = KindOf(path);
+        bool run = kind != RunKind.None;
+        try
+        {
+            Process.Start(StartInfo(path, kind, run && (terminal ?? UseTerminal(fav, kind)), dir));
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return; // anulowano okno "Otwórz za pomocą" albo UAC
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się {(run ? "uruchomić" : "otworzyć")}:\n{path}\n\n{ex.Message}");
+            return;
+        }
+
+        var name = FavoritesStore.DisplayName(fav);
+        App.Ops.Status(source == FavoriteSource.Backup
+            ? $"{(run ? "Uruchomiono" : "Otwarto")} kopię zapasową: {name} (oryginał zniknął)"
+            : $"{(run ? "Uruchomiono" : "Otwarto")}: {name}");
+    }
+
+    static ProcessStartInfo StartInfo(string path, RunKind kind, bool terminal, string dir)
+    {
+        bool ps1 = Path.GetExtension(path).Equals(".ps1", StringComparison.OrdinalIgnoreCase);
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        ProcessStartInfo psi;
+        if (kind == RunKind.Script && ps1)
+        {
+            // .ps1 przez ShellExecute otwiera się w Notatniku - uruchamiamy jawnie PowerShellem.
+            psi = new ProcessStartInfo(Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe")) { UseShellExecute = false };
+            psi.ArgumentList.Add("-NoLogo");
+            if (terminal) psi.ArgumentList.Add("-NoExit");
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(path);
+        }
+        else if (terminal)
+        {
+            // cmd /k zostawia okno po zakończeniu. Cudzysłowy: cmd zdejmuje zewnętrzną parę z całej reszty.
+            psi = new ProcessStartInfo(Path.Combine(system, "cmd.exe"))
+            {
+                UseShellExecute = false,
+                Arguments = $"/k \"\"{path}\"\"",
+            };
+        }
+        else
+        {
+            psi = new ProcessStartInfo(path) { UseShellExecute = true };
+        }
+        psi.WorkingDirectory = dir;
+        return psi;
+    }
+
+    // =====================================================================
+    // Menu kontekstowe
+    // =====================================================================
+
+    void ShowMenu(FrameworkElement anchor, FavoriteFile fav, int index)
+    {
+        var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.MousePoint };
+
+        void Add(string header, Action action, bool enabled = true, bool? isChecked = null)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            if (isChecked is bool c)
+            {
+                mi.IsCheckable = true;
+                mi.IsChecked = c;
+            }
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+
+        var source = FavoritesStore.SourceOf(fav);
+        var resolved = FavoritesStore.Resolve(fav, out _);
+        var kind = resolved == null ? RunKind.None : KindOf(resolved);
+        bool runnable = kind != RunKind.None;
+        bool terminal = UseTerminal(fav, kind);
+
+        Add(runnable ? (terminal ? "Uruchom w oknie konsoli" : "Uruchom") : "Otwórz", () => Open(fav), source != FavoriteSource.Missing);
+        if (runnable)
+            Add(terminal ? "Uruchom bez zostawiania konsoli" : "Uruchom w oknie konsoli", () => Open(fav, terminal: !terminal));
+        Add("Pokaż w folderze", () => ShowInFolderRequested?.Invoke(fav.Path), Directory.Exists(Path.GetDirectoryName(fav.Path)));
+        if (source == FavoriteSource.Backup && resolved != null)
+            Add("Pokaż kopię zapasową", () => ShowInFolderRequested?.Invoke(resolved));
+
+        cm.Items.Add(new Separator());
+        Add("Zachowaj kopię", () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original, fav.KeepCopy);
+        if (runnable)
+            Add("Zostawiaj okno konsoli", () =>
+            {
+                // Zapamiętujemy tylko odstępstwo od zachowania domyślnego dla tego rodzaju pliku.
+                bool want = !terminal;
+                fav.RunInTerminal = want == (kind == RunKind.Script) ? null : want;
+                Rebuild();
+                ConfigChanged?.Invoke();
+            }, isChecked: terminal);
+        Add("Zmień nazwę wyświetlaną…", () => Rename(fav));
+        Add("Przesuń wyżej", () => Move(index, index - 1), index > 0);
+        Add("Przesuń niżej", () => Move(index, index + 1), index < _cfg.Favorites.Count - 1);
+        cm.Items.Add(new Separator());
+        Add(fav.KeepCopy ? "Usuń z ulubionych (i kopię)" : "Usuń z ulubionych", () => Remove(fav));
+        cm.IsOpen = true;
+    }
+
+    async void ToggleCopy(FavoriteFile fav)
+    {
+        bool keep = !fav.KeepCopy;
+        if (!keep && FavoritesStore.SourceOf(fav) == FavoriteSource.Backup &&
+            MessageBox.Show(Window.GetWindow(this), $"Oryginał już nie istnieje:\n{fav.Path}\n\nUsunąć jedyną kopię?",
+                "Kopia zapasowa", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            await Task.Run(() => FavoritesStore.SetKeepCopy(fav, keep));
+            App.Ops.Status(keep ? $"Zachowano kopię: {FavoritesStore.DisplayName(fav)}" : $"Usunięto kopię: {FavoritesStore.DisplayName(fav)}");
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zrobić kopii:\n" + ex.Message);
+        }
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    void Rename(FavoriteFile fav)
+    {
+        var dlg = new InputDialog("Nazwa w ulubionych", "Nazwa wyświetlana (puste = nazwa pliku):", FavoritesStore.DisplayName(fav))
+        {
+            Owner = Window.GetWindow(this),
+        };
+        if (dlg.ShowDialog() != true) return;
+        var name = dlg.Value.Trim();
+        fav.Name = name.Length == 0 || name == Path.GetFileName(fav.Path) ? null : name;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    void Move(int from, int to)
+    {
+        if (!FavoritesStore.Move(_cfg, from, to)) return;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    // =====================================================================
+    // Upuszczanie
+    // =====================================================================
+
+    /// <summary>Upuszczony plik zostaje dodany do ulubionych (sam plik nie jest ruszany).</summary>
+    void AttachDrop(Border zone)
+    {
+        zone.AllowDrop = true;
+
+        string[] Files(DragEventArgs e) =>
+            e.Data.GetData(DataFormats.FileDrop) is string[] paths
+                ? paths.Where(File.Exists).Where(p => !IsFavorite(p)).ToArray()
+                : Array.Empty<string>();
+
+        DragDropEffects Effect(DragEventArgs e) =>
+            (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link
+            : (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
+            : DragDropEffects.None;
+
+        void Over(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+            var files = Files(e);
+            e.Effects = files.Length > 0 ? Effect(e) : DragDropEffects.None;
+            if (e.Effects != DragDropEffects.None)
+            {
+                zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
+                App.Ops.Status(files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj {files.Length} pliki do ulubionych");
+            }
+            else
+            {
+                zone.Background = Brushes.Transparent;
+            }
+        }
+
+        zone.DragEnter += Over;
+        zone.DragOver += Over;
+        zone.DragLeave += (_, _) => zone.Background = Brushes.Transparent;
+        zone.Drop += (_, e) =>
+        {
+            e.Handled = true;
+            zone.Background = Brushes.Transparent;
+            var files = Files(e);
+            // Dodanie nie rusza pliku - źródło nie może niczego usuwać (nigdy Move).
+            e.Effects = files.Length > 0 ? Effect(e) : DragDropEffects.None;
+            if (files.Length == 0) return;
+            Dispatcher.InvokeAsync(() => App.Ops.AddFavorites(files));
+        };
+    }
+}

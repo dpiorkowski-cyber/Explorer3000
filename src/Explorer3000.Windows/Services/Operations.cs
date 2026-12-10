@@ -21,6 +21,9 @@ public sealed class Operations
     public bool IsPinned(string path) => _w.IsPinned(path);
     public void Pin(string path) => _w.PinFolder(path);
     public void Unpin(string path) => _w.UnpinFolder(path);
+    public bool IsFavorite(string path) => _w.IsFavorite(path);
+    public void AddFavorites(IReadOnlyList<string> paths) => _w.AddFavorites(paths);
+    public void RemoveFavorite(string path) => _w.RemoveFavorite(path);
 
     // ---------------------------------------------------------- przenieś / kopiuj
 

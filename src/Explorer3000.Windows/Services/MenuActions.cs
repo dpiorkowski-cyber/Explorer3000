@@ -56,6 +56,14 @@ public static class MenuActions
                 return App.Ops.IsPinned(folder)
                     ? new MenuAction("Odepnij z paska", () => App.Ops.Unpin(folder))
                     : new MenuAction(items ? "Przypnij do paska" : "Przypnij ten folder do paska", () => App.Ops.Pin(folder));
+            case "favorite" when files && t.Items.Any(i => !i.IsDirectory && !i.IsDrive):
+            {
+                // Ulubione to pliki - foldery przypina się na pasku bocznym.
+                var favFiles = t.Items.Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
+                return favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])
+                    ? new MenuAction("Usuń z ulubionych", () => App.Ops.RemoveFavorite(favFiles[0]))
+                    : new MenuAction("Dodaj do ulubionych\tCtrl+D", () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
+            }
             case "newFolder" when files:
                 return new MenuAction(L(id), pane.NewFolder);
             case "refresh" when !items:

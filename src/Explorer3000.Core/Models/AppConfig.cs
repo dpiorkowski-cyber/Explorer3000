@@ -23,6 +23,11 @@ public sealed class AppConfig
     public bool SidebarThisPcExpanded { get; set; } = true;
     public bool SidebarUserExpanded { get; set; } = true;
 
+    /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
+    public List<FavoriteFile> Favorites { get; set; } = new();
+    public bool FavoritesVisible { get; set; }
+    public double FavoritesWidth { get; set; } = 240;
+
     public MenuConfig Menu { get; set; } = MenuConfig.CreateDefault();
 
     /// <summary>Pliki większe niż limit nie są hashowane automatycznie (tylko F9 / "Oblicz").</summary>
@@ -77,6 +82,9 @@ public sealed class AppConfig
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
+        Favorites ??= new();
+        Favorites.RemoveAll(f => f == null || string.IsNullOrWhiteSpace(f.Path));
+        FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
@@ -224,6 +232,27 @@ public sealed class PinnedFolder
 
     /// <summary>Własna nazwa wyświetlana na pasku; null = nazwa folderu.</summary>
     public string? Name { get; set; }
+}
+
+/// <summary>Plik przypięty w panelu ulubionych. Domyślnie link do oryginału, na życzenie z kopią zapasową.</summary>
+public sealed class FavoriteFile
+{
+    public string Path { get; set; } = "";
+
+    /// <summary>Własna nazwa wyświetlana w panelu; null = nazwa pliku.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>„Zachowaj kopię”: kopia w katalogu danych programu, używana, gdy oryginał zniknie.</summary>
+    public bool KeepCopy { get; set; }
+
+    /// <summary>Nazwa pliku kopii w <c>FavoritesStore.CopiesDir</c>.</summary>
+    public string? CopyFile { get; set; }
+
+    /// <summary>Czas modyfikacji oryginału (UTC) w chwili zrobienia kopii - nowszy oryginał odświeża kopię.</summary>
+    public DateTime? CopiedFromUtc { get; set; }
+
+    /// <summary>Linux: uruchamianie w terminalu. null = automatycznie (skrypty w terminalu, programy bez).</summary>
+    public bool? RunInTerminal { get; set; }
 }
 
 public static class KnownPaths
