@@ -24,11 +24,16 @@
             <Button DockPanel.Dock="Left" Padding="8,5" Margin="0,0,8,0" ToolTip="Pokaż / ukryj pasek boczny (Ctrl+B)" Click="ToggleSidebar_Click">
                 <ui:SymbolIcon Symbol="Navigation24" />
             </Button>
-            <Button x:Name="SettingsButton" DockPanel.Dock="Right" Padding="8,5" ToolTip="Ustawienia" Click="Settings_Click">
-                <ui:SymbolIcon Symbol="Settings24" />
+            <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5"
+                    ToolTip="Pokaż / ukryj ulubione i synchronizację (Ctrl+Shift+B)" Click="ToggleFavorites_Click">
+                <ui:SymbolIcon x:Name="FavoritesIcon" Symbol="Star24" />
             </Button>
             <Button x:Name="LayoutButton" DockPanel.Dock="Right" Padding="9,7" Margin="0,0,6,0"
                     ToolTip="Układ paneli (Ctrl+Shift+← / →)" Click="LayoutButton_Click" />
+            <Button x:Name="SettingsButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0"
+                    ToolTip="Ustawienia" Click="Settings_Click">
+                <ui:SymbolIcon Symbol="Settings24" />
+            </Button>
             <Button x:Name="SortButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0" Click="SortButton_Click"
                     ToolTip="Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)">
                 <StackPanel Orientation="Horizontal">
@@ -36,10 +41,6 @@
                     <TextBlock x:Name="SortButtonText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" />
                     <TextBlock Text=" ▾" VerticalAlignment="Center" FontSize="11" />
                 </StackPanel>
-            </Button>
-            <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0"
-                    ToolTip="Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)" Click="ToggleFavorites_Click">
-                <ui:SymbolIcon x:Name="FavoritesIcon" Symbol="Star24" />
             </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">

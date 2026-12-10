@@ -1343,6 +1343,7 @@ public sealed class FilePane : UserControl
             if (App.Ops.IsPinned(target)) Add(cm, "Odepnij z paska", () => App.Ops.Unpin(target));
             else Add(cm, background ? "Przypnij ten folder do paska" : "Przypnij do paska", () => App.Ops.Pin(target));
             Add(cm, "Otwórz terminal tutaj", () => Desktop.OpenTerminal(target));
+            if (Directory.Exists(target)) Add(cm, "Dodaj do synchronizacji…", () => App.Ops.AddToSync(target));
         }
 
         if (singleFile)

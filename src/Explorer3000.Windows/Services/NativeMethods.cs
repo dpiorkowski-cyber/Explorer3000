@@ -54,6 +54,7 @@ internal static class NativeMethods
     public const ushort FOF_SILENT = 0x0004;
     public const ushort FOF_NOCONFIRMATION = 0x0010;
     public const ushort FOF_ALLOWUNDO = 0x0040;
+    public const ushort FOF_NOERRORUI = 0x0400;
     public const ushort FOF_WANTNUKEWARNING = 0x4000;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

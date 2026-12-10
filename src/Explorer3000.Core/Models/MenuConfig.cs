@@ -83,7 +83,7 @@ public sealed class MenuConfig
         S();
         B("cut"); B("copy"); B("paste"); B("rename"); B("delete"); B("deletePermanent"); B("copyPath");
         S();
-        B("pin"); B("favorite"); B("newFolder"); B("refresh"); B("setHome");
+        B("pin"); B("favorite"); B("addSync"); B("newFolder"); B("refresh"); B("setHome");
         S();
         // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu)
         W("Otwórz za pomocą"); W("Open with");
@@ -175,6 +175,7 @@ public static class MenuCatalog
         ["copyPath"] = ("Kopiuj ścieżkę", "Ctrl+Shift+C"),
         ["pin"] = ("Przypnij do paska / Odepnij", ""),
         ["favorite"] = ("Dodaj do ulubionych / Usuń z ulubionych", "Ctrl+D"),
+        ["addSync"] = ("Dodaj do synchronizacji…", ""),
         ["newFolder"] = ("Nowy folder", "Ctrl+Shift+N"),
         ["refresh"] = ("Odśwież", "F5"),
         ["setHome"] = ("Ustaw ten folder jako domowy panelu", ""),

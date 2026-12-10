@@ -1,0 +1,105 @@
+namespace Explorer3000.Services;
+
+/// <summary>
+/// Treść okna Pomoc (⚙ → Pomoc): najważniejsze funkcje i jak z nich korzystać. Wspólna dla Windows i Linuxa,
+/// różnice wybiera <paramref name="windows"/>. Każdy temat to tytuł i punkty; skróty osobno jako tabela.
+/// </summary>
+public static class HelpContent
+{
+    public sealed record Topic(string Title, IReadOnlyList<string> Points);
+
+    public static IReadOnlyList<Topic> Topics(bool windows)
+    {
+        string trash = windows ? "Kosza" : "Kosza (tego samego co w Nemo/Nautilusie)";
+        string scheduler = windows ? "Harmonogramu zadań Windows (folder \\Explorer3000\\)" : "crontab (a „przy logowaniu” do autostartu)";
+        var list = new List<Topic>
+        {
+            new("Obszary robocze", new[]
+            {
+                "Każda zakładka na górnym pasku to obszar z własnym układem paneli i folderami, np. „Pobrane | Do wrzucenia | Backup”. Jedno kliknięcie przełącza cały zestaw.",
+                "Dwuklik na zakładce zmienia nazwę, prawy klik otwiera opcje (układ, foldery domowe, duplikowanie, usuwanie), przeciąganie zmienia kolejność.",
+                "Przytrzymaj przeciągany plik nad zakładką, a obszar się przełączy.",
+                "⌂ w panelu wraca do jego folderu domowego. Obszary pamiętają, gdzie byłeś, także po zamknięciu aplikacji.",
+            }),
+            new("Układ paneli", new[]
+            {
+                "12 szablonów (od 1 panelu do 3x3) wybierasz z miniaturek albo skrótem Ctrl+Shift+← / →.",
+                "Granice paneli przesuwasz myszką. Panele odłożone przy zmianie na mniejszy układ wracają ze swoimi folderami.",
+            }),
+            new("Pasek boczny i przypięte foldery", new[]
+            {
+                "Ten komputer (dyski i pendrive'y), folder użytkownika i sekcja Przypięte. Kliknięcie otwiera folder w aktywnym panelu.",
+                "Folder przypinasz prawym klikiem (Przypnij do paska) albo przeciągając go na „Przypięte”. Kolejność zmieniasz przeciąganiem.",
+                "Pliki można upuszczać prosto na foldery z paska. Ctrl+B chowa i pokazuje pasek.",
+            }),
+            new("Kopiowanie, przenoszenie, cofanie", new[]
+            {
+                "Przeciąganie między panelami zawsze przenosi, z Ctrl kopiuje. Etykieta przy kursorze mówi, co się stanie.",
+                "Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze.",
+                $"Delete przenosi do {trash} bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).",
+                "Ctrl+Z cofa przeniesienie, kopiowanie i usunięcie (do 20 operacji wstecz).",
+            }),
+            new("Ulubione pliki", new[]
+            {
+                "Gwiazdka przy prawej krawędzi okna (Ctrl+Shift+B) pokazuje panel ulubionych i synchronizacji.",
+                "Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Kliknięcie otwiera plik, a skrypt uruchamia (▶).",
+                "Domyślnie to tylko link do oryginału. „Zachowaj kopię” (prawy klik na pozycji) trzyma kopię zapasową, odświeżaną po zmianie pliku. Gdy oryginał zniknie, otworzy się kopia.",
+                "Kolejność zmieniasz przeciąganiem. Nagłówek „Ulubione” zostaje na górze przy przewijaniu.",
+            }),
+            new("Synchronizacja folderów", new[]
+            {
+                "Dół panelu ulubionych: uproszczony FreeFileSync. Zielona belka zmienia podział, kliknięcie w „Synchronizacja” zwija sekcję.",
+                "Rodzaje: lustrzana → (prawy folder staje się kopią lewego), obustronna ⇄ (zmiany i usunięcia z obu stron, wygrywa nowszy), scalanie ⇉ (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) i uaktualnij ↗ (tylko nowe i nowsze pliki z lewej, nic nie jest usuwane).",
+                "Kliknięcie w zadanie otwiera edycję, ▶ pokazuje podgląd zmian i synchronizuje. Kolejność zmieniasz przeciąganiem.",
+                "Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi).",
+                "„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch.",
+                $"Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do {scheduler} i biegnie bez okna.",
+                $"Usunięte i nadpisane pliki trafiają do {trash}. Gdy jedna strona jest nagle pusta (np. odłączony dysk), synchronizacja się wstrzymuje. Jeśli to zamierzone, w oknie podglądu jest „Synchronizuj mimo to”. Harmonogram w takiej sytuacji zawsze pomija parę.",
+            }),
+            new("Wyszukiwanie", new[]
+            {
+                "Ctrl+F albo po prostu zacznij pisać: filtr w bieżącym folderze, a dalej szukanie w podfolderach.",
+                windows
+                    ? "Z uruchomionym Everything szukanie obejmuje natychmiast cały komputer."
+                    : "Z zainstalowanym plocate szukanie obejmuje cały komputer.",
+            }),
+            new("Widok analityka", new[]
+            {
+                "Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz prawym klikiem na nagłówku.",
+                "Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików.",
+            }),
+            new("Menu kontekstowe i ustawienia", new[]
+            {
+                windows
+                    ? "⚙ → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”."
+                    : "⚙ → Edytuj menu kontekstowe: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec).",
+                windows
+                    ? "⚙: motyw, domyślny eksplorator (Win+E i foldery z innych programów), polecane programy, aktualizacje, folder konfiguracji."
+                    : "⚙: motyw, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, polecane programy, aktualizacje, folder konfiguracji.",
+            }),
+        };
+        return list;
+    }
+
+    public static IReadOnlyList<(string Keys, string Action)> Shortcuts { get; } = new[]
+    {
+        ("Enter / dwuklik", "Otwórz"),
+        ("Backspace, Alt+↑", "W górę"),
+        ("Alt+←, boczny przycisk myszy", "Wstecz"),
+        ("Ctrl+C / Ctrl+X / Ctrl+V", "Kopiuj / wytnij / wklej"),
+        ("Ctrl+Shift+C", "Kopiuj ścieżkę jako tekst"),
+        ("Delete / Shift+Delete", "Do Kosza / trwale"),
+        ("Ctrl+Z", "Cofnij ostatnią operację"),
+        ("F2", "Zmień nazwę"),
+        ("Ctrl+Shift+N", "Nowy folder"),
+        ("F5", "Odśwież"),
+        ("Ctrl+1…9, Ctrl+Tab", "Przełącz obszar roboczy"),
+        ("Ctrl+Shift+← / →", "Poprzedni / następny układ paneli"),
+        ("Ctrl+B", "Pokaż / ukryj pasek boczny"),
+        ("Ctrl+Shift+B", "Pokaż / ukryj ulubione i synchronizację"),
+        ("Ctrl+D", "Dodaj zaznaczone pliki do ulubionych"),
+        ("Ctrl+F lub zacznij pisać", "Szukaj (Esc zamyka)"),
+        ("Ctrl+Shift+A", "Widok analityka"),
+        ("F9", "Oblicz hashe i podpis dla zaznaczonych"),
+    };
+}

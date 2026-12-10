@@ -1,0 +1,267 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Explorer3000.Services.Sync;
+using Button = System.Windows.Controls.Button;
+using TextBlock = System.Windows.Controls.TextBlock;
+
+namespace Explorer3000.Dialogs;
+
+/// <summary>
+/// Uruchomienie zadania z panelu: analiza → podgląd zmian (ile skopiuje, nadpisze, usunie) → synchronizacja
+/// z postępem → podsumowanie. Zadanie jest zablokowane przez cały czas, więc harmonogram go nie zdubluje.
+/// </summary>
+public sealed class SyncRunDialog : DialogBase
+{
+    readonly SyncJob _job;
+    readonly bool _skipPreview;
+    readonly TextBlock _title;
+    readonly TextBlock _info;
+    readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0) };
+    readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
+    readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
+    readonly Button _cancel = new() { Content = "Anuluj", MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _override = new()
+    {
+        Content = "Synchronizuj mimo to",
+        MinWidth = 130,
+        Margin = new Thickness(0, 0, 8, 0),
+        Visibility = Visibility.Collapsed,
+        ToolTip = "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia",
+    };
+    static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+    readonly CancellationTokenSource _cts = new();
+    IDisposable? _lock;
+    SyncPlan? _plan;
+    bool _running;
+
+    /// <summary>Wynik do odświeżenia panelu (null = nic nie zrobiono).</summary>
+    public SyncResult? Result { get; private set; }
+
+    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base($"Synchronizacja: {job.Name}", 760)
+    {
+        _job = job;
+        _skipPreview = skipPreview;
+        SizeToContent = SizeToContent.Height;
+
+        _title = Label("Analiza folderów…");
+        _title.FontWeight = FontWeights.SemiBold;
+        _title.FontSize = 15;
+        _info = Label($"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")), secondary: true, size: 13);
+        _info.Margin = new Thickness(0, 6, 0, 0);
+        _bar.IsIndeterminate = true;
+
+        _primary.SetResourceReference(BackgroundProperty, "E3AccentBrush");
+        _primary.Foreground = Brushes.White;
+        _primary.Click += (_, _) => Primary();
+        _cancel.Click += (_, _) =>
+        {
+            if (_running) _cts.Cancel();
+            else Close();
+        };
+
+        _override.Click += async (_, _) =>
+        {
+            if (MessageBox.Show(this,
+                    "Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian.",
+                    "Synchronizuj mimo to", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _override.Visibility = Visibility.Collapsed;
+            _title.ClearValue(TextBlock.ForegroundProperty);
+            _title.Text = "Analiza folderów…";
+            _list.Visibility = Visibility.Collapsed;
+            _bar.Visibility = Visibility.Visible;
+            _bar.IsIndeterminate = true;
+            _lock?.Dispose();
+            _lock = null;
+            await AnalyzeAsync(allowEmptySide: true);
+        };
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        buttons.Children.Add(_override);
+        buttons.Children.Add(_primary);
+        buttons.Children.Add(_cancel);
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(_title);
+        body.Children.Add(_info);
+        body.Children.Add(_bar);
+        body.Children.Add(_list);
+        body.Children.Add(buttons);
+        SetBody(body);
+
+        Loaded += async (_, _) => await AnalyzeAsync();
+        Closing += (_, e) =>
+        {
+            if (_running)
+            {
+                e.Cancel = true; // najpierw przerwij, okno zamknie się po zatrzymaniu
+                _cts.Cancel();
+            }
+        };
+        Closed += (_, _) => _lock?.Dispose();
+    }
+
+    async Task AnalyzeAsync(bool allowEmptySide = false)
+    {
+        _lock = SyncRunner.TryLock(_job);
+        if (_lock == null)
+        {
+            Done("To zadanie już trwa (np. uruchomione z harmonogramu).", null);
+            return;
+        }
+        try
+        {
+            _running = true;
+            _cancel.Content = "Przerwij";
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide));
+        }
+        catch (OperationCanceledException)
+        {
+            _running = false;
+            Close();
+            return;
+        }
+        catch (Exception ex)
+        {
+            _running = false;
+            Done("Analiza się nie udała", new[] { ex.Message });
+            return;
+        }
+        _running = false;
+        _cancel.Content = "Anuluj";
+        ShowPreview();
+        if (_skipPreview && _plan.HasChanges && !_plan.Fatals.Any()) Primary();
+    }
+
+    void ShowPreview()
+    {
+        var plan = _plan!;
+        _bar.IsIndeterminate = false;
+        _bar.Value = 0;
+        _bar.Visibility = Visibility.Collapsed;
+
+        var parts = new List<string>();
+        if (plan.Copies > 0) parts.Add($"skopiuje {plan.Copies}");
+        if (plan.Overwrites > 0) parts.Add($"zaktualizuje {plan.Overwrites}");
+        if (plan.Deletes > 0) parts.Add($"usunie {plan.Deletes} (do Kosza)");
+        if (plan.CreatedDirs > 0) parts.Add($"utworzy folderów {plan.CreatedDirs}");
+        if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
+        // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.
+        int skipped = plan.Pairs.Count(p => p.Fatal != null);
+        _title.Text = skipped > 0
+            ? (skipped == plan.Pairs.Count ? "Wstrzymano - nic nie zostanie zrobione" : $"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów")
+              + (plan.HasChanges ? ". Pozostałe: " + string.Join(", ", parts) : "")
+            : plan.HasChanges ? "Zmiany: " + string.Join(", ", parts) : "Foldery są zsynchronizowane - nie ma nic do zrobienia";
+        if (skipped > 0) _title.Foreground = AlertBrush;
+        else _title.ClearValue(TextBlock.ForegroundProperty);
+        _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
+
+        var notes = new List<string>();
+        notes.AddRange(plan.Fatals.Select(f => "⚠ " + f));
+        if (plan.Conflicts > 0) notes.Add($"⚠ Konflikty do ręcznego rozstrzygnięcia (pominięte): {plan.Conflicts}");
+        int scanErrors = plan.Pairs.Sum(p => p.ScanErrors.Count);
+        if (scanErrors > 0) notes.Add($"⚠ Nie udało się odczytać: {scanErrors} (szczegóły na liście)");
+        _info.Text = notes.Count > 0 ? string.Join("\n", notes) : _info.Text;
+        _list.Items.Clear();
+        foreach (var pp in plan.Pairs)
+        {
+            if (plan.Pairs.Count > 1) _list.Items.Add($"── {pp.Pair.Left} → {pp.Pair.Right}");
+            foreach (var e in pp.ScanErrors.Take(50)) _list.Items.Add("!  " + e);
+            foreach (var a in pp.Actions.OrderBy(a => a.Kind == SyncActionKind.Conflict ? 0 : a.IsDelete ? 1 : 2).Take(2000))
+                _list.Items.Add(Line(a));
+            if (pp.Actions.Count > 2000) _list.Items.Add($"... i {pp.Actions.Count - 2000} więcej");
+        }
+        _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (plan.HasChanges)
+        {
+            _primary.Content = "Synchronizuj";
+            _primary.Visibility = Visibility.Visible;
+            _primary.Focus();
+        }
+        else
+        {
+            _cancel.Content = "Zamknij";
+        }
+    }
+
+    static string Line(SyncAction a)
+    {
+        var sign = a.Kind switch
+        {
+            SyncActionKind.CopyToRight => a.Overwrite ? "→ zaktualizuj" : "→ kopiuj   ",
+            SyncActionKind.CopyToLeft => a.Overwrite ? "← zaktualizuj" : "← kopiuj   ",
+            SyncActionKind.CreateDirRight => "→ folder   ",
+            SyncActionKind.CreateDirLeft => "← folder   ",
+            SyncActionKind.DeleteRight => "✕ usuń z prawej",
+            SyncActionKind.DeleteLeft => "✕ usuń z lewej",
+            _ => "⚠ konflikt ",
+        };
+        var size = a.Bytes > 0 ? $"  ({Fmt.Size(a.Bytes)})" : "";
+        var note = a.Note != null ? $"  - {a.Note}" : "";
+        return $"{sign}  {a.Relative}{(a.IsDirectory ? Path.DirectorySeparatorChar.ToString() : "")}{size}{note}";
+    }
+
+    async void Primary()
+    {
+        if (_plan == null || _running) return;
+        if (_primary.Content as string == "Zamknij")
+        {
+            Close();
+            return;
+        }
+
+        _running = true;
+        _primary.Visibility = Visibility.Collapsed;
+        _cancel.Content = "Przerwij";
+        _list.Visibility = Visibility.Collapsed;
+        _bar.Visibility = Visibility.Visible;
+        _bar.IsIndeterminate = false;
+        _bar.Maximum = 1000;
+        _title.Text = "Synchronizacja…";
+
+        var progress = new Progress<SyncProgress>(p =>
+        {
+            double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
+            _bar.Value = Math.Clamp(frac, 0, 1) * 1000;
+            _title.Text = $"Synchronizacja… {p.ItemsDone}/{p.ItemsTotal}" + (p.BytesTotal > 0 ? $", {Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : "");
+            _info.Text = p.Current;
+        });
+
+        SyncResult result;
+        try
+        {
+            var plan = _plan;
+            result = await Task.Run(() => SyncEngine.Execute(plan, new WindowsSyncTrash(), progress, _cts.Token));
+        }
+        catch (Exception ex)
+        {
+            result = new SyncResult();
+            result.Errors.Add(ex.Message);
+        }
+        _running = false;
+        Result = result;
+        SyncRunner.Record(_job, result, scheduled: false);
+        Done(result.Cancelled ? "Przerwano: " + result.Summary()
+            : result.Ok ? "Gotowe: " + result.Summary()
+            : "Zakończono z błędami: " + result.Summary(), result.Errors);
+    }
+
+    void Done(string title, IEnumerable<string>? errors)
+    {
+        _title.Text = title;
+        _info.Text = Result != null ? $"Czas: {Result.Duration.TotalSeconds:0.#} s" : "";
+        _bar.Visibility = Visibility.Collapsed;
+        _list.Items.Clear();
+        foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
+        _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _primary.Visibility = Visibility.Collapsed;
+        _cancel.Content = "Zamknij";
+        _cancel.IsDefault = true;
+        _cancel.Focus();
+    }
+}

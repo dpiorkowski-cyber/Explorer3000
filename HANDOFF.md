@@ -1,12 +1,13 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.8.0)
+# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.8.0, synchronizacja w toku)
 
 ## Stan
 
-- **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela. Żadna gałąź nie czeka na scalenie.
-- **Projekt spełnia swoje założenia.** Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR. Dalsze prace to tylko poprawki błędów albo nowe pomysły właściciela.
+- **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela.
+- **W toku: synchronizacja folderów** (gałąź `feat/sync`, opis niżej). Kod gotowy na Windows i Linux, czeka na testy ręczne interfejsu.
+- Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR.
 - Zadanie Windows w `release.yml` padło raz (przy v0.6.0) na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
-  - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore` i `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów).
+  - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore`, `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów) i `Services/Sync` (silnik synchronizacji, filtr wykluczeń, import FFS, uruchamianie zadań).
   - `src/Explorer3000.Windows`: aplikacja WPF.
   - `src/Explorer3000.Linux`: aplikacja Avalonia 12. Avalonia 11 na X11 nie miała XDND (przeciągania między programami), dlatego jest 12. Przeciąganie startuje od `PointerPressedEventArgs` (zapamiętanego przy wciśnięciu), a dane to `DataTransfer` z `DataFormat`. Analizatory Avalonii 12 wymagają nowszego kompilatora niż SDK 8 (ostrzeżenie CS9057). Nie używamy XAML, więc nie ma to wpływu.
   - `packaging/`: pliki dla `.deb`, `tar.gz` i AUR.
@@ -33,27 +34,55 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
-## Następne kroki
+## W toku: synchronizacja folderów (uproszczony FreeFileSync), gałąź `feat/sync`
 
-Brak zaplanowanych. Przy zgłoszonym błędzie: osobna gałąź `fix/...`, PR do `main`, a po scaleniu podbicie wersji i tag robione przez właściciela.
+Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kliknięciem. Teraz robi to Explorer3000. Decyzje właściciela: lista na dole panelu ulubionych, przy zmianie po obu stronach wygrywa nowszy (starszy do kosza), import z FFS od razu.
+
+- **Core (`Services/Sync`):**
+  - `SyncEngine`: skan obu stron, plan i wykonanie. Porównanie jak FFS „czas i rozmiar”, z tolerancją 2 s. Kopia idzie najpierw do `*.e3sync.tmp` obok celu, potem stara wersja trafia partiami do kosza (`ISyncTrash`) i nowa ją zastępuje. Czas modyfikacji jest zachowany. Dowiązania i junctiony są pomijane, pliki chmurowe (reparse bez celu) kopiowane.
+  - Obustronna pamięta stan po ostatniej synchronizacji w `<config>/Sync/<id>-<hash par>.state.json`. Zmiana wygrywa z usunięciem. Bez stanu (pierwszy raz) wygrywa nowszy.
+  - Zabezpieczenia (para pomijana z błędem): folder źródłowy nie istnieje, foldery leżą jeden w drugim, w lustrzanej źródło jest puste, a cel nie, w obustronnej jedna strona nagle pusta, a w stanie były pliki. Folder z wykluczoną zawartością nie jest usuwany w całości.
+  - `SyncFilter`: wykluczenia w składni FFS (`\Folder\`, `*\thumbs.db`, `*.tmp`, `\` i `/` traktowane tak samo).
+  - `FfsImport`: `.ffs_gui` i `.ffs_batch`, rozpoznaje lustrzaną (`Differences` wszystko w prawo), obustronną i „Uaktualnij” (`Changes`). Ostrzega, gdy kilka par pisze do tego samego folderu (tak jest w zadaniu „LLM” właściciela).
+  - `SyncRunner`: blokada zadania (plik `.lock`, to samo zadanie nie biegnie dwa razy), status ostatniego uruchomienia (`.status.json`, osobno od config.json, żeby harmonogram nie nadpisywał konfiguracji) i log (`.log`, przycinany do ~1 MB).
+- **Windows:** sekcja „Synchronizacja” w `FavoritesPanel.Sync.cs`. ▶ otwiera `SyncRunDialog` (analiza → podgląd → postęp → podsumowanie). „+” daje nowe zadanie (`SyncJobDialog`) albo import FFS. Harmonogram (`SyncScheduler`) działa przez COM `Schedule.Service`, bo `schtasks` wypisuje nazwy w OEM i psuje polskie znaki. Wpisy są w `\Explorer3000\`, z `InteractiveToken`, bez administratora, ze `StartWhenAvailable` (nadrabia przegapione). `--sync <id>` uruchamia się bez okna, z ikoną przy zegarze (menu „Przerwij”), a błąd pokazuje dymek.
+- **Linux:** to samo w Avalonii (`FavoritesPanel.Sync.cs`, `SyncWindows.cs`). Harmonogram: `crontab` z wierszami `# explorer3000-sync:<id>` i `DBUS_SESSION_BUS_ADDRESS` dla powiadomień, a „przy logowaniu” to plik `~/.config/autostart/explorer3000-sync-<id>.desktop`. Błąd daje `notify-send`.
+
+**Druga runda (po pierwszych testach ręcznych właściciela):**
+
+- Panel: „Ulubione” (z ozdobną zieloną belką nad nagłówkiem) i „Synchronizacja” to dwa okienka rozdzielone zieloną belką (podział w `SyncPaneRatio`, domyślnie pół na pół). Nagłówek „Ulubione” stoi na górze przy przewijaniu. Kliknięcie w „Synchronizacja” zwija sekcję do samego nagłówka na dole (`SyncCollapsed`).
+- Zadanie: kliknięcie otwiera edycję, ▶ po prawej uruchamia (jak skrypty w ulubionych), kolejność zmienia się przeciąganiem.
+- ⚙ w nagłówku sekcji: dwa domyślne katalogi kopii (`SyncTargets`). Prawy klik na folderze → „Dodaj do synchronizacji…” (na Windows wbudowana pozycja `addSync` w edytorze menu) otwiera kreator: lustrzana, folder po lewej, `<katalog 1>\<nazwa folderu>` po prawej. W kreatorze przyciski „Kopia do:” dla obu katalogów.
+- Harmonogram: dowolnie wiele terminów na zadanie (`Schedules`, stare pojedyncze `Schedule` przechodzi samo), doszło „co X godzin / minut” (5, 10, 15, 30 min, 1, 2, 3, 4, 6, 12 h). Windows: jedno zadanie z wyzwalaczem na każdy termin. Linux: wiersz crontab na każdy termin.
+- Błąd z testów (obustronna po usunięciu pliku w B pokazywała „zsynchronizowane”): to było zabezpieczenie „jedna strona nagle pusta” z mylącym tytułem. Teraz tytuł mówi „Wstrzymano”, na pomarańczowo, a przycisk „Synchronizuj mimo to” analizuje jeszcze raz bez tego zabezpieczenia (po potwierdzeniu, z podglądem). Harmonogram dalej zawsze pomija taką parę.
+- Górny pasek, od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie. (Próba z ⚙ w belce tytułu została wycofana na życzenie właściciela. Gdyby wracać do pomysłu: pasek tytułu WPF-UI 3.0.5 zgłasza cały swój obszar jako belkę, więc trzeba własnego hooka `WM_NCHITTEST` dodanego po `ContentRendered`.)
+- Nowy rodzaj **Scalanie ⇉** (`SyncMode.Merge`): obustronna bez stanu, więc nic nie wygląda na usunięte. Brakujące pliki idą w obie strony, przy różnicy wygrywa nowszy, nic nie jest usuwane. Nie potrzebuje zabezpieczenia „pusta strona”. Import FFS: „Differences” z kopiowaniem w obie strony i „Changes” z wyłączonym usuwaniem dają scalanie.
+- ⚙ → „Pomoc - jak korzystać…”: okno z tematami (treść wspólna w `Core/Services/HelpContent.cs`) i tabelą skrótów.
+- Ulubione: „kopia” stoi w jednej kolumnie także w wierszach bez ▶.
+
+Sprawdzone automatycznie:
+
+- logika Core 71/71 (scalanie, filtr, lustrzana, uaktualnij, obustronna w trzech przebiegach, zabezpieczenia i ich obejście, scenariusz właściciela z usunięciem w B, migracja `Schedule` → `Schedules`, opisy terminów, `NewJobFor`, import wszystkich 10 zadań FFS właściciela),
+- Windows: rejestracja zadania z czterema wyzwalaczami (codziennie, co 15 min, co tydzień, przy logowaniu) i polską nazwą, bez administratora, i jego usunięcie; `--sync` na zbudowanym programie (kopia, Kosz z poprawną lokalizacją, status, log),
+- Linux w WSL: crontab z kilkoma wierszami na zadanie (`0 12 * * *`, `*/15 * * * *`, `0 * * * *`, `0 */6 * * *`, `30 7 * * 5`), zmiana i usunięcie tylko swoich wierszy (pusty crontab znika), autostart i `--sync`.
+
+**Do zrobienia przed scaleniem: testy ręczne interfejsu**:
+
+1. Panel: belka zmienia podział i zapamiętuje go, „Synchronizacja” się zwija i rozwija, „Ulubione” zostaje na górze przy przewijaniu długiej listy, „kopia” w jednej kolumnie.
+2. Zadanie: kliknięcie = edycja, ▶ = podgląd → Synchronizuj → podsumowanie, przeciąganie zmienia kolejność.
+3. ⚙ sekcji → dwa katalogi; prawy klik na folderze → Dodaj do synchronizacji → po prawej `<katalog>\<folder>`; przycisk „Kopia do:” drugiego katalogu.
+4. Obustronna: usuń plik w B → ▶ → „Wstrzymano” (na pomarańczowo) → „Synchronizuj mimo to” → podgląd usunięcia w A → wykonanie.
+5. Harmonogram: „codziennie 12:00” + „co 15 minut” → `taskschd.msc` → Explorer3000 → jedno zadanie z dwoma wyzwalaczami; usunięcie terminów usuwa wpis.
+6. Górny pasek: ★ przy prawej krawędzi, ⚙ między układem paneli a sortowaniem, ⚙ → Pomoc.
+7. Scalanie: plik usunięty po jednej stronie wraca z drugiej, nowszy wygrywa.
+8. Linux Mint: to samo, plus `crontab -l`.
+Po testach: PR do `main`, potem podbicie wersji do 0.9.0 (osobny PR `chore/v0.9.0`) i tag robi właściciel.
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
 
 1. **Zbiorcza zmiana nazw:** wzorzec typu `Zdjęcie_{n}` albo zamiana fragmentu nazwy w zaznaczonych plikach.
 2. **Porównanie dwóch folderów** w sąsiednich panelach, z zaznaczeniem różnic (brakujące, nowsze, inny rozmiar).
-3. **Prosta synchronizacja i kopie zapasowe (uproszczony FreeFileSync).** Właściciel używa FreeFileSync tylko do najprostszych rzeczy: ma listę zapisanych zadań (np. „pulpit”, „Proton_Drive”, „iCloud_Drive”, „Google_Drive”, „dokumenty”, „D na dysk zewnętrzny”, „Appdata”) i uruchamia je jednym kliknięciem. Program jest do tego niepotrzebnie skomplikowany. W Explorer3000:
-   - **Lista zadań** wygląda jak panel ulubionych, który już obsługuje skrypty i ich uruchamianie. Do wyboru: druga lista na dole panelu ulubionych albo osobny moduł kopii zapasowych.
-   - **Prosty kreator** nowego zadania: folder źródłowy, folder docelowy i rodzaj synchronizacji. Rodzaje jak w FreeFileSync:
-     - **Obustronna:** zmiany z obu stron trafiają na drugą stronę.
-     - **Lustrzana:** cel staje się dokładną kopią źródła, łącznie z usuwaniem plików, których w źródle nie ma.
-     - **Uaktualnij:** kopiuje nowe i zmienione pliki do celu, niczego nie usuwa.
-   - Przed uruchomieniem podgląd zmian (ile plików skopiuje, nadpisze i usunie). Przy trybie lustrzanym usuwane pliki trafiają do kosza.
-   - **Harmonogram:** w zadaniu opcja „Uruchamiaj automatycznie” (codziennie o godzinie, co tydzień, przy logowaniu). Program dopisuje zadanie do systemu i usuwa je, gdy usuniesz zadanie albo wyłączysz opcję:
-     - Windows: Harmonogram zadań przez `schtasks` albo COM `TaskScheduler`, w folderze `\Explorer3000\` (łatwo znaleźć i posprzątać). Bez uprawnień administratora, na koncie użytkownika.
-     - Linux: `crontab` użytkownika, z wierszami oznaczonymi komentarzem `# explorer3000:<id>`, żeby program edytował tylko swoje wpisy. Alternatywa: timer `systemd --user`, który nadrabia przegapione uruchomienia, gdy komputer był wyłączony.
-     - Uruchomienie z harmonogramu idzie bez okna: `Explorer3000 --sync <id>`. Tryb lustrzany i obustronny nie pytają o potwierdzenie, więc dla nich przed włączeniem harmonogramu ostrzeżenie. Wynik trafia do logu (ostatnie uruchomienie widać na liście zadań), a błąd daje powiadomienie systemowe.
-   - Później, jeśli się przyda: import istniejącej konfiguracji FreeFileSync (`.ffs_batch` / `GlobalSettings.xml`), żeby nie wpisywać zadań od nowa.
-   - Logika porównania i kopiowania w `Explorer3000.Core` (wspólna dla Windows i Linuksa, można ją sprawdzić programem testowym), interfejs osobno w WPF i Avalonii.
+3. Synchronizacja, jeśli okaże się potrzebne: wersjonowanie zamiast kosza (folder z datą), timer `systemd --user` zamiast crona (nadrabia przegapione uruchomienia), filtr „uwzględnij” z FFS.
 
 ## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
 
