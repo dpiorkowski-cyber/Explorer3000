@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
@@ -64,8 +65,13 @@ public sealed class App : Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Zamykaniem steruje okno: w trybie pracy w tle zamknięcie je chowa, a program kończy "Zakończ" z zasobnika.
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var window = new MainWindow();
-            desktop.MainWindow = window;
+            window.Closed += (_, _) => desktop.Shutdown();
+            bool hidden = Program.BackgroundStart && Program.StartupPath == null && Config.RunInBackground;
+            if (!hidden) desktop.MainWindow = window; // MainWindow lifetime pokazuje przy starcie
+            window.StartBackgroundServices();
             window.Opened += (_, _) =>
             {
                 if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);

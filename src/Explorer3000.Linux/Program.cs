@@ -10,6 +10,9 @@ public static class Program
     /// <summary>Folder przekazany przy starcie (z menedżera plików, xdg-open, linii poleceń).</summary>
     public static string? StartupPath { get; private set; }
 
+    /// <summary>Start z sesją pulpitu (--w-tle): okno zostaje ukryte, jeśli praca w tle jest włączona.</summary>
+    public static bool BackgroundStart { get; private set; }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -34,8 +37,16 @@ public static class Program
             var cfg = ConfigService.Load();
             try
             {
-                if (Has("--ustaw-domyslny")) DefaultFileManager.Enable(cfg);
-                else DefaultFileManager.Disable(cfg);
+                if (Has("--ustaw-domyslny"))
+                {
+                    DefaultFileManager.Enable(cfg);
+                    TryHotkey(() => Hotkey.Enable(cfg));
+                }
+                else
+                {
+                    DefaultFileManager.Disable(cfg);
+                    TryHotkey(() => Hotkey.Disable(cfg));
+                }
                 ConfigService.Save(cfg);
             }
             catch (Exception ex)
@@ -46,11 +57,21 @@ public static class Program
             return 0;
         }
 
+        BackgroundStart = Has(AppFlags.Background);
         StartupPath = SingleInstance.ExtractPath(args);
-        if (!SingleInstance.TryBecomePrimary() && SingleInstance.SendToPrimary(StartupPath ?? ""))
-            return 0;
+        if (!SingleInstance.TryBecomePrimary())
+        {
+            if (BackgroundStart) return 0; // już działa - przy logowaniu nie wyciągaj okna na wierzch
+            if (SingleInstance.SendToPrimary(StartupPath ?? "")) return 0;
+        }
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    static void TryHotkey(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { Console.Error.WriteLine("Super+E: " + ex.Message); }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

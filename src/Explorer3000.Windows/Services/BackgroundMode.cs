@@ -7,7 +7,7 @@ namespace Explorer3000.Services;
 /// <summary>Start z Windows (klucz Run bieżącego użytkownika) z parametrem --w-tle.</summary>
 public static class Autostart
 {
-    public const string Flag = "--w-tle";
+    public const string Flag = AppFlags.Background;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string ValueName = "Explorer3000";
 
