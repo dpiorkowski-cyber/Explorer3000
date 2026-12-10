@@ -33,12 +33,16 @@ public sealed class App : Application
         {
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
         });
-        // Bez czarnej ramki "bieżącej komórki" - zaznaczenie wiersza wystarcza (jak w Eksploratorze).
-        foreach (var name in new[] { "FocusVisual", "CurrentFocusVisual" })
+        // Bez ramek "bieżącej komórki" (CurrencyVisual przy :current, FocusVisual przy :focus) -
+        // zaznaczenie wiersza wystarcza (jak w Eksploratorze). Nazwy z szablonu DataGridCell w Themes/Fluent.xaml.
+        // Opacity, a nie IsVisible: motyw włącza IsVisible stylem z pseudoklasą (^:focus), który ma wyższy
+        // priorytet niż nasz styl bez pseudoklasy. Opacity motyw nie ustawia. Przy RowHeight 28 i MinHeight 32
+        // ramka była ucięta z góry i z dołu, więc widać było tylko pionowe kreski.
+        foreach (var name in new[] { "FocusVisual", "CurrencyVisual" })
         {
             Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridCell>().Template().Name(name))
             {
-                Setters = { new Setter(Visual.IsVisibleProperty, false) },
+                Setters = { new Setter(Visual.OpacityProperty, 0.0) },
             });
         }
     }
