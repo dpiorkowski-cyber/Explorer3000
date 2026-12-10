@@ -111,13 +111,13 @@ dotnet run --project src/Explorer3000.Windows      # Windows
 
 ```bash
 dotnet run --project src/Explorer3000.Linux        # Linux
-packaging/linux/build-linux.sh 1.0.0               # .deb + tar.gz + PKGBUILD do dist/
+packaging/linux/build-linux.sh 1.0.1               # .deb + tar.gz + PKGBUILD do dist/
 ```
 
 Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```powershell
-.\build-installer.ps1 -Version 1.0.0
+.\build-installer.ps1 -Version 1.0.1
 ```
 
 Wynik trafia do `dist\`.
@@ -127,8 +127,8 @@ Wynik trafia do `dist\`.
 Wypchnij tag z numerem wersji:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
