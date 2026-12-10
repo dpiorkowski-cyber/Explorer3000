@@ -11,7 +11,6 @@ namespace Explorer3000.Linux.Services;
 public sealed class Ops
 {
     readonly MainWindow _w;
-    List<Trash.Entry>? _lastTrash;
 
     /// <summary>Schowek plików wewnątrz aplikacji (między panelami i obszarami).</summary>
     public static List<string> ClipboardPaths { get; } = new();
@@ -80,6 +79,12 @@ public sealed class Ops
         var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
         if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
         if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        if (result.Completed.Count > 0)
+        {
+            PushUndo(new TransferUndo(isMove, result.Completed, PathUtil.DisplayName(plan.TargetDir)));
+            _w.ShowToast($"{summary} → {PathUtil.DisplayName(plan.TargetDir)}", "Cofnij", Undo);
+            summary += " (Ctrl+Z cofa)";
+        }
         Status(summary);
         _w.RefreshVisiblePanes();
         if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
@@ -93,6 +98,7 @@ public sealed class Ops
         ClipboardPaths.Clear();
         ClipboardPaths.AddRange(paths);
         ClipboardCut = cut;
+        UpdateCut();
         Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         try
         {
@@ -115,7 +121,24 @@ public sealed class Ops
         {
             ClipboardPaths.Clear();
             ClipboardCut = false;
+            UpdateCut();
         }
+    }
+
+    // ---------------------------------------------------------- wycięte (Ctrl+X)
+
+    HashSet<string> _cut = new(PathUtil.Comparer);
+
+    public bool HasCut => _cut.Count > 0;
+    public bool IsCut(string path) => _cut.Count > 0 && _cut.Contains(path);
+
+    /// <summary>Wyszarza w panelach to, co jest wycięte w schowku aplikacji (albo zdejmuje wyszarzenie).</summary>
+    void UpdateCut()
+    {
+        var now = ClipboardCut ? new HashSet<string>(ClipboardPaths, PathUtil.Comparer) : new HashSet<string>(PathUtil.Comparer);
+        if (now.SetEquals(_cut)) return;
+        _cut = now;
+        _w.UpdateCutMarks();
     }
 
     // ---------------------------------------------------------- kosz i usuwanie
@@ -158,7 +181,7 @@ public sealed class Ops
 
         if (entries.Count > 0)
         {
-            _lastTrash = entries;
+            PushUndo(new TrashUndo(entries));
             var text = entries.Count == 1 && paths.Count == 1 ? $"Przeniesiono do kosza {what}" : $"Przeniesiono do kosza {Fmt.Count(entries.Count)}";
             _w.ShowToast(text, "Cofnij", Undo);
             Status(text + " (Ctrl+Z cofa)");
@@ -179,15 +202,55 @@ public sealed class Ops
         }
     }
 
-    public void Undo()
+    // ---------------------------------------------------------- cofanie (Ctrl+Z)
+
+    abstract record UndoEntry;
+    sealed record TrashUndo(List<Trash.Entry> Entries) : UndoEntry;
+    sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
+
+    const int MaxUndo = 20;
+    readonly List<UndoEntry> _undo = new();
+
+    void PushUndo(UndoEntry entry)
     {
-        var batch = _lastTrash;
-        if (batch == null)
+        _undo.Add(entry);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+    }
+
+    /// <summary>Cofa ostatnią operację: przeniesienie do kosza, przeniesienie albo kopiowanie.</summary>
+    public async void Undo()
+    {
+        if (_undo.Count == 0)
         {
             Status("Nie ma czego cofnąć");
             return;
         }
-        _lastTrash = null;
+        var entry = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        switch (entry)
+        {
+            case TrashUndo t:
+                RestoreFromTrash(t.Entries);
+                break;
+            case TransferUndo t:
+            {
+                Status(t.IsMove ? "Cofanie przeniesienia..." : "Cofanie kopiowania...");
+                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
+                var text = t.IsMove
+                    ? $"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce"
+                    : $"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii";
+                if (result.Skipped > 0) text += $", pominięto {result.Skipped} (zastąpiły istniejące pliki)";
+                _w.ShowToast(text, null, null);
+                Status(text);
+                _w.RefreshVisiblePanes();
+                if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się cofnąć:", result.Errors);
+                break;
+            }
+        }
+    }
+
+    void RestoreFromTrash(List<Trash.Entry> batch)
+    {
         var errors = new List<string>();
         int ok = 0;
         foreach (var e in batch)

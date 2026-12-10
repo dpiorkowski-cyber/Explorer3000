@@ -32,13 +32,13 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
 ## Następne kroki
-1. Te same funkcje co w PR #10 w wersji Linux (Avalonia). Core jest wspólny, brakuje tylko interfejsu:
-   - Ctrl+Z dla przeniesień i kopii oraz dymek „Cofnij”,
-   - wyszarzenie wyciętych plików,
-   - podświetlenie folderu przy przeciąganiu,
-   - znacznik „kopia” z obrysem i przeciąganie w panelu ulubionych,
-   - sprawdzenie, czy ten sam problem z gubionym kliknięciem występuje w Avalonii,
-   - przycisk domyślnego sortowania, sortowanie zapamiętane dla folderu, strzałka w nagłówku.
+1. **Port PR #10 na Linuksa: gałąź `feat/linux-ux-poprawki`, kod gotowy, buduje się, czeka na testy na Mincie.**
+   - Ctrl+Z: stos cofania w `Ops` (kosz, przeniesienie, kopiowanie, do 20 operacji) i dymek „Cofnij” po każdym przeniesieniu i kopiowaniu.
+   - Wyszarzenie wyciętych plików ze schowka aplikacji (`Ops.ClipboardPaths`), wiązanie `Opacity` wiersza w `LoadingRow`.
+   - Podświetlenie folderu przy przeciąganiu (`Background` wiersza ↔ `FileItem.IsDropTarget`).
+   - Ulubione: znacznik „kopia” z obrysem, przeciąganie wierszy (format `application/x-explorer3000-favorite-index`), `Refresh` przebudowuje tylko przy zmianie.
+   - Sortowanie: przycisk „⇅ Najnowsze ▾” na górnym pasku, `SortPrefs` przy nawigacji i kliknięciu w nagłówek, „Domyślne sortowanie w tym folderze” w menu nagłówka, aktywny nagłówek w kolorze akcentu (strzałki ▲/▼ były już wcześniej).
+   - Do sprawdzenia na Mincie: te same przypadki co na Windows. Wątpliwe w Avalonii: czy `Background` wiersza DataGrid widać przy podświetleniu celu, czy `DoDragDrop` z własnym formatem działa pod X11/Wayland i czy przyciemnienie wyciętych plików jest czytelne.
 2. Wydanie v0.7.0 (Windows i Linux razem): tag robi właściciel repo.
 3. Kosmetyka (nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
