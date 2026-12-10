@@ -101,6 +101,11 @@ public partial class FilePane : UserControl
         AnyDragFinished += HideDragLabel;
 
         SizeChanged += (_, _) => UpdateColumns();
+        // Wąski panel (np. 3x3 z otwartymi ulubionymi): skracaj i chowaj przyciski, żeby pole ścieżki nie spadło do zera.
+        HeaderBar.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) Dispatcher.InvokeAsync(FitHeader, DispatcherPriority.Loaded);
+        };
 
         Files.PreviewTextInput += Files_PreviewTextInput;
         Files.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
@@ -309,6 +314,38 @@ public partial class FilePane : UserControl
 
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
         PathBox.Text = DisplayPath;
+
+    const double MinPathWidth = 110;
+    const string DrivesFull = "Dyski ▾", DrivesShort = "▾";
+    readonly Dictionary<FrameworkElement, double> _buttonWidths = new();
+
+    /// <summary>
+    /// Najpierw „Dyski ▾” skraca się do „▾”, potem znikają przyciski, które mają też inną drogę:
+    /// odśwież (F5), dom (menu dysków) i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
+    /// </summary>
+    void FitHeader()
+    {
+        double FullWidth(FrameworkElement b)
+        {
+            bool full = !ReferenceEquals(b, DrivesButton) || Equals(DrivesButton.Content, DrivesFull);
+            if (b.IsVisible && full && b.ActualWidth > 0) _buttonWidths[b] = b.ActualWidth + b.Margin.Left + b.Margin.Right;
+            return _buttonWidths.TryGetValue(b, out var w) ? w : 40;
+        }
+        var buttons = HeaderBar.Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, PathBox)).ToList();
+        double free = HeaderBar.ActualWidth - buttons.Sum(FullWidth);
+
+        const double drivesShortWidth = 34;
+        bool shortDrives = free < MinPathWidth;
+        if (shortDrives) free += FullWidth(DrivesButton) - drivesShortWidth;
+        DrivesButton.Content = shortDrives ? DrivesShort : DrivesFull;
+
+        foreach (var b in new FrameworkElement[] { RefreshButton, HomeButton, SearchButton })
+        {
+            bool hide = free < MinPathWidth;
+            if (hide) free += FullWidth(b);
+            b.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
 
     void Drives_Click(object sender, RoutedEventArgs e)
     {

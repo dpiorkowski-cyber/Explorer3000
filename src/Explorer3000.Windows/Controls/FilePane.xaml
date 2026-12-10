@@ -58,25 +58,25 @@
             </Grid.RowDefinitions>
 
             <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież -->
-            <DockPanel Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
+            <DockPanel x:Name="HeaderBar" Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Wstecz (Alt+←, boczny przycisk myszy)" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="W górę (Backspace)" Click="Up_Click">
                     <ui:SymbolIcon Symbol="ArrowUp24" />
                 </Button>
-                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Folder domowy panelu" Click="Home_Click">
+                <Button x:Name="HomeButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Folder domowy panelu" Click="Home_Click">
                     <ui:SymbolIcon Symbol="Home24" />
                 </Button>
                 <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="Dyski i szybkie lokalizacje" Content="Dyski ▾" Click="Drives_Click" />
-                <Button DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
+                <Button x:Name="RefreshButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
                     <ui:SymbolIcon Symbol="ArrowClockwise24" />
                 </Button>
                 <Button x:Name="AnalystButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" BorderThickness="1"
                         ToolTip="Widok analityka (Ctrl+Shift+A)" Click="Analyst_Click">
                     <ui:SymbolIcon Symbol="Shield24" />
                 </Button>
-                <Button DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Szukaj (Ctrl+F albo zacznij pisać)" Click="Search_Click">
+                <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Szukaj (Ctrl+F albo zacznij pisać)" Click="Search_Click">
                     <ui:SymbolIcon Symbol="Search24" />
                 </Button>
                 <TextBox x:Name="PathBox" VerticalContentAlignment="Center"

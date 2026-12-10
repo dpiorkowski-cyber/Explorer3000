@@ -136,7 +136,8 @@ public sealed class FilePane : UserControl
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
         left.Children.Add(TextButton("←", "Wstecz (Alt+←)", GoBack));
         left.Children.Add(TextButton("↑", "W górę (Backspace)", GoUp));
-        left.Children.Add(IconButton(Look.Icon(Look.HomeGeo, Look.Muted, 15), "Folder domowy panelu", GoHome));
+        var homeButton = IconButton(Look.Icon(Look.HomeGeo, Look.Muted, 15), "Folder domowy panelu", GoHome);
+        left.Children.Add(homeButton);
         DockPanel.SetDock(left, Dock.Left);
         header.Children.Add(left);
 
@@ -150,15 +151,25 @@ public sealed class FilePane : UserControl
             Height = 15,
             Stretch = Stretch.Uniform,
         };
-        right.Children.Add(IconButton(searchIcon, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch));
+        var searchButton = IconButton(searchIcon, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch);
+        right.Children.Add(searchButton);
         var shield = Geometry.Parse("M8,1 L14,3 L14,8 C14,11.5 11.5,14 8,15 C4.5,14 2,11.5 2,8 L2,3 Z");
         _analystButton = IconButton(Look.Icon(shield, Look.Muted, 15), "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
         _analystButton.BorderThickness = new Thickness(1);
         right.Children.Add(_analystButton);
-        right.Children.Add(TextButton("⟳", "Odśwież (F5)", Refresh));
+        var refreshButton = TextButton("⟳", "Odśwież (F5)", Refresh);
+        right.Children.Add(refreshButton);
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
         header.Children.Add(_pathBox);
+        // Wąski panel (np. 3x3 z otwartymi ulubionymi): chowaj przyciski, które mają też inną drogę
+        // (F5, folder domowy z menu, szukanie przez pisanie), żeby pole ścieżki nie spadło do zera.
+        var optional = new[] { refreshButton, homeButton, searchButton };
+        header.SizeChanged += (_, e) =>
+        {
+            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 1) return;
+            Dispatcher.UIThread.Post(() => FitHeader(header, left, right, optional), DispatcherPriority.Render);
+        };
 
         // ---------------- wyszukiwanie
         _searchBox = new TextBox { Watermark = "Szukaj… (działają * i ?)" };
@@ -409,6 +420,27 @@ public sealed class FilePane : UserControl
             _keys[c] = key;
             _headers[c] = header;
             _grid.Columns.Add(c);
+        }
+    }
+
+    const double MinPathWidth = 110;
+    readonly Dictionary<Control, double> _buttonWidths = new();
+
+    void FitHeader(DockPanel header, Panel left, Panel right, Control[] optional)
+    {
+        double FullWidth(Control c)
+        {
+            if (c.IsVisible && c.Bounds.Width > 0) _buttonWidths[c] = c.Bounds.Width + c.Margin.Left + c.Margin.Right;
+            return _buttonWidths.TryGetValue(c, out var w) ? w : 36;
+        }
+        // Szerokość wszystkich przycisków (także schowanych) i marginesów obu grup.
+        double all = left.Children.Concat(right.Children).Sum(FullWidth) + left.Margin.Left + left.Margin.Right + right.Margin.Left + right.Margin.Right;
+        double free = header.Bounds.Width - all;
+        foreach (var c in optional)
+        {
+            bool hide = free < MinPathWidth;
+            if (hide) free += FullWidth(c);
+            c.IsVisible = !hide;
         }
     }
 
