@@ -77,7 +77,8 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - **Praca w tle** (⚙): start razem z pulpitem (`~/.config/autostart`), ikona w zasobniku, zamknięcie okna je chowa, a „Zakończ” w menu ikony zamyka program. W GNOME ikona wymaga rozszerzenia AppIndicator.
 - **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersje z tar.gz i AUR dostają powiadomienie ze stroną wydania.
 - Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
-- Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów. Schowek plików działa wewnątrz aplikacji, a do innych programów trafiają ścieżki jako tekst.
+- **Schowek plików wspólny z innymi programami:** Ctrl+C / Ctrl+X / Ctrl+V działa w obie strony z Nemo, Nautilusem, Caja, Thunarem i Dolphinem (formaty `x-special/gnome-copied-files` i `text/uri-list`). Do terminala i edytora trafiają ścieżki jako tekst.
+- Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów.
 
 ### Instalacja na Linuxie
 
