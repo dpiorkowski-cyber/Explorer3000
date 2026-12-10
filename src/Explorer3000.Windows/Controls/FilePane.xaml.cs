@@ -155,6 +155,8 @@ public partial class FilePane : UserControl
 
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
 
+    void Post(Action action) => Dispatcher.InvokeAsync(action);
+
     /// <summary>Zmiana dysków (podłączony/odłączony pendrive) - odśwież widok "Ten komputer".</summary>
     public void RefreshIfThisPc()
     {
@@ -1204,7 +1206,7 @@ public partial class FilePane : UserControl
         int count = sv == null || sv.ViewportHeight <= 0 ? 40 : (int)Math.Ceiling(sv.ViewportHeight) + 2;
         if (count > 200) count = 60;
         for (int i = first; i < Math.Min(_shown.Count, first + count); i++)
-            AnalysisWorker.Instance.Enqueue(_shown[i], false, cts.Token, Dispatcher);
+            AnalysisWorker.Instance.Enqueue(_shown[i], false, cts.Token, Post);
     }
 
     /// <summary>Sortowanie po kolumnie analizy: dolicz brakujące wartości dla całego folderu.</summary>
@@ -1215,7 +1217,7 @@ public partial class FilePane : UserControl
         var cts = new CancellationTokenSource();
         _deepCts = cts;
         foreach (var item in _shown)
-            AnalysisWorker.Instance.Enqueue(item, false, cts.Token, Dispatcher);
+            AnalysisWorker.Instance.Enqueue(item, false, cts.Token, Post);
     }
 
     void AnalyzeSelectedNow()
@@ -1223,7 +1225,7 @@ public partial class FilePane : UserControl
         var files = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).ToList();
         if (files.Count == 0) return;
         foreach (var f in files)
-            AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Dispatcher);
+            AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
         App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");
     }
 

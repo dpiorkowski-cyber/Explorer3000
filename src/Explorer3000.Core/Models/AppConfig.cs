@@ -32,7 +32,10 @@ public sealed class AppConfig
 
     public bool RecommendedShown { get; set; }
 
-    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z Windows, Win+E.</summary>
+    /// <summary>Linux: menedżer plików ustawiony przed przejęciem przez Explorer3000 (do przywrócenia).</summary>
+    public string? PreviousFileManager { get; set; }
+
+    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem, Win+E (Windows).</summary>
     public bool RunInBackground { get; set; }
 
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
@@ -228,7 +231,30 @@ public static class KnownPaths
     public static bool IsThisPc(string? path) => path == ThisPc;
 
     public static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    public static string Downloads => Path.Combine(Profile, "Downloads");
+    public static string Downloads => OperatingSystem.IsWindows()
+        ? Path.Combine(Profile, "Downloads")
+        : XdgUserDir("XDG_DOWNLOAD_DIR") ?? Path.Combine(Profile, "Downloads");
+
+    /// <summary>Foldery użytkownika na Linuxie (zlokalizowane, np. "Pobrane") z ~/.config/user-dirs.dirs.</summary>
+    public static string? XdgUserDir(string key)
+    {
+        try
+        {
+            var cfg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (string.IsNullOrEmpty(cfg)) cfg = Path.Combine(Profile, ".config");
+            var file = Path.Combine(cfg, "user-dirs.dirs");
+            if (!File.Exists(file)) return null;
+            foreach (var raw in File.ReadAllLines(file))
+            {
+                var line = raw.Trim();
+                if (!line.StartsWith(key + "=")) continue;
+                var value = line[(key.Length + 1)..].Trim().Trim('"').Replace("$HOME", Profile);
+                return Directory.Exists(value) ? value : null;
+            }
+        }
+        catch { }
+        return null;
+    }
     public static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     public static string Desktop => Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
     public static string AppData => Path.Combine(Profile, "AppData");

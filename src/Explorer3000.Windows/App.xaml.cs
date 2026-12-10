@@ -63,6 +63,10 @@ public partial class App : Application
 
         Config = ConfigService.Load();
         Config.LastPersistentActive = Config.ActiveWorkspace;
+
+        AnalysisWorker.Instance.Inspector = new WindowsInspector();
+        AnalysisWorker.Instance.Config = () => Config;
+        AnalysisWorker.Instance.LowerThreadPriority = WindowsThreads.EnterBackgroundMode;
         ThemeService.Apply(Config.ThemeMode);
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.

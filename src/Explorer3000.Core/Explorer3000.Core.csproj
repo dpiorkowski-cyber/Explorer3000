@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Wspólny rdzeń Explorer3000: modele, konfiguracja, operacje na plikach, analiza, jedna instancja.
+       Bez zależności od Windows ani od frameworka UI. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Explorer3000</RootNamespace>
+    <AssemblyName>Explorer3000.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>

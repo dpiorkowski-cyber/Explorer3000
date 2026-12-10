@@ -1,4 +1,4 @@
-# Sprawdza, czy projekt się kompiluje - przy każdym pushu i pull requeście.
+# Sprawdza, czy projekty się kompilują - przy każdym pushu do main i pull requeście.
 name: Build
 
 on:
@@ -8,23 +8,74 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Build
-        run: dotnet build Explorer3000.csproj -c Release
+      - name: Build (Windows, WPF)
+        run: dotnet build src/Explorer3000.Windows/Explorer3000.csproj -c Release
 
       # Skrypt instalatora też musi się kompilować, zanim trafi do taga z wydaniem.
       - name: Instalator (kontrola kompilacji)
         shell: pwsh
         run: |
-          dotnet publish Explorer3000.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+          dotnet publish src/Explorer3000.Windows/Explorer3000.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.0.0 "installer\Explorer3000.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build (Linux, Avalonia)
+        run: dotnet build src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release
+
+      - name: Test uruchomienia (xvfb) + zrzut ekranu
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick xdotool > /dev/null
+          dotnet publish src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release -r linux-x64 --self-contained true -o out
+          export HOME="$RUNNER_TEMP/home"
+          unset XDG_CONFIG_HOME
+          mkdir -p "$HOME/Pobrane" "$HOME/Dokumenty" "$HOME/Pulpit" "$HOME/.config"
+          printf 'XDG_DOWNLOAD_DIR="$HOME/Pobrane"\nXDG_DOCUMENTS_DIR="$HOME/Dokumenty"\nXDG_DESKTOP_DIR="$HOME/Pulpit"\n' > "$HOME/.config/user-dirs.dirs"
+          for i in 1 2 3 4 5; do echo "plik $i" > "$HOME/Pobrane/raport-$i.txt"; done
+          cp Assets/icon-512.png "$HOME/Pobrane/obraz.png"
+          mkdir -p "$HOME/Pobrane/Projekty" "$HOME/Dokumenty/Faktury"
+          cat "$HOME/.config/user-dirs.dirs"; ./out/explorer3000 --diag
+          xvfb-run -a -s "-screen 0 1600x1000x24" bash -c '
+            ./out/explorer3000 > app.log 2>&1 &
+            PID=$!
+            sleep 15
+            if ! kill -0 $PID 2>/dev/null; then echo "Aplikacja zakończyła się przedwcześnie:"; cat app.log; exit 1; fi
+            import -window root shot-1.png
+            WID=$(xdotool search --name Explorer3000 | head -1 || true)
+            if [ -n "$WID" ]; then xdotool windowfocus $WID; xdotool key --window $WID ctrl+shift+Right; sleep 2; import -window root shot-2.png; fi
+            ./out/explorer3000 "$HOME/Pobrane"; echo "druga instancja: kod $?"
+            sleep 3
+            import -window root shot-3.png
+            kill $PID; wait $PID 2>/dev/null || true
+            cat app.log
+          '
+          for f in shot-*.png; do echo "===SHOT $f"; convert "$f" -resize 1200x -quality 70 jpg:- | base64 -w 0; echo; echo "===END"; done
+
+      - name: Test pakowania (.deb, tar.gz, PKGBUILD)
+        run: |
+          packaging/linux/build-linux.sh 0.5.0
+          dpkg-deb -I dist/explorer3000_0.5.0_amd64.deb
+          dpkg-deb -c dist/explorer3000_0.5.0_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
+          cat dist/aur/PKGBUILD | grep -E "pkgver|sha256"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-screenshots
+          path: |
+            shot-*.png
+            app.log

@@ -1,0 +1,78 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Explorer3000.Linux.Services;
+using Explorer3000.Linux.Ui;
+using Explorer3000.Models;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux;
+
+public sealed class App : Application
+{
+    public static AppConfig Config { get; private set; } = null!;
+    public static Ops Ops { get; set; } = null!;
+
+    public override void Initialize()
+    {
+        var accent = Color.Parse("#007063");
+        var accentDark = Color.Parse("#12907F");
+        Styles.Add(new FluentTheme
+        {
+            Palettes =
+            {
+                [ThemeVariant.Light] = new ColorPaletteResources { Accent = accent },
+                [ThemeVariant.Dark] = new ColorPaletteResources { Accent = accentDark },
+            },
+        });
+        Styles.Add(new StyleInclude(new Uri("avares://explorer3000/"))
+        {
+            Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
+        });
+        // Bez czarnej ramki "bieżącej komórki" - zaznaczenie wiersza wystarcza (jak w Eksploratorze).
+        foreach (var name in new[] { "FocusVisual", "CurrentFocusVisual" })
+        {
+            Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridCell>().Template().Name(name))
+            {
+                Setters = { new Setter(Visual.IsVisibleProperty, false) },
+            });
+        }
+    }
+
+    public static void ApplyTheme(string mode)
+    {
+        if (Current == null) return;
+        Current.RequestedThemeVariant = mode switch
+        {
+            "Light" => ThemeVariant.Light,
+            "Dark" => ThemeVariant.Dark,
+            _ => ThemeVariant.Default,
+        };
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        Config = ConfigService.Load();
+        Config.LastPersistentActive = Config.ActiveWorkspace;
+        ApplyTheme(Config.ThemeMode);
+
+        AnalysisWorker.Instance.Inspector = new LinuxInspector();
+        AnalysisWorker.Instance.Config = () => Config;
+
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var window = new MainWindow();
+            desktop.MainWindow = window;
+            window.Opened += (_, _) =>
+            {
+                if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);
+            };
+            SingleInstance.StartServer(message =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => window.OpenExternal(message)));
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}
