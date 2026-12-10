@@ -260,7 +260,12 @@ public sealed partial class FavoritesPanel
         Add("Synchronizuj od razu", () => RunJob(job, skipPreview: true));
         cm.Items.Add(new Separator());
         Add("Edytuj…", () => EditJob(job));
-        Add("Pokaż log", () => Desktop.Open(SyncRunner.LogFile(job)), File.Exists(SyncRunner.LogFile(job)));
+        Add("Pokaż log", () =>
+        {
+            var text = SyncRunner.ReadLog(job);
+            if (text != null && TopLevel.GetTopLevel(this) is Window w)
+                new ReportWindow($"Log: {job.Name}", text, SyncRunner.LogFile(job)).ShowDialog(w);
+        }, SyncRunner.HasLog(job));
         if (job.Pairs.Count > 0)
         {
             Add("Pokaż lewy folder", () => ShowInFolderRequested?.Invoke(job.Pairs[0].Left.TrimEnd('/') + "/"), Directory.Exists(job.Pairs[0].Left));

@@ -386,6 +386,7 @@ public sealed class SyncRunWindow : DialogWindow
     readonly ProgressBar _bar = new() { Height = 6, IsIndeterminate = true, Minimum = 0, Maximum = 1000 };
     readonly ListBox _list = new() { MaxHeight = 320, FontFamily = new FontFamily("monospace"), FontSize = 12, IsVisible = false };
     readonly Button _override;
+    readonly Button _report;
     readonly Button _primary;
     readonly Button _cancel;
     readonly CancellationTokenSource _cts = new();
@@ -407,6 +408,13 @@ public sealed class SyncRunWindow : DialogWindow
         _override = AddButton("Synchronizuj mimo to", Override);
         ToolTip.SetTip(_override, "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia");
         _override.IsVisible = false;
+        _report = AddButton("Pokaż raport", () =>
+        {
+            if (Result != null)
+                new ReportWindow($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), SyncRunner.LogFile(_job)).ShowDialog(this);
+        });
+        ToolTip.SetTip(_report, "Podsumowanie i dziennik: co po kolei zrobiono");
+        _report.IsVisible = false;
         _primary = AddButton("Synchronizuj", Primary, primary: true);
         _primary.IsVisible = false;
         _cancel = AddButton("Przerwij", () =>
@@ -590,6 +598,7 @@ public sealed class SyncRunWindow : DialogWindow
         _list.IsVisible = items.Count > 0;
         _primary.IsVisible = false;
         _override.IsVisible = false;
+        _report.IsVisible = Result != null;
         _cancel.Content = "Zamknij";
         _cancel.IsDefault = true;
         Dispatcher.UIThread.Post(() => _cancel.Focus());

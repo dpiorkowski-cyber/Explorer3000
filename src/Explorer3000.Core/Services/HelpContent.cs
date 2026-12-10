@@ -52,6 +52,7 @@ public static class HelpContent
                 "Rodzaje: lustrzana → (prawy folder staje się kopią lewego), obustronna ⇄ (zmiany i usunięcia z obu stron, wygrywa nowszy), scalanie ⇉ (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) i uaktualnij ↗ (tylko nowe i nowsze pliki z lewej, nic nie jest usuwane).",
                 "Kliknięcie w zadanie otwiera edycję, ▶ pokazuje podgląd zmian i synchronizuje. Kolejność zmieniasz przeciąganiem.",
                 "Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi).",
+                "Po synchronizacji „Pokaż raport” wyświetla podsumowanie i dziennik (co po kolei zrobiono, błędy na górze). Prawy klik na zadaniu → Pokaż log: wszystkie uruchomienia, też z harmonogramu, najnowsze na górze (plik Markdown).",
                 "„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch.",
                 $"Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do {scheduler} i biegnie bez okna.",
                 $"Usunięte i nadpisane pliki trafiają do {trash}. Gdy jedna strona jest nagle pusta (np. odłączony dysk), synchronizacja się wstrzymuje. Jeśli to zamierzone, w oknie podglądu jest „Synchronizuj mimo to”. Harmonogram w takiej sytuacji zawsze pomija parę.",

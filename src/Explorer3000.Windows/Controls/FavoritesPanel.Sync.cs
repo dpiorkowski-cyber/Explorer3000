@@ -269,7 +269,7 @@ public sealed partial class FavoritesPanel
         Add("Synchronizuj od razu", () => RunJob(job, skipPreview: true));
         cm.Items.Add(new Separator());
         Add("Edytuj…", () => EditJob(job));
-        Add("Pokaż log", () => ShowLog(job), File.Exists(SyncRunner.LogFile(job)));
+        Add("Pokaż log", () => ShowLog(job), SyncRunner.HasLog(job));
         if (job.Pairs.Count > 0)
         {
             Add("Pokaż lewy folder", () => ShowInFolderRequested?.Invoke(job.Pairs[0].Left.TrimEnd('\\') + "\\"), Directory.Exists(job.Pairs[0].Left));
@@ -364,10 +364,15 @@ public sealed partial class FavoritesPanel
         ConfigChanged?.Invoke();
     }
 
-    static void ShowLog(SyncJob job)
+    void ShowLog(SyncJob job)
     {
-        try { Process.Start(new ProcessStartInfo(SyncRunner.LogFile(job)) { UseShellExecute = true }); }
-        catch (Exception ex) { App.Ops.Warn("Nie udało się otworzyć logu:\n" + ex.Message); }
+        var text = SyncRunner.ReadLog(job);
+        if (text == null)
+        {
+            App.Ops.Warn("To zadanie nie ma jeszcze logu.");
+            return;
+        }
+        new ReportDialog($"Log: {job.Name}", text, SyncRunner.LogFile(job)) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
     void ImportFfs()

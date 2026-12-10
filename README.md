@@ -135,7 +135,7 @@ GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, t
 
 ## Konfiguracja
 
-`%APPDATA%\Explorer3000\config.json` to czytelny JSON z obszarami, układami i folderami. Łatwo go zbackupować albo przenieść na inny komputer. Folder otworzysz z menu ⚙. W podfolderze `Sync` są stan synchronizacji obustronnej, wynik ostatniego uruchomienia i log każdego zadania.
+`%APPDATA%\Explorer3000\config.json` to czytelny JSON z obszarami, układami i folderami. Łatwo go zbackupować albo przenieść na inny komputer. Folder otworzysz z menu ⚙. W podfolderze `Sync` są stan synchronizacji obustronnej, wynik ostatniego uruchomienia i log każdego zadania (`<id>.md`, Markdown, najnowsze uruchomienie na górze).
 
 ## Stack
 

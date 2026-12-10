@@ -1,0 +1,163 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Explorer3000.Linux.Services;
+using Explorer3000.Services;
+using static Explorer3000.Services.MarkdownLite;
+using Span = Explorer3000.Services.MarkdownLite.Span;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// Podgląd raportu albo logu synchronizacji (Markdown) w programie: tekst da się zaznaczać,
+/// „Kopiuj Markdown” bierze całość, a „Otwórz plik” otwiera log w domyślnym edytorze.
+/// </summary>
+public sealed class ReportWindow : Window
+{
+    static readonly IBrush CodeBack = new SolidColorBrush(Color.Parse("#22808080"));
+    static readonly FontFamily Mono = new("monospace");
+
+    public ReportWindow(string title, string markdown, string? file = null)
+    {
+        Title = title;
+        Width = 900;
+        Height = 680;
+        MinHeight = 320;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        var body = new StackPanel { Margin = new Thickness(20, 8, 20, 16) };
+        foreach (var block in Parse(markdown)) body.Children.Add(Render(block));
+
+        var footer = new DockPanel { Margin = new Thickness(20, 8, 20, 16), LastChildFill = false };
+        var close = new Button { Content = "Zamknij", MinWidth = 90, IsDefault = true, IsCancel = true };
+        close.Click += (_, _) => Close();
+        DockPanel.SetDock(close, Dock.Right);
+        footer.Children.Add(close);
+        var copy = new Button { Content = "Kopiuj Markdown", Margin = new Thickness(0, 0, 8, 0) };
+        copy.Click += async (_, _) =>
+        {
+            var clip = GetTopLevel(this)?.Clipboard;
+            if (clip == null) return;
+            await clip.SetTextAsync(markdown);
+            copy.Content = "Skopiowano";
+        };
+        footer.Children.Add(copy);
+        if (file != null && File.Exists(file))
+        {
+            var open = new Button { Content = "Otwórz plik" };
+            ToolTip.SetTip(open, file);
+            open.Click += (_, _) => Desktop.Open(file);
+            footer.Children.Add(open);
+        }
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        dock.Children.Add(footer);
+        dock.Children.Add(new ScrollViewer { Content = body });
+        Content = dock;
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) Close();
+        };
+    }
+
+    static Control Render(Block block)
+    {
+        switch (block)
+        {
+            case Heading h:
+                var ht = Text(h.Text);
+                ht.FontSize = h.Level switch { 1 => 22, 2 => 17, _ => 14.5 };
+                ht.FontWeight = FontWeight.SemiBold;
+                if (h.Level != 2)
+                {
+                    ht.Margin = new Thickness(0, h.Level == 1 ? 14 : 10, 0, 6);
+                    return ht;
+                }
+                return new Border
+                {
+                    Child = ht,
+                    BorderBrush = Look.Accent,
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(0, 0, 0, 3),
+                    Margin = new Thickness(0, 18, 0, 6),
+                };
+            case Paragraph p:
+                var pt = Text(p.Text);
+                pt.Margin = new Thickness(0, 0, 0, 8);
+                return pt;
+            case BulletList l:
+                var list = new StackPanel { Margin = new Thickness(4, 0, 0, 8), Spacing = 2 };
+                foreach (var item in l.Items)
+                {
+                    var row = new DockPanel();
+                    var dot = new TextBlock { Text = "•", Width = 16, VerticalAlignment = VerticalAlignment.Top };
+                    DockPanel.SetDock(dot, Dock.Left);
+                    row.Children.Add(dot);
+                    row.Children.Add(Text(item));
+                    list.Children.Add(row);
+                }
+                return list;
+            case Table t:
+                return RenderTable(t);
+            case CodeBlock c:
+                return new Border
+                {
+                    Background = CodeBack,
+                    Padding = new Thickness(8),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Child = new SelectableTextBlock { Text = c.Text, FontFamily = Mono, FontSize = 12, TextWrapping = TextWrapping.Wrap },
+                };
+            default:
+                return new Control();
+        }
+    }
+
+    static Control RenderTable(Table t)
+    {
+        int cols = t.Rows.Count == 0 ? 0 : t.Rows.Max(r => r.Count);
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
+        for (int c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(c == 0 ? 220 : 160)));
+        for (int r = 0; r < t.Rows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (int c = 0; c < cols; c++)
+            {
+                var spans = c < t.Rows[r].Count ? t.Rows[r][c] : Array.Empty<Span>();
+                var tb = Text(spans);
+                if (r == 0) tb.FontWeight = FontWeight.SemiBold;
+                if (c < t.RightAligned.Count && t.RightAligned[c]) tb.TextAlignment = TextAlignment.Right;
+                var cell = new Border { Child = tb, Padding = new Thickness(6, 3), BorderBrush = Look.Stroke, BorderThickness = new Thickness(0, 0, 0, 1) };
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
+        return grid;
+    }
+
+    static SelectableTextBlock Text(IEnumerable<Span> spans)
+    {
+        var tb = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13.5 };
+        var inlines = new InlineCollection();
+        foreach (var s in spans)
+        {
+            var run = new Run(s.Text);
+            if (s.Bold) run.FontWeight = FontWeight.SemiBold;
+            if (s.Code)
+            {
+                run.FontFamily = Mono;
+                run.FontSize = 12.5;
+                run.Background = CodeBack;
+            }
+            inlines.Add(run);
+        }
+        tb.Inlines = inlines;
+        return tb;
+    }
+}

@@ -24,6 +24,7 @@ public sealed class SyncRunDialog : DialogBase
     readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
     readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
     readonly Button _cancel = new() { Content = "Anuluj", MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _report = new() { Content = "Pokaż raport", MinWidth = 120, Visibility = Visibility.Collapsed, ToolTip = "Podsumowanie i dziennik: co po kolei zrobiono" };
     readonly Button _override = new()
     {
         Content = "Synchronizuj mimo to",
@@ -81,6 +82,12 @@ public sealed class SyncRunDialog : DialogBase
         };
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        _report.Click += (_, _) =>
+        {
+            if (Result == null) return;
+            new ReportDialog($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), SyncRunner.LogFile(_job)) { Owner = this }.ShowDialog();
+        };
+        buttons.Children.Add(_report);
         buttons.Children.Add(_override);
         buttons.Children.Add(_primary);
         buttons.Children.Add(_cancel);
@@ -260,6 +267,7 @@ public sealed class SyncRunDialog : DialogBase
         foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
         _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _primary.Visibility = Visibility.Collapsed;
+        _report.Visibility = Result != null ? Visibility.Visible : Visibility.Collapsed;
         _cancel.Content = "Zamknij";
         _cancel.IsDefault = true;
         _cancel.Focus();

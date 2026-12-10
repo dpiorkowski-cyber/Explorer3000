@@ -22,7 +22,10 @@ public static class SyncRunner
     public const string Flag = "--sync";
 
     static string StatusFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".status.json");
-    public static string LogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".log");
+    /// <summary>Log zadania w Markdownie, najnowsze uruchomienie na górze.</summary>
+    public static string LogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".md");
+    /// <summary>Log tekstowy sprzed 1.1 - przy pierwszym zapisie przenoszony na koniec logu <c>.md</c>.</summary>
+    static string LegacyLogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".log");
     static string LockFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".lock");
 
     /// <summary>Blokada zadania; null, gdy zadanie już trwa (w tym albo innym procesie).</summary>
@@ -52,7 +55,7 @@ public static class SyncRunner
         }
     }
 
-    /// <summary>Zapisuje status i dopisuje przebieg do logu (log przycinany do ok. 1 MB).</summary>
+    /// <summary>Zapisuje status i dopisuje raport na górę logu (log przycinany całymi uruchomieniami do ok. 1 MB).</summary>
     public static void Record(SyncJob job, SyncResult result, bool scheduled)
     {
         try
@@ -61,22 +64,33 @@ public static class SyncRunner
             var status = new SyncStatus { LastRunUtc = DateTime.UtcNow, Ok = result.Ok, Summary = result.Summary(), Scheduled = scheduled };
             File.WriteAllText(StatusFile(job), JsonSerializer.Serialize(status));
 
-            var sb = new StringBuilder();
-            sb.AppendLine($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss} {job.Name} ({ModeName(job.Mode)}{(scheduled ? ", z harmonogramu" : "")}) - {(result.Ok ? "OK" : "BŁĘDY")}, {result.Duration.TotalSeconds:0.#} s");
-            sb.AppendLine(result.Summary());
-            foreach (var e in result.Errors.Take(500)) sb.AppendLine("  ! " + e);
-            if (result.Errors.Count > 500) sb.AppendLine($"  ... i {result.Errors.Count - 500} więcej");
             var log = LogFile(job);
-            File.AppendAllText(log, sb.ToString());
-            var info = new FileInfo(log);
-            if (info.Length > 1_000_000)
+            var existing = File.Exists(log) ? File.ReadAllText(log) : null;
+            var legacy = LegacyLogFile(job);
+            if (File.Exists(legacy))
             {
-                var text = File.ReadAllText(log);
-                File.WriteAllText(log, text[^500_000..]);
+                existing = (existing ?? "").TrimEnd() + "\n\n" + SyncReport.LegacySection(File.ReadAllText(legacy));
             }
+            var run = SyncReport.Markdown(job, result, scheduled, SyncReport.LogEntriesInFile);
+            File.WriteAllText(log, SyncReport.PrependRun(job, existing, run), new UTF8Encoding(false));
+            if (File.Exists(legacy)) File.Delete(legacy);
         }
         catch { }
     }
+
+    /// <summary>Log do obejrzenia (Markdown) albo null, gdy zadanie jeszcze nie biegło.</summary>
+    public static string? ReadLog(SyncJob job)
+    {
+        try
+        {
+            if (File.Exists(LogFile(job))) return File.ReadAllText(LogFile(job));
+            if (File.Exists(LegacyLogFile(job))) return SyncReport.LegacySection(File.ReadAllText(LegacyLogFile(job)));
+        }
+        catch { }
+        return null;
+    }
+
+    public static bool HasLog(SyncJob job) => File.Exists(LogFile(job)) || File.Exists(LegacyLogFile(job));
 
     /// <summary>Pełne uruchomienie bez podglądu (harmonogram). Zwraca null, gdy zadanie już trwa.</summary>
     public static SyncResult? RunUnattended(SyncJob job, ISyncTrash trash, CancellationToken ct = default)
@@ -106,7 +120,7 @@ public static class SyncRunner
     public static void Forget(SyncJob job)
     {
         SyncEngine.ForgetState(job);
-        foreach (var f in new[] { StatusFile(job), LogFile(job) })
+        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job) })
         {
             try { if (File.Exists(f)) File.Delete(f); } catch { }
         }

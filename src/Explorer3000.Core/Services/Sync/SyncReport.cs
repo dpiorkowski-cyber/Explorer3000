@@ -1,0 +1,120 @@
+using System.Text;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services.Sync;
+
+/// <summary>
+/// Raport z uruchomienia zadania w Markdownie: podsumowanie, pary folderów i dziennik z godzinami
+/// (jak „Dziennik” w FreeFileSync). Ten sam tekst trafia do okna raportu i do logu zadania (<c>&lt;id&gt;.md</c>).
+/// </summary>
+public static class SyncReport
+{
+    /// <summary>Ile wpisów dziennika z jednego uruchomienia trafia do logu (okno raportu pokazuje więcej).</summary>
+    public const int LogEntriesInFile = 1000;
+    public const int LogEntriesOnScreen = 20000;
+
+    public static string StatusWord(SyncResult r) => r.Cancelled ? "przerwano" : r.Ok ? "OK" : "błędy";
+
+    public static string Markdown(SyncJob job, SyncResult r, bool scheduled, int maxEntries = LogEntriesOnScreen)
+    {
+        var sb = new StringBuilder();
+        sb.Append("## ").Append(r.Started.ToString("yyyy-MM-dd HH:mm:ss")).Append(" · ").Append(Escape(job.Name))
+          .Append(": ").AppendLine(StatusWord(r));
+        sb.AppendLine();
+        sb.AppendLine($"Tryb: {SyncRunner.ModeName(job.Mode)} · {(scheduled ? "z harmonogramu" : "uruchomione ręcznie")} · {Duration(r.Duration)}");
+        sb.AppendLine();
+
+        sb.AppendLine("| Podsumowanie | |");
+        sb.AppendLine("|---|---:|");
+        sb.AppendLine($"| Wynik | {(r.Cancelled ? "przerwano" : r.Ok ? "bez błędów" : "zakończono z błędami")} |");
+        if (r.Copied > 0) sb.AppendLine($"| Skopiowano | {r.Copied} |");
+        if (r.Overwritten > 0) sb.AppendLine($"| Zaktualizowano | {r.Overwritten} |");
+        if (r.Deleted > 0) sb.AppendLine($"| Usunięto (do kosza) | {r.Deleted} |");
+        if (r.CreatedDirs > 0) sb.AppendLine($"| Utworzono folderów | {r.CreatedDirs} |");
+        if (r.Copied + r.Overwritten + r.Deleted + r.CreatedDirs == 0 && r.Ok) sb.AppendLine("| Zmiany | brak |");
+        if (r.Bytes > 0) sb.AppendLine($"| Przesłano | {Fmt.Size(r.Bytes)} |");
+        if (r.Conflicts > 0) sb.AppendLine($"| Pominięte konflikty | {r.Conflicts} |");
+        if (r.Errors.Count > 0) sb.AppendLine($"| Błędy | {r.Errors.Count} |");
+        sb.AppendLine($"| Czas trwania | {Duration(r.Duration)} |");
+        sb.AppendLine();
+
+        sb.AppendLine("**Pary folderów**");
+        sb.AppendLine();
+        foreach (var p in job.Pairs)
+            sb.AppendLine($"- {Code(p.Left)} {SyncRunner.PairArrow(job.Mode)} {Code(p.Right)}");
+        sb.AppendLine();
+
+        // Dziennik albo (gdy wynik nie ma dziennika, np. błąd analizy) same błędy.
+        var log = r.Log.Count > 0 ? r.Log : r.Errors.Select(e => new SyncLogItem(r.Started, "Błąd", "", 0, e)).ToList();
+        sb.AppendLine("### Dziennik");
+        sb.AppendLine();
+        if (log.Count == 0) sb.AppendLine("Nic nie zrobiono - foldery były zsynchronizowane.");
+        // Błędy najpierw, żeby nie zginęły w długiej liście.
+        foreach (var e in log.Where(e => e.Error != null).Concat(log.Where(e => e.Error == null)).Take(maxEntries))
+            sb.AppendLine(Entry(e));
+        if (log.Count > maxEntries) sb.AppendLine($"- … i {log.Count - maxEntries} więcej");
+        sb.AppendLine();
+        return sb.ToString();
+    }
+
+    static string Entry(SyncLogItem e)
+    {
+        var sb = new StringBuilder("- ");
+        sb.Append(e.Time.ToString("HH:mm:ss")).Append(' ');
+        if (e.Error != null) sb.Append("**Błąd:** ");
+        sb.Append(e.Action);
+        if (e.Path.Length > 0) sb.Append(' ').Append(Code(e.Path));
+        if (e.Bytes > 0) sb.Append(" (").Append(Fmt.Size(e.Bytes)).Append(')');
+        if (e.Error != null) sb.Append(" - ").Append(Escape(e.Error));
+        return sb.ToString();
+    }
+
+    public static string Duration(TimeSpan d) =>
+        d.TotalHours >= 1 ? d.ToString(@"h\:mm\:ss") : d.TotalSeconds >= 10 ? d.ToString(@"m\:ss") + " min" : $"{d.TotalSeconds:0.#} s";
+
+    /// <summary>Ścieżka jako kod (nie psuje jej ani <c>*</c>, ani <c>_</c>, ani <c>|</c>).</summary>
+    public static string Code(string text) =>
+        text.Contains('`') ? "`` " + text + " ``" : "`" + text + "`";
+
+    /// <summary>Zwykły tekst bez znaków, które Markdown wziąłby za formatowanie.</summary>
+    public static string Escape(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c is '\\' or '*' or '_' or '`' or '|' or '[' or ']' or '#' or '<' or '>') sb.Append('\\');
+            sb.Append(c is '\r' or '\n' ? ' ' : c);
+        }
+        return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------ log zadania
+
+    public const string LogHeaderPrefix = "# Log synchronizacji: ";
+
+    /// <summary>
+    /// Nowy log: nagłówek, najnowsze uruchomienie na górze, potem wcześniejsze. Przycinany od końca
+    /// (całymi uruchomieniami) do <paramref name="maxChars"/>.
+    /// </summary>
+    public static string PrependRun(SyncJob job, string? existing, string run, int maxChars = 1_000_000)
+    {
+        var header = LogHeaderPrefix + Escape(job.Name) + "\n\nNajnowsze uruchomienie na górze.\n\n";
+        var older = "";
+        if (!string.IsNullOrEmpty(existing))
+        {
+            int first = existing.StartsWith("## ") ? 0 : existing.IndexOf("\n## ", StringComparison.Ordinal);
+            older = first < 0 ? "" : existing[(first == 0 ? 0 : first + 1)..];
+        }
+        var text = header + run.TrimEnd() + "\n\n" + older;
+        if (text.Length > maxChars)
+        {
+            int cut = text.LastIndexOf("\n## ", maxChars, StringComparison.Ordinal);
+            text = cut > header.Length ? text[..(cut + 1)] : text[..maxChars];
+        }
+        return text.TrimEnd() + "\n";
+    }
+
+    /// <summary>Stary log tekstowy (przed 1.1) jako ostatnia sekcja nowego logu.</summary>
+    public static string LegacySection(string legacy) =>
+        "## Wcześniejszy log (sprzed wersji 1.1)\n\n```\n" + legacy.Replace("```", "'''").TrimEnd() + "\n```\n";
+}

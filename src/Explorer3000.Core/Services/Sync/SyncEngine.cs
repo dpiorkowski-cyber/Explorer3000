@@ -71,8 +71,14 @@ public sealed class SyncPlan
 
 public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current);
 
+/// <summary>Jedna wykonana operacja do dziennika (raport i log). <see cref="Error"/>: komunikat, gdy się nie udała.</summary>
+public sealed record SyncLogItem(DateTime Time, string Action, string Path, long Bytes = 0, string? Error = null);
+
 public sealed class SyncResult
 {
+    public DateTime Started { get; set; } = DateTime.Now;
+    /// <summary>Dziennik: co po kolei zrobiono (jak „Dziennik” w FreeFileSync).</summary>
+    public List<SyncLogItem> Log { get; } = new();
     public int Copied { get; set; }
     public int Overwritten { get; set; }
     public int Deleted { get; set; }
@@ -462,7 +468,14 @@ public static class SyncEngine
             progress.Report(new SyncProgress(bytesDone, bytesTotal, itemsDone, itemsTotal, current));
         }
 
-        foreach (var fatal in plan.Fatals) result.Errors.Add(fatal);
+        void Log(string action, string path, long bytes = 0) => result.Log.Add(new SyncLogItem(DateTime.Now, action, path, bytes));
+        void Fail(string action, string path, string message, string error)
+        {
+            result.Errors.Add(error);
+            result.Log.Add(new SyncLogItem(DateTime.Now, action, path, 0, message));
+        }
+
+        foreach (var fatal in plan.Fatals) Fail("Wstrzymano", "", fatal, fatal);
 
         try
         {
@@ -470,7 +483,7 @@ public static class SyncEngine
             {
                 if (pp.Fatal != null) continue;
                 result.Conflicts += pp.Actions.Count(a => a.Kind == SyncActionKind.Conflict);
-                foreach (var se in pp.ScanErrors) result.Errors.Add("Odczyt: " + se);
+                foreach (var se in pp.ScanErrors) Fail("Odczyt", "", se, "Odczyt: " + se);
 
                 string left = Full(pp.Pair.Left), right = Full(pp.Pair.Right);
                 string PathOf(SyncAction a, bool target) =>
@@ -489,10 +502,14 @@ public static class SyncEngine
                     current = paths[0];
                     Report(true);
                     var errs = trash.Recycle(paths);
-                    foreach (var p in paths)
+                    foreach (var (a, p) in chunk.Zip(paths))
                     {
-                        if (errs.TryGetValue(p, out var msg)) result.Errors.Add($"Usuwanie {p}: {msg}");
-                        else result.Deleted++;
+                        if (errs.TryGetValue(p, out var msg)) Fail("Usuwanie", p, msg, $"Usuwanie {p}: {msg}");
+                        else
+                        {
+                            result.Deleted++;
+                            Log(a.IsDirectory ? "Usunięto folder (do kosza)" : "Usunięto (do kosza)", p, a.Bytes);
+                        }
                     }
                     itemsDone += chunk.Length;
                 }
@@ -506,10 +523,11 @@ public static class SyncEngine
                     {
                         Directory.CreateDirectory(dst);
                         result.CreatedDirs++;
+                        Log("Utworzono folder", dst);
                     }
                     catch (Exception ex)
                     {
-                        result.Errors.Add($"Folder {dst}: {ex.Message}");
+                        Fail("Tworzenie folderu", dst, ex.Message, $"Folder {dst}: {ex.Message}");
                     }
                     itemsDone++;
                     Report();
@@ -528,7 +546,8 @@ public static class SyncEngine
                         if (errs.TryGetValue(dst, out var msg))
                         {
                             TryDelete(tmp);
-                            result.Errors.Add($"Nie udało się przenieść starej wersji do kosza: {dst}: {msg}");
+                            Fail("Aktualizacja", dst, "nie udało się przenieść starej wersji do kosza: " + msg,
+                                $"Nie udało się przenieść starej wersji do kosza: {dst}: {msg}");
                             continue;
                         }
                         try
@@ -537,11 +556,12 @@ public static class SyncEngine
                             if (a.Overwrite) result.Overwritten++;
                             else result.Copied++;
                             result.Bytes += a.Bytes;
+                            Log(a.Overwrite ? "Zaktualizowano" : "Skopiowano", dst, a.Bytes);
                         }
                         catch (Exception ex)
                         {
                             TryDelete(tmp);
-                            result.Errors.Add($"Kopiowanie {dst}: {ex.Message}");
+                            Fail("Kopiowanie", dst, ex.Message, $"Kopiowanie {dst}: {ex.Message}");
                         }
                     }
                     pending.Clear();
@@ -577,7 +597,7 @@ public static class SyncEngine
                         catch (Exception ex)
                         {
                             TryDelete(tmp);
-                            result.Errors.Add($"Kopiowanie {src}: {ex.Message}");
+                            Fail("Kopiowanie", src, ex.Message, $"Kopiowanie {src}: {ex.Message}");
                         }
                         bytesDone = before + a.Bytes;
                         itemsDone++;
@@ -595,6 +615,7 @@ public static class SyncEngine
         catch (OperationCanceledException)
         {
             result.Cancelled = true;
+            Log("Przerwano", "");
         }
 
         current = "";
