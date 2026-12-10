@@ -40,14 +40,18 @@ public sealed partial class FavoritesPanel : UserControl
         _grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _grid.RowDefinitions.Add(_syncRow);
 
+        // Zielona belka nad „Ulubione” jak nad „Synchronizacja” (tu tylko ozdobna, nic nie przesuwa).
         var favHeader = new Border
         {
             Background = Brushes.Transparent,
-            Padding = new Thickness(12, 8, 6, 4),
+            Padding = new Thickness(12, 6, 6, 4),
             Child = Look.Text("Ulubione", 13, bold: true, muted: true),
         };
         AttachDrop(favHeader, 0);
-        _grid.Children.Add(favHeader);
+        var favTop = new StackPanel();
+        favTop.Children.Add(new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2), Background = Look.Accent });
+        favTop.Children.Add(favHeader);
+        _grid.Children.Add(favTop);
 
         var scroll = new ScrollViewer { Content = _rows };
         Grid.SetRow(scroll, 1);

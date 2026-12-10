@@ -146,7 +146,7 @@ public sealed class SyncJobWindow : DialogWindow
             {
                 SyncScheduleKind.Daily => "codziennie",
                 SyncScheduleKind.Weekly => "co tydzień",
-                SyncScheduleKind.Interval => "co godzinę / co X minut",
+                SyncScheduleKind.Interval => "co X godzin / minut",
                 _ => "przy logowaniu",
             }).ToList(),
             SelectedIndex = Array.IndexOf(Kinds, s.Kind),

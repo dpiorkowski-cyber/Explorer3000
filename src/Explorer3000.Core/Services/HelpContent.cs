@@ -53,7 +53,7 @@ public static class HelpContent
                 "Kliknięcie w zadanie otwiera edycję, ▶ pokazuje podgląd zmian i synchronizuje. Kolejność zmieniasz przeciąganiem.",
                 "Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi).",
                 "„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch.",
-                $"Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co godzinę / co X minut, przy logowaniu). Zadanie trafia do {scheduler} i biegnie bez okna.",
+                $"Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do {scheduler} i biegnie bez okna.",
                 $"Usunięte i nadpisane pliki trafiają do {trash}. Gdy jedna strona jest nagle pusta (np. odłączony dysk), synchronizacja się wstrzymuje. Jeśli to zamierzone, w oknie podglądu jest „Synchronizuj mimo to”. Harmonogram w takiej sytuacji zawsze pomija parę.",
             }),
             new("Wyszukiwanie", new[]

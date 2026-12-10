@@ -111,6 +111,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         Loaded += (_, _) =>
         {
+            // Pasek tytułu WPF-UI dokłada swój hook przy Loaded i cały swój obszar zgłasza jako „belka tytułu”,
+            // więc kliknięcia w ⚙ nie docierały. Nasz hook dodany później jest wołany wcześniej.
+            Dispatcher.InvokeAsync(() =>
+                HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(TitleBarButtonsHitTest), DispatcherPriority.Loaded);
             ThemeService.Apply(Cfg.ThemeMode);
             CurrentView?.Active?.FocusList();
             var args = Environment.GetCommandLineArgs();
@@ -197,6 +201,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         base.OnSourceInitialized(e);
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WndProc);
+    }
+
+    /// <summary>Nad ⚙ w belce tytułu: zwykły obszar okna (HTCLIENT), żeby przycisk dostał kliknięcie.</summary>
+    IntPtr TitleBarButtonsHitTest(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_NCHITTEST = 0x0084;
+        const int HTCLIENT = 1;
+        if (msg != WM_NCHITTEST || !SettingsButton.IsVisible) return IntPtr.Zero;
+        long lp = lParam.ToInt64();
+        var screen = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+        try
+        {
+            var p = SettingsButton.PointFromScreen(screen);
+            if (p.X >= 0 && p.Y >= 0 && p.X < SettingsButton.ActualWidth && p.Y < SettingsButton.ActualHeight)
+            {
+                handled = true;
+                return new IntPtr(HTCLIENT);
+            }
+        }
+        catch (InvalidOperationException) { } // jeszcze nie w drzewie wizualnym
+        return IntPtr.Zero;
     }
 
     IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

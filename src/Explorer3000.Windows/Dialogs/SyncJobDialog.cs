@@ -171,7 +171,7 @@ public sealed class SyncJobDialog : DialogBase
 
         var kind = new ComboBox { MinWidth = 160 };
         foreach (var k in Kinds)
-            kind.Items.Add(k switch { SyncScheduleKind.Daily => "codziennie", SyncScheduleKind.Weekly => "co tydzień", SyncScheduleKind.Interval => "co godzinę / co X minut", _ => "przy logowaniu" });
+            kind.Items.Add(k switch { SyncScheduleKind.Daily => "codziennie", SyncScheduleKind.Weekly => "co tydzień", SyncScheduleKind.Interval => "co X godzin / minut", _ => "przy logowaniu" });
         kind.SelectedIndex = Array.IndexOf(Kinds, s.Kind);
 
         var day = new ComboBox { MinWidth = 130, Margin = new Thickness(10, 0, 0, 0) };
