@@ -56,15 +56,21 @@ public static class FileClipboard
     static List<string> SplitLines(string text) =>
         text.Replace("\r", "").Split('\n').Select(l => l.Trim().TrimEnd('\0')).Where(l => l.Length > 0).ToList();
 
+    static readonly DataFormat<byte[]> Gnome = DataFormat.CreateBytesPlatformFormat(GnomeFormat);
+    static readonly DataFormat<byte[]> UriList = DataFormat.CreateBytesPlatformFormat(UriListFormat);
+    static readonly DataFormat<byte[]> KdeCut = DataFormat.CreateBytesPlatformFormat(KdeCutFormat);
+
     /// <summary>Wstawia pliki do schowka systemu: dla menedżerów plików, przeglądarek i jako tekst (ścieżki).</summary>
     public static async Task SetAsync(IClipboard clipboard, IReadOnlyList<string> paths, bool cut, string text)
     {
-        var data = new DataObject();
-        data.Set(DataFormats.Text, text);
-        data.Set(GnomeFormat, FormatGnome(paths, cut));
-        data.Set(UriListFormat, FormatUriList(paths));
-        if (cut) data.Set(KdeCutFormat, Encoding.ASCII.GetBytes("1"));
-        await clipboard.SetDataObjectAsync(data);
+        var item = new DataTransferItem();
+        item.SetText(text);
+        item.Set(Gnome, FormatGnome(paths, cut));
+        item.Set(UriList, FormatUriList(paths));
+        if (cut) item.Set(KdeCut, Encoding.ASCII.GetBytes("1"));
+        var data = new DataTransfer();
+        data.Add(item);
+        await clipboard.SetDataAsync(data);
     }
 
     /// <summary>
@@ -73,24 +79,27 @@ public static class FileClipboard
     /// </summary>
     public static async Task<(List<string> Paths, bool Cut)?> GetAsync(IClipboard clipboard)
     {
-        var formats = await clipboard.GetFormatsAsync() ?? Array.Empty<string>();
-        if (formats.Contains(GnomeFormat) && await ReadText(clipboard, GnomeFormat) is { } gnome && ParseGnome(gnome) is { } g)
-            return g;
-        if (formats.Contains(UriListFormat) && await ReadText(clipboard, UriListFormat) is { } list)
+        var data = await clipboard.TryGetDataAsync();
+        if (data == null) return null;
+        try
         {
-            var paths = ParseUriList(list);
-            if (paths.Count == 0) return null;
-            bool cut = formats.Contains(KdeCutFormat) && (await ReadText(clipboard, KdeCutFormat))?.Trim() == "1";
-            return (paths, cut);
+            if (await ReadText(data, Gnome) is { } gnome && ParseGnome(gnome) is { } g)
+                return g;
+            if (await ReadText(data, UriList) is { } list)
+            {
+                var paths = ParseUriList(list);
+                if (paths.Count == 0) return null;
+                bool cut = (await ReadText(data, KdeCut))?.Trim() == "1";
+                return (paths, cut);
+            }
+            return null;
         }
-        return null;
+        finally
+        {
+            (data as IDisposable)?.Dispose();
+        }
     }
 
-    static async Task<string?> ReadText(IClipboard clipboard, string format) =>
-        await clipboard.GetDataAsync(format) switch
-        {
-            byte[] bytes => Encoding.UTF8.GetString(bytes),
-            string s => s,
-            _ => null,
-        };
+    static async Task<string?> ReadText(IAsyncDataTransfer data, DataFormat<byte[]> format) =>
+        data.Contains(format) && await data.TryGetValueAsync(format) is { } bytes ? Encoding.UTF8.GetString(bytes) : null;
 }

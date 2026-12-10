@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Explorer3000.Models;
@@ -330,10 +331,10 @@ public sealed class CustomActionWindow : DialogWindow
     {
         Result = action;
         var name = new TextBox { Text = action.Name };
-        var program = new TextBox { Text = action.Program, Watermark = "np. code, /usr/bin/python3, bash" };
+        var program = new TextBox { Text = action.Program, PlaceholderText = "np. code, /usr/bin/python3, bash" };
         var args = new TextBox { Text = action.Arguments };
         var wd = new TextBox { Text = action.WorkingDirectory };
-        var exts = new TextBox { Text = action.Extensions, Watermark = ".sh;.py (puste = wszystkie)" };
+        var exts = new TextBox { Text = action.Extensions, PlaceholderText = ".sh;.py (puste = wszystkie)" };
         var applies = new ComboBox { ItemsSource = Applies.Select(a => a.Label).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(Applies, a => a.Id == action.AppliesTo)), HorizontalAlignment = HorizontalAlignment.Stretch };
         var multi = new ComboBox { ItemsSource = Multi.Select(a => a.Label).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(Multi, a => a.Id == action.MultiMode)), HorizontalAlignment = HorizontalAlignment.Stretch };
         var admin = new CheckBox { Content = "Uruchom jako administrator (pkexec)", IsChecked = action.RunAsAdmin };

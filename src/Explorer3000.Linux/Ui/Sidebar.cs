@@ -300,7 +300,7 @@ public sealed class Sidebar : UserControl
         void Over(object? sender, DragEventArgs e)
         {
             var allowed = e.DragEffects;
-            var paths = FilePane.PathsFrom(e.Data);
+            var paths = FilePane.PathsFrom(e.DataTransfer);
             var effect = paths.Length == 0 ? DragDropEffects.None : FilePane.ComputeEffect(e, allowed, paths, folder);
             e.DragEffects = effect;
             e.Handled = true;
@@ -315,7 +315,7 @@ public sealed class Sidebar : UserControl
         {
             row.Background = Brushes.Transparent;
             var allowed = e.DragEffects;
-            var paths = FilePane.PathsFrom(e.Data);
+            var paths = FilePane.PathsFrom(e.DataTransfer);
             if (paths.Length == 0) return;
             var effect = FilePane.ComputeEffect(e, allowed, paths, folder);
             e.Handled = true;
@@ -331,7 +331,7 @@ public sealed class Sidebar : UserControl
     void AttachPinDrop(Border zone)
     {
         DragDrop.SetAllowDrop(zone, true);
-        string[] Folders(DragEventArgs e) => FilePane.PathsFrom(e.Data).Where(Directory.Exists).Where(p => !IsPinned(p)).ToArray();
+        string[] Folders(DragEventArgs e) => FilePane.PathsFrom(e.DataTransfer).Where(Directory.Exists).Where(p => !IsPinned(p)).ToArray();
         void Over(object? sender, DragEventArgs e)
         {
             var allowed = e.DragEffects;

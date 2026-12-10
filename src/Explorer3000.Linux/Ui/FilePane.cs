@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -23,7 +24,8 @@ namespace Explorer3000.Linux.Ui;
 /// <summary>Panel z listą plików: nawigacja, sortowanie, przeciąganie, wyszukiwanie, widok analityka.</summary>
 public sealed class FilePane : UserControl
 {
-    public const string DragFormat = "application/x-explorer3000-paths";
+    /// <summary>Ścieżki przeciągane wewnątrz aplikacji (inne programy dostają pliki jako <c>DataFormat.File</c>).</summary>
+    public static readonly DataFormat<string[]> DragFormat = DataFormat.CreateInProcessFormat<string[]>("explorer3000-paths");
 
     public static event Action? AnyDragFinished;
 
@@ -71,6 +73,7 @@ public sealed class FilePane : UserControl
 
     // --- przeciąganie
     Point _pressPoint;
+    PointerPressedEventArgs? _pressEvent; // Avalonia 12: przeciąganie startuje od zdarzenia wciśnięcia
     bool _dragCandidate;
     object? _pendingSelectOnly;
 
@@ -172,7 +175,7 @@ public sealed class FilePane : UserControl
         };
 
         // ---------------- wyszukiwanie
-        _searchBox = new TextBox { Watermark = "Szukaj… (działają * i ?)" };
+        _searchBox = new TextBox { PlaceholderText = "Szukaj… (działają * i ?)" };
         _searchBox.TextChanged += (_, _) =>
         {
             if (_suppressSearch) return;
@@ -1033,6 +1036,7 @@ public sealed class FilePane : UserControl
         }
 
         _pressPoint = e.GetPosition(_grid);
+        _pressEvent = e;
         _dragCandidate = true;
         if (_grid.SelectedItems.Contains(item) && e.KeyModifiers == KeyModifiers.None && _grid.SelectedItems.Count > 1)
         {
@@ -1057,18 +1061,48 @@ public sealed class FilePane : UserControl
         _pendingSelectOnly = null;
 
         var paths = SelectedPaths;
-        if (paths.Count == 0 || IsThisPc) return;
-        var data = new DataObject();
-        data.Set(DragFormat, paths.ToArray());
+        var press = _pressEvent;
+        if (paths.Count == 0 || IsThisPc || press == null) return;
+        var data = await DragData(paths);
         try
         {
-            await DragDrop.DoDragDrop(e, data, DragDropEffects.Copy | DragDropEffects.Move);
+            var result = await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy | DragDropEffects.Move);
+            // Upuszczenie w innym programie (Nemo, przeglądarka): ten program sam kopiuje albo przenosi.
+            if (result != DragDropEffects.None) App.Ops.RefreshAfterExternalDrop();
         }
         catch { }
         finally
         {
+            _pressEvent = null;
             AnyDragFinished?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Dane przeciągania: ścieżki dla paneli tej aplikacji i pliki (<c>text/uri-list</c> przez XDND) dla innych programów -
+    /// menedżerów plików, przeglądarek (załącznik), edytorów.
+    /// </summary>
+    async Task<DataTransfer> DragData(IReadOnlyList<string> paths)
+    {
+        var data = new DataTransfer();
+        var own = new DataTransferItem();
+        own.Set(DragFormat, paths.ToArray());
+        data.Add(own);
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is { } storage)
+        {
+            foreach (var p in paths)
+            {
+                try
+                {
+                    IStorageItem? item = Directory.Exists(p)
+                        ? await storage.TryGetFolderFromPathAsync(p)
+                        : await storage.TryGetFileFromPathAsync(p);
+                    if (item != null) data.Add(DataTransferItem.CreateFile(item));
+                }
+                catch { }
+            }
+        }
+        return data;
     }
 
     void Grid_PointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -1131,12 +1165,12 @@ public sealed class FilePane : UserControl
     // Upuszczanie
     // =====================================================================
 
-    public static string[] PathsFrom(IDataObject data)
+    public static string[] PathsFrom(IDataTransfer data)
     {
-        if (data.Contains(DragFormat) && data.Get(DragFormat) is string[] own) return own;
+        if (data.TryGetValue(DragFormat) is { } own) return own;
         try
         {
-            var files = data.GetFiles();
+            var files = data.TryGetFiles();
             if (files != null)
                 return files.Select(f => f.TryGetLocalPath()).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToArray();
         }
@@ -1170,7 +1204,7 @@ public sealed class FilePane : UserControl
     void Pane_DragOver(object? sender, DragEventArgs e)
     {
         var allowed = e.DragEffects;
-        var paths = PathsFrom(e.Data);
+        var paths = PathsFrom(e.DataTransfer);
         if (paths.Length == 0)
         {
             e.DragEffects = DragDropEffects.None;
@@ -1199,7 +1233,7 @@ public sealed class FilePane : UserControl
     {
         HideDragLabel();
         var allowed = e.DragEffects;
-        var paths = PathsFrom(e.Data);
+        var paths = PathsFrom(e.DataTransfer);
         if (paths.Length == 0) return;
         var (target, _) = ResolveDropTarget(e, paths);
         var effect = ComputeEffect(e, allowed, paths, target);

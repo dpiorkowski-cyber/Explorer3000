@@ -31,6 +31,8 @@ public sealed class Ops
     public bool IsFavorite(string path) => _w.IsFavorite(path);
     public void AddFavorites(IReadOnlyList<string> paths) => _w.AddFavorites(paths);
     public void RemoveFavorite(string path) => _w.RemoveFavorite(path);
+    /// <summary>Pliki przeciągnięto do innego programu - mogły zostać przeniesione.</summary>
+    public void RefreshAfterExternalDrop() => _w.RefreshVisiblePanes();
 
     // ---------------------------------------------------------- przenieś / kopiuj
 

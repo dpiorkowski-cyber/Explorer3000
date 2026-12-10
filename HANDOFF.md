@@ -6,7 +6,7 @@
 - Struktura:
   - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore` i `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów).
   - `src/Explorer3000.Windows`: aplikacja WPF.
-  - `src/Explorer3000.Linux`: aplikacja Avalonia.
+  - `src/Explorer3000.Linux`: aplikacja Avalonia 12. Avalonia 11 na X11 nie miała XDND (przeciągania między programami), dlatego jest 12. Przeciąganie startuje od `PointerPressedEventArgs` (zapamiętanego przy wciśnięciu), a dane to `DataTransfer` z `DataFormat`. Analizatory Avalonii 12 wymagają nowszego kompilatora niż SDK 8 (ostrzeżenie CS9057). Nie używamy XAML, więc nie ma to wpływu.
   - `packaging/`: pliki dla `.deb`, `tar.gz` i AUR.
 - Projekt nie ma testów automatycznych. Sprawdzamy build obu aplikacji, logikę Core w jednorazowym programie testowym i robimy testy ręczne.
 

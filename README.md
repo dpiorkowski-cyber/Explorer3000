@@ -78,7 +78,8 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersje z tar.gz i AUR dostają powiadomienie ze stroną wydania.
 - Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
 - **Schowek plików wspólny z innymi programami:** Ctrl+C / Ctrl+X / Ctrl+V działa w obie strony z Nemo, Nautilusem, Caja, Thunarem i Dolphinem (formaty `x-special/gnome-copied-files` i `text/uri-list`). Do terminala i edytora trafiają ścieżki jako tekst.
-- Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów.
+- **Przeciąganie między programami** (X11): pliki przeciągasz z Explorer3000 do Nemo, przeglądarki (np. jako załącznik) czy edytora, a z Nemo do Explorer3000.
+- Na razie bez: natywnego menu kontekstowego systemu i okna polecanych programów.
 
 ### Instalacja na Linuxie
 
@@ -133,7 +134,7 @@ GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, t
 
 ## Stack
 
-C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) (MIT).
+C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) 12 (MIT).
 
 ## Licencja
 
