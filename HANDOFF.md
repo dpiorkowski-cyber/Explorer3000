@@ -45,22 +45,35 @@ Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kl
   - `SyncFilter`: wykluczenia w składni FFS (`\Folder\`, `*\thumbs.db`, `*.tmp`, `\` i `/` traktowane tak samo).
   - `FfsImport`: `.ffs_gui` i `.ffs_batch`, rozpoznaje lustrzaną (`Differences` wszystko w prawo), obustronną i „Uaktualnij” (`Changes`). Ostrzega, gdy kilka par pisze do tego samego folderu (tak jest w zadaniu „LLM” właściciela).
   - `SyncRunner`: blokada zadania (plik `.lock`, to samo zadanie nie biegnie dwa razy), status ostatniego uruchomienia (`.status.json`, osobno od config.json, żeby harmonogram nie nadpisywał konfiguracji) i log (`.log`, przycinany do ~1 MB).
-- **Windows:** sekcja „Synchronizacja” w `FavoritesPanel.Sync.cs`. Kliknięcie otwiera `SyncRunDialog` (analiza → podgląd → postęp → podsumowanie). „+” daje nowe zadanie (`SyncJobDialog`) albo import FFS. Harmonogram (`SyncScheduler`) działa przez COM `Schedule.Service`, bo `schtasks` wypisuje nazwy w OEM i psuje polskie znaki. Wpisy są w `\Explorer3000\`, z `InteractiveToken`, bez administratora, ze `StartWhenAvailable` (nadrabia przegapione). `--sync <id>` uruchamia się bez okna, z ikoną przy zegarze (menu „Przerwij”), a błąd pokazuje dymek.
+- **Windows:** sekcja „Synchronizacja” w `FavoritesPanel.Sync.cs`. ▶ otwiera `SyncRunDialog` (analiza → podgląd → postęp → podsumowanie). „+” daje nowe zadanie (`SyncJobDialog`) albo import FFS. Harmonogram (`SyncScheduler`) działa przez COM `Schedule.Service`, bo `schtasks` wypisuje nazwy w OEM i psuje polskie znaki. Wpisy są w `\Explorer3000\`, z `InteractiveToken`, bez administratora, ze `StartWhenAvailable` (nadrabia przegapione). `--sync <id>` uruchamia się bez okna, z ikoną przy zegarze (menu „Przerwij”), a błąd pokazuje dymek.
 - **Linux:** to samo w Avalonii (`FavoritesPanel.Sync.cs`, `SyncWindows.cs`). Harmonogram: `crontab` z wierszami `# explorer3000-sync:<id>` i `DBUS_SESSION_BUS_ADDRESS` dla powiadomień, a „przy logowaniu” to plik `~/.config/autostart/explorer3000-sync-<id>.desktop`. Błąd daje `notify-send`.
+
+**Druga runda (po pierwszych testach ręcznych właściciela):**
+
+- Panel: „Ulubione” i „Synchronizacja” to dwa okienka rozdzielone zieloną belką (podział w `SyncPaneRatio`, domyślnie pół na pół). Nagłówek „Ulubione” stoi na górze przy przewijaniu. Kliknięcie w „Synchronizacja” zwija sekcję do samego nagłówka na dole (`SyncCollapsed`).
+- Zadanie: kliknięcie otwiera edycję, ▶ po prawej uruchamia (jak skrypty w ulubionych), kolejność zmienia się przeciąganiem.
+- ⚙ w nagłówku sekcji: dwa domyślne katalogi kopii (`SyncTargets`). Prawy klik na folderze → „Dodaj do synchronizacji…” (na Windows wbudowana pozycja `addSync` w edytorze menu) otwiera kreator: lustrzana, folder po lewej, `<katalog 1>\<nazwa folderu>` po prawej. W kreatorze przyciski „Kopia do:” dla obu katalogów.
+- Harmonogram: dowolnie wiele terminów na zadanie (`Schedules`, stare pojedyncze `Schedule` przechodzi samo), doszło „co godzinę / co X minut” (5, 10, 15, 30 min, 1, 2, 3, 4, 6, 12 h). Windows: jedno zadanie z wyzwalaczem na każdy termin. Linux: wiersz crontab na każdy termin.
+- Błąd z testów (obustronna po usunięciu pliku w B pokazywała „zsynchronizowane”): to było zabezpieczenie „jedna strona nagle pusta” z mylącym tytułem. Teraz tytuł mówi „Wstrzymano”, na pomarańczowo, a przycisk „Synchronizuj mimo to” analizuje jeszcze raz bez tego zabezpieczenia (po potwierdzeniu, z podglądem). Harmonogram dalej zawsze pomija taką parę.
+- Windows: ⚙ ustawień w belce tytułu obok przycisków okna, ★ przy prawej krawędzi. Linux: ★ przy prawej krawędzi, ⚙ obok (belkę tytułu rysuje tam menedżer okien).
+- ⚙ → „Pomoc - jak korzystać…”: okno z tematami (treść wspólna w `Core/Services/HelpContent.cs`) i tabelą skrótów.
+- Ulubione: „kopia” stoi w jednej kolumnie także w wierszach bez ▶.
 
 Sprawdzone automatycznie:
 
-- logika Core 55/55 (filtr, lustrzana, uaktualnij, obustronna w trzech przebiegach, zabezpieczenia, blokada, import wszystkich 10 zadań FFS właściciela),
-- Windows: rejestracja i usunięcie wpisu w Harmonogramie bez administratora (z polską nazwą) oraz `--sync` na zbudowanym programie (kopia, Kosz z poprawną lokalizacją, status, log),
-- Linux w WSL: crontab (dodanie, zmiana, usunięcie tylko swoich wierszy), autostart i `--sync` (kopia, kosz freedesktop z `.trashinfo`, drugi przebieg bez zmian).
+- logika Core 64/64 (filtr, lustrzana, uaktualnij, obustronna w trzech przebiegach, zabezpieczenia i ich obejście, scenariusz właściciela z usunięciem w B, migracja `Schedule` → `Schedules`, opisy terminów, `NewJobFor`, import wszystkich 10 zadań FFS właściciela),
+- Windows: rejestracja zadania z czterema wyzwalaczami (codziennie, co 15 min, co tydzień, przy logowaniu) i polską nazwą, bez administratora, i jego usunięcie; `--sync` na zbudowanym programie (kopia, Kosz z poprawną lokalizacją, status, log),
+- Linux w WSL: crontab z kilkoma wierszami na zadanie (`0 12 * * *`, `*/15 * * * *`, `0 * * * *`, `0 */6 * * *`, `30 7 * * 5`), zmiana i usunięcie tylko swoich wierszy (pusty crontab znika), autostart i `--sync`.
 
-**Do zrobienia przed scaleniem: testy ręczne interfejsu** (nie dało się ich zrobić automatycznie, bo działała instancja właściciela):
+**Do zrobienia przed scaleniem: testy ręczne interfejsu**:
 
-1. Windows: „+” → Importuj z FreeFileSync (`Desktop\PULPIT - Lokalny\FreeFileSync - skrypty\*.ffs_gui`), lista z ikonami ⇄ → ↗.
-2. Kliknięcie zadania → podgląd → Synchronizuj → postęp → podsumowanie, znaczek ✓ albo ! na liście, „Pokaż log”.
-3. Edytuj → harmonogram „codziennie” → wpis w Harmonogramie zadań (`taskschd.msc` → Explorer3000), wyłączenie harmonogramu usuwa wpis.
-4. Linux Mint: to samo, plus `crontab -l` po ustawieniu harmonogramu.
-
+1. Panel: belka zmienia podział i zapamiętuje go, „Synchronizacja” się zwija i rozwija, „Ulubione” zostaje na górze przy przewijaniu długiej listy, „kopia” w jednej kolumnie.
+2. Zadanie: kliknięcie = edycja, ▶ = podgląd → Synchronizuj → podsumowanie, przeciąganie zmienia kolejność.
+3. ⚙ sekcji → dwa katalogi; prawy klik na folderze → Dodaj do synchronizacji → po prawej `<katalog>\<folder>`; przycisk „Kopia do:” drugiego katalogu.
+4. Obustronna: usuń plik w B → ▶ → „Wstrzymano” (na pomarańczowo) → „Synchronizuj mimo to” → podgląd usunięcia w A → wykonanie.
+5. Harmonogram: „codziennie 12:00” + „co 15 minut” → `taskschd.msc` → Explorer3000 → jedno zadanie z dwoma wyzwalaczami; usunięcie terminów usuwa wpis.
+6. ⚙ w belce tytułu, ★ przy prawej krawędzi, ⚙ → Pomoc.
+7. Linux Mint: to samo, plus `crontab -l`.
 Po testach: PR do `main`, potem podbicie wersji do 0.9.0 (osobny PR `chore/v0.9.0`) i tag robi właściciel.
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)

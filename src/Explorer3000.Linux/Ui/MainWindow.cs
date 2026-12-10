@@ -39,7 +39,7 @@ public sealed partial class MainWindow : Window
     readonly ColumnDefinition _favoritesColumn;
     readonly ColumnDefinition _favoritesSplitterColumn;
     readonly GridSplitter _favoritesSplitter;
-    readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(6, 0, 0, 0) };
     readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
     readonly TextBlock _info = Look.Text("", 12, muted: true);
     readonly Border _toast;
@@ -83,7 +83,7 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_settingsButton, "Ustawienia");
         _settingsButton.Click += (_, _) => ShowSettings();
         ToolTip.SetTip(_layoutButton, "Układ paneli (Ctrl+Shift+← / →)");
-        ToolTip.SetTip(_favoritesButton, "Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)");
+        ToolTip.SetTip(_favoritesButton, "Pokaż / ukryj ulubione i synchronizację (Ctrl+Shift+B)");
         _favoritesButton.Click += (_, _) => ToggleFavorites();
         ToolTip.SetTip(_sortButton, "Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)");
         _sortButton.Content = new StackPanel
@@ -119,10 +119,12 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_sortButton, Dock.Right);
         var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
         DockPanel.SetDock(title, Dock.Right);
+        // Gwiazdka (ulubione i synchronizacja) przy prawej krawędzi okna, ⚙ obok. Belkę tytułu rysuje tu
+        // menedżer okien, więc ⚙ nie może stać w jednej linii z przyciskami okna jak na Windows.
         topBar.Children.Add(sidebarToggle);
+        topBar.Children.Add(_favoritesButton);
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_layoutButton);
-        topBar.Children.Add(_favoritesButton);
         topBar.Children.Add(_sortButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -971,6 +973,13 @@ public sealed partial class MainWindow : Window
 
     public bool IsFavorite(string path) => _favorites.IsFavorite(path);
 
+    /// <summary>Z menu folderu: kreator zadania synchronizacji z tym folderem jako źródłem (panel się pokazuje).</summary>
+    public void AddToSync(string folder)
+    {
+        if (!Cfg.FavoritesVisible) ToggleFavorites();
+        _favorites.AddSyncFor(folder);
+    }
+
     public void AddFavorites(IReadOnlyList<string> paths)
     {
         var added = _favorites.Add(paths);
@@ -1149,6 +1158,7 @@ public sealed partial class MainWindow : Window
             Directory.CreateDirectory(ConfigService.Dir);
             NavigateActivePane(ConfigService.Dir);
         });
+        Add(cm, "Pomoc - jak korzystać…", () => new HelpWindow().Show(this));
         cm.Open(_settingsButton);
     }
 

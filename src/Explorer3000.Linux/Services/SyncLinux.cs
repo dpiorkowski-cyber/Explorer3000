@@ -50,11 +50,10 @@ public static class SyncScheduler
     public static void Apply(SyncJob job)
     {
         Remove(job);
-        var s = job.Schedule;
-        if (s == null) return;
+        if (!job.IsScheduled) return;
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
 
-        if (s.Kind == SyncScheduleKind.AtLogon)
+        if (job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon))
         {
             Directory.CreateDirectory(AutostartDir);
             var exec = exe.Contains(' ') ? $"\"{exe}\"" : exe;
@@ -69,19 +68,31 @@ public static class SyncScheduler
                 X-GNOME-Autostart-Delay=120
 
                 """);
-            return;
         }
 
+        var timed = job.Schedules.Where(s => s.Kind != SyncScheduleKind.AtLogon).ToList();
+        if (timed.Count == 0) return;
         if (Desktop.Which("crontab") == null)
             throw new InvalidOperationException("Brak programu crontab. Zainstaluj pakiet cron (np. sudo apt install cron).");
-        var (h, m) = s.ParsedTime();
-        var day = s.Kind == SyncScheduleKind.Weekly ? ((int)s.Day).ToString() : "*";
         // Cron nie ma zmiennych sesji: magistrala D-Bus dla powiadomień i kosza na pulpicie.
         var uid = Desktop.Capture("id", "-u") ?? "1000";
-        var line = $"{m} {h} * * {day} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus {ShellQuote(exe)} {SyncRunner.Flag} {job.Id} >/dev/null 2>&1 {Marker}{job.Id}";
+        var command = $"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus {ShellQuote(exe)} {SyncRunner.Flag} {job.Id} >/dev/null 2>&1 {Marker}{job.Id}";
         var lines = ReadCrontab();
-        lines.Add(line);
+        foreach (var s in timed) lines.Add($"{CronTime(s)} {command}");
         WriteCrontab(lines);
+    }
+
+    /// <summary>Pięć pól crona dla terminu. Odstępy z <see cref="SyncSchedule.IntervalChoices"/> dzielą dobę równo.</summary>
+    static string CronTime(SyncSchedule s)
+    {
+        var (h, m) = s.ParsedTime();
+        if (s.Kind == SyncScheduleKind.Interval)
+        {
+            int every = s.ValidInterval();
+            return every < 60 ? $"*/{every} * * * *" : every == 60 ? "0 * * * *" : $"0 */{every / 60} * * *";
+        }
+        var day = s.Kind == SyncScheduleKind.Weekly ? ((int)s.Day).ToString() : "*";
+        return $"{m} {h} * * {day}";
     }
 
     public static void Remove(SyncJob job)
