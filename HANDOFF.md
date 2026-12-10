@@ -1,8 +1,10 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.7.0)
+# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.8.0)
 
 ## Stan
 
-- **v0.6.0 wydane** (2026-12-10). Aktualizacja 0.5.0 → 0.6.0 instalatorem na Windows potwierdzona przez właściciela. Zadanie Windows w `release.yml` padło raz na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
+- **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela. Żadna gałąź nie czeka na scalenie.
+- **Projekt spełnia swoje założenia.** Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR. Dalsze prace to tylko poprawki błędów albo nowe pomysły właściciela.
+- Zadanie Windows w `release.yml` padło raz (przy v0.6.0) na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
   - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore` i `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów).
   - `src/Explorer3000.Windows`: aplikacja WPF.
@@ -32,6 +34,29 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
 ## Następne kroki
+
+Brak zaplanowanych. Przy zgłoszonym błędzie: osobna gałąź `fix/...`, PR do `main`, a po scaleniu podbicie wersji i tag robione przez właściciela.
+
+## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
+
+1. **Zbiorcza zmiana nazw:** wzorzec typu `Zdjęcie_{n}` albo zamiana fragmentu nazwy w zaznaczonych plikach.
+2. **Porównanie dwóch folderów** w sąsiednich panelach, z zaznaczeniem różnic (brakujące, nowsze, inny rozmiar).
+3. **Prosta synchronizacja i kopie zapasowe (uproszczony FreeFileSync).** Właściciel używa FreeFileSync tylko do najprostszych rzeczy: ma listę zapisanych zadań (np. „pulpit”, „Proton_Drive”, „iCloud_Drive”, „Google_Drive”, „dokumenty”, „D na dysk zewnętrzny”, „Appdata”) i uruchamia je jednym kliknięciem. Program jest do tego niepotrzebnie skomplikowany. W Explorer3000:
+   - **Lista zadań** wygląda jak panel ulubionych, który już obsługuje skrypty i ich uruchamianie. Do wyboru: druga lista na dole panelu ulubionych albo osobny moduł kopii zapasowych.
+   - **Prosty kreator** nowego zadania: folder źródłowy, folder docelowy i rodzaj synchronizacji. Rodzaje jak w FreeFileSync:
+     - **Obustronna:** zmiany z obu stron trafiają na drugą stronę.
+     - **Lustrzana:** cel staje się dokładną kopią źródła, łącznie z usuwaniem plików, których w źródle nie ma.
+     - **Uaktualnij:** kopiuje nowe i zmienione pliki do celu, niczego nie usuwa.
+   - Przed uruchomieniem podgląd zmian (ile plików skopiuje, nadpisze i usunie). Przy trybie lustrzanym usuwane pliki trafiają do kosza.
+   - **Harmonogram:** w zadaniu opcja „Uruchamiaj automatycznie” (codziennie o godzinie, co tydzień, przy logowaniu). Program dopisuje zadanie do systemu i usuwa je, gdy usuniesz zadanie albo wyłączysz opcję:
+     - Windows: Harmonogram zadań przez `schtasks` albo COM `TaskScheduler`, w folderze `\Explorer3000\` (łatwo znaleźć i posprzątać). Bez uprawnień administratora, na koncie użytkownika.
+     - Linux: `crontab` użytkownika, z wierszami oznaczonymi komentarzem `# explorer3000:<id>`, żeby program edytował tylko swoje wpisy. Alternatywa: timer `systemd --user`, który nadrabia przegapione uruchomienia, gdy komputer był wyłączony.
+     - Uruchomienie z harmonogramu idzie bez okna: `Explorer3000 --sync <id>`. Tryb lustrzany i obustronny nie pytają o potwierdzenie, więc dla nich przed włączeniem harmonogramu ostrzeżenie. Wynik trafia do logu (ostatnie uruchomienie widać na liście zadań), a błąd daje powiadomienie systemowe.
+   - Później, jeśli się przyda: import istniejącej konfiguracji FreeFileSync (`.ffs_batch` / `GlobalSettings.xml`), żeby nie wpisywać zadań od nowa.
+   - Logika porównania i kopiowania w `Explorer3000.Core` (wspólna dla Windows i Linuksa, można ją sprawdzić programem testowym), interfejs osobno w WPF i Avalonii.
+
+## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
+
 1. **Port PR #10 na Linuksa: PR #12, scalony. Przetestowany ręcznie na Mincie 22.3, wszystko działa.**
    - Ctrl+Z: stos cofania w `Ops` (kosz, przeniesienie, kopiowanie, do 20 operacji) i dymek „Cofnij” po każdym przeniesieniu i kopiowaniu. Kosz freedesktop nie ma limitu czasu, więc każde usunięcie na stosie da się cofnąć.
    - Wyszarzenie wyciętych plików (styl wiersza: `Opacity` ↔ `FileItem.IsCut`). Schowek plików jest wewnętrzny, więc przy aktywacji okna `Ops.CheckClipboard` sprawdza tekst w schowku systemu. Gdy ktoś skopiował coś innego, wyszarzenie i schowek plików znikają.
@@ -41,9 +66,10 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
 2. **Wydanie v0.7.0** (Windows i Linux razem): wersja w `.csproj`, `build-linux.sh` i `build.yml` jest już podbita (PR `chore/v0.7.0`). Po scaleniu tag `v0.7.0` robi właściciel repo.
 3. Kosmetyka: wąskie panele (np. 3x3 z otwartymi ulubionymi). Zrobione w `fix/narrow-pane-header`: `FitHeader` w `FilePane` (Windows i Linux) najpierw skraca „Dyski ▾” do „▾” (tylko Windows), potem chowa odśwież, dom i szukaj, aż pole ścieżki ma ≥ 110 px. Linux sprawdzony na zrzutach (panele 320 i 200 px), Windows tylko w CI.
 4. **Aktualizacje tar.gz i AUR** (`feat/linux-tarball-update`): `LinuxUpdates.DetectMethod` rozpoznaje sposób instalacji (`dpkg -S` → deb, `pacman -Qo` → AUR, układ folderu z `LICENSE` i `explorer3000.desktop` → tar.gz). Tar.gz pobiera archiwum, sprawdza SHA-256, rozpakowuje do `.explorer3000-update` obok folderu programu (`TarFile` odrzuca ścieżki z `../`), podmienia folder przez `.explorer3000-old` z wycofaniem przy błędzie i restartuje się z tego samego miejsca. Folder tylko do odczytu i AUR dostają podpowiedź zamiast przycisku „Zainstaluj”. Sprawdzone: program testowy na prawdziwym archiwum 0.7.0, uszkodzonym i złośliwym (11/11), oraz ręcznie 0.6.9 → 0.7.0 z tar.gz.
-5. **Wydanie v0.8.0** (PR `chore/v0.8.0`): Linux dostaje wspólny schowek z innymi menedżerami plików (#15), Avalonię 12 z przeciąganiem między programami (#16), okno polecanych programów (#17) i aktualizację tar.gz (#18). Wersja w `.csproj`, `build-linux.sh` i `build.yml` podbita. Po scaleniu tag `v0.8.0` robi właściciel repo. Systemowe menu kontekstowe na Linuksie odrzucone przez właściciela.
+5. **Wydanie v0.8.0** (PR `chore/v0.8.0`): Linux dostaje wspólny schowek z innymi menedżerami plików (#15), Avalonię 12 z przeciąganiem między programami (#16), okno polecanych programów (#17) i aktualizację tar.gz (#18). Wersja w `.csproj`, `build-linux.sh` i `build.yml` podbita. Wydane, testy ręczne zaliczone (aktualizacja na Windows i Linux, schowek z innymi menedżerami plików, przeciąganie między programami, polecane programy, wąskie panele na Windows). Systemowe menu kontekstowe na Linuksie odrzucone przez właściciela.
 
 ## Zasady pracy
+
 - Każda funkcja na osobnej gałęzi z PR do `main`. Scalanie i tagowanie wydań (`vX.Y.Z` uruchamia `release.yml`) robi właściciel repo.
 - Przed scaleniem sprawdzić, że PR ma bazę `main` (`gh pr view --json baseRefName`). PR utworzony na bazie innego PR scali się do jego gałęzi, a nie do `main`.
 - Commit i push dopiero po sprawdzeniu, że poprawka działa.
