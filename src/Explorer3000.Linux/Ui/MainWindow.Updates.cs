@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     {
         var ver = info.Version.ToString(3);
         var text = $"Dostępna jest nowa wersja Explorer3000: {ver} (masz {Updates.CurrentVersion.ToString(3)}).";
+        if (!LinuxUpdates.CanInstall(info) && LinuxUpdates.ManualHint is { } hint) text += " " + hint;
         var buttons = new List<(string, Action)>();
 
         if (LinuxUpdates.CanInstall(info))
@@ -95,8 +96,8 @@ public sealed partial class MainWindow
             var progress = new Progress<double>(p => SetStatus($"Pobieranie aktualizacji {ver}… {p:P0}"));
             var deb = await Updates.DownloadAsync(info, progress);
 
-            SetStatus($"Instalowanie wersji {ver}… (podaj hasło w oknie systemowym)");
-            var error = await LinuxUpdates.InstallDebAsync(deb);
+            SetStatus(LinuxUpdates.IsDebInstall ? $"Instalowanie wersji {ver}… (podaj hasło w oknie systemowym)" : $"Instalowanie wersji {ver}…");
+            var error = await LinuxUpdates.InstallAsync(deb);
             if (error != null)
             {
                 SetStatus("Gotowe");

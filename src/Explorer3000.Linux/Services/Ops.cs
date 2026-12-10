@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Explorer3000.Linux.Ui;
 using Explorer3000.Models;
 using Explorer3000.Services;
@@ -30,6 +31,8 @@ public sealed class Ops
     public bool IsFavorite(string path) => _w.IsFavorite(path);
     public void AddFavorites(IReadOnlyList<string> paths) => _w.AddFavorites(paths);
     public void RemoveFavorite(string path) => _w.RemoveFavorite(path);
+    /// <summary>Pliki przeciągnięto do innego programu - mogły zostać przeniesione.</summary>
+    public void RefreshAfterExternalDrop() => _w.RefreshVisiblePanes();
 
     // ---------------------------------------------------------- przenieś / kopiuj
 
@@ -93,26 +96,58 @@ public sealed class Ops
 
     // ---------------------------------------------------------- schowek
 
+    IClipboard? SystemClipboard => TopLevel.GetTopLevel(_w)?.Clipboard;
+
+    /// <summary>
+    /// Kopiuje / wycina pliki: do schowka aplikacji i do schowka systemu w formatach menedżerów plików,
+    /// więc wkleja się je też w Nemo, Nautilusie, Dolphinie, a ścieżki jako tekst w terminalu i edytorze.
+    /// </summary>
     public async void CopyToClipboard(IReadOnlyList<string> paths, bool cut)
     {
         if (paths.Count == 0) return;
-        ClipboardPaths.Clear();
-        ClipboardPaths.AddRange(paths);
-        ClipboardCut = cut;
-        _clipboardText = string.Join("\n", paths);
-        SetCut(cut ? paths : null);
+        SetClipboardFiles(paths, cut);
         Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         try
         {
-            // Ścieżki także jako tekst - do wklejenia w terminalu albo edytorze.
-            var clip = TopLevel.GetTopLevel(_w)?.Clipboard;
-            if (clip != null) await clip.SetTextAsync(_clipboardText);
+            if (SystemClipboard is { } clip) await FileClipboard.SetAsync(clip, paths, cut, string.Join("\n", paths));
         }
         catch { }
     }
 
-    /// <summary>Tekst, który wstawiliśmy do schowka systemu - jego zmiana znaczy, że skopiowano coś innego.</summary>
-    string? _clipboardText;
+    void SetClipboardFiles(IReadOnlyList<string>? paths, bool cut)
+    {
+        ClipboardPaths.Clear();
+        if (paths != null) ClipboardPaths.AddRange(paths);
+        ClipboardCut = paths != null && cut;
+        SetCut(ClipboardCut ? paths : null);
+    }
+
+    /// <summary>
+    /// Odczytuje pliki ze schowka systemu, także skopiowane albo wycięte w innym programie. False, gdy schowka
+    /// nie dało się odczytać - wtedy zostaje to, co aplikacja wie sama.
+    /// </summary>
+    async Task<bool> SyncFromSystemClipboard()
+    {
+        if (SystemClipboard is not { } clip) return false;
+        (List<string> Paths, bool Cut)? files;
+        try
+        {
+            files = await FileClipboard.GetAsync(clip);
+        }
+        catch
+        {
+            return false;
+        }
+        if (files is { } f)
+        {
+            if (!f.Paths.SequenceEqual(ClipboardPaths) || f.Cut != ClipboardCut) SetClipboardFiles(f.Paths, f.Cut);
+        }
+        else if (ClipboardPaths.Count > 0)
+        {
+            SetClipboardFiles(null, false); // w schowku jest już co innego (tekst, obraz) albo nic
+        }
+        return true;
+    }
 
     // ---------------------------------------------------------- wycięte (Ctrl+X)
 
@@ -129,44 +164,33 @@ public sealed class Ops
     }
 
     /// <summary>
-    /// Po powrocie do okna: jeśli w schowku systemu jest już co innego (skopiowano coś w innym programie),
-    /// nasz schowek plików traci ważność - jak w Explorerze, wklejenie wkleiłoby nowszą zawartość.
+    /// Po powrocie do okna: schowek mógł się zmienić w innym programie (skopiowane pliki w Nemo, tekst
+    /// w przeglądarce). Uaktualnia „Wklej” i wyszarzenie wyciętych.
     /// </summary>
-    public async void CheckClipboard()
-    {
-        if (ClipboardPaths.Count == 0 || _clipboardText == null) return;
-        string? text;
-        try
-        {
-            var clip = TopLevel.GetTopLevel(_w)?.Clipboard;
-            if (clip == null) return;
-            text = await clip.GetTextAsync();
-        }
-        catch
-        {
-            return; // schowek niedostępny - sprawdzimy następnym razem
-        }
-        if (text == null || text == _clipboardText || ClipboardPaths.Count == 0) return;
-        ClipboardPaths.Clear();
-        ClipboardCut = false;
-        _clipboardText = null;
-        SetCut(null);
-    }
+    public async void CheckClipboard() => await SyncFromSystemClipboard();
 
     public static bool ClipboardHasFiles => ClipboardPaths.Count > 0;
 
     public async Task PasteAsync(string targetDir)
     {
-        if (ClipboardPaths.Count == 0) return;
+        await SyncFromSystemClipboard();
+        if (ClipboardPaths.Count == 0)
+        {
+            Status("W schowku nie ma plików");
+            return;
+        }
         var files = ClipboardPaths.ToList();
         bool move = ClipboardCut;
         await TransferAsync(files, targetDir, move);
         if (move)
         {
-            ClipboardPaths.Clear();
-            ClipboardCut = false;
-            _clipboardText = null;
-            SetCut(null);
+            // Wycięte można wkleić tylko raz - jak w Nemo, schowek systemu też jest czyszczony.
+            SetClipboardFiles(null, false);
+            try
+            {
+                if (SystemClipboard is { } clip) await clip.ClearAsync();
+            }
+            catch { }
         }
     }
 

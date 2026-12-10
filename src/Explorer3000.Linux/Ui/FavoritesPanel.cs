@@ -218,6 +218,7 @@ public sealed class FavoritesPanel : UserControl
 
         bool pressed = false;
         Point start = default;
+        PointerPressedEventArgs? pressEvent = null;
         row.PointerPressed += (_, e) =>
         {
             var props = e.GetCurrentPoint(row).Properties;
@@ -230,6 +231,7 @@ public sealed class FavoritesPanel : UserControl
             pressed = props.IsLeftButtonPressed;
             _pointerDown = pressed;
             start = e.GetPosition(row);
+            pressEvent = e;
         };
         row.PointerMoved += async (_, e) =>
         {
@@ -239,9 +241,12 @@ public sealed class FavoritesPanel : UserControl
             pressed = false; // to przeciąganie, nie kliknięcie
             _pointerDown = false;
             // Tylko własny format: upuszczenie ulubionego na panel z folderem nie może przenieść oryginału.
-            var data = new DataObject();
-            data.Set(ReorderFormat, index.ToString());
-            await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
+            if (pressEvent == null) return;
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(ReorderFormat, index.ToString()));
+            try { await DragDrop.DoDragDropAsync(pressEvent, data, DragDropEffects.Move); }
+            catch { }
+            finally { pressEvent = null; }
         };
         row.PointerReleased += (_, e) =>
         {
@@ -255,7 +260,8 @@ public sealed class FavoritesPanel : UserControl
         return row;
     }
 
-    const string ReorderFormat = "application/x-explorer3000-favorite-index";
+    /// <summary>Tylko wewnątrz aplikacji - inne programy nie widzą przeciąganego ulubionego jako pliku.</summary>
+    static readonly DataFormat<string> ReorderFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-favorite-index");
 
     // ---------------------------------------------------------- otwieranie
 
@@ -415,7 +421,7 @@ public sealed class FavoritesPanel : UserControl
         var basePadding = zone.Padding;
 
         static int? ReorderFrom(DragEventArgs e) =>
-            e.Data.Contains(ReorderFormat) && e.Data.Get(ReorderFormat) is string s && int.TryParse(s, out var i) ? i : null;
+            e.DataTransfer.TryGetValue(ReorderFormat) is { } s && int.TryParse(s, out var i) ? i : null;
 
         void ShowInsert(int from)
         {
@@ -458,7 +464,7 @@ public sealed class FavoritesPanel : UserControl
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => Move(from, targetIndex));
         });
 
-        string[] Files(DragEventArgs e) => FilePane.PathsFrom(e.Data).Where(File.Exists).Where(p => !IsFavorite(p)).ToArray();
+        string[] Files(DragEventArgs e) => FilePane.PathsFrom(e.DataTransfer).Where(File.Exists).Where(p => !IsFavorite(p)).ToArray();
         void Over(object? sender, DragEventArgs e)
         {
             if (ReorderFrom(e) != null) return; // zmiana kolejności - obsłużona wyżej

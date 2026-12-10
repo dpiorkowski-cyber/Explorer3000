@@ -75,9 +75,12 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - **Domyślny menedżer plików** (⚙) ustawia `inode/directory` przez `xdg-mime` i pamięta poprzedni (np. `nemo.desktop`). Przywrócisz go z ⚙, z akcji „Przywróć poprzedni menedżer plików” na ikonie w menu albo poleceniem `explorer3000 --przywroc-menedzer`.
 - **Super+E** (⚙, Cinnamon i GNOME) otwiera Explorer3000. Włącza się razem z domyślnym menedżerem plików. Skrót „Folder domowy” oddaje Super+E i dostaje je z powrotem po wyłączeniu.
 - **Praca w tle** (⚙): start razem z pulpitem (`~/.config/autostart`), ikona w zasobniku, zamknięcie okna je chowa, a „Zakończ” w menu ikony zamyka program. W GNOME ikona wymaga rozszerzenia AppIndicator.
-- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersje z tar.gz i AUR dostają powiadomienie ze stroną wydania.
+- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersja z tar.gz pobiera nowe archiwum, sprawdza SHA-256 i podmienia folder programu na miejscu (bez hasła, jeśli folder jest zapisywalny). Wersja z AUR dostaje powiadomienie z podpowiedzią `yay -Syu` / `paru -Syu`.
 - Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
-- Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów. Schowek plików działa wewnątrz aplikacji, a do innych programów trafiają ścieżki jako tekst.
+- **Schowek plików wspólny z innymi programami:** Ctrl+C / Ctrl+X / Ctrl+V działa w obie strony z Nemo, Nautilusem, Caja, Thunarem i Dolphinem (formaty `x-special/gnome-copied-files` i `text/uri-list`). Do terminala i edytora trafiają ścieżki jako tekst.
+- **Przeciąganie między programami** (X11): pliki przeciągasz z Explorer3000 do Nemo, przeglądarki (np. jako załącznik) czy edytora, a z Nemo do Explorer3000.
+- **Polecane programy** (⚙): plocate, 7-Zip, attr, ExifTool, GHex, Meld, VS Code, Obsidian, z wykrywaniem i instalacją z repozytorium dystrybucji (`pkexec apt`) albo z Flathuba.
+- Na razie bez natywnego menu kontekstowego systemu (Nemo, Nautilus i Dolphin mają każdy własne akcje).
 
 ### Instalacja na Linuxie
 
@@ -132,7 +135,7 @@ GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, t
 
 ## Stack
 
-C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) (MIT).
+C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) 12 (MIT).
 
 ## Licencja
 
