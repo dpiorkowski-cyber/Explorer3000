@@ -9,6 +9,9 @@ public partial class App : Application
     public static AppConfig Config { get; private set; } = null!;
     public static Operations Ops { get; set; } = null!;
 
+    /// <summary>Prawdziwe zamykanie (Zakończ, aktualizacja, wylogowanie) - wtedy okno nie chowa się do tła.</summary>
+    public static bool IsExiting { get; set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -36,10 +39,21 @@ public partial class App : Application
             return;
         }
 
+        // Wylogowanie / zamknięcie przez instalator (Restart Manager): nie chowaj okna, tylko zakończ.
+        SessionEnding += (_, _) => IsExiting = true;
+
+        // Start z Windows: bez okna, tylko ikona przy zegarze i Win+E.
+        bool background = Has(Autostart.Flag);
+
         // Jedna instancja: folder otwarty z pulpitu albo Win+E trafia do działającego okna.
         var external = SingleInstance.ExtractPath(args);
         if (!SingleInstance.TryBecomePrimary())
         {
+            if (background)
+            {
+                Shutdown(); // już działa - nie wyciągaj okna na wierzch przy logowaniu
+                return;
+            }
             if (SingleInstance.SendToPrimary(external ?? ""))
             {
                 Shutdown();
@@ -60,8 +74,12 @@ public partial class App : Application
 
         var window = new MainWindow();
         MainWindow = window;
-        window.Show();
+        if (background && external == null && Config.RunInBackground)
+            new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); // okno istnieje, ale ukryte
+        else
+            window.Show();
         if (external != null) window.OpenExternal(external);
+        window.StartBackgroundServices();
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }

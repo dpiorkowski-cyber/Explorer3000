@@ -35,6 +35,16 @@ public sealed class AppConfig
     /// <summary>Linux: menedżer plików ustawiony przed przejęciem przez Explorer3000 (do przywrócenia).</summary>
     public string? PreviousFileManager { get; set; }
 
+    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem, Win+E (Windows).</summary>
+    public bool RunInBackground { get; set; }
+
+    /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
+
+    /// <summary>Wersja, którą użytkownik kazał pominąć (np. "0.4.0").</summary>
+    public string? SkippedUpdateVersion { get; set; }
+
     /// <summary>Ostatni zwykły (nie tymczasowy) aktywny obszar - zapisywany zamiast zakładki "Otwarte".</summary>
     [JsonIgnore]
     public int LastPersistentActive { get; set; }
