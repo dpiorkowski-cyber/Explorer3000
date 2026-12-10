@@ -42,6 +42,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     int _tabPressIndex = -1;
 
     readonly Sidebar _sidebar;
+    readonly FavoritesPanel _favorites;
     readonly DispatcherTimer _deviceTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
     System.Windows.Controls.Primitives.Popup? _layoutPopup;
 
@@ -69,6 +70,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _sidebar.ConfigChanged += ScheduleSave;
         SidebarHost.Content = _sidebar;
         ApplySidebarVisibility();
+
+        _favorites = new FavoritesPanel(Cfg);
+        _favorites.ConfigChanged += ScheduleSave;
+        _favorites.ShowInFolderRequested += ShowFileInActivePane;
+        FavoritesHost.Content = _favorites;
+        ApplyFavoritesVisibility();
+        // Powrót do okna: plik mógł zniknąć albo się zmienić (kopia zapasowa do odświeżenia).
+        Activated += (_, _) =>
+        {
+            if (Cfg.FavoritesVisible) _favorites.Refresh();
+        };
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -297,6 +309,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         else if (e.Key == Key.B && !shift && !inText)
         {
             ToggleSidebar();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.B && shift && !inText)
+        {
+            ToggleFavorites();
             e.Handled = true;
         }
         else if (e.Key == Key.Z && !inText)
@@ -1007,6 +1024,77 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
+
+    // =====================================================================
+    // Ulubione pliki
+    // =====================================================================
+
+    void ApplyFavoritesVisibility()
+    {
+        bool visible = Cfg.FavoritesVisible;
+        FavoritesColumn.MinWidth = visible ? 150 : 0;
+        FavoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        FavoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        FavoritesHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        FavoritesSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        FavoritesIcon.Filled = visible;
+        if (visible)
+        {
+            FavoritesIcon.SetResourceReference(ForegroundProperty, "E3AccentBrush");
+            _favorites.Refresh();
+        }
+        else
+        {
+            FavoritesIcon.ClearValue(ForegroundProperty);
+        }
+    }
+
+    void ToggleFavorites()
+    {
+        Cfg.FavoritesVisible = !Cfg.FavoritesVisible;
+        ApplyFavoritesVisibility();
+        ScheduleSave();
+    }
+
+    void ToggleFavorites_Click(object sender, RoutedEventArgs e) => ToggleFavorites();
+
+    void FavoritesSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        Cfg.FavoritesWidth = Math.Clamp(FavoritesColumn.ActualWidth, 150, 600);
+        ScheduleSave();
+    }
+
+    public bool IsFavorite(string path) => _favorites.IsFavorite(path);
+
+    public void AddFavorites(IReadOnlyList<string> paths)
+    {
+        var added = _favorites.Add(paths);
+        if (added.Count > 0 && !Cfg.FavoritesVisible) ToggleFavorites();
+        SetStatus(added.Count switch
+        {
+            0 => paths.Any(File.Exists) ? "Te pliki już są w ulubionych" : "Do ulubionych można dodać tylko pliki",
+            1 => $"Dodano do ulubionych: {Path.GetFileName(added[0])}",
+            _ => $"Dodano do ulubionych: {Fmt.Count(added.Count)}",
+        });
+    }
+
+    public void RemoveFavorite(string path)
+    {
+        _favorites.Remove(path);
+        SetStatus($"Usunięto z ulubionych: {Path.GetFileName(path)}");
+    }
+
+    /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    void ShowFileInActivePane(string file)
+    {
+        var dir = Path.GetDirectoryName(file);
+        if (dir == null || !Directory.Exists(dir)) return;
+        var view = CurrentView;
+        var pane = view?.Active ?? view?.Panes.FirstOrDefault();
+        if (pane == null) return;
+        pane.NavigateTo(dir, selectName: Path.GetFileName(file));
+        pane.FocusList();
+    }
 
     void SidebarSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {

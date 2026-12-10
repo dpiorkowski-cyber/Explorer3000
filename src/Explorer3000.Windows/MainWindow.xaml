@@ -29,6 +29,10 @@
             </Button>
             <Button x:Name="LayoutButton" DockPanel.Dock="Right" Padding="9,7" Margin="0,0,6,0"
                     ToolTip="Układ paneli (Ctrl+Shift+← / →)" Click="LayoutButton_Click" />
+            <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0"
+                    ToolTip="Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)" Click="ToggleFavorites_Click">
+                <ui:SymbolIcon x:Name="FavoritesIcon" Symbol="Star24" />
+            </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
@@ -45,6 +49,8 @@
                 <ColumnDefinition x:Name="SidebarColumn" Width="240" MaxWidth="600" />
                 <ColumnDefinition x:Name="SidebarSplitterColumn" Width="6" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="FavoritesSplitterColumn" Width="0" />
+                <ColumnDefinition x:Name="FavoritesColumn" Width="0" MaxWidth="600" />
             </Grid.ColumnDefinitions>
 
             <ContentControl x:Name="SidebarHost" Grid.Column="0" Focusable="False" />
@@ -56,7 +62,15 @@
             <!-- Wszystkie zbudowane obszary zostają w drzewie; przełączanie zmienia tylko widoczność -->
             <Grid x:Name="WorkspaceHost" Grid.Column="2" />
 
-            <Border x:Name="Toast" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed"
+            <!-- Panel ulubionych plików po prawej (zwijany) -->
+            <GridSplitter x:Name="FavoritesSplitter" Grid.Column="3" Width="6" Visibility="Collapsed"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          Background="Transparent" Cursor="SizeWE"
+                          DragCompleted="FavoritesSplitter_DragCompleted" />
+            <ContentControl x:Name="FavoritesHost" Grid.Column="4" Focusable="False" Visibility="Collapsed" />
+
+            <Border x:Name="Toast" Grid.Column="0" Grid.ColumnSpan="5" Visibility="Collapsed"
                     HorizontalAlignment="Center" VerticalAlignment="Bottom"
                     Margin="0,0,0,18" Padding="16,8" CornerRadius="8" BorderThickness="1"
                     Background="{DynamicResource ApplicationBackgroundBrush}"
@@ -69,7 +83,7 @@
             </Border>
 
             <!-- Pasek pytania (np. propozycja dodania pozycji do menu) -->
-            <Border x:Name="PromptBar" Grid.Column="0" Grid.ColumnSpan="3" Visibility="Collapsed"
+            <Border x:Name="PromptBar" Grid.Column="0" Grid.ColumnSpan="5" Visibility="Collapsed"
                     HorizontalAlignment="Center" VerticalAlignment="Top"
                     Margin="0,8,0,0" Padding="16,8" CornerRadius="8" BorderThickness="1"
                     Background="{DynamicResource ApplicationBackgroundBrush}"

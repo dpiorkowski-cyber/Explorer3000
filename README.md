@@ -9,6 +9,7 @@ Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych
 - **Obszary robocze na pasku zakładek.** Każdy obszar pamięta, gdzie byłeś w każdym panelu, także po zamknięciu aplikacji. Przycisk ⌂ wraca do folderu domowego panelu.
 - **12 szablonów układu** (1 panel, 2/3/4/6 kolumn, 2 rzędy, 2x2, 3x2, 2x3, 3x3, 1 duży + 2, 2 + 1 duży) wybieranych z miniaturek albo skrótem Ctrl+Shift+← / →. Granice paneli przesuwasz myszką. Przy zmianie na mniejszy układ odłożone panele wracają ze swoimi folderami, gdy układ znów się powiększy.
 - **Pasek boczny:** Ten komputer (z dyskami, także pendrive'ami po podłączeniu), folder użytkownika (AppData, Pobrane, Pulpit, Dokumenty, Obrazy, Muzyka, Wideo) i **Przypięte**. Kliknięcie otwiera folder w aktywnym panelu. Pliki można upuszczać prosto na foldery z paska. Folder przypinasz prawym klikiem albo przeciągając go na sekcję „Przypięte”, a kolejność zmieniasz przeciąganiem.
+- **Ulubione pliki** (gwiazdka na górnym pasku, Ctrl+Shift+B): zwijany panel po prawej ze skryptami i dokumentami otwieranymi jednym kliknięciem. Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Domyślnie to tylko link do oryginału. Z opcją „Zachowaj kopię” aplikacja trzyma kopię w `Ulubione` w folderze konfiguracji, odświeża ją po zmianie pliku i otwiera ją, gdy oryginał zniknie (znaczek „kopia”). Skrypty (`.bat`, `.cmd`, `.ps1`, a na Linuxie pliki wykonywalne z `#!`) uruchamiają się w oknie konsoli, które zostaje otwarte. Programy uruchamiają się bez niego. Można to zmienić dla każdego pliku.
 - **Ten komputer:** widok dysków z wolnym miejscem i paskiem zajętości. „W górę” z `C:\` prowadzi właśnie tutaj.
 - **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze, kliknięcie w nagłówek zmienia sortowanie.
 - **Przeciąganie między panelami:** zawsze przenosi, **Ctrl = kopiuj**. Przy kursorze widać etykietę „Przenieś do: …” / „Kopiuj do: …”. Upuszczenie na folder z listy wrzuca do tego folderu. Działa też z Explorerem i innymi programami.
@@ -38,6 +39,8 @@ Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych
 | Ctrl+1…9, Ctrl+Tab | Przełącz obszar roboczy |
 | Ctrl+Shift+← / → | Poprzedni / następny układ paneli |
 | Ctrl+B | Pokaż / ukryj pasek boczny |
+| Ctrl+Shift+B | Pokaż / ukryj ulubione pliki |
+| Ctrl+D | Dodaj zaznaczone pliki do ulubionych |
 | Ctrl+F lub zacznij pisać | Szukaj (Esc zamyka) |
 | Ctrl+Shift+A | Widok analityka |
 | F9 | Oblicz hashe i podpis dla zaznaczonych (także dużych plików) |
@@ -61,7 +64,7 @@ Ręczne sprawdzenie i wyłączenie automatycznego: ⚙ → **Aktualizacje**.
 
 ## Linux
 
-Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi, przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem i widok analityka. Różnice względem Windows:
+Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi, panel ulubionych plików, przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem i widok analityka. Różnice względem Windows:
 
 - **Kosz** zgodny ze standardem freedesktop (ten sam co w Nemo/Nautilusie/Dolphinie), więc pliki da się przywrócić także z systemowego Kosza.
 - **Pochodzenie pliku** zamiast Mark-of-the-Web: atrybuty `user.xdg.origin.url` / `user.xdg.referrer.url`, które zapisują Chrome i Firefox. Prawy klik → Akcje analityka → Atrybuty rozszerzone pokazuje wszystkie xattr.

@@ -83,7 +83,7 @@ public sealed class MenuConfig
         S();
         B("cut"); B("copy"); B("paste"); B("rename"); B("delete"); B("deletePermanent"); B("copyPath");
         S();
-        B("pin"); B("newFolder"); B("refresh"); B("setHome");
+        B("pin"); B("favorite"); B("newFolder"); B("refresh"); B("setHome");
         S();
         // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu)
         W("Otwórz za pomocą"); W("Open with");
@@ -124,11 +124,18 @@ public sealed class MenuConfig
             Entries = def.Entries;
         }
         var known = CreateDefault().Entries;
-        foreach (var e in known.Where(e => e.Kind is MenuEntryKind.Builtin or MenuEntryKind.Extra
-                                                     or MenuEntryKind.AnalystGroup or MenuEntryKind.WindowsAll))
+        for (int k = 0; k < known.Count; k++)
         {
-            if (!Entries.Any(x => x.Kind == e.Kind && x.Id == e.Id))
-                Entries.Add(e.Clone());
+            var e = known[k];
+            if (e.Kind is not (MenuEntryKind.Builtin or MenuEntryKind.Extra or MenuEntryKind.AnalystGroup or MenuEntryKind.WindowsAll)) continue;
+            if (Entries.Any(x => x.Kind == e.Kind && x.Id == e.Id)) continue;
+            // Nowa pozycja (np. po aktualizacji) trafia za swojego poprzednika z menu domyślnego, nie na koniec.
+            var prev = k > 0 ? known[k - 1] : null;
+            int at = prev is { Kind: not MenuEntryKind.Separator }
+                ? Entries.FindIndex(x => x.Kind == prev.Kind && x.Id == prev.Id)
+                : -1;
+            if (at >= 0) Entries.Insert(at + 1, e.Clone());
+            else Entries.Add(e.Clone());
         }
         Entries.RemoveAll(e => e.Kind == MenuEntryKind.Custom && CustomActions.All(c => c.Id != e.Id));
         foreach (var c in CustomActions)
@@ -167,6 +174,7 @@ public static class MenuCatalog
         ["deletePermanent"] = ("Usuń trwale", "Shift+Del"),
         ["copyPath"] = ("Kopiuj ścieżkę", "Ctrl+Shift+C"),
         ["pin"] = ("Przypnij do paska / Odepnij", ""),
+        ["favorite"] = ("Dodaj do ulubionych / Usuń z ulubionych", "Ctrl+D"),
         ["newFolder"] = ("Nowy folder", "Ctrl+Shift+N"),
         ["refresh"] = ("Odśwież", "F5"),
         ["setHome"] = ("Ustaw ten folder jako domowy panelu", ""),

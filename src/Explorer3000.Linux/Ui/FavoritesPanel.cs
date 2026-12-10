@@ -1,0 +1,380 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Explorer3000.Linux.Services;
+using Explorer3000.Models;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// Zwijany panel po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem. Domyślnie link do oryginału;
+/// z „Zachowaj kopię” plik ma kopię w ~/.config/Explorer3000/Ulubione, pokazywaną, gdy oryginał zniknie.
+/// </summary>
+public sealed class FavoritesPanel : UserControl
+{
+    /// <summary>Pokaż plik w aktywnym panelu (folder + zaznaczenie).</summary>
+    public event Action<string>? ShowInFolderRequested;
+    public event Action? ConfigChanged;
+
+    readonly AppConfig _cfg;
+    readonly StackPanel _rows = new() { Margin = new Thickness(4, 6, 4, 8) };
+    bool _syncing;
+
+    public FavoritesPanel(AppConfig cfg)
+    {
+        _cfg = cfg;
+        Content = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            BorderBrush = Look.Stroke,
+            Background = Look.Card,
+            Margin = new Thickness(3),
+            Child = new ScrollViewer { Content = _rows },
+        };
+        Rebuild();
+    }
+
+    // ---------------------------------------------------------- przypinanie
+
+    public bool IsFavorite(string path) => FavoritesStore.IsFavorite(_cfg, path);
+
+    /// <summary>Przypina pliki (foldery pomija). Zwraca dodane.</summary>
+    public List<string> Add(IEnumerable<string> paths)
+    {
+        var added = paths.Where(p => FavoritesStore.Add(_cfg, p)).ToList();
+        if (added.Count > 0)
+        {
+            Rebuild();
+            ConfigChanged?.Invoke();
+        }
+        return added;
+    }
+
+    public void Remove(string path)
+    {
+        if (FavoritesStore.Find(_cfg, path) is { } fav) Remove(fav);
+    }
+
+    void Remove(FavoriteFile fav)
+    {
+        FavoritesStore.Remove(_cfg, fav);
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    /// <summary>Odświeża kopie zapasowe zmienionych plików (w tle) i stan wierszy (np. oryginał zniknął).</summary>
+    public async void Refresh()
+    {
+        if (_syncing) return;
+        _syncing = true;
+        try
+        {
+            int copied = _cfg.Favorites.Any(f => f.KeepCopy) ? await Task.Run(() => FavoritesStore.SyncAll(_cfg)) : 0;
+            Rebuild();
+            if (copied > 0) ConfigChanged?.Invoke();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    // ---------------------------------------------------------- budowanie
+
+    public void Rebuild()
+    {
+        _rows.Children.Clear();
+        var header = new Border
+        {
+            Background = Brushes.Transparent,
+            Padding = new Thickness(8, 4, 6, 4),
+            Child = Look.Text("Ulubione", 13, bold: true, muted: true),
+        };
+        AttachDrop(header);
+        _rows.Children.Add(header);
+
+        for (int i = 0; i < _cfg.Favorites.Count; i++)
+            _rows.Children.Add(MakeRow(_cfg.Favorites[i], i));
+
+        var hint = new Border
+        {
+            Background = Brushes.Transparent,
+            MinHeight = 80,
+            Padding = new Thickness(8, 6),
+            Child = new TextBlock
+            {
+                Text = _cfg.Favorites.Count == 0
+                    ? "Przeciągnij tu plik albo użyj prawego kliku na pliku → Dodaj do ulubionych. Kliknięcie otwiera plik, a skrypt uruchamia."
+                    : "Przeciągnij tu plik, aby go dodać",
+                FontSize = 11,
+                Foreground = Look.Muted,
+                TextWrapping = TextWrapping.Wrap,
+            },
+        };
+        AttachDrop(hint);
+        _rows.Children.Add(hint);
+    }
+
+    Border MakeRow(FavoriteFile fav, int index)
+    {
+        var source = FavoritesStore.SourceOf(fav);
+        var name = FavoritesStore.DisplayName(fav);
+        var item = new FileItem { Name = Path.GetFileName(fav.Path), FullPath = fav.Path };
+        var kind = source == FavoriteSource.Missing ? RunKind.None : KindOf(FavoritesStore.Resolve(fav, out _)!);
+        bool runnable = kind != RunKind.None;
+
+        var dock = new DockPanel();
+        var icon = Look.Icon(Look.GeometryFor(item), source == FavoriteSource.Missing ? Look.Muted : Look.BrushFor(item));
+        icon.Margin = new Thickness(4, 0, 8, 0);
+        DockPanel.SetDock(icon, Dock.Left);
+        dock.Children.Add(icon);
+
+        string? badge = source switch
+        {
+            FavoriteSource.Backup => "kopia",
+            FavoriteSource.Missing => "brak",
+            _ => runnable ? "▶" : null,
+        };
+        if (badge != null)
+        {
+            var b = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 0),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = source == FavoriteSource.Original ? Brushes.Transparent : (source == FavoriteSource.Backup ? Look.Alert : Look.Muted),
+                Child = new TextBlock
+                {
+                    Text = badge,
+                    FontSize = 11,
+                    Foreground = source == FavoriteSource.Original ? Look.Accent : Brushes.White,
+                },
+            };
+            DockPanel.SetDock(b, Dock.Right);
+            dock.Children.Add(b);
+        }
+        dock.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+
+        var row = new Border
+        {
+            Child = dock,
+            Padding = new Thickness(4, 5, 6, 5),
+            CornerRadius = new CornerRadius(5),
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        if (source == FavoriteSource.Missing) row.Opacity = 0.55;
+        ToolTip.SetTip(row, source switch
+        {
+            FavoriteSource.Backup => $"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}",
+            FavoriteSource.Missing => $"{fav.Path}\nPlik niedostępny" + (fav.KeepCopy ? ", brak też kopii" : ""),
+            _ => fav.Path + (runnable ? "\nKliknięcie uruchamia" + (UseTerminal(fav, kind) ? " w terminalu" : "") : "") + (fav.KeepCopy ? "\nMa kopię zapasową" : ""),
+        });
+        row.PointerEntered += (_, _) => row.Background = Look.Hover;
+        row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
+
+        bool pressed = false;
+        row.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(row).Properties;
+            if (props.IsRightButtonPressed)
+            {
+                e.Handled = true;
+                ShowMenu(row, fav, index);
+                return;
+            }
+            pressed = props.IsLeftButtonPressed;
+        };
+        row.PointerReleased += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            Open(fav);
+        };
+        AttachDrop(row);
+        return row;
+    }
+
+    // ---------------------------------------------------------- otwieranie
+
+    void Open(FavoriteFile fav, bool? terminal = null)
+    {
+        var path = FavoritesStore.Resolve(fav, out var source);
+        if (path == null)
+        {
+            App.Ops.Warn($"Plik jest niedostępny:\n{fav.Path}" + (fav.KeepCopy ? "\n\nKopii zapasowej też nie ma." : ""));
+            return;
+        }
+        var dir = source == FavoriteSource.Original ? Path.GetDirectoryName(path) : Path.GetDirectoryName(fav.Path);
+        if (dir == null || !Directory.Exists(dir)) dir = KnownPaths.Profile;
+
+        var kind = KindOf(path);
+        bool run = kind != RunKind.None;
+        bool ok;
+        if (!run)
+            ok = Desktop.Open(path);
+        else if (terminal ?? UseTerminal(fav, kind))
+            ok = Desktop.RunInTerminal(ShellQuote(path), dir);
+        else
+            ok = Desktop.Run(path, Array.Empty<string>(), dir);
+
+        var name = FavoritesStore.DisplayName(fav);
+        if (!ok) App.Ops.Warn($"Nie udało się {(run ? "uruchomić" : "otworzyć")}:\n{path}");
+        else if (source == FavoriteSource.Backup) App.Ops.Status($"{(run ? "Uruchomiono" : "Otwarto")} kopię zapasową: {name} (oryginał zniknął)");
+        else App.Ops.Status($"{(run ? "Uruchomiono" : "Otwarto")}: {name}");
+    }
+
+    enum RunKind { None, Script, Program }
+
+    /// <summary>Skrypt domyślnie w terminalu (widać wynik, np. serwer dev), program bez. Można to zmienić dla pliku.</summary>
+    static bool UseTerminal(FavoriteFile fav, RunKind kind) => fav.RunInTerminal ?? kind == RunKind.Script;
+
+
+    /// <summary>
+    /// Uruchamiamy tylko prawdziwe programy: prawo wykonywania + nagłówek #! albo ELF. Na dyskach FAT/NTFS
+    /// wszystkie pliki mają bit x, a PDF ma się otworzyć, nie uruchomić.
+    /// </summary>
+    static RunKind KindOf(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows() || !File.Exists(path)) return RunKind.None;
+            if ((File.GetUnixFileMode(path) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0) return RunKind.None;
+            Span<byte> head = stackalloc byte[4];
+            using var fs = File.OpenRead(path);
+            int n = fs.Read(head);
+            if (n >= 2 && head[0] == '#' && head[1] == '!') return RunKind.Script;
+            if (n >= 4 && head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') return RunKind.Program;
+            return RunKind.None;
+        }
+        catch
+        {
+            return RunKind.None;
+        }
+    }
+
+    static string ShellQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+
+    // ---------------------------------------------------------- menu
+
+    void ShowMenu(Control anchor, FavoriteFile fav, int index)
+    {
+        var cm = new ContextMenu();
+        MenuItem Add(string header, Action action, bool enabled = true, bool? isChecked = null)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            if (isChecked is bool c)
+            {
+                mi.ToggleType = MenuItemToggleType.CheckBox;
+                mi.IsChecked = c;
+            }
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+            return mi;
+        }
+        var source = FavoritesStore.SourceOf(fav);
+        var resolved = FavoritesStore.Resolve(fav, out _);
+        var kind = resolved == null ? RunKind.None : KindOf(resolved);
+        bool runnable = kind != RunKind.None;
+        bool terminal = UseTerminal(fav, kind);
+
+        Add(runnable ? (terminal ? "Uruchom w terminalu" : "Uruchom") : "Otwórz", () => Open(fav), source != FavoriteSource.Missing);
+        if (runnable)
+            Add(terminal ? "Uruchom bez terminala" : "Uruchom w terminalu", () => Open(fav, terminal: !terminal));
+        Add("Pokaż w folderze", () => ShowInFolderRequested?.Invoke(fav.Path), Directory.Exists(Path.GetDirectoryName(fav.Path)));
+        if (source == FavoriteSource.Backup && resolved != null)
+            Add("Pokaż kopię zapasową", () => ShowInFolderRequested?.Invoke(resolved));
+
+        cm.Items.Add(new Separator());
+        Add("Zachowaj kopię", () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original, fav.KeepCopy);
+        if (runnable)
+            Add("Uruchamiaj w terminalu", () =>
+            {
+                // Zapamiętujemy tylko odstępstwo od zachowania domyślnego dla tego rodzaju pliku.
+                bool want = !terminal;
+                fav.RunInTerminal = want == (kind == RunKind.Script) ? null : want;
+                Rebuild();
+                ConfigChanged?.Invoke();
+            }, isChecked: terminal);
+        Add("Zmień nazwę wyświetlaną…", () => Rename(fav));
+        Add("Przesuń wyżej", () => Move(index, index - 1), index > 0);
+        Add("Przesuń niżej", () => Move(index, index + 1), index < _cfg.Favorites.Count - 1);
+        cm.Items.Add(new Separator());
+        Add(fav.KeepCopy ? "Usuń z ulubionych (i kopię)" : "Usuń z ulubionych", () => Remove(fav));
+        cm.Open(anchor);
+    }
+
+    async void ToggleCopy(FavoriteFile fav)
+    {
+        bool keep = !fav.KeepCopy;
+        if (!keep && FavoritesStore.SourceOf(fav) == FavoriteSource.Backup && TopLevel.GetTopLevel(this) is Window w &&
+            !await Dialogs.Confirm(w, "Kopia zapasowa", $"Oryginał już nie istnieje:\n{fav.Path}\n\nUsunąć jedyną kopię?", "Usuń kopię", "Anuluj"))
+            return;
+        try
+        {
+            await Task.Run(() => FavoritesStore.SetKeepCopy(fav, keep));
+            App.Ops.Status(keep ? $"Zachowano kopię: {FavoritesStore.DisplayName(fav)}" : $"Usunięto kopię: {FavoritesStore.DisplayName(fav)}");
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zrobić kopii:\n" + ex.Message);
+        }
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    async void Rename(FavoriteFile fav)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        var fileName = Path.GetFileName(fav.Path);
+        var name = (await Dialogs.Input(w, "Nazwa w ulubionych", "Nazwa wyświetlana (puste = nazwa pliku):", FavoritesStore.DisplayName(fav)))?.Trim();
+        if (name == null) return;
+        fav.Name = name.Length == 0 || name == fileName ? null : name;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    void Move(int from, int to)
+    {
+        if (!FavoritesStore.Move(_cfg, from, to)) return;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    // ---------------------------------------------------------- upuszczanie
+
+    /// <summary>Upuszczony plik zostaje dodany do ulubionych (sam plik nie jest ruszany).</summary>
+    void AttachDrop(Border zone)
+    {
+        DragDrop.SetAllowDrop(zone, true);
+        string[] Files(DragEventArgs e) => FilePane.PathsFrom(e.Data).Where(File.Exists).Where(p => !IsFavorite(p)).ToArray();
+        void Over(object? sender, DragEventArgs e)
+        {
+            var allowed = e.DragEffects;
+            var files = Files(e);
+            e.DragEffects = files.Length > 0 ? ((allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy) : DragDropEffects.None;
+            e.Handled = true;
+            zone.Background = files.Length > 0 ? Look.AccentSoft : Brushes.Transparent;
+            if (files.Length > 0) App.Ops.Status(files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj {files.Length} pliki do ulubionych");
+        }
+        zone.AddHandler(DragDrop.DragEnterEvent, Over);
+        zone.AddHandler(DragDrop.DragOverEvent, Over);
+        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => zone.Background = Brushes.Transparent);
+        zone.AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            zone.Background = Brushes.Transparent;
+            var allowed = e.DragEffects;
+            var files = Files(e);
+            e.Handled = true;
+            if (files.Length == 0) return;
+            e.DragEffects = (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
+            App.Ops.AddFavorites(files);
+        });
+    }
+}

@@ -772,6 +772,10 @@ public partial class FilePane : UserControl
             case Key.C when ctrl && shift:
                 CopyPathsAsText();
                 break;
+            case Key.D when ctrl && !shift && !IsThisPc:
+                var favPaths = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
+                if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
+                break;
             default:
                 return;
         }

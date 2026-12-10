@@ -998,6 +998,10 @@ public sealed class FilePane : UserControl
             case Key.X when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: true); break;
             case Key.V when ctrl && files: _ = App.Ops.PasteAsync(State.CurrentPath); break;
             case Key.N when ctrl && shift && files: _ = NewFolder(); break;
+            case Key.D when ctrl && !shift && files:
+                var favPaths = SelectedFileItems.Where(i => !i.IsDirectory).Select(i => i.FullPath).ToList();
+                if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
+                break;
             case Key.Escape when _filter.Length > 0 || _resultsMode: CloseSearch(reload: true); break;
             case Key.Apps: ShowContextMenu(); break;
             default: return;
@@ -1163,6 +1167,15 @@ public sealed class FilePane : UserControl
             }
         }
         Add(cm, selected.Count > 1 ? "Kopiuj ścieżki" : "Kopiuj ścieżkę", CopyPathsAsText, "Ctrl+Shift+C");
+
+        // Ulubione: tylko pliki (foldery przypina się na pasku bocznym).
+        var favFiles = background ? new List<string>() : selected.Where(i => !i.IsDirectory).Select(i => i.FullPath).ToList();
+        if (favFiles.Count > 0)
+        {
+            Sep();
+            if (favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])) Add(cm, "Usuń z ulubionych", () => App.Ops.RemoveFavorite(favFiles[0]));
+            else Add(cm, "Dodaj do ulubionych", () => App.Ops.AddFavorites(favFiles), "Ctrl+D", favFiles.Any(f => !App.Ops.IsFavorite(f)));
+        }
 
         if (folderTarget != null)
         {
