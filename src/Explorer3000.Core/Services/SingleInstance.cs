@@ -13,6 +13,7 @@ namespace Explorer3000.Services;
 public static class SingleInstance
 {
     static Mutex? _mutex;
+    static FileStream? _lock;
 
     static string Id
     {
@@ -28,14 +29,39 @@ public static class SingleInstance
 
     public static bool TryBecomePrimary()
     {
+        if (!OperatingSystem.IsWindows()) return TryLockFile();
         try
         {
-            _mutex = new Mutex(true, OperatingSystem.IsWindows() ? @"Local\" + Id : Id, out bool created);
+            _mutex = new Mutex(true, @"Local\" + Id, out bool created);
             return created;
         }
         catch
         {
             return true; // gdy mutex nie działa, po prostu uruchom normalnie
+        }
+    }
+
+    /// <summary>
+    /// Linux: blokada pliku w katalogu runtime użytkownika. Nazwany mutex .NET działa tam tylko w obrębie
+    /// jednej sesji uniksowej, a każda karta terminala to osobna sesja - druga instancja by go nie zauważyła.
+    /// Blokadę zwalnia system, gdy proces się zakończy (także po awarii).
+    /// </summary>
+    static bool TryLockFile()
+    {
+        try
+        {
+            var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            var dir = !string.IsNullOrEmpty(runtime) && Directory.Exists(runtime) ? runtime : Path.GetTempPath();
+            _lock = new FileStream(Path.Combine(dir, Id + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false; // plik zablokowany przez działającą instancję
+        }
+        catch
+        {
+            return true; // brak dostępu do katalogu itp. - uruchom normalnie
         }
     }
 

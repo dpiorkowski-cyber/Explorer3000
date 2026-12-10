@@ -35,7 +35,10 @@ public sealed class AppConfig
     /// <summary>Linux: menedżer plików ustawiony przed przejęciem przez Explorer3000 (do przywrócenia).</summary>
     public string? PreviousFileManager { get; set; }
 
-    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem, Win+E (Windows).</summary>
+    /// <summary>Linux: skróty akcji „Folder domowy” (tekst GVariant, np. "['&lt;Super&gt;e']") zabrane dla Super+E, do przywrócenia.</summary>
+    public string? PreviousHomeKeybinding { get; set; }
+
+    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem (Windows i Linux).</summary>
     public bool RunInBackground { get; set; }
 
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>

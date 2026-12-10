@@ -202,11 +202,25 @@ public sealed partial class MainWindow : Window
         _mountTimer.Start();
 
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
-        Closing += (_, _) => OnClosingSave();
+        Closing += (_, e) =>
+        {
+            if (TryHideInsteadOfClose(e))
+            {
+                e.Cancel = true;
+                return;
+            }
+            OnClosingSave();
+            StopBackgroundServices();
+        };
         Opened += (_, _) =>
         {
+            _shown = true;
             CurrentView?.Active?.FocusList();
-            CheckForUpdatesOnStartup();
+            if (_firstOpen)
+            {
+                _firstOpen = false;
+                CheckForUpdatesOnStartup();
+            }
         };
     }
 
@@ -269,6 +283,18 @@ public sealed partial class MainWindow : Window
 
     void OnClosingSave()
     {
+        SaveWindowPlacement();
+        _saveTimer.Stop();
+        ConfigService.Save(Cfg);
+        foreach (var v in _views.Values)
+            foreach (var p in v.AllPanes.Values)
+                p.Shutdown();
+    }
+
+    /// <summary>Położenie okna - tylko gdy było pokazane (okno ukryte od startu z --w-tle nie ma jeszcze pozycji).</summary>
+    void SaveWindowPlacement()
+    {
+        if (!_shown) return;
         Cfg.WindowMaximized = WindowState == WindowState.Maximized;
         if (WindowState == WindowState.Normal)
         {
@@ -277,11 +303,6 @@ public sealed partial class MainWindow : Window
             Cfg.WindowWidth = Width;
             Cfg.WindowHeight = Height;
         }
-        _saveTimer.Stop();
-        ConfigService.Save(Cfg);
-        foreach (var v in _views.Values)
-            foreach (var p in v.AllPanes.Values)
-                p.Shutdown();
     }
 
     void Window_KeyDown(object? sender, KeyEventArgs e)
@@ -924,6 +945,8 @@ public sealed partial class MainWindow : Window
         cm.Items.Add(theme);
 
         Add(cm, "Ustaw jako domyślny menedżer plików", () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
+        cm.Items.Add(BuildBackgroundMenuItem());
+        cm.Items.Add(BuildHotkeyMenuItem());
         Add(cm, "Własne akcje menu…", EditCustomActions);
 
         var analysis = new MenuItem { Header = "Analiza plików" };
@@ -965,15 +988,17 @@ public sealed partial class MainWindow : Window
             if (DefaultFileManager.IsEnabled)
             {
                 DefaultFileManager.Disable(Cfg);
+                TrySetHotkey(false);
                 SetStatus("Przywrócono poprzedni menedżer plików");
             }
             else
             {
                 if (!await Dialogs.Confirm(this, "Domyślny menedżer plików",
-                        "Foldery otwierane z pulpitu, menu i innych programów (xdg-open) będą otwierać się w Explorer3000.\n\n" +
+                        "Foldery otwierane z pulpitu, menu i innych programów (xdg-open)" + (Hotkey.IsSupported ? " oraz Super+E" : "") + " będą otwierać się w Explorer3000.\n\n" +
                         "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
                     return;
                 DefaultFileManager.Enable(Cfg);
+                TrySetHotkey(true);
                 SetStatus("Explorer3000 jest teraz domyślnym menedżerem plików");
             }
             ScheduleSave();

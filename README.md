@@ -67,6 +67,9 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - **Pochodzenie pliku** zamiast Mark-of-the-Web: atrybuty `user.xdg.origin.url` / `user.xdg.referrer.url`, które zapisują Chrome i Firefox. Prawy klik → Akcje analityka → Atrybuty rozszerzone pokazuje wszystkie xattr.
 - **Szukanie na całym komputerze** przez `plocate` (zamiast Everything), gdy jest zainstalowany.
 - **Domyślny menedżer plików** (⚙) ustawia `inode/directory` przez `xdg-mime` i pamięta poprzedni (np. `nemo.desktop`). Przywrócisz go z ⚙, z akcji „Przywróć poprzedni menedżer plików” na ikonie w menu albo poleceniem `explorer3000 --przywroc-menedzer`.
+- **Super+E** (⚙, Cinnamon i GNOME) otwiera Explorer3000. Włącza się razem z domyślnym menedżerem plików. Skrót „Folder domowy” oddaje Super+E i dostaje je z powrotem po wyłączeniu.
+- **Praca w tle** (⚙): start razem z pulpitem (`~/.config/autostart`), ikona w zasobniku, zamknięcie okna je chowa, a „Zakończ” w menu ikony zamyka program. W GNOME ikona wymaga rozszerzenia AppIndicator.
+- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersje z tar.gz i AUR dostają powiadomienie ze stroną wydania.
 - Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
 - Na razie bez: natywnego menu kontekstowego systemu, przeciągania plików na zewnątrz (do Nemo, przeglądarki) i okna polecanych programów. Schowek plików działa wewnątrz aplikacji, a do innych programów trafiają ścieżki jako tekst.
 
