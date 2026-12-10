@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Explorer3000.Services;
+using Explorer3000.Services.Sync;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>Wykres prędkości (pole pod linią), jak w oknie postępu FreeFileSync. Skala dopasowuje się do maksimum.</summary>
+public sealed class SpeedGraph : Control
+{
+    IReadOnlyList<double> _values = Array.Empty<double>();
+    IBrush _fill = Brushes.Transparent;
+    IPen _line = new Pen(Brushes.SeaGreen, 1.5);
+    static readonly IBrush Back = new SolidColorBrush(Color.Parse("#14808080"));
+    static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#30808080")), 1);
+
+    public Color Color
+    {
+        set
+        {
+            _line = new Pen(new SolidColorBrush(value), 1.5);
+            _fill = new SolidColorBrush(Color.FromArgb(0x55, value.R, value.G, value.B));
+            InvalidateVisual();
+        }
+    }
+
+    public void SetValues(IReadOnlyList<double> values)
+    {
+        _values = values.ToArray();
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext dc)
+    {
+        double w = Bounds.Width, h = Bounds.Height;
+        if (w <= 0 || h <= 0) return;
+        dc.DrawRectangle(Back, null, new Rect(0, 0, w, h), 4, 4);
+        for (int i = 1; i < 4; i++) dc.DrawLine(GridPen, new Point(0, Math.Round(h * i / 4) + 0.5), new Point(w, Math.Round(h * i / 4) + 0.5));
+        if (_values.Count < 2) return;
+        double max = _values.Max();
+        if (max <= 0) return;
+        max *= 1.15;
+        double step = w / (_values.Count - 1);
+        Point At(int i) => new(i * step, h - _values[i] / max * h);
+
+        var area = new StreamGeometry();
+        using (var g = area.Open())
+        {
+            g.BeginFigure(new Point(0, h), true);
+            for (int i = 0; i < _values.Count; i++) g.LineTo(At(i));
+            g.LineTo(new Point(w, h));
+            g.EndFigure(true);
+        }
+        dc.DrawGeometry(_fill, null, area);
+
+        var line = new StreamGeometry();
+        using (var g = line.Open())
+        {
+            g.BeginFigure(At(0), false);
+            for (int i = 1; i < _values.Count; i++) g.LineTo(At(i));
+            g.EndFigure(false);
+        }
+        dc.DrawGeometry(null, _line, line);
+    }
+}
+
+/// <summary>
+/// Postęp synchronizacji jak w FreeFileSync: osobno dane (bajty) i elementy, każde z paskiem, prędkością
+/// i wykresem prędkości w czasie, plus czas trwania i szacowany czas do końca.
+/// </summary>
+public sealed class SyncProgressPanel : StackPanel
+{
+    static readonly Color BytesColor = Color.Parse("#12907F");
+    static readonly Color ItemsColor = Color.Parse("#3F8FD8");
+
+    readonly Metric _bytes = new("Dane", BytesColor);
+    readonly Metric _items = new("Elementy", ItemsColor);
+    readonly TextBlock _time = Look.Text("", 13, muted: true);
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    readonly Stopwatch _clock = new();
+    SyncSpeedMeter _meter = new();
+    SyncProgress? _last;
+
+    public SyncProgressPanel()
+    {
+        Spacing = 12;
+        Children.Add(_bytes.Root);
+        Children.Add(_items.Root);
+        Children.Add(_time);
+        _timer.Tick += (_, _) => Sample();
+    }
+
+    public void Start()
+    {
+        _meter = new SyncSpeedMeter();
+        _last = null;
+        _clock.Restart();
+        _timer.Start();
+        _bytes.Graph.SetValues(Array.Empty<double>());
+        _items.Graph.SetValues(Array.Empty<double>());
+        Sample();
+    }
+
+    public void Report(SyncProgress p)
+    {
+        _last = p;
+        _bytes.Bar.Value = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal * 1000 : p.ItemsTotal > 0 && p.ItemsDone == p.ItemsTotal ? 1000 : 0;
+        _items.Bar.Value = p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal * 1000 : 0;
+        _bytes.Amount.Text = p.BytesTotal > 0 ? $"{Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : "nic do kopiowania";
+        _items.Amount.Text = $"{p.ItemsDone:N0} z {p.ItemsTotal:N0}";
+    }
+
+    void Sample()
+    {
+        var t = _clock.Elapsed;
+        if (_last is { } p)
+        {
+            _meter.Add(t.TotalSeconds, p.BytesDone, p.ItemsDone);
+            _bytes.Rate.Text = SyncSpeedMeter.Rate(_meter.BytesPerSecond);
+            _items.Rate.Text = $"{_meter.ItemsPerSecond:0.#} elementów/s";
+            _bytes.Graph.SetValues(_meter.ByteRateHistory);
+            _items.Graph.SetValues(_meter.ItemRateHistory);
+            var rem = _meter.Remaining(t.TotalSeconds, p.BytesDone, p.BytesTotal, p.ItemsDone, p.ItemsTotal);
+            _time.Text = $"Czas: {SyncSpeedMeter.Clock(t)}    Pozostało: {(rem is { } r ? "ok. " + SyncSpeedMeter.Clock(r) : "szacowanie…")}";
+        }
+        else
+        {
+            _time.Text = $"Czas: {SyncSpeedMeter.Clock(t)}";
+        }
+    }
+
+    /// <summary>Koniec: zatrzymuje zegar, pokazuje średnie prędkości i łączny czas.</summary>
+    public void Finish(SyncResult result)
+    {
+        _timer.Stop();
+        Sample();
+        _clock.Stop();
+        double secs = Math.Max(result.Duration.TotalSeconds, 0.001);
+        int items = result.Copied + result.Overwritten + result.Deleted + result.CreatedDirs;
+        _bytes.Rate.Text = "średnio " + SyncSpeedMeter.Rate(result.Bytes / secs);
+        _items.Rate.Text = $"średnio {items / secs:0.#} elementów/s";
+        _time.Text = $"Czas: {SyncSpeedMeter.Clock(result.Duration)}";
+    }
+
+    public void Stop() => _timer.Stop();
+
+    sealed class Metric
+    {
+        public readonly Grid Root = new() { ColumnDefinitions = new ColumnDefinitions("250,*") };
+        public readonly TextBlock Amount = Look.Text("", 13);
+        public readonly TextBlock Rate = Look.Text("", 16, bold: true);
+        public readonly ProgressBar Bar = new() { Height = 6, MinHeight = 6, Minimum = 0, Maximum = 1000, Margin = new Thickness(0, 8, 0, 0) };
+        public readonly SpeedGraph Graph = new() { Height = 72, Margin = new Thickness(16, 0, 0, 0) };
+
+        public Metric(string title, Color color)
+        {
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(Look.Text(title, 12.5, muted: true));
+            left.Children.Add(Rate);
+            left.Children.Add(Amount);
+            Bar.Foreground = new SolidColorBrush(color);
+            left.Children.Add(Bar);
+            Graph.Color = color;
+            Grid.SetColumn(Graph, 1);
+            Root.Children.Add(left);
+            Root.Children.Add(Graph);
+        }
+    }
+}

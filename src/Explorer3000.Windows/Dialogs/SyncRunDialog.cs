@@ -34,6 +34,7 @@ public sealed class SyncRunDialog : DialogBase
         ToolTip = "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia",
     };
     static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+    readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
     readonly CancellationTokenSource _cts = new();
     IDisposable? _lock;
     SyncPlan? _plan;
@@ -96,6 +97,7 @@ public sealed class SyncRunDialog : DialogBase
         body.Children.Add(_title);
         body.Children.Add(_info);
         body.Children.Add(_bar);
+        body.Children.Add(_progress);
         body.Children.Add(_list);
         body.Children.Add(buttons);
         SetBody(body);
@@ -109,7 +111,11 @@ public sealed class SyncRunDialog : DialogBase
                 _cts.Cancel();
             }
         };
-        Closed += (_, _) => _lock?.Dispose();
+        Closed += (_, _) =>
+        {
+            _progress.Stop();
+            _lock?.Dispose();
+        };
     }
 
     async Task AnalyzeAsync(bool allowEmptySide = false)
@@ -245,16 +251,17 @@ public sealed class SyncRunDialog : DialogBase
         _primary.Visibility = Visibility.Collapsed;
         _cancel.Content = "Przerwij";
         _list.Visibility = Visibility.Collapsed;
-        _bar.Visibility = Visibility.Visible;
-        _bar.IsIndeterminate = false;
-        _bar.Maximum = 1000;
+        _bar.Visibility = Visibility.Collapsed;
+        _progress.Visibility = Visibility.Visible;
+        _progress.Start();
         _title.Text = "Synchronizacja…";
 
         var progress = new Progress<SyncProgress>(p =>
         {
+            if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
-            _bar.Value = Math.Clamp(frac, 0, 1) * 1000;
-            _title.Text = $"Synchronizacja… {p.ItemsDone}/{p.ItemsTotal}" + (p.BytesTotal > 0 ? $", {Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : "");
+            _title.Text = $"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}";
+            _progress.Report(p);
             _info.Text = p.Current;
         });
 
@@ -271,6 +278,7 @@ public sealed class SyncRunDialog : DialogBase
         }
         _running = false;
         Result = result;
+        _progress.Finish(result);
         SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? "Przerwano: " + result.Summary()
             : result.Ok ? "Gotowe: " + result.Summary()
@@ -280,7 +288,7 @@ public sealed class SyncRunDialog : DialogBase
     void Done(string title, IEnumerable<string>? errors)
     {
         _title.Text = title;
-        _info.Text = Result != null ? $"Czas: {Result.Duration.TotalSeconds:0.#} s" : "";
+        _info.Text = ""; // czas i prędkości pokazuje panel postępu
         _bar.Visibility = Visibility.Collapsed;
         _list.Items.Clear();
         foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
