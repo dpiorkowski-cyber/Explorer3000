@@ -29,6 +29,9 @@ public sealed class AppConfig
     public bool FavoritesVisible { get; set; }
     public double FavoritesWidth { get; set; } = 240;
 
+    /// <summary>Zadania synchronizacji (dół panelu ulubionych).</summary>
+    public List<SyncJob> SyncJobs { get; set; } = new();
+
     /// <summary>Sortowanie folderów bez własnego ustawienia (lista na górnym pasku). Domyślnie: najnowsze pierwsze.</summary>
     public string DefaultSortBy { get; set; } = "Modified";
     public bool DefaultSortDescending { get; set; } = true;
@@ -95,6 +98,16 @@ public sealed class AppConfig
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
         Favorites ??= new();
         Favorites.RemoveAll(f => f == null || string.IsNullOrWhiteSpace(f.Path));
+        SyncJobs ??= new();
+        SyncJobs.RemoveAll(j => j == null);
+        foreach (var j in SyncJobs)
+        {
+            j.Pairs ??= new();
+            j.Pairs.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Left) || string.IsNullOrWhiteSpace(p.Right));
+            j.Excludes ??= new();
+            if (string.IsNullOrWhiteSpace(j.Id)) j.Id = Guid.NewGuid().ToString("N")[..12];
+            if (!Enum.IsDefined(j.Mode)) j.Mode = SyncMode.Mirror;
+        }
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         if (!SortPrefs.IsValidKey(DefaultSortBy))
         {
