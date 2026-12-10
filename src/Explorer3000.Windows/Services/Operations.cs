@@ -14,6 +14,7 @@ public sealed class Operations
 
     public void Status(string text) => _w.SetStatus(text);
     public void SaveConfig() => _w.ScheduleSave();
+    public void RefreshPanes() => _w.RefreshVisiblePanes();
     public void Prompt(string text, params (string Label, Action Action)[] buttons) => _w.ShowPrompt(text, buttons);
 
     // ---------------------------------------------------------- przypięte foldery

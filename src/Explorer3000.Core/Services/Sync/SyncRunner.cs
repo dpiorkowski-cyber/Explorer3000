@@ -102,6 +102,16 @@ public static class SyncRunner
         return result;
     }
 
+    /// <summary>Usuwa wszystko, co program zapisał o zadaniu (stan, status, log) - przy usunięciu zadania.</summary>
+    public static void Forget(SyncJob job)
+    {
+        SyncEngine.ForgetState(job);
+        foreach (var f in new[] { StatusFile(job), LogFile(job) })
+        {
+            try { if (File.Exists(f)) File.Delete(f); } catch { }
+        }
+    }
+
     public static string ModeName(SyncMode mode) => mode switch
     {
         SyncMode.TwoWay => "obustronna",

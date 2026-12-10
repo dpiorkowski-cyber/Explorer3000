@@ -17,7 +17,7 @@ namespace Explorer3000.Controls;
 /// Zwijany panel po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem. Domyślnie link do oryginału;
 /// z „Zachowaj kopię” plik ma kopię w %APPDATA%\Explorer3000\Ulubione, pokazywaną, gdy oryginał zniknie.
 /// </summary>
-public sealed class FavoritesPanel : UserControl
+public sealed partial class FavoritesPanel : UserControl
 {
     /// <summary>Pokaż plik w aktywnym panelu (folder + zaznaczenie).</summary>
     public event Action<string>? ShowInFolderRequested;
@@ -129,7 +129,7 @@ public sealed class FavoritesPanel : UserControl
 
     /// <summary>Wszystko, co widać w wierszach - porównywane, żeby nie przebudowywać panelu bez potrzeby.</summary>
     string Signature() => string.Join("\n", _cfg.Favorites.Select(f =>
-        $"{f.Path}|{f.Name}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"));
+        $"{f.Path}|{f.Name}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}")) + "\n#sync\n" + SyncSignature();
 
     public void Rebuild()
     {
@@ -164,6 +164,8 @@ public sealed class FavoritesPanel : UserControl
         var zone = new Border { Child = hint, MinHeight = 80, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
         AttachDrop(zone, _cfg.Favorites.Count - 1);
         _rows.Children.Add(zone);
+
+        BuildSyncSection();
     }
 
     Border MakeRow(FavoriteFile fav, int index)

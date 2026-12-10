@@ -39,6 +39,16 @@ public partial class App : Application
             return;
         }
 
+        // Synchronizacja z harmonogramu: bez okna i obok działającej instancji.
+        if (Services.Sync.SyncRunner.JobIdFromArgs(args) is { } syncId)
+        {
+            int code;
+            try { code = SyncHeadless.Run(syncId); }
+            catch { code = 1; }
+            Shutdown(code);
+            return;
+        }
+
         // Wylogowanie / zamknięcie przez instalator (Restart Manager): nie chowaj okna, tylko zakończ.
         SessionEnding += (_, _) => IsExiting = true;
 
