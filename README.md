@@ -4,6 +4,8 @@
 
 Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych**. Każdy obszar to zakładka na górnym pasku z własnym układem paneli, np. „Pobrane | Do wrzucenia | Backup” obok siebie. Jedno kliknięcie przełącza cały zestaw folderów. Nie ma drzewa po lewej, nie ma okienek otwierających się raz w karcie, a raz w nowym oknie.
 
+Do tego panel ulubionych plików i skryptów oraz wbudowana synchronizacja folderów (lustrzana, obustronna, scalanie, uaktualnij) z harmonogramem, czyli prosty zamiennik FreeFileSync z importem jego zadań.
+
 ![Explorer3000: układ 3x3 z otwartym wyborem układów](docs/images/screenshot.png)
 
 ## Funkcje
@@ -69,7 +71,7 @@ Ręczne sprawdzenie i wyłączenie automatycznego: ⚙ → **Aktualizacje**.
 
 ## Linux
 
-Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi, panel ulubionych plików, przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem i widok analityka. Różnice względem Windows:
+Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi, panel ulubionych plików, synchronizację folderów (harmonogram przez `crontab` i autostart), przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem i widok analityka. Różnice względem Windows:
 
 - **Kosz** zgodny ze standardem freedesktop (ten sam co w Nemo/Nautilusie/Dolphinie), więc pliki da się przywrócić także z systemowego Kosza.
 - **Pochodzenie pliku** zamiast Mark-of-the-Web: atrybuty `user.xdg.origin.url` / `user.xdg.referrer.url`, które zapisują Chrome i Firefox. Prawy klik → Akcje analityka → Atrybuty rozszerzone pokazuje wszystkie xattr.
@@ -109,13 +111,13 @@ dotnet run --project src/Explorer3000.Windows      # Windows
 
 ```bash
 dotnet run --project src/Explorer3000.Linux        # Linux
-packaging/linux/build-linux.sh 0.5.0               # .deb + tar.gz + PKGBUILD do dist/
+packaging/linux/build-linux.sh 1.0.0               # .deb + tar.gz + PKGBUILD do dist/
 ```
 
 Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```powershell
-.\build-installer.ps1 -Version 0.1.0
+.\build-installer.ps1 -Version 1.0.0
 ```
 
 Wynik trafia do `dist\`.
@@ -125,8 +127,8 @@ Wynik trafia do `dist\`.
 Wypchnij tag z numerem wersji:
 
 ```powershell
-git tag v0.2.0
-git push origin v0.2.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.

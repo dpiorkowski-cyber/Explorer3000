@@ -1,9 +1,9 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, po v0.8.0, synchronizacja w toku)
+# HANDOFF: dalsze prace (stan na 2026-12-10, wydanie v1.0.0)
 
 ## Stan
 
 - **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela.
-- **W toku: synchronizacja folderów** (gałąź `feat/sync`, opis niżej). Kod gotowy na Windows i Linux, czeka na testy ręczne interfejsu.
+- **v1.0.0: synchronizacja folderów** (PR #21 `feat/sync`, opis niżej) i podbicie wersji (PR `chore/v1.0.0`). Testy ręczne interfejsu na Windows zaliczone przez właściciela. Kolejność: #20, #21, `chore/v1.0.0`, potem tag `v1.0.0` (robi właściciel).
 - Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR.
 - Zadanie Windows w `release.yml` padło raz (przy v0.6.0) na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
@@ -34,7 +34,7 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
-## W toku: synchronizacja folderów (uproszczony FreeFileSync), gałąź `feat/sync`
+## Synchronizacja folderów (uproszczony FreeFileSync), v1.0.0
 
 Właściciel używał FreeFileSync tylko do listy zadań uruchamianych jednym kliknięciem. Teraz robi to Explorer3000. Decyzje właściciela: lista na dole panelu ulubionych, przy zmianie po obu stronach wygrywa nowszy (starszy do kosza), import z FFS od razu.
 
@@ -66,7 +66,7 @@ Sprawdzone automatycznie:
 - Windows: rejestracja zadania z czterema wyzwalaczami (codziennie, co 15 min, co tydzień, przy logowaniu) i polską nazwą, bez administratora, i jego usunięcie; `--sync` na zbudowanym programie (kopia, Kosz z poprawną lokalizacją, status, log),
 - Linux w WSL: crontab z kilkoma wierszami na zadanie (`0 12 * * *`, `*/15 * * * *`, `0 * * * *`, `0 */6 * * *`, `30 7 * * 5`), zmiana i usunięcie tylko swoich wierszy (pusty crontab znika), autostart i `--sync`.
 
-**Do zrobienia przed scaleniem: testy ręczne interfejsu**:
+**Testy ręczne interfejsu** (Windows zaliczone przez właściciela 2026-12-10, Linux Mint do sprawdzenia przy okazji):
 
 1. Panel: belka zmienia podział i zapamiętuje go, „Synchronizacja” się zwija i rozwija, „Ulubione” zostaje na górze przy przewijaniu długiej listy, „kopia” w jednej kolumnie.
 2. Zadanie: kliknięcie = edycja, ▶ = podgląd → Synchronizuj → podsumowanie, przeciąganie zmienia kolejność.
@@ -76,7 +76,7 @@ Sprawdzone automatycznie:
 6. Górny pasek: ★ przy prawej krawędzi, ⚙ między układem paneli a sortowaniem, ⚙ → Pomoc.
 7. Scalanie: plik usunięty po jednej stronie wraca z drugiej, nowszy wygrywa.
 8. Linux Mint: to samo, plus `crontab -l`.
-Po testach: PR do `main`, potem podbicie wersji do 0.9.0 (osobny PR `chore/v0.9.0`) i tag robi właściciel.
+Wszystkie cztery rodzaje sprawdzone też w obu kierunkach na prawdziwych folderach (`C:\DEV\test-*` i Ubuntu w WSL), 99/99 na każdym systemie. Właściciel zdecydował, że z synchronizacją projekt wychodzi jako 1.0.0 (zamiast 0.9.0).
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
 
