@@ -126,6 +126,30 @@ public static class SyncRunner
         _ => "Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane.",
     };
 
+    /// <summary>
+    /// Nowe zadanie dla folderu z menu „Dodaj do synchronizacji”: lustrzana kopia do podfolderu o tej samej
+    /// nazwie w pierwszym domyślnym katalogu (np. Dokumenty → D:\BACKUP\Dokumenty).
+    /// </summary>
+    public static SyncJob NewJobFor(string folder, IReadOnlyList<string> targets)
+    {
+        var name = FolderName(folder);
+        var job = new SyncJob { Name = name, Mode = SyncMode.Mirror, Excludes = SyncJob.DefaultExcludes() };
+        job.Pairs.Add(new SyncPair { Left = folder, Right = targets.Count > 0 ? TargetFor(folder, targets[0]) : "" });
+        return job;
+    }
+
+    /// <summary>Podfolder w katalogu kopii nazwany jak folder źródłowy.</summary>
+    public static string TargetFor(string folder, string targetRoot) => Path.Combine(targetRoot, FolderName(folder));
+
+    /// <summary>Nazwa folderu; dla korzenia dysku litera („D:\” → „D”).</summary>
+    public static string FolderName(string folder)
+    {
+        var trimmed = folder.TrimEnd('\\', '/');
+        var name = Path.GetFileName(trimmed);
+        if (name.Length == 0) name = trimmed.TrimEnd(':');
+        return name.Length == 0 ? "kopia" : name;
+    }
+
     /// <summary>Id zadania z linii poleceń: <c>--sync abc123</c>.</summary>
     public static string? JobIdFromArgs(IReadOnlyList<string> args)
     {

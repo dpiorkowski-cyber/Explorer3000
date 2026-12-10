@@ -27,8 +27,16 @@ public sealed class SyncJob
     /// <summary>Wykluczenia w składni FreeFileSync, np. <c>\System Volume Information\</c>, <c>*\thumbs.db</c>.</summary>
     public List<string> Excludes { get; set; } = new();
 
-    /// <summary>Automatyczne uruchamianie z harmonogramu systemu; null = tylko ręcznie.</summary>
+    /// <summary>Terminy automatycznego uruchamiania (np. codziennie o 12:00 i co 15 minut); pusta = tylko ręcznie.</summary>
+    public List<SyncSchedule> Schedules { get; set; } = new();
+
+    /// <summary>Pojedynczy termin ze starszej konfiguracji - przy wczytaniu trafia do <see cref="Schedules"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SyncSchedule? Schedule { get; set; }
+
+    public bool IsScheduled => Schedules.Count > 0;
+
+    public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));
 
     public static List<string> DefaultExcludes() => new()
     {
@@ -58,6 +66,8 @@ public enum SyncScheduleKind
     Daily,
     Weekly,
     AtLogon,
+    /// <summary>Co <see cref="SyncSchedule.IntervalMinutes"/> minut (co godzinę = 60).</summary>
+    Interval,
 }
 
 public sealed class SyncSchedule
@@ -70,6 +80,22 @@ public sealed class SyncSchedule
     /// <summary>Dzień tygodnia dla Weekly.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public DayOfWeek Day { get; set; } = DayOfWeek.Sunday;
+
+    /// <summary>Odstęp dla Interval, w minutach - jedna z <see cref="IntervalChoices"/> (dzielą dobę równo, więc da się je zapisać w cronie).</summary>
+    public int IntervalMinutes { get; set; } = 60;
+
+    public static readonly int[] IntervalChoices = { 5, 10, 15, 30, 60, 120, 180, 240, 360, 720 };
+
+    public static string IntervalLabel(int minutes) => minutes switch
+    {
+        < 60 => $"co {minutes} minut",
+        60 => "co godzinę",
+        _ when minutes / 60 is 2 or 3 or 4 => $"co {minutes / 60} godziny",
+        _ => $"co {minutes / 60} godzin",
+    };
+
+    /// <summary>Najbliższy dozwolony odstęp (konfiguracja mogła być edytowana ręcznie).</summary>
+    public int ValidInterval() => IntervalChoices.OrderBy(c => Math.Abs(c - IntervalMinutes)).First();
 
     public (int Hour, int Minute) ParsedTime()
     {
@@ -88,6 +114,7 @@ public sealed class SyncSchedule
         {
             SyncScheduleKind.Daily => $"codziennie o {at}",
             SyncScheduleKind.Weekly => $"co tydzień, {DayName(Day)} o {at}",
+            SyncScheduleKind.Interval => IntervalLabel(ValidInterval()),
             _ => "przy logowaniu",
         };
     }

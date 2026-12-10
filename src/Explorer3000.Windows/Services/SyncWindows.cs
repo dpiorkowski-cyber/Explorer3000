@@ -48,31 +48,37 @@ public static class SyncScheduler
         return $"Synchronizacja {safe} ({job.Id})";
     }
 
-    /// <summary>Ustawia wpis zgodnie z <see cref="SyncJob.Schedule"/> (null = usuwa).</summary>
+    /// <summary>Ustawia wpis zgodnie z <see cref="SyncJob.Schedules"/> - jeden wpis z wyzwalaczem na każdy termin (pusta lista = usuwa).</summary>
     public static void Apply(SyncJob job)
     {
         Remove(job);
-        if (job.Schedule == null) return;
+        if (!job.IsScheduled) return;
 
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
         var user = $"{Environment.UserDomainName}\\{Environment.UserName}";
-        var s = job.Schedule;
-        var (h, m) = s.ParsedTime();
-        var start = DateTime.Today.AddHours(h).AddMinutes(m).ToString("yyyy-MM-dd'T'HH:mm:ss");
-        string trigger = s.Kind switch
+        string Trigger(SyncSchedule s)
         {
-            SyncScheduleKind.Daily =>
-                $"<CalendarTrigger><StartBoundary>{start}</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>",
-            SyncScheduleKind.Weekly =>
-                $"<CalendarTrigger><StartBoundary>{start}</StartBoundary><ScheduleByWeek><WeeksInterval>1</WeeksInterval><DaysOfWeek><{s.Day} /></DaysOfWeek></ScheduleByWeek></CalendarTrigger>",
-            _ => $"<LogonTrigger><UserId>{X(user)}</UserId><Delay>PT2M</Delay></LogonTrigger>",
-        };
+            var (h, m) = s.ParsedTime();
+            var start = DateTime.Today.AddHours(h).AddMinutes(m).ToString("yyyy-MM-dd'T'HH:mm:ss");
+            return s.Kind switch
+            {
+                SyncScheduleKind.Daily =>
+                    $"<CalendarTrigger><StartBoundary>{start}</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>",
+                SyncScheduleKind.Weekly =>
+                    $"<CalendarTrigger><StartBoundary>{start}</StartBoundary><ScheduleByWeek><WeeksInterval>1</WeeksInterval><DaysOfWeek><{s.Day} /></DaysOfWeek></ScheduleByWeek></CalendarTrigger>",
+                // Powtarzanie bez końca od północy (brak <Duration> = bez ograniczenia).
+                SyncScheduleKind.Interval =>
+                    $"<TimeTrigger><StartBoundary>{DateTime.Today:yyyy-MM-dd'T'HH:mm:ss}</StartBoundary><Repetition><Interval>PT{s.ValidInterval()}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition></TimeTrigger>",
+                _ => $"<LogonTrigger><UserId>{X(user)}</UserId><Delay>PT2M</Delay></LogonTrigger>",
+            };
+        }
+        var trigger = string.Concat(job.Schedules.Select(Trigger));
 
         var xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <RegistrationInfo>
-                <Description>{X($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}), {s.Describe()}.")}</Description>
+                <Description>{X($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}): {job.DescribeSchedules()}.")}</Description>
               </RegistrationInfo>
               <Triggers>{trigger}</Triggers>
               <Principals>
@@ -127,7 +133,7 @@ public static class SyncScheduler
         try
         {
             var folder = GetFolder(create: false);
-            return folder != null && Names((object)folder).Any(n => n.EndsWith($"({job.Id})", StringComparison.OrdinalIgnoreCase));
+            return folder != null && Names((object)folder!).Any(n => n.EndsWith($"({job.Id})", StringComparison.OrdinalIgnoreCase));
         }
         catch
         {

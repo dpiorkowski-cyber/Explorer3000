@@ -18,14 +18,22 @@
         <TextBlock Grid.Row="0" Text="Explorer3000" HorizontalAlignment="Center" VerticalAlignment="Center"
                    FontWeight="Bold" FontSize="14" IsHitTestVisible="False"
                    Foreground="{DynamicResource E3AccentBrush}" />
+        <!-- Ustawienia w linii z przyciskami okna (te zajmują ok. 3 x 44 px przy prawej krawędzi) -->
+        <Button x:Name="SettingsButton" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                Margin="0,0,140,0" Padding="8,3" ToolTip="Ustawienia" Click="Settings_Click"
+                Background="Transparent" BorderThickness="0"
+                WindowChrome.IsHitTestVisibleInChrome="True">
+            <ui:SymbolIcon Symbol="Settings24" />
+        </Button>
 
         <!-- Pasek obszarów roboczych -->
         <DockPanel Grid.Row="1" Margin="8,0,8,6">
             <Button DockPanel.Dock="Left" Padding="8,5" Margin="0,0,8,0" ToolTip="Pokaż / ukryj pasek boczny (Ctrl+B)" Click="ToggleSidebar_Click">
                 <ui:SymbolIcon Symbol="Navigation24" />
             </Button>
-            <Button x:Name="SettingsButton" DockPanel.Dock="Right" Padding="8,5" ToolTip="Ustawienia" Click="Settings_Click">
-                <ui:SymbolIcon Symbol="Settings24" />
+            <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5"
+                    ToolTip="Pokaż / ukryj ulubione i synchronizację (Ctrl+Shift+B)" Click="ToggleFavorites_Click">
+                <ui:SymbolIcon x:Name="FavoritesIcon" Symbol="Star24" />
             </Button>
             <Button x:Name="LayoutButton" DockPanel.Dock="Right" Padding="9,7" Margin="0,0,6,0"
                     ToolTip="Układ paneli (Ctrl+Shift+← / →)" Click="LayoutButton_Click" />
@@ -36,10 +44,6 @@
                     <TextBlock x:Name="SortButtonText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" />
                     <TextBlock Text=" ▾" VerticalAlignment="Center" FontSize="11" />
                 </StackPanel>
-            </Button>
-            <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0"
-                    ToolTip="Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)" Click="ToggleFavorites_Click">
-                <ui:SymbolIcon x:Name="FavoritesIcon" Symbol="Star24" />
             </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">

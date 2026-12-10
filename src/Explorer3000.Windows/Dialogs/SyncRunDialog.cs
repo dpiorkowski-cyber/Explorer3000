@@ -24,6 +24,15 @@ public sealed class SyncRunDialog : DialogBase
     readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
     readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
     readonly Button _cancel = new() { Content = "Anuluj", MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _override = new()
+    {
+        Content = "Synchronizuj mimo to",
+        MinWidth = 130,
+        Margin = new Thickness(0, 0, 8, 0),
+        Visibility = Visibility.Collapsed,
+        ToolTip = "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia",
+    };
+    static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
     readonly CancellationTokenSource _cts = new();
     IDisposable? _lock;
     SyncPlan? _plan;
@@ -54,7 +63,25 @@ public sealed class SyncRunDialog : DialogBase
             else Close();
         };
 
+        _override.Click += async (_, _) =>
+        {
+            if (MessageBox.Show(this,
+                    "Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian.",
+                    "Synchronizuj mimo to", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _override.Visibility = Visibility.Collapsed;
+            _title.ClearValue(TextBlock.ForegroundProperty);
+            _title.Text = "Analiza folderów…";
+            _list.Visibility = Visibility.Collapsed;
+            _bar.Visibility = Visibility.Visible;
+            _bar.IsIndeterminate = true;
+            _lock?.Dispose();
+            _lock = null;
+            await AnalyzeAsync(allowEmptySide: true);
+        };
+
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        buttons.Children.Add(_override);
         buttons.Children.Add(_primary);
         buttons.Children.Add(_cancel);
 
@@ -78,7 +105,7 @@ public sealed class SyncRunDialog : DialogBase
         Closed += (_, _) => _lock?.Dispose();
     }
 
-    async Task AnalyzeAsync()
+    async Task AnalyzeAsync(bool allowEmptySide = false)
     {
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
@@ -90,7 +117,7 @@ public sealed class SyncRunDialog : DialogBase
         {
             _running = true;
             _cancel.Content = "Przerwij";
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token));
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide));
         }
         catch (OperationCanceledException)
         {
@@ -123,7 +150,15 @@ public sealed class SyncRunDialog : DialogBase
         if (plan.Deletes > 0) parts.Add($"usunie {plan.Deletes} (do Kosza)");
         if (plan.CreatedDirs > 0) parts.Add($"utworzy folderów {plan.CreatedDirs}");
         if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
-        _title.Text = plan.HasChanges ? "Zmiany: " + string.Join(", ", parts) : "Foldery są zsynchronizowane - nie ma nic do zrobienia";
+        // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.
+        int skipped = plan.Pairs.Count(p => p.Fatal != null);
+        _title.Text = skipped > 0
+            ? (skipped == plan.Pairs.Count ? "Wstrzymano - nic nie zostanie zrobione" : $"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów")
+              + (plan.HasChanges ? ". Pozostałe: " + string.Join(", ", parts) : "")
+            : plan.HasChanges ? "Zmiany: " + string.Join(", ", parts) : "Foldery są zsynchronizowane - nie ma nic do zrobienia";
+        if (skipped > 0) _title.Foreground = AlertBrush;
+        else _title.ClearValue(TextBlock.ForegroundProperty);
+        _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
 
         var notes = new List<string>();
         notes.AddRange(plan.Fatals.Select(f => "⚠ " + f));
@@ -131,7 +166,6 @@ public sealed class SyncRunDialog : DialogBase
         int scanErrors = plan.Pairs.Sum(p => p.ScanErrors.Count);
         if (scanErrors > 0) notes.Add($"⚠ Nie udało się odczytać: {scanErrors} (szczegóły na liście)");
         _info.Text = notes.Count > 0 ? string.Join("\n", notes) : _info.Text;
-
         _list.Items.Clear();
         foreach (var pp in plan.Pairs)
         {

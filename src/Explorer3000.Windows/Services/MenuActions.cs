@@ -64,6 +64,8 @@ public static class MenuActions
                     ? new MenuAction("Usuń z ulubionych", () => App.Ops.RemoveFavorite(favFiles[0]))
                     : new MenuAction("Dodaj do ulubionych\tCtrl+D", () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
             }
+            case "addSync" when t.FolderTarget is string syncFolder && Directory.Exists(syncFolder):
+                return new MenuAction(L(id), () => App.Ops.AddToSync(syncFolder));
             case "newFolder" when files:
                 return new MenuAction(L(id), pane.NewFolder);
             case "refresh" when !items:

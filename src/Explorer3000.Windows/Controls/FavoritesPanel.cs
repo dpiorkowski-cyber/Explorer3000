@@ -28,24 +28,82 @@ public sealed partial class FavoritesPanel : UserControl
 
     readonly AppConfig _cfg;
     readonly StackPanel _rows = new();
+    readonly StackPanel _syncRows = new();
+    readonly Grid _grid = new();
+    readonly RowDefinition _favRow = new();
+    readonly RowDefinition _syncRow = new();
+    readonly GridSplitter _splitter;
+    readonly ScrollViewer _syncScroll;
+    readonly TextBlock _syncChevron = new() { FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center };
     bool _syncing;
 
     public FavoritesPanel(AppConfig cfg)
     {
         _cfg = cfg;
+
+        // Dwa okienka jedno nad drugim: Ulubione (nagłówek zawsze widoczny) | zielona belka | Synchronizacja (zwijana).
+        _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _grid.RowDefinitions.Add(_favRow);
+        _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _grid.RowDefinitions.Add(_syncRow);
+
+        var favHeader = new Border { Child = SectionTitle("Ulubione"), Background = Brushes.Transparent, Padding = new Thickness(12, 8, 6, 4) };
+        AttachDrop(favHeader, 0);
+        _grid.Children.Add(favHeader);
+
         var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = _rows,
-            Padding = new Thickness(4, 6, 4, 8),
+            Padding = new Thickness(4, 0, 4, 4),
         };
+        Grid.SetRow(scroll, 1);
+        _grid.Children.Add(scroll);
+
+        _splitter = new GridSplitter
+        {
+            Height = 5,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ResizeDirection = GridResizeDirection.Rows,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Cursor = Cursors.SizeNS,
+            Margin = new Thickness(6, 2, 6, 2),
+            ToolTip = "Przeciągnij, żeby zmienić podział",
+        };
+        _splitter.SetResourceReference(BackgroundProperty, "E3AccentBrush");
+        _splitter.DragCompleted += (_, _) =>
+        {
+            double total = _favRow.ActualHeight + _syncRow.ActualHeight;
+            if (total <= 0) return;
+            _cfg.SyncPaneRatio = Math.Clamp(_syncRow.ActualHeight / total, 0.15, 0.85);
+            ApplySyncLayout();
+            ConfigChanged?.Invoke();
+        };
+        Grid.SetRow(_splitter, 2);
+        _grid.Children.Add(_splitter);
+
+        _syncScroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = _syncRows,
+            Padding = new Thickness(4, 0, 4, 6),
+        };
+        var syncBlock = new DockPanel { LastChildFill = true };
+        var syncHeader = BuildSyncHeader();
+        DockPanel.SetDock(syncHeader, Dock.Top);
+        syncBlock.Children.Add(syncHeader);
+        syncBlock.Children.Add(_syncScroll);
+        Grid.SetRow(syncBlock, 3);
+        _grid.Children.Add(syncBlock);
+
         var frame = new Border
         {
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1.5),
             Margin = new Thickness(3),
-            Child = scroll,
+            Child = _grid,
         };
         frame.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
@@ -56,7 +114,26 @@ public sealed partial class FavoritesPanel : UserControl
             _rebuildAfterClick = false;
             Dispatcher.InvokeAsync(Rebuild); // po obsłużeniu kliknięcia
         };
+        ApplySyncLayout();
         Rebuild();
+    }
+
+    static TextBlock SectionTitle(string text)
+    {
+        var t = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        t.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        return t;
+    }
+
+    /// <summary>Rozwinięta: podział według belki. Zwinięta: tylko nagłówek „Synchronizacja” na dole panelu.</summary>
+    void ApplySyncLayout()
+    {
+        bool open = !_cfg.SyncCollapsed;
+        _favRow.Height = new GridLength(open ? 1 - _cfg.SyncPaneRatio : 1, GridUnitType.Star);
+        _syncRow.Height = open ? new GridLength(_cfg.SyncPaneRatio, GridUnitType.Star) : GridLength.Auto;
+        _splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _syncScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _syncChevron.Text = open ? "▾" : "▸";
     }
 
     bool _rebuildAfterClick;
@@ -136,17 +213,6 @@ public sealed partial class FavoritesPanel : UserControl
         _signature = Signature();
         _rows.Children.Clear();
 
-        var header = new TextBlock
-        {
-            Text = "Ulubione",
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(8, 4, 6, 4),
-        };
-        header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var headerBox = new Border { Child = header, Background = Brushes.Transparent };
-        AttachDrop(headerBox, 0);
-        _rows.Children.Add(headerBox);
-
         for (int i = 0; i < _cfg.Favorites.Count; i++)
             _rows.Children.Add(MakeRow(_cfg.Favorites[i], i));
 
@@ -165,7 +231,7 @@ public sealed partial class FavoritesPanel : UserControl
         AttachDrop(zone, _cfg.Favorites.Count - 1);
         _rows.Children.Add(zone);
 
-        BuildSyncSection();
+        RebuildSync();
     }
 
     Border MakeRow(FavoriteFile fav, int index)
@@ -215,6 +281,10 @@ public sealed partial class FavoritesPanel : UserControl
             return b;
         }
 
+        // Miejsce na ▶ zawsze zajęte (najwyżej niewidoczne), żeby „kopia” i „brak” stały w jednej kolumnie.
+        var play = Badge("▶", null, null);
+        if (!(runnable && source == FavoriteSource.Original)) play.Visibility = Visibility.Hidden;
+
         switch (source)
         {
             case FavoriteSource.Backup:
@@ -224,7 +294,6 @@ public sealed partial class FavoritesPanel : UserControl
                 Badge("brak", MissingBrush, null);
                 break;
             default:
-                if (runnable) Badge("▶", null, null);
                 if (fav.KeepCopy) Badge("kopia", null, BackupBrush).ToolTip = "Zachowana kopia zapasowa (odświeżana po zmianie pliku)";
                 break;
         }

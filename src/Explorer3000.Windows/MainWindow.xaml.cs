@@ -1132,6 +1132,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     public bool IsFavorite(string path) => _favorites.IsFavorite(path);
 
+    /// <summary>Z menu folderu: kreator zadania synchronizacji z tym folderem jako źródłem (panel się pokazuje).</summary>
+    public void AddToSync(string folder)
+    {
+        if (!Cfg.FavoritesVisible) ToggleFavorites();
+        _favorites.AddSyncFor(folder);
+    }
+
     public void AddFavorites(IReadOnlyList<string> paths)
     {
         var added = _favorites.Add(paths);
@@ -1366,6 +1373,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Process.Start(new ProcessStartInfo(ConfigService.Dir) { UseShellExecute = true });
         };
         cm.Items.Add(open);
+        var help = new MenuItem { Header = "Pomoc - jak korzystać…" };
+        help.Click += (_, _) => new HelpDialog { Owner = this }.Show();
+        cm.Items.Add(help);
         cm.IsOpen = true;
     }
 }

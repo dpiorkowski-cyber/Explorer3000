@@ -40,6 +40,9 @@ public sealed class SyncPairPlan
     /// <summary>Błąd, przez który para nie będzie synchronizowana (np. folder nie istnieje).</summary>
     public string? Fatal { get; set; }
 
+    /// <summary>Błąd z zabezpieczenia „pusta strona” - z panelu można go świadomie pominąć („Synchronizuj mimo to”).</summary>
+    public bool Overridable { get; set; }
+
     /// <summary>Elementy, których nie udało się odczytać przy skanowaniu.</summary>
     public List<string> ScanErrors { get; } = new();
 
@@ -61,6 +64,9 @@ public sealed class SyncPlan
     public long CopyBytes => All.Where(a => a.IsCopy).Sum(a => a.Bytes);
     public bool HasChanges => All.Any(a => a.Kind != SyncActionKind.Conflict);
     public IEnumerable<string> Fatals => Pairs.Where(p => p.Fatal != null).Select(p => p.Fatal!);
+
+    /// <summary>Wszystkie blokady to zabezpieczenia „pusta strona”, które można świadomie pominąć.</summary>
+    public bool CanOverride => Pairs.Any(p => p.Fatal != null) && Pairs.Where(p => p.Fatal != null).All(p => p.Overridable);
 }
 
 public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current);
@@ -120,19 +126,20 @@ public static class SyncEngine
     // Plan
     // =====================================================================
 
-    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default)
+    /// <param name="allowEmptySide">Pomiń zabezpieczenie „pusta strona” (tylko na wyraźne życzenie z panelu, nigdy z harmonogramu).</param>
+    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false)
     {
         var plan = new SyncPlan { Job = job };
         var filter = new SyncFilter(job.Excludes);
         foreach (var pair in job.Pairs)
         {
             ct.ThrowIfCancellationRequested();
-            plan.Pairs.Add(PlanPair(job, pair, filter, ct));
+            plan.Pairs.Add(PlanPair(job, pair, filter, ct, allowEmptySide));
         }
         return plan;
     }
 
-    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct)
+    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct, bool allowEmptySide)
     {
         var pp = new SyncPairPlan { Pair = pair, StateFile = job.Mode == SyncMode.TwoWay ? StateFileFor(job, pair) : null };
         string left = Full(pair.Left), right = Full(pair.Right);
@@ -170,9 +177,10 @@ public static class SyncEngine
         switch (job.Mode)
         {
             case SyncMode.Mirror:
-                if (L.Count == 0 && R.Count > 0)
+                if (L.Count == 0 && R.Count > 0 && !allowEmptySide)
                 {
-                    pp.Fatal = $"Folder źródłowy jest pusty, a cel nie - synchronizacja usunęłaby wszystko z celu. Pominięto: {left}";
+                    pp.Fatal = $"Folder źródłowy jest pusty, a cel nie - synchronizacja usunęłaby wszystko z celu (odłączony dysk?). Pominięto: {left}";
+                    pp.Overridable = true;
                     return pp;
                 }
                 PlanOneWay(pp, L, R, mirror: true);
@@ -182,9 +190,10 @@ public static class SyncEngine
                 break;
             default:
                 var db = LoadState(pp.StateFile!);
-                if (db.Count > 0 && (L.Count == 0) != (R.Count == 0))
+                if (db.Count > 0 && (L.Count == 0) != (R.Count == 0) && !allowEmptySide)
                 {
-                    pp.Fatal = $"Jedna strona jest pusta, a przy poprzedniej synchronizacji nie była (odłączony dysk?). Pominięto: {(L.Count == 0 ? left : right)}";
+                    pp.Fatal = $"Folder jest pusty, a przy poprzedniej synchronizacji nie był (odłączony dysk?) - synchronizacja usunęłaby wszystko po drugiej stronie. Pominięto: {(L.Count == 0 ? left : right)}";
+                    pp.Overridable = true;
                     return pp;
                 }
                 PlanTwoWay(pp, L, R, db);

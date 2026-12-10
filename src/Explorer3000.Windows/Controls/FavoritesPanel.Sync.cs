@@ -12,56 +12,80 @@ using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Controls;
 
-/// <summary>Dół panelu ulubionych: zadania synchronizacji (uproszczony FreeFileSync) uruchamiane jednym kliknięciem.</summary>
+/// <summary>
+/// Dolne okienko panelu: zadania synchronizacji (uproszczony FreeFileSync). Kliknięcie w zadanie otwiera edycję,
+/// ▶ po prawej uruchamia (z podglądem zmian). Kolejność zmienia się przeciąganiem, jak w ulubionych.
+/// </summary>
 public sealed partial class FavoritesPanel
 {
     static readonly Brush OkBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x3C, 0xA5, 0x5C)));
+    const string SyncReorderFormat = "Explorer3000.SyncIndex";
 
     /// <summary>Część podpisu panelu zależna od zadań - zmiana statusu po uruchomieniu z harmonogramu przebudowuje wiersze.</summary>
     string SyncSignature() => string.Join("\n", _cfg.SyncJobs.Select(j =>
     {
         var s = SyncRunner.LoadStatus(j);
-        return $"{j.Id}|{j.Name}|{j.Mode}|{j.Schedule?.Describe()}|{s?.LastRunUtc.Ticks}|{s?.Ok}";
+        return $"{j.Id}|{j.Name}|{j.Mode}|{j.DescribeSchedules()}|{s?.LastRunUtc.Ticks}|{s?.Ok}";
     }));
 
-    void BuildSyncSection()
+    FrameworkElement BuildSyncHeader()
     {
-        var head = new DockPanel { Margin = new Thickness(8, 14, 4, 4) };
-        var add = new Button
-        {
-            Content = "+",
-            Padding = new Thickness(8, 0, 8, 1),
-            ToolTip = "Nowe zadanie albo import z FreeFileSync",
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-        };
-        add.Click += (_, _) => ShowAddMenu(add);
-        DockPanel.SetDock(add, Dock.Right);
-        head.Children.Add(add);
-        var title = new TextBlock { Text = "Synchronizacja", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        head.Children.Add(title);
-        var line = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(4, 8, 4, 0) };
-        line.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-        _rows.Children.Add(line);
-        _rows.Children.Add(head);
+        var head = new DockPanel { Margin = new Thickness(8, 6, 4, 4), Background = Brushes.Transparent };
 
-        for (int i = 0; i < _cfg.SyncJobs.Count; i++)
-            _rows.Children.Add(MakeSyncRow(_cfg.SyncJobs[i], i));
-
-        if (_cfg.SyncJobs.Count == 0)
+        Button Small(string text, string tip, Action click)
         {
-            var hint = new TextBlock
+            var b = new Button
             {
-                Text = "Zadania kopii i synchronizacji folderów. „+” tworzy nowe albo importuje Twoje zadania z FreeFileSync.",
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 11,
-                Margin = new Thickness(8, 2, 8, 6),
-                Opacity = 0.8,
+                Content = text,
+                Padding = new Thickness(7, 0, 7, 1),
+                ToolTip = tip,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
-            _rows.Children.Add(hint);
+            b.Click += (_, _) => click();
+            DockPanel.SetDock(b, Dock.Right);
+            head.Children.Add(b);
+            return b;
         }
+        Button? add = null;
+        add = Small("+", "Nowe zadanie albo import z FreeFileSync", () => ShowAddMenu(add!));
+        Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)", EditSyncSettings);
+
+        // Kliknięcie w nazwę sekcji zwija ją do samego nagłówka na dole panelu.
+        var toggle = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń" };
+        _syncChevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        toggle.Children.Add(_syncChevron);
+        toggle.Children.Add(SectionTitle("Synchronizacja"));
+        toggle.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            _cfg.SyncCollapsed = !_cfg.SyncCollapsed;
+            ApplySyncLayout();
+            ConfigChanged?.Invoke();
+        };
+        head.Children.Add(toggle);
+        return head;
+    }
+
+    void RebuildSync()
+    {
+        _syncRows.Children.Clear();
+        for (int i = 0; i < _cfg.SyncJobs.Count; i++)
+            _syncRows.Children.Add(MakeSyncRow(_cfg.SyncJobs[i], i));
+
+        var hint = new TextBlock
+        {
+            Text = _cfg.SyncJobs.Count == 0
+                ? "Zadania kopii i synchronizacji folderów. „+” tworzy nowe albo importuje zadania z FreeFileSync, a prawy klik na folderze → Dodaj do synchronizacji."
+                : "Kliknięcie: edycja, ▶: synchronizacja",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 11,
+            Margin = new Thickness(8, 4, 8, 6),
+            Opacity = 0.8,
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+        _syncRows.Children.Add(hint);
     }
 
     void ShowAddMenu(FrameworkElement anchor)
@@ -94,6 +118,28 @@ public sealed partial class FavoritesPanel
         DockPanel.SetDock(glyph, Dock.Left);
         dock.Children.Add(glyph);
 
+        // ▶ - uruchomienie (jak skrypty w ulubionych). Osobny przycisk, bo kliknięcie w wiersz otwiera edycję.
+        var run = new Button
+        {
+            Content = "▶",
+            Padding = new Thickness(6, 0, 6, 1),
+            Margin = new Thickness(6, 0, 0, 0),
+            FontSize = 11,
+            ToolTip = "Synchronizuj (podgląd zmian przed startem)",
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Hand,
+        };
+        run.SetResourceReference(ForegroundProperty, "E3AccentBrush");
+        run.Click += (_, e) =>
+        {
+            e.Handled = true;
+            RunJob(job, skipPreview: false);
+        };
+        DockPanel.SetDock(run, Dock.Right);
+        dock.Children.Add(run);
+
         void Badge(string text, Brush? brush, string tip)
         {
             var t = new TextBlock { Text = text, FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
@@ -107,7 +153,7 @@ public sealed partial class FavoritesPanel
             if (status.Ok) Badge("✓", OkBrush, "Ostatnio bez błędów");
             else Badge("!", BackupBrush, "Ostatnie uruchomienie: " + status.Summary);
         }
-        if (job.Schedule != null) Badge("⏱", null, "Automatycznie: " + job.Schedule.Describe());
+        if (job.IsScheduled) Badge("⏱", null, "Automatycznie: " + job.DescribeSchedules());
 
         var label = new TextBlock { Text = job.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -115,15 +161,15 @@ public sealed partial class FavoritesPanel
 
         var tip = new List<string> { $"{job.Name} - {SyncRunner.ModeName(job.Mode)}" };
         tip.AddRange(job.Pairs.Select(p => $"{p.Left}  {(job.Mode == SyncMode.TwoWay ? "⇄" : "→")}  {p.Right}"));
-        tip.Add(job.Schedule != null ? "Automatycznie: " + job.Schedule.Describe() : "Tylko ręcznie");
+        tip.Add(job.IsScheduled ? "Automatycznie: " + job.DescribeSchedules() : "Tylko ręcznie");
         if (status != null)
             tip.Add($"Ostatnio: {status.LastRunUtc.ToLocalTime():g}{(status.Scheduled ? " (z harmonogramu)" : "")} - {status.Summary}");
-        tip.Add("Kliknięcie: podgląd zmian i synchronizacja");
+        tip.Add("Kliknięcie: edycja, ▶: synchronizacja");
 
         var row = new Border
         {
             Child = dock,
-            Padding = new Thickness(4, 5, 6, 5),
+            Padding = new Thickness(4, 4, 4, 4),
             CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
@@ -131,8 +177,24 @@ public sealed partial class FavoritesPanel
         };
         row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "E3HoverBrush");
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+
         bool pressed = false;
-        row.MouseLeftButtonDown += (_, _) => pressed = true;
+        Point start = default;
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            pressed = true;
+            start = e.GetPosition(row);
+        };
+        row.MouseMove += (_, e) =>
+        {
+            if (!pressed || e.LeftButton != MouseButtonState.Pressed || _cfg.SyncJobs.Count < 2) return;
+            var p = e.GetPosition(row);
+            if (Math.Abs(p.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            pressed = false; // to przeciąganie, nie kliknięcie
+            DragDrop.DoDragDrop(row, new DataObject(SyncReorderFormat, index), DragDropEffects.Move);
+        };
         row.MouseLeave += (_, e) =>
         {
             if (e.LeftButton != MouseButtonState.Pressed) pressed = false;
@@ -142,14 +204,55 @@ public sealed partial class FavoritesPanel
             if (!pressed) return;
             pressed = false;
             e.Handled = true;
-            RunJob(job, skipPreview: false);
+            EditJob(job);
         };
         row.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
             ShowSyncMenu(row, job, index);
         };
+        AttachSyncReorder(row, index);
         return row;
+    }
+
+    /// <summary>Upuszczenie przeciąganego zadania: kreska nad wierszem (w górę) albo pod nim (w dół), jak w ulubionych.</summary>
+    void AttachSyncReorder(Border row, int targetIndex)
+    {
+        row.AllowDrop = true;
+        var basePadding = row.Padding;
+        int? From(DragEventArgs e) => e.Data.GetDataPresent(SyncReorderFormat) && e.Data.GetData(SyncReorderFormat) is int i ? i : null;
+        void Hide()
+        {
+            row.BorderThickness = new Thickness(0);
+            row.Padding = basePadding;
+        }
+        void Over(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+            if (From(e) is not int from || from == targetIndex)
+            {
+                e.Effects = DragDropEffects.None;
+                Hide();
+                return;
+            }
+            e.Effects = DragDropEffects.Move;
+            bool up = from > targetIndex;
+            row.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+            row.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
+            row.Padding = up
+                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
+                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+        }
+        row.DragEnter += Over;
+        row.DragOver += Over;
+        row.DragLeave += (_, _) => Hide();
+        row.Drop += (_, e) =>
+        {
+            e.Handled = true;
+            Hide();
+            if (From(e) is int from && from != targetIndex)
+                Dispatcher.InvokeAsync(() => MoveJob(from, targetIndex));
+        };
     }
 
     void ShowSyncMenu(FrameworkElement anchor, SyncJob job, int index)
@@ -191,12 +294,24 @@ public sealed partial class FavoritesPanel
         Rebuild();
     }
 
-    void EditJob(SyncJob? job)
+    /// <summary>Z menu folderu: kreator z tym folderem po lewej i podfolderem domyślnego katalogu kopii po prawej.</summary>
+    public void AddSyncFor(string folder)
     {
-        var dlg = new SyncJobDialog(job) { Owner = Window.GetWindow(this) };
+        if (_cfg.SyncCollapsed)
+        {
+            _cfg.SyncCollapsed = false;
+            ApplySyncLayout();
+        }
+        EditJob(SyncRunner.NewJobFor(folder, _cfg.SyncTargets), isNew: true);
+    }
+
+    void EditJob(SyncJob? job, bool isNew = false)
+    {
+        isNew |= job == null;
+        var dlg = new SyncJobDialog(job, isNew, _cfg.SyncTargets) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
         var result = dlg.Result;
-        int i = job == null ? -1 : _cfg.SyncJobs.IndexOf(job);
+        int i = isNew || job == null ? -1 : _cfg.SyncJobs.IndexOf(job);
         if (i >= 0) _cfg.SyncJobs[i] = result;
         else _cfg.SyncJobs.Add(result);
         ApplySchedule(result);
@@ -209,13 +324,22 @@ public sealed partial class FavoritesPanel
         try
         {
             SyncScheduler.Apply(job);
-            if (job.Schedule != null) App.Ops.Status($"„{job.Name}”: {job.Schedule.Describe()} (Harmonogram zadań Windows)");
+            if (job.IsScheduled) App.Ops.Status($"„{job.Name}”: {job.DescribeSchedules()} (Harmonogram zadań Windows)");
         }
         catch (Exception ex)
         {
-            job.Schedule = null;
+            job.Schedules.Clear();
             App.Ops.Warn("Nie udało się ustawić harmonogramu:\n" + ex.Message);
         }
+    }
+
+    void EditSyncSettings()
+    {
+        var dlg = new SyncSettingsDialog(_cfg.SyncTargets) { Owner = Window.GetWindow(this) };
+        if (dlg.ShowDialog() != true) return;
+        _cfg.SyncTargets = dlg.Targets;
+        ConfigChanged?.Invoke();
+        App.Ops.Status(dlg.Targets.Count > 0 ? "Domyślne katalogi kopii: " + string.Join(", ", dlg.Targets) : "Bez domyślnych katalogów kopii");
     }
 
     void DeleteJob(SyncJob job)
@@ -232,7 +356,7 @@ public sealed partial class FavoritesPanel
 
     void MoveJob(int from, int to)
     {
-        if (to < 0 || to >= _cfg.SyncJobs.Count) return;
+        if (from < 0 || from >= _cfg.SyncJobs.Count || to < 0 || to >= _cfg.SyncJobs.Count || from == to) return;
         var j = _cfg.SyncJobs[from];
         _cfg.SyncJobs.RemoveAt(from);
         _cfg.SyncJobs.Insert(to, j);
@@ -287,7 +411,7 @@ public sealed partial class FavoritesPanel
         }
         var msg = added.Count > 0 ? "Zaimportowano:\n" + string.Join("\n", added.Select(a => "• " + a)) : "Nic nie zaimportowano.";
         if (notes.Count > 0) msg += "\n\nUwagi:\n" + string.Join("\n", notes.Select(n => "• " + n));
-        if (added.Count > 0) msg += "\n\nKliknięcie zadania pokazuje podgląd zmian przed synchronizacją. Harmonogram ustawisz w „Edytuj…”.";
+        if (added.Count > 0) msg += "\n\n▶ przy zadaniu pokazuje podgląd zmian przed synchronizacją. Harmonogram ustawisz po kliknięciu w zadanie.";
         MessageBox.Show(Window.GetWindow(this), msg, "Import z FreeFileSync", MessageBoxButton.OK, notes.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 }

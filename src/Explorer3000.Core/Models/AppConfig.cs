@@ -32,6 +32,15 @@ public sealed class AppConfig
     /// <summary>Zadania synchronizacji (dół panelu ulubionych).</summary>
     public List<SyncJob> SyncJobs { get; set; } = new();
 
+    /// <summary>Domyślne katalogi kopii (⚙ w sekcji Synchronizacja) - „Dodaj do synchronizacji” proponuje podfolder w jednym z nich.</summary>
+    public List<string> SyncTargets { get; set; } = new();
+
+    /// <summary>Sekcja Synchronizacja zwinięta do samego nagłówka na dole panelu.</summary>
+    public bool SyncCollapsed { get; set; }
+
+    /// <summary>Część wysokości panelu ulubionych zajęta przez sekcję Synchronizacja (belka między nimi).</summary>
+    public double SyncPaneRatio { get; set; } = 0.5;
+
     /// <summary>Sortowanie folderów bez własnego ustawienia (lista na górnym pasku). Domyślnie: najnowsze pierwsze.</summary>
     public string DefaultSortBy { get; set; } = "Modified";
     public bool DefaultSortDescending { get; set; } = true;
@@ -98,6 +107,9 @@ public sealed class AppConfig
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
         Favorites ??= new();
         Favorites.RemoveAll(f => f == null || string.IsNullOrWhiteSpace(f.Path));
+        SyncTargets ??= new();
+        SyncTargets = SyncTargets.Where(t => !string.IsNullOrWhiteSpace(t)).Take(2).ToList();
+        SyncPaneRatio = Math.Clamp(double.IsNaN(SyncPaneRatio) ? 0.5 : SyncPaneRatio, 0.15, 0.85);
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)
@@ -105,6 +117,13 @@ public sealed class AppConfig
             j.Pairs ??= new();
             j.Pairs.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Left) || string.IsNullOrWhiteSpace(p.Right));
             j.Excludes ??= new();
+            j.Schedules ??= new();
+            if (j.Schedule != null)
+            {
+                j.Schedules.Add(j.Schedule);
+                j.Schedule = null;
+            }
+            j.Schedules.RemoveAll(s => s == null);
             if (string.IsNullOrWhiteSpace(j.Id)) j.Id = Guid.NewGuid().ToString("N")[..12];
             if (!Enum.IsDefined(j.Mode)) j.Mode = SyncMode.Mirror;
         }
