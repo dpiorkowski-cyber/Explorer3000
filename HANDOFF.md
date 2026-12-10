@@ -10,7 +10,7 @@
   - `packaging/`: pliki dla `.deb`, `tar.gz` i AUR.
 - Projekt nie ma testów automatycznych. Sprawdzamy build obu aplikacji, logikę Core w jednorazowym programie testowym i robimy testy ręczne.
 
-## Zrobione po v0.6.0: poprawki z testów (PR #10, Windows, scalone do `main`, jeszcze niewydane)
+## Zrobione po v0.6.0: poprawki z testów (PR #10 Windows, PR #12 Linux, wchodzą do v0.7.0)
 
 1. **Ctrl+Z** cofa przeniesienie, kopiowanie i usunięcie (stos do 20 operacji, `Transfer.Undo` w Core). Po każdym przeniesieniu i kopiowaniu jest dymek „Cofnij”. Cofnięcie przeniesienia nie nadpisuje pliku, który pojawił się w starym miejscu. Cofnięcie kopiowania nie usuwa kopii, która zastąpiła istniejący plik.
 2. **Ctrl+X** wyszarza wycięte pliki (`FileItem.IsCut`). Wyszarzenie znika po wklejeniu i po zmianie schowka w innym programie (sprawdzane przy aktywacji okna).
@@ -32,13 +32,13 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
 ## Następne kroki
-1. **Port PR #10 na Linuksa: PR #12 (`feat/linux-ux-poprawki`). Przetestowany ręcznie na Mincie 22.3, wszystko działa.**
+1. **Port PR #10 na Linuksa: PR #12, scalony. Przetestowany ręcznie na Mincie 22.3, wszystko działa.**
    - Ctrl+Z: stos cofania w `Ops` (kosz, przeniesienie, kopiowanie, do 20 operacji) i dymek „Cofnij” po każdym przeniesieniu i kopiowaniu. Kosz freedesktop nie ma limitu czasu, więc każde usunięcie na stosie da się cofnąć.
    - Wyszarzenie wyciętych plików (styl wiersza: `Opacity` ↔ `FileItem.IsCut`). Schowek plików jest wewnętrzny, więc przy aktywacji okna `Ops.CheckClipboard` sprawdza tekst w schowku systemu. Gdy ktoś skopiował coś innego, wyszarzenie i schowek plików znikają.
    - Podświetlenie folderu przy przeciąganiu (styl wiersza: `Background` ↔ `FileItem.IsDropTarget`). Widać je.
    - Ulubione: znacznik „kopia” z obrysem, przeciąganie wierszy (format `application/x-explorer3000-favorite-index`, działa pod X11), `Refresh` przebudowuje tylko przy zmianie. Zdarzenia przeciągania w Avalonii tylko się wynurzają, więc procedury tunelowe na nich nigdy się nie wywołają.
    - Sortowanie: przycisk „⇅ Najnowsze ▾”, `SortPrefs` przy nawigacji i kliknięciu w nagłówek, „Domyślne sortowanie w tym folderze” w menu nagłówka. Aktywny nagłówek jest w kolorze akcentu, a strzałka jest osobnym elementem, żeby wąska kolumna nie ucinała jej.
-2. Wydanie v0.7.0 (Windows i Linux razem): tag robi właściciel repo.
+2. **Wydanie v0.7.0** (Windows i Linux razem): wersja w `.csproj`, `build-linux.sh` i `build.yml` jest już podbita (PR `chore/v0.7.0`). Po scaleniu tag `v0.7.0` robi właściciel repo.
 3. Kosmetyka (nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
 ## Zasady pracy
