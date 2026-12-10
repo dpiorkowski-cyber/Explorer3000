@@ -543,7 +543,7 @@ public sealed class FavoritesPanel : UserControl
             if (e.Effects != DragDropEffects.None)
             {
                 zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
-                App.Ops.Status(files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj {files.Length} pliki do ulubionych");
+                App.Ops.Status(files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj do ulubionych: {Fmt.Count(files.Length)}");
             }
             else
             {

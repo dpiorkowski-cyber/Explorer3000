@@ -27,6 +27,8 @@ public sealed partial class MainWindow : Window
     readonly Dictionary<Workspace, WorkspaceView> _views = new();
     readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -38,7 +40,6 @@ public sealed partial class MainWindow : Window
     readonly ColumnDefinition _favoritesSplitterColumn;
     readonly GridSplitter _favoritesSplitter;
     readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
-    readonly Button _sortButton = new() { Padding = new Thickness(10, 5), Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
     readonly TextBlock _info = Look.Text("", 12, muted: true);
     readonly Border _toast;
@@ -85,9 +86,20 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_favoritesButton, "Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)");
         _favoritesButton.Click += (_, _) => ToggleFavorites();
         ToolTip.SetTip(_sortButton, "Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)");
+        _sortButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "⇅", FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                _sortButtonText,
+                new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
         _sortButton.Click += (_, _) => ShowSortMenu();
-        UpdateSortButton();
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
+        UpdateSortButton();
         var flyout = new Flyout { Placement = PlacementMode.Bottom };
         flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
         _layoutButton.Flyout = flyout;
@@ -252,6 +264,7 @@ public sealed partial class MainWindow : Window
         Activated += (_, _) =>
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
+            App.Ops.CheckClipboard();
         };
         Opened += (_, _) =>
         {
@@ -339,9 +352,11 @@ public sealed partial class MainWindow : Window
         UpdateSortButton();
     }
 
-    // ---------------- domyślne sortowanie (przycisk na górnym pasku)
+    // =====================================================================
+    // Domyślne sortowanie (lista na górnym pasku)
+    // =====================================================================
 
-    void UpdateSortButton() => _sortButton.Content = "⇅ " + SortPrefs.ShortLabel(Cfg) + " ▾";
+    void UpdateSortButton() => _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
 
     void ShowSortMenu()
     {
@@ -370,6 +385,7 @@ public sealed partial class MainWindow : Window
             Header = own == 0 ? "Żaden folder nie ma własnego sortowania" : $"Zapomnij własne sortowanie folderów ({own})",
             IsEnabled = own > 0,
         };
+        ToolTip.SetTip(forget, "Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania");
         forget.Click += (_, _) =>
         {
             Cfg.FolderSorts.Clear();

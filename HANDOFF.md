@@ -32,13 +32,12 @@ Testy ręczne zaliczone przez właściciela (2026-12-10): Ctrl+X z wyszarzeniem,
 Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl+D, przeciąganie na panel, szerokość, odpinanie), Win+E oraz cała lista na Linux Mint (aktualizacja z `.deb`, `tar.gz`, zasobnik, autostart, Super+E, `--w-tle`, kreska przy „Nazwa”, panel ulubionych).
 
 ## Następne kroki
-1. **Port PR #10 na Linuksa: gałąź `feat/linux-ux-poprawki`, kod gotowy, buduje się, czeka na testy na Mincie.**
-   - Ctrl+Z: stos cofania w `Ops` (kosz, przeniesienie, kopiowanie, do 20 operacji) i dymek „Cofnij” po każdym przeniesieniu i kopiowaniu.
-   - Wyszarzenie wyciętych plików ze schowka aplikacji (`Ops.ClipboardPaths`), wiązanie `Opacity` wiersza w `LoadingRow`.
-   - Podświetlenie folderu przy przeciąganiu (`Background` wiersza ↔ `FileItem.IsDropTarget`).
-   - Ulubione: znacznik „kopia” z obrysem, przeciąganie wierszy (format `application/x-explorer3000-favorite-index`), `Refresh` przebudowuje tylko przy zmianie.
-   - Sortowanie: przycisk „⇅ Najnowsze ▾” na górnym pasku, `SortPrefs` przy nawigacji i kliknięciu w nagłówek, „Domyślne sortowanie w tym folderze” w menu nagłówka, aktywny nagłówek w kolorze akcentu (strzałki ▲/▼ były już wcześniej).
-   - Do sprawdzenia na Mincie: te same przypadki co na Windows. Wątpliwe w Avalonii: czy `Background` wiersza DataGrid widać przy podświetleniu celu, czy `DoDragDrop` z własnym formatem działa pod X11/Wayland i czy przyciemnienie wyciętych plików jest czytelne.
+1. **Port PR #10 na Linuksa: PR #12 (`feat/linux-ux-poprawki`). Przetestowany ręcznie na Mincie 22.3, wszystko działa.**
+   - Ctrl+Z: stos cofania w `Ops` (kosz, przeniesienie, kopiowanie, do 20 operacji) i dymek „Cofnij” po każdym przeniesieniu i kopiowaniu. Kosz freedesktop nie ma limitu czasu, więc każde usunięcie na stosie da się cofnąć.
+   - Wyszarzenie wyciętych plików (styl wiersza: `Opacity` ↔ `FileItem.IsCut`). Schowek plików jest wewnętrzny, więc przy aktywacji okna `Ops.CheckClipboard` sprawdza tekst w schowku systemu. Gdy ktoś skopiował coś innego, wyszarzenie i schowek plików znikają.
+   - Podświetlenie folderu przy przeciąganiu (styl wiersza: `Background` ↔ `FileItem.IsDropTarget`). Widać je.
+   - Ulubione: znacznik „kopia” z obrysem, przeciąganie wierszy (format `application/x-explorer3000-favorite-index`, działa pod X11), `Refresh` przebudowuje tylko przy zmianie. Zdarzenia przeciągania w Avalonii tylko się wynurzają, więc procedury tunelowe na nich nigdy się nie wywołają.
+   - Sortowanie: przycisk „⇅ Najnowsze ▾”, `SortPrefs` przy nawigacji i kliknięciu w nagłówek, „Domyślne sortowanie w tym folderze” w menu nagłówka. Aktywny nagłówek jest w kolorze akcentu, a strzałka jest osobnym elementem, żeby wąska kolumna nie ucinała jej.
 2. Wydanie v0.7.0 (Windows i Linux razem): tag robi właściciel repo.
 3. Kosmetyka (nie blokuje wydania): przy otwartym panelu ulubionych w układzie 3x3 panele mają poniżej ok. 320 px. Pasek panelu (`FilePane.xaml`, `DockPanel`) daje wtedy 0 px polu ścieżki i lupie, a ikona tarczy jest ucięta.
 
