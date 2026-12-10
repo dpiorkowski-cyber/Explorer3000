@@ -101,6 +101,7 @@ public partial class MainWindow
             UpdateService.RunInstaller(installer);
 
             // Instalator podmienia pliki programu - zamykamy się (konfiguracja zapisze się w Closing).
+            App.IsExiting = true;
             Application.Current.Shutdown();
         }
         catch (Exception ex)
