@@ -84,7 +84,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ShowWorkspace();
 
         PreviewKeyDown += Window_PreviewKeyDown;
-        Closing += (_, _) => OnClosingSave();
+        Closing += (_, e) =>
+        {
+            if (TryHideInsteadOfClose())
+            {
+                e.Cancel = true;
+                return;
+            }
+            OnClosingSave();
+            StopBackgroundServices();
+        };
         Loaded += (_, _) =>
         {
             ThemeService.Apply(Cfg.ThemeMode);
@@ -103,6 +112,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ScheduleSave();
                 Dispatcher.InvokeAsync(ShowRecommended, DispatcherPriority.ApplicationIdle);
             }
+            CheckForUpdatesOnStartup();
         };
     }
 
@@ -136,6 +146,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void OnClosingSave()
     {
+        SaveWindowPlacement();
+        _saveTimer.Stop();
+        ConfigService.Save(Cfg);
+
+        // Także panele odłożone przy zmianie na mniejszy układ (AllPanes), nie tylko widoczne.
+        foreach (var view in _views.Values)
+            foreach (var pane in view.AllPanes.Values)
+                pane.Shutdown();
+
+        DeleteService.Instance.CommitNow();
+    }
+
+    void SaveWindowPlacement()
+    {
+        if (!IsLoaded) return; // okno nigdy nie pokazane (start w tle) - zostaw zapisaną pozycję
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (!bounds.IsEmpty && bounds.Width > 0)
         {
@@ -145,14 +170,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Cfg.WindowHeight = bounds.Height;
         }
         Cfg.WindowMaximized = WindowState == WindowState.Maximized;
-        _saveTimer.Stop();
-        ConfigService.Save(Cfg);
-
-        foreach (var view in _views.Values)
-            foreach (var pane in view.AllPanes.Values)
-                pane.Shutdown();
-
-        DeleteService.Instance.CommitNow();
     }
 
     public void ScheduleSave()
@@ -859,6 +876,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (WindowState == WindowState.Minimized) WindowState = Cfg.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
         Show();
         Activate();
+        // Pierwsze pokazanie okna ukrytego od startu (--w-tle) bywa wolne - ponawiaj przez ~1,5 s.
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (!WindowFocus.Force(hwnd))
+        {
+            int tries = 0;
+            var retry = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            retry.Tick += (_, _) =>
+            {
+                if (WindowFocus.Force(hwnd) || ++tries >= 15) retry.Stop();
+            };
+            retry.Start();
+        }
         Topmost = true;
         Topmost = false;
         Focus();
@@ -941,7 +970,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     return;
                 }
                 DefaultExplorer.Enable(Environment.ProcessPath ?? "");
-                SetStatus("Explorer3000 jest teraz domyślnym eksploratorem");
+                SetStatus(Cfg.RunInBackground
+                    ? "Explorer3000 jest teraz domyślnym eksploratorem"
+                    : "Explorer3000 jest domyślnym eksploratorem. Żeby Win+E działało zawsze, włącz „Działaj w tle” w ustawieniach.");
             }
         }
         catch (Exception ex)
@@ -949,6 +980,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
         }
         item.IsChecked = DefaultExplorer.IsEnabled;
+        UpdateWinEHook();
     }
 
     void ShowRecommended()
@@ -1133,6 +1165,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var asDefault = new MenuItem { Header = "Ustaw jako domyślny eksplorator", IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
         asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
         cm.Items.Add(asDefault);
+        cm.Items.Add(BuildBackgroundMenuItem());
 
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
@@ -1169,6 +1202,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var recommended = new MenuItem { Header = "Polecane programy…" };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);
+        cm.Items.Add(BuildUpdatesMenu());
 
         cm.Items.Add(new Separator());
         var open = new MenuItem { Header = "Otwórz folder konfiguracji" };

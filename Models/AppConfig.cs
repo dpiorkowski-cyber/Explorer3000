@@ -32,6 +32,16 @@ public sealed class AppConfig
 
     public bool RecommendedShown { get; set; }
 
+    /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z Windows, Win+E.</summary>
+    public bool RunInBackground { get; set; }
+
+    /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
+
+    /// <summary>Wersja, którą użytkownik kazał pominąć (np. "0.4.0").</summary>
+    public string? SkippedUpdateVersion { get; set; }
+
     /// <summary>Ostatni zwykły (nie tymczasowy) aktywny obszar - zapisywany zamiast zakładki "Otwarte".</summary>
     [JsonIgnore]
     public int LastPersistentActive { get; set; }

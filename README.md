@@ -53,6 +53,12 @@ Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może poka
 
 Ustawienia i obszary robocze zostają po odinstalowaniu, więc po ponownej instalacji wszystko jest na miejscu.
 
+### Aktualizacje
+
+Explorer3000 raz na dobę, przy uruchomieniu, sprawdza najnowsze wydanie w Releases. Gdy jest nowsza wersja, pokazuje pasek z przyciskami **Zainstaluj**, **Co nowego**, **Pomiń tę wersję** i **Później**. **Zainstaluj** pobiera instalator, sprawdza jego sumę SHA-256 z danymi GitHuba, instaluje go po cichu i uruchamia nową wersję. Wersja przenośna tylko otwiera stronę wydania.
+
+Ręczne sprawdzenie i wyłączenie automatycznego: ⚙ → **Aktualizacje**.
+
 ## Budowanie
 
 Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) i Windows 10/11.
