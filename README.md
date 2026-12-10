@@ -13,10 +13,11 @@ Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych
 - **Pasek boczny:** Ten komputer (z dyskami, także pendrive'ami po podłączeniu), folder użytkownika (AppData, Pobrane, Pulpit, Dokumenty, Obrazy, Muzyka, Wideo) i **Przypięte**. Kliknięcie otwiera folder w aktywnym panelu. Pliki można upuszczać prosto na foldery z paska. Folder przypinasz prawym klikiem albo przeciągając go na sekcję „Przypięte”, a kolejność zmieniasz przeciąganiem.
 - **Ulubione pliki** (gwiazdka na górnym pasku, Ctrl+Shift+B): zwijany panel po prawej ze skryptami i dokumentami otwieranymi jednym kliknięciem. Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Domyślnie to tylko link do oryginału. Z opcją „Zachowaj kopię” aplikacja trzyma kopię w `Ulubione` w folderze konfiguracji, odświeża ją po zmianie pliku i otwiera ją, gdy oryginał zniknie (znaczek „kopia”). Skrypty (`.bat`, `.cmd`, `.ps1`, a na Linuxie pliki wykonywalne z `#!`) uruchamiają się w oknie konsoli, które zostaje otwarte. Programy uruchamiają się bez niego. Można to zmienić dla każdego pliku.
 - **Ten komputer:** widok dysków z wolnym miejscem i paskiem zajętości. „W górę” z `C:\` prowadzi właśnie tutaj.
-- **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze, kliknięcie w nagłówek zmienia sortowanie.
+- **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze. Kliknięcie w nagłówek zmienia sortowanie i zapamiętuje je dla tego folderu we wszystkich panelach. Domyślne sortowanie pozostałych folderów wybierasz przyciskiem ⇅ na górnym pasku.
 - **Przeciąganie między panelami:** zawsze przenosi, **Ctrl = kopiuj**. Przy kursorze widać etykietę „Przenieś do: …” / „Kopiuj do: …”. Upuszczenie na folder z listy wrzuca do tego folderu. Działa też z Explorerem i innymi programami.
 - **Konflikty nazw w jednym oknie** dla całej operacji: Zastąp / Pomiń / Zachowaj oba / **Zastąp tylko starsze**. Przy przeciąganiu folderu do istniejącego folderu zawartość jest scalana.
-- **Usuwanie:** Delete idzie do Kosza bez pytania, z paskiem „Cofnij” (Ctrl+Z działa przez 60 s). Shift+Delete usuwa trwale z potwierdzeniem. Na dyskach bez Kosza (sieciowe, pendrive'y) aplikacja zawsze pyta.
+- **Cofanie (Ctrl+Z):** przeniesienie, kopiowanie i usunięcie, do 20 operacji wstecz. Po każdej operacji jest dymek „Cofnij”. Wycięte pliki (Ctrl+X) są wyszarzone do wklejenia.
+- **Usuwanie:** Delete idzie do Kosza bez pytania, z paskiem „Cofnij” (na Windows Ctrl+Z działa przez 60 s). Shift+Delete usuwa trwale z potwierdzeniem. Na dyskach bez Kosza (sieciowe, pendrive'y) aplikacja zawsze pyta.
 - **Konfigurowalne menu kontekstowe:** nasze akcje, wybrane pozycje z natywnego menu Windows (7-Zip, VS Code, „Otwórz za pomocą”…), własne akcje (dowolny program z parametrami `{path}`, `{paths}`, `{dir}`…) i podmenu „Akcje analityka”. Reszta menu Windows jest zawsze w „Wszystkie opcje Windows ▸”, a często używane pozycje aplikacja sama proponuje przenieść wyżej. Edytor menu z importem i eksportem (⚙ → Edytuj menu kontekstowe albo „Dostosuj to menu…”).
 - **Widok analityka** (Ctrl+Shift+A): SHA-256/SHA-1/MD5, podpis cyfrowy (także katalogowy plików systemowych), Mark-of-the-Web ze strefą i domeną, ADS, firma, wersja, **oryginalna nazwa z podświetleniem niezgodności**, entropia, atrybuty, data utworzenia. Kolumny wybierasz prawym klikiem na nagłówku. Liczone w tle tylko dla widocznych plików, z niskim priorytetem i bez zapytań do internetu.
 - **Wyszukiwanie** (Ctrl+F albo zacznij pisać): filtr w folderze, szukanie w podfolderach, a z uruchomionym [Everything](https://www.voidtools.com) natychmiastowe szukanie na całym komputerze.
@@ -34,7 +35,7 @@ Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych
 | Ctrl+C / Ctrl+X / Ctrl+V | Kopiuj / wytnij / wklej (zgodne z Explorerem) |
 | Ctrl+Shift+C | Kopiuj ścieżkę jako tekst |
 | Delete / Shift+Delete | Do Kosza / trwale |
-| Ctrl+Z | Cofnij ostatnie usunięcie |
+| Ctrl+Z | Cofnij ostatnią operację (przeniesienie, kopiowanie, usunięcie) |
 | F2 | Zmień nazwę |
 | Ctrl+Shift+N | Nowy folder |
 | F5 | Odśwież |

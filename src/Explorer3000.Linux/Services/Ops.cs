@@ -11,7 +11,6 @@ namespace Explorer3000.Linux.Services;
 public sealed class Ops
 {
     readonly MainWindow _w;
-    List<Trash.Entry>? _lastTrash;
 
     /// <summary>Schowek plików wewnątrz aplikacji (między panelami i obszarami).</summary>
     public static List<string> ClipboardPaths { get; } = new();
@@ -80,6 +79,13 @@ public sealed class Ops
         var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
         if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
         if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        if (result.Completed.Count > 0)
+        {
+            var targetName = PathUtil.DisplayName(plan.TargetDir);
+            PushUndo(new TransferUndo(isMove, result.Completed, targetName));
+            _w.ShowToast($"{summary} → {targetName}", "Cofnij", Undo);
+            summary += " (Ctrl+Z cofa)";
+        }
         Status(summary);
         _w.RefreshVisiblePanes();
         if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
@@ -93,14 +99,58 @@ public sealed class Ops
         ClipboardPaths.Clear();
         ClipboardPaths.AddRange(paths);
         ClipboardCut = cut;
+        _clipboardText = string.Join("\n", paths);
+        SetCut(cut ? paths : null);
         Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         try
         {
             // Ścieżki także jako tekst - do wklejenia w terminalu albo edytorze.
             var clip = TopLevel.GetTopLevel(_w)?.Clipboard;
-            if (clip != null) await clip.SetTextAsync(string.Join("\n", paths));
+            if (clip != null) await clip.SetTextAsync(_clipboardText);
         }
         catch { }
+    }
+
+    /// <summary>Tekst, który wstawiliśmy do schowka systemu - jego zmiana znaczy, że skopiowano coś innego.</summary>
+    string? _clipboardText;
+
+    // ---------------------------------------------------------- wycięte (Ctrl+X)
+
+    HashSet<string> _cut = new(PathUtil.Comparer);
+
+    public bool HasCut => _cut.Count > 0;
+    public bool IsCut(string path) => _cut.Count > 0 && _cut.Contains(path);
+
+    void SetCut(IReadOnlyList<string>? paths)
+    {
+        if (paths == null && _cut.Count == 0) return;
+        _cut = paths == null ? new(PathUtil.Comparer) : new(paths, PathUtil.Comparer);
+        _w.UpdateCutMarks();
+    }
+
+    /// <summary>
+    /// Po powrocie do okna: jeśli w schowku systemu jest już co innego (skopiowano coś w innym programie),
+    /// nasz schowek plików traci ważność - jak w Explorerze, wklejenie wkleiłoby nowszą zawartość.
+    /// </summary>
+    public async void CheckClipboard()
+    {
+        if (ClipboardPaths.Count == 0 || _clipboardText == null) return;
+        string? text;
+        try
+        {
+            var clip = TopLevel.GetTopLevel(_w)?.Clipboard;
+            if (clip == null) return;
+            text = await clip.GetTextAsync();
+        }
+        catch
+        {
+            return; // schowek niedostępny - sprawdzimy następnym razem
+        }
+        if (text == null || text == _clipboardText || ClipboardPaths.Count == 0) return;
+        ClipboardPaths.Clear();
+        ClipboardCut = false;
+        _clipboardText = null;
+        SetCut(null);
     }
 
     public static bool ClipboardHasFiles => ClipboardPaths.Count > 0;
@@ -115,6 +165,8 @@ public sealed class Ops
         {
             ClipboardPaths.Clear();
             ClipboardCut = false;
+            _clipboardText = null;
+            SetCut(null);
         }
     }
 
@@ -158,7 +210,8 @@ public sealed class Ops
 
         if (entries.Count > 0)
         {
-            _lastTrash = entries;
+            // Kosz freedesktop trzyma pliki bez limitu czasu, więc każde usunięcie na stosie da się cofnąć.
+            PushUndo(new TrashUndo(entries));
             var text = entries.Count == 1 && paths.Count == 1 ? $"Przeniesiono do kosza {what}" : $"Przeniesiono do kosza {Fmt.Count(entries.Count)}";
             _w.ShowToast(text, "Cofnij", Undo);
             Status(text + " (Ctrl+Z cofa)");
@@ -179,33 +232,71 @@ public sealed class Ops
         }
     }
 
-    public void Undo()
+    // ---------------------------------------------------------- cofanie (Ctrl+Z)
+
+    abstract record UndoEntry;
+    sealed record TrashUndo(List<Trash.Entry> Entries) : UndoEntry;
+    sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
+
+    const int MaxUndo = 20;
+    readonly List<UndoEntry> _undo = new();
+
+    void PushUndo(UndoEntry entry)
     {
-        var batch = _lastTrash;
-        if (batch == null)
+        _undo.Add(entry);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+    }
+
+    /// <summary>Cofa ostatnią operację: przeniesienie do kosza, przeniesienie albo kopiowanie.</summary>
+    public async void Undo()
+    {
+        if (_undo.Count == 0)
         {
             Status("Nie ma czego cofnąć");
             return;
         }
-        _lastTrash = null;
-        var errors = new List<string>();
-        int ok = 0;
-        foreach (var e in batch)
+        var entry = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+
+        switch (entry)
         {
-            try
+            case TrashUndo t:
             {
-                Trash.Restore(e);
-                ok++;
+                var errors = new List<string>();
+                int ok = 0;
+                foreach (var e in t.Entries)
+                {
+                    try
+                    {
+                        Trash.Restore(e);
+                        ok++;
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"{Path.GetFileName(e.Original)}: {ex.Message}");
+                    }
+                }
+                _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
+                Status($"Przywrócono {Fmt.Count(ok)}");
+                _w.RefreshVisiblePanes();
+                if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
+                break;
             }
-            catch (Exception ex)
+            case TransferUndo t:
             {
-                errors.Add($"{Path.GetFileName(e.Original)}: {ex.Message}");
+                Status(t.IsMove ? "Cofanie przeniesienia..." : "Cofanie kopiowania...");
+                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
+                var text = t.IsMove
+                    ? $"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce"
+                    : $"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii";
+                if (result.Skipped > 0) text += $", pominięto {result.Skipped} (zastąpiły istniejące pliki)";
+                _w.ShowToast(text, null, null);
+                Status(text);
+                _w.RefreshVisiblePanes();
+                if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się cofnąć:", result.Errors);
+                break;
             }
         }
-        _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
-        Status($"Przywrócono {Fmt.Count(ok)}");
-        _w.RefreshVisiblePanes();
-        if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
     }
 
     static List<string> DeletePermanently(IReadOnlyList<string> paths)

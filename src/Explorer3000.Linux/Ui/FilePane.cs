@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Explorer3000.Linux.Services;
@@ -46,6 +47,11 @@ public sealed class FilePane : UserControl
     readonly Button _analystButton;
     readonly Dictionary<DataGridColumn, string> _keys = new();
     readonly Dictionary<DataGridColumn, string> _headers = new();
+
+    static AppConfig Cfg => App.Config;
+
+    static readonly IValueConverter CutOpacity = new FuncValueConverter<bool, double>(cut => cut ? 0.45 : 1.0);
+    static readonly IValueConverter DropBackground = new FuncValueConverter<bool, IBrush>(drop => drop ? Look.AccentSoft : Brushes.Transparent);
 
     // --- dane
     readonly Stack<string> _back = new();
@@ -204,6 +210,15 @@ public sealed class FilePane : UserControl
             Margin = new Thickness(4, 0, 4, 4),
         };
         BuildColumns();
+        // Wycięte (Ctrl+X): wyszarzone do wklejenia. Folder, do którego trafią przeciągane pliki: podświetlony.
+        _grid.Styles.Add(new Style(x => x.OfType<DataGridRow>())
+        {
+            Setters =
+            {
+                new Setter(Visual.OpacityProperty, new Binding(nameof(FileItem.IsCut)) { Converter = CutOpacity }),
+                new Setter(DataGridRow.BackgroundProperty, new Binding(nameof(FileItem.IsDropTarget)) { Converter = DropBackground }),
+            },
+        });
         _grid.Sorting += Grid_Sorting;
         _grid.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         _grid.DoubleTapped += Grid_DoubleTapped;
@@ -419,8 +434,22 @@ public sealed class FilePane : UserControl
             col.IsVisible = show;
             if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 95);
             var header = key == "Size" && pc ? "Wolne miejsce" : _headers[col];
-            if (!pc && key == State.SortBy) header += State.SortDescending ? "  ▼" : "  ▲";
-            col.Header = header;
+            if (!pc && key == State.SortBy)
+            {
+                // Kolumna, po której sortujemy: kolor akcentu, pogrubienie i strzałka.
+                // Strzałka osobno, żeby przy wąskiej kolumnie obcinała się nazwa, a nie strzałka.
+                var arrow = new TextBlock { Text = State.SortDescending ? "▼" : "▲", FontSize = 9, Foreground = Look.Accent, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(arrow, Dock.Right);
+                col.Header = new DockPanel
+                {
+                    Children =
+                    {
+                        arrow,
+                        new TextBlock { Text = header, Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                };
+            }
+            else col.Header = header;
         }
         _analystButton.BorderBrush = State.AnalystView ? Look.Accent : null;
     }
@@ -543,6 +572,7 @@ public sealed class FilePane : UserControl
         CloseSearch(reload: false);
         _deepCts?.Cancel();
         State.CurrentPath = full;
+        (State.SortBy, State.SortDescending) = SortPrefs.For(Cfg, full);
         ShowPath();
         if (IsThisPc)
         {
@@ -631,6 +661,9 @@ public sealed class FilePane : UserControl
             if (!item.IsDrive) item.TypeName = Look.TypeName(item);
             if (!item.IsDirectory && AnalysisWorker.Instance.TryGetCached(item, out var r)) item.A = r;
         }
+
+        if (App.Ops.HasCut)
+            foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
 
         _error.IsVisible = false;
         _grid.IsVisible = true;
@@ -744,11 +777,51 @@ public sealed class FilePane : UserControl
         else
         {
             State.SortBy = key;
-            State.SortDescending = key is "Modified" or "Size" or "Created" or "Ads" or "Entropy";
+            State.SortDescending = SortPrefs.NaturalDescending(key); // daty i rozmiary od największych
         }
         if (FileItem.AnalystKeys.Contains(key)) RequestFullAnalysis();
         ApplySort(SelectedPaths.ToHashSet());
+        // Ręczny wybór zapamiętujemy dla tego folderu - także w innych panelach i obszarach roboczych.
+        if (!_resultsMode)
+        {
+            SortPrefs.Remember(Cfg, State.CurrentPath, State.SortBy, State.SortDescending);
+            SortPrefsChanged?.Invoke(this);
+        }
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Zmieniło się sortowanie zapamiętane dla folderu albo domyślne - pozostałe panele mają się dostosować.</summary>
+    public static event Action<FilePane?>? SortPrefsChanged;
+
+    /// <summary>Ponownie odczytuje obowiązujące sortowanie bieżącego folderu i przesortowuje, gdy się zmieniło.</summary>
+    public void ReapplySortPrefs()
+    {
+        if (_resultsMode || IsThisPc) return;
+        var (by, desc) = SortPrefs.For(Cfg, State.CurrentPath);
+        if (by == State.SortBy && desc == State.SortDescending) return;
+        State.SortBy = by;
+        State.SortDescending = desc;
+        if (FileItem.AnalystKeys.Contains(by)) RequestFullAnalysis();
+        ApplySort(SelectedPaths.ToHashSet());
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Czy bieżący folder ma własne (ręcznie wybrane) sortowanie.</summary>
+    public bool HasOwnSort => !IsThisPc && SortPrefs.HasOwn(Cfg, State.CurrentPath);
+
+    /// <summary>Wraca do domyślnego sortowania w tym folderze (zapomina ręczny wybór).</summary>
+    public void ResetSortToDefault()
+    {
+        SortPrefs.Forget(Cfg, State.CurrentPath);
+        ReapplySortPrefs();
+        SortPrefsChanged?.Invoke(this);
+    }
+
+    public void UpdateCutMarks()
+    {
+        foreach (var item in _folderItems) item.IsCut = App.Ops.IsCut(item.FullPath);
+        if (!ReferenceEquals(_items, _folderItems))
+            foreach (var item in _items) item.IsCut = App.Ops.IsCut(item.FullPath);
     }
 
     void ShowError(string text)
@@ -873,6 +946,10 @@ public sealed class FilePane : UserControl
             cm.Items.Add(mi);
         }
         cm.Items.Add(new Separator());
+        var resetSort = new MenuItem { Header = "Domyślne sortowanie w tym folderze", IsEnabled = HasOwnSort && !_resultsMode };
+        ToolTip.SetTip(resetSort, "Zapomina sortowanie wybrane kliknięciem w nagłówek; folder znów sortuje się jak na górnym pasku");
+        resetSort.Click += (_, _) => ResetSortToDefault();
+        cm.Items.Add(resetSort);
         var toggle = new MenuItem { Header = State.AnalystView ? "Wróć do zwykłego widoku" : "Włącz widok analityka", InputGesture = new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift) };
         toggle.Click += (_, _) => ToggleAnalystView();
         cm.Items.Add(toggle);
@@ -1077,6 +1154,8 @@ public sealed class FilePane : UserControl
             HideDragLabel();
             return;
         }
+        // Podświetl folder z listy, do którego trafią pliki (przy upuszczaniu w puste miejsce - żaden).
+        SetDropTarget(_shown.FirstOrDefault(i => i.IsDirectory && PathUtil.SamePath(i.FullPath, target)));
         _dragText.Text = (effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name;
         var p = e.GetPosition(_overlay);
         Canvas.SetLeft(_dragLabel, p.X + 16);
@@ -1106,7 +1185,21 @@ public sealed class FilePane : UserControl
         Dispatcher.UIThread.Post(async () => await App.Ops.TransferAsync(list, target, move));
     }
 
-    void HideDragLabel() => _dragLabel.IsVisible = false;
+    void HideDragLabel()
+    {
+        _dragLabel.IsVisible = false;
+        SetDropTarget(null);
+    }
+
+    FileItem? _dropItem;
+
+    void SetDropTarget(FileItem? item)
+    {
+        if (ReferenceEquals(_dropItem, item)) return;
+        if (_dropItem != null) _dropItem.IsDropTarget = false;
+        _dropItem = item;
+        if (item != null) item.IsDropTarget = true;
+    }
 
     // =====================================================================
     // Menu kontekstowe i akcje

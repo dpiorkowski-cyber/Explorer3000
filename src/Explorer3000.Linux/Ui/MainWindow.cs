@@ -27,6 +27,8 @@ public sealed partial class MainWindow : Window
     readonly Dictionary<Workspace, WorkspaceView> _views = new();
     readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -83,6 +85,21 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_layoutButton, "Układ paneli (Ctrl+Shift+← / →)");
         ToolTip.SetTip(_favoritesButton, "Pokaż / ukryj ulubione pliki (Ctrl+Shift+B)");
         _favoritesButton.Click += (_, _) => ToggleFavorites();
+        ToolTip.SetTip(_sortButton, "Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)");
+        _sortButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "⇅", FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                _sortButtonText,
+                new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        _sortButton.Click += (_, _) => ShowSortMenu();
+        FilePane.SortPrefsChanged += OnSortPrefsChanged;
+        UpdateSortButton();
         var flyout = new Flyout { Placement = PlacementMode.Bottom };
         flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
         _layoutButton.Flyout = flyout;
@@ -99,12 +116,14 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_settingsButton, Dock.Right);
         DockPanel.SetDock(_layoutButton, Dock.Right);
         DockPanel.SetDock(_favoritesButton, Dock.Right);
+        DockPanel.SetDock(_sortButton, Dock.Right);
         var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
         DockPanel.SetDock(title, Dock.Right);
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_layoutButton);
         topBar.Children.Add(_favoritesButton);
+        topBar.Children.Add(_sortButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -245,6 +264,7 @@ public sealed partial class MainWindow : Window
         Activated += (_, _) =>
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
+            App.Ops.CheckClipboard();
         };
         Opened += (_, _) =>
         {
@@ -313,6 +333,67 @@ public sealed partial class MainWindow : Window
     {
         if (CurrentView is { } v)
             foreach (var p in v.Panes) p.Refresh();
+    }
+
+    /// <summary>Wszystkie żywe panele, ze wszystkich obszarów (także odłożone).</summary>
+    IEnumerable<FilePane> EveryPane => _views.Values.SelectMany(v => v.AllPanes.Values);
+
+    /// <summary>Wycięte pliki zmieniły się - przeszarz / odszarz je w każdym panelu.</summary>
+    public void UpdateCutMarks()
+    {
+        foreach (var pane in EveryPane) pane.UpdateCutMarks();
+    }
+
+    void OnSortPrefsChanged(FilePane? source)
+    {
+        foreach (var pane in EveryPane)
+            if (!ReferenceEquals(pane, source)) pane.ReapplySortPrefs();
+        ScheduleSave();
+        UpdateSortButton();
+    }
+
+    // =====================================================================
+    // Domyślne sortowanie (lista na górnym pasku)
+    // =====================================================================
+
+    void UpdateSortButton() => _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+
+    void ShowSortMenu()
+    {
+        var cm = new ContextMenu();
+        cm.Items.Add(new MenuItem { Header = "Domyślne sortowanie folderów", IsEnabled = false });
+        foreach (var p in SortPrefs.Presets)
+        {
+            var mi = new MenuItem
+            {
+                Header = p.Label,
+                ToggleType = MenuItemToggleType.Radio,
+                IsChecked = p.By == Cfg.DefaultSortBy && p.Descending == Cfg.DefaultSortDescending,
+            };
+            mi.Click += (_, _) =>
+            {
+                SortPrefs.SetDefault(Cfg, p.By, p.Descending);
+                OnSortPrefsChanged(null);
+                SetStatus($"Domyślne sortowanie: {p.Label}");
+            };
+            cm.Items.Add(mi);
+        }
+        cm.Items.Add(new Separator());
+        int own = Cfg.FolderSorts.Count;
+        var forget = new MenuItem
+        {
+            Header = own == 0 ? "Żaden folder nie ma własnego sortowania" : $"Zapomnij własne sortowanie folderów ({own})",
+            IsEnabled = own > 0,
+        };
+        ToolTip.SetTip(forget, "Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania");
+        forget.Click += (_, _) =>
+        {
+            Cfg.FolderSorts.Clear();
+            OnSortPrefsChanged(null);
+            SetStatus("Wszystkie foldery sortują się domyślnie");
+        };
+        cm.Items.Add(forget);
+        cm.Open(_sortButton);
     }
 
     void OnClosingSave()
