@@ -6,6 +6,7 @@
 - **v1.0.0: synchronizacja folderów** (PR #21 `feat/sync`, opis niżej) i podbicie wersji (PR `chore/v1.0.0`). Testy ręczne interfejsu na Windows zaliczone przez właściciela. Kolejność: #20, #21, `chore/v1.0.0`, potem tag `v1.0.0` (robi właściciel).
 - **v1.0.1: poprawki** (gałąź `release/v1.0.1`): dyski z BitLockerem i zaznaczanie prostokątem (punkty 1 i 5 niżej). Dysk z BitLockerem przetestował właściciel na wewnętrznym dysku SATA (`manage-bde -lock X: -ForceDismount`). Po scaleniu tag `v1.0.1` (robi właściciel).
 - Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR.
+- Wydanie 1.0.1 (2026-12-10): pierwszy tag miał postać `v.1.0.1`. Build padł na wersji `.1.0.1`, release był pusty, a program nie widział aktualizacji. Release i tag zostały usunięte, a `v1.0.1` wypchnięty na `main` (ff27f31). Od 1.1 `release.yml` ma zadanie `check`: tag musi pasować do `v1.2.3` i zgadzać się z `<Version>` w obu projektach, inaczej nic się nie buduje. `Updates.TryParseVersion` toleruje `v.1.2.3`.
 - Zadanie Windows w `release.yml` padło raz (przy v0.6.0) na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
   - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore`, `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów) i `Services/Sync` (silnik synchronizacji, filtr wykluczeń, import FFS, uruchamianie zadań).
