@@ -1118,6 +1118,7 @@ public sealed partial class MainWindow : Window
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildHotkeyMenuItem());
         Add(cm, "Własne akcje menu…", EditCustomActions);
+        Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));
 
         var analysis = new MenuItem { Header = "Analiza plików" };
         Add(analysis, $"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…", async () =>

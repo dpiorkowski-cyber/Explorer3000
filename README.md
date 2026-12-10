@@ -79,7 +79,8 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
 - **Schowek plików wspólny z innymi programami:** Ctrl+C / Ctrl+X / Ctrl+V działa w obie strony z Nemo, Nautilusem, Caja, Thunarem i Dolphinem (formaty `x-special/gnome-copied-files` i `text/uri-list`). Do terminala i edytora trafiają ścieżki jako tekst.
 - **Przeciąganie między programami** (X11): pliki przeciągasz z Explorer3000 do Nemo, przeglądarki (np. jako załącznik) czy edytora, a z Nemo do Explorer3000.
-- Na razie bez: natywnego menu kontekstowego systemu i okna polecanych programów.
+- **Polecane programy** (⚙): plocate, 7-Zip, attr, ExifTool, GHex, Meld, VS Code, Obsidian, z wykrywaniem i instalacją z repozytorium dystrybucji (`pkexec apt`) albo z Flathuba.
+- Na razie bez natywnego menu kontekstowego systemu (Nemo, Nautilus i Dolphin mają każdy własne akcje).
 
 ### Instalacja na Linuxie
 

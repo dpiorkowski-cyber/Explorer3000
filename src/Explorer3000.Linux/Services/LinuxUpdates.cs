@@ -53,7 +53,18 @@ public static class LinuxUpdates
     /// Instaluje pobrany pakiet: pkexec pokazuje systemowe okno hasła, apt doinstaluje ewentualne zależności.
     /// Zwraca null przy powodzeniu albo komunikat błędu.
     /// </summary>
-    public static async Task<string?> InstallDebAsync(string debPath, CancellationToken ct = default)
+    public static async Task<string?> InstallDebAsync(string debPath, CancellationToken ct = default) =>
+        // apt traktuje argument ze '/' jako plik, nie nazwę pakietu
+        await AptInstallAsync(new[] { Path.GetFullPath(debPath) }, ct).ConfigureAwait(false);
+
+    /// <summary>Czy można instalować pakiety przez <c>pkexec apt</c> (stałe ścieżki, nie PATH).</summary>
+    public static bool CanUseApt => File.Exists(Pkexec) && AptPath != null;
+
+    /// <summary>
+    /// <c>pkexec apt install -y …</c>: pakiety z repozytoriów albo pliki .deb. Null przy powodzeniu,
+    /// w przeciwnym razie komunikat dla użytkownika.
+    /// </summary>
+    public static async Task<string?> AptInstallAsync(IEnumerable<string> packagesOrDebs, CancellationToken ct = default)
     {
         var apt = AptPath;
         if (apt == null) return "Nie znaleziono programu apt.";
@@ -67,7 +78,7 @@ public static class LinuxUpdates
         psi.ArgumentList.Add(apt);
         psi.ArgumentList.Add("install");
         psi.ArgumentList.Add("-y");
-        psi.ArgumentList.Add(Path.GetFullPath(debPath)); // apt traktuje argument ze '/' jako plik, nie nazwę pakietu
+        foreach (var item in packagesOrDebs) psi.ArgumentList.Add(item);
 
         using var p = Process.Start(psi);
         if (p == null) return "Nie udało się uruchomić pkexec.";
