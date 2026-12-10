@@ -109,12 +109,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             OnClosingSave();
             StopBackgroundServices();
         };
+        // Pasek tytułu WPF-UI (3.0.5) dokłada swój hook przy ContentRendered i cały swój obszar zgłasza jako
+        // „belka tytułu”, więc kliknięcia w ⚙ nie docierały. HwndSource woła ostatnio dodany hook jako pierwszy,
+        // więc nasz musi dojść po tamtym: po ContentRendered, w osobnym kroku dispatchera.
+        ContentRendered += (_, _) => Dispatcher.InvokeAsync(() =>
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(TitleBarButtonsHitTest), DispatcherPriority.Background);
         Loaded += (_, _) =>
         {
-            // Pasek tytułu WPF-UI dokłada swój hook przy Loaded i cały swój obszar zgłasza jako „belka tytułu”,
-            // więc kliknięcia w ⚙ nie docierały. Nasz hook dodany później jest wołany wcześniej.
-            Dispatcher.InvokeAsync(() =>
-                HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(TitleBarButtonsHitTest), DispatcherPriority.Loaded);
             ThemeService.Apply(Cfg.ThemeMode);
             CurrentView?.Active?.FocusList();
             var args = Environment.GetCommandLineArgs();
