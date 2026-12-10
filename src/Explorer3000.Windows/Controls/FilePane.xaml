@@ -237,6 +237,12 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
+            <!-- Prostokąt zaznaczania (przytrzymanie LPM i przeciągnięcie) - ten sam układ co lista -->
+            <Canvas Grid.Row="2" Margin="4,0,4,4" IsHitTestVisible="False" ClipToBounds="True">
+                <Rectangle x:Name="MarqueeRect" Visibility="Collapsed" StrokeThickness="1"
+                           Stroke="{DynamicResource E3AccentBrush}" Fill="{DynamicResource E3SelectionBrush}" Opacity="0.6" />
+            </Canvas>
+
             <!-- Etykieta przy kursorze podczas przeciągania: "Przenieś do: ..." / "Kopiuj do: ..." -->
             <Popup x:Name="DragLabelPopup" Grid.RowSpan="3" Placement="Relative"
                    AllowsTransparency="True" IsHitTestVisible="False" StaysOpen="True">

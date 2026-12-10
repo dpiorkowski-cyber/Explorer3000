@@ -44,6 +44,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     readonly Sidebar _sidebar;
     readonly FavoritesPanel _favorites;
     readonly DispatcherTimer _deviceTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    readonly DispatcherTimer _readinessTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    string? _readinessSignature;
+    bool _readinessBusy;
     System.Windows.Controls.Primitives.Popup? _layoutPopup;
 
     public MainWindow()
@@ -93,6 +96,30 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 foreach (var p in v.Panes)
                     p.RefreshIfThisPc();
         };
+
+        // Odblokowanie dysku BitLockerem nie wysyła WM_DEVICECHANGE (wolumin był cały czas podłączony),
+        // więc co kilka sekund sprawdzamy gotowość lokalnych dysków i odświeżamy listy przy zmianie.
+        _readinessTimer.Tick += async (_, _) =>
+        {
+            if (_readinessBusy) return;
+            _readinessBusy = true;
+            try
+            {
+                var sig = await Task.Run(DriveList.ReadinessSignature);
+                if (_readinessSignature != null && sig != _readinessSignature)
+                {
+                    _deviceTimer.Stop();
+                    _deviceTimer.Start();
+                }
+                _readinessSignature = sig;
+            }
+            catch { }
+            finally
+            {
+                _readinessBusy = false;
+            }
+        };
+        _readinessTimer.Start();
 
         RestoreWindowPlacement();
         RebuildTabs();

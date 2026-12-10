@@ -77,6 +77,10 @@ public partial class FilePane : UserControl
         Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
         Files.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
         Files.PreviewMouseMove += Files_PreviewMouseMove;
+        Files.LostMouseCapture += (_, _) =>
+        {
+            if (_marquee && Mouse.Captured != Files) EndMarquee();
+        };
         Files.PreviewMouseRightButtonDown += Files_PreviewMouseRightButtonDown;
         Files.PreviewMouseRightButtonUp += Files_PreviewMouseRightButtonUp;
 
@@ -238,7 +242,17 @@ public partial class FilePane : UserControl
             {
                 return false;
             }
-            if (!Directory.Exists(full)) return false;
+            if (!Directory.Exists(full))
+            {
+                // Dysk zablokowany BitLockerem: systemowe okno odblokowania, a po odblokowaniu lista dysków
+                // odświeży się sama (MainWindow pilnuje gotowości dysków).
+                if (DriveList.IsLocked(full))
+                {
+                    App.Ops.Status(DriveList.Unlock(full) ? $"Odblokuj dysk {full.TrimEnd('\\')} w oknie BitLockera" : $"Dysk {full.TrimEnd('\\')} jest zablokowany");
+                    return true;
+                }
+                return false;
+            }
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
@@ -365,16 +379,10 @@ public partial class FilePane : UserControl
         AddPlace("Ten komputer", KnownPaths.ThisPc);
         cm.Items.Add(new Separator());
 
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in DriveList.Get())
         {
-            try
-            {
-                if (!d.IsReady) continue;
-                var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? "" : $"  {d.VolumeLabel}";
-                var free = d.DriveType == DriveType.Network ? "" : $"  ({Fmt.Size(d.AvailableFreeSpace)} wolne)";
-                AddPlace($"{d.Name.TrimEnd('\\')}{label}{free}", d.RootDirectory.FullName);
-            }
-            catch { }
+            var free = d.Locked ? "  (zablokowany)" : d.Type == DriveType.Network ? "" : $"  ({Fmt.Size(d.Free)} wolne)";
+            AddPlace($"{d.Letter}  {d.Label}{free}", d.Root);
         }
         cm.IsOpen = true;
     }
@@ -478,38 +486,19 @@ public partial class FilePane : UserControl
     static List<FileItem> EnumerateDrives(CancellationToken ct)
     {
         var list = new List<FileItem>();
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in DriveList.Get())
         {
             ct.ThrowIfCancellationRequested();
-            try
+            list.Add(new FileItem
             {
-                if (!d.IsReady) continue; // np. pusty napęd DVD
-                string type = d.DriveType switch
-                {
-                    DriveType.Fixed => "Dysk lokalny",
-                    DriveType.Removable => "Dysk wymienny",
-                    DriveType.Network => "Dysk sieciowy",
-                    DriveType.CDRom => "Napęd CD/DVD",
-                    _ => "Dysk",
-                };
-                string letter = d.Name.TrimEnd('\\');
-                string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? type : d.VolumeLabel;
-                long total = d.TotalSize, free = d.AvailableFreeSpace;
-                list.Add(new FileItem
-                {
-                    Name = $"{label} ({letter})",
-                    FullPath = d.RootDirectory.FullName,
-                    IsDirectory = true,
-                    IsDrive = true,
-                    TypeName = type,
-                    DriveUsage = total > 0 ? 1.0 - (double)free / total : 0,
-                    DriveSpaceText = $"{Fmt.Size(free)} wolne z {Fmt.Size(total)}",
-                });
-            }
-            catch
-            {
-                // dysk odłączony w trakcie
-            }
+                Name = d.DisplayName,
+                FullPath = d.Root,
+                IsDirectory = true,
+                IsDrive = true,
+                TypeName = d.TypeName,
+                DriveUsage = d.Total > 0 ? 1.0 - (double)d.Free / d.Total : 0,
+                DriveSpaceText = d.Locked ? "Kliknij, aby odblokować" : $"{Fmt.Size(d.Free)} wolne z {Fmt.Size(d.Total)}",
+            });
         }
         return list;
     }
@@ -875,6 +864,7 @@ public partial class FilePane : UserControl
         _pendingSelectOnly = null;
         _pendingDeselect = null;
         _dragCandidate = false;
+        EndMarquee();
 
         if (Visuals.FindAncestor<ScrollBar>(src) != null || Visuals.FindAncestor<DataGridColumnHeader>(src) != null)
             return;
@@ -882,9 +872,12 @@ public partial class FilePane : UserControl
         var row = Visuals.FindAncestor<DataGridRow>(src);
         if (row == null)
         {
-            // klik w puste miejsce: odznacz wszystko, jak w Explorerze
-            Files.UnselectAll();
+            // klik w puste miejsce: odznacz wszystko, jak w Explorerze (z Ctrl zostaw - prostokąt dołoży);
+            // przytrzymanie i przeciągnięcie zaznacza prostokątem
+            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) Files.UnselectAll();
             Files.Focus();
+            _dragStart = e.GetPosition(Files);
+            _marqueeCandidate = true;
             e.Handled = true;
             return;
         }
@@ -897,6 +890,12 @@ public partial class FilePane : UserControl
         }
 
         _dragStart = e.GetPosition(Files);
+        if (MarqueeStartsOn(row, src))
+        {
+            // zwykły klik zaznaczy wiersz (obsługa DataGrid), przeciągnięcie zaznaczy prostokątem
+            _marqueeCandidate = true;
+            return;
+        }
         _dragCandidate = true;
 
         // Klik w już zaznaczony element nie może od razu zmieniać zaznaczenia,
@@ -920,6 +919,7 @@ public partial class FilePane : UserControl
 
     void Files_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        EndMarquee();
         if (_pendingSelectOnly != null)
             Files.SelectedItem = _pendingSelectOnly;
         else if (_pendingDeselect != null)
@@ -932,6 +932,26 @@ public partial class FilePane : UserControl
 
     void Files_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_marquee || _marqueeCandidate)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndMarquee();
+                return;
+            }
+            var p = e.GetPosition(Files);
+            if (!_marquee)
+            {
+                if (Math.Abs(p.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                    Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+                    return;
+                BeginMarquee(_dragStart);
+            }
+            UpdateMarquee(p);
+            e.Handled = true; // bez tego DataGrid rozszerzałby zaznaczenie po swojemu
+            return;
+        }
+
         if (!_dragCandidate) return;
         if (e.LeftButton != MouseButtonState.Pressed)
         {

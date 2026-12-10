@@ -121,30 +121,7 @@ public sealed class Sidebar : UserControl
     {
         try
         {
-            _drives = await Task.Run(() =>
-            {
-                var list = new List<(string, string)>();
-                foreach (var d in DriveInfo.GetDrives())
-                {
-                    try
-                    {
-                        if (!d.IsReady) continue;
-                        var letter = d.Name.TrimEnd('\\');
-                        string type = d.DriveType switch
-                        {
-                            DriveType.Fixed => "Dysk lokalny",
-                            DriveType.Removable => "Dysk wymienny",
-                            DriveType.Network => "Dysk sieciowy",
-                            DriveType.CDRom => "Napęd CD/DVD",
-                            _ => "Dysk",
-                        };
-                        var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? type : d.VolumeLabel;
-                        list.Add(($"{label} ({letter})", d.RootDirectory.FullName));
-                    }
-                    catch { }
-                }
-                return list;
-            });
+            _drives = await Task.Run(() => DriveList.Get().Select(d => (d.DisplayName, d.Root)).ToList());
             foreach (var (_, root) in _drives) ShellPathIcons.Forget(root);
             Rebuild();
         }
@@ -325,6 +302,12 @@ public sealed class Sidebar : UserControl
             e.Handled = true;
             if (!KnownPaths.IsThisPc(path) && !Directory.Exists(path))
             {
+                if (DriveList.IsLocked(path))
+                {
+                    if (DriveList.Unlock(path)) App.Ops.Status($"Odblokuj dysk {path.TrimEnd('\\')} w oknie BitLockera");
+                    else App.Ops.Warn($"Dysk {path.TrimEnd('\\')} jest zablokowany (BitLocker).");
+                    return;
+                }
                 App.Ops.Warn($"Folder jest niedostępny:\n{path}");
                 return;
             }
