@@ -37,6 +37,20 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
 
 Brak zaplanowanych. Przy zgłoszonym błędzie: osobna gałąź `fix/...`, PR do `main`, a po scaleniu podbicie wersji i tag robione przez właściciela.
 
+## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
+
+1. **Zbiorcza zmiana nazw:** wzorzec typu `Zdjęcie_{n}` albo zamiana fragmentu nazwy w zaznaczonych plikach.
+2. **Porównanie dwóch folderów** w sąsiednich panelach, z zaznaczeniem różnic (brakujące, nowsze, inny rozmiar).
+3. **Prosta synchronizacja i kopie zapasowe (uproszczony FreeFileSync).** Właściciel używa FreeFileSync tylko do najprostszych rzeczy: ma listę zapisanych zadań (np. „pulpit”, „Proton_Drive”, „iCloud_Drive”, „Google_Drive”, „dokumenty”, „D na dysk zewnętrzny”, „Appdata”) i uruchamia je jednym kliknięciem. Program jest do tego niepotrzebnie skomplikowany. W Explorer3000:
+   - **Lista zadań** wygląda jak panel ulubionych, który już obsługuje skrypty i ich uruchamianie. Do wyboru: druga lista na dole panelu ulubionych albo osobny moduł kopii zapasowych.
+   - **Prosty kreator** nowego zadania: folder źródłowy, folder docelowy i rodzaj synchronizacji. Rodzaje jak w FreeFileSync:
+     - **Obustronna:** zmiany z obu stron trafiają na drugą stronę.
+     - **Lustrzana:** cel staje się dokładną kopią źródła, łącznie z usuwaniem plików, których w źródle nie ma.
+     - **Uaktualnij:** kopiuje nowe i zmienione pliki do celu, niczego nie usuwa.
+   - Przed uruchomieniem podgląd zmian (ile plików skopiuje, nadpisze i usunie). Przy trybie lustrzanym usuwane pliki trafiają do kosza.
+   - Później, jeśli się przyda: import istniejącej konfiguracji FreeFileSync (`.ffs_batch` / `GlobalSettings.xml`), żeby nie wpisywać zadań od nowa.
+   - Logika porównania i kopiowania w `Explorer3000.Core` (wspólna dla Windows i Linuksa, można ją sprawdzić programem testowym), interfejs osobno w WPF i Avalonii.
+
 ## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
 
 1. **Port PR #10 na Linuksa: PR #12, scalony. Przetestowany ręcznie na Mincie 22.3, wszystko działa.**
