@@ -46,6 +46,13 @@
                     ToolTip="Zawsze na wierzchu">
                 <ui:SymbolIcon x:Name="TopmostIcon" Symbol="Pin24" />
             </Button>
+            <Button x:Name="ViewButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0" Click="ViewButton_Click"
+                    ToolTip="Widok: pliki ukryte, rozszerzenia, okienko podglądu">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon Symbol="Eye24" />
+                    <TextBlock Text=" ▾" VerticalAlignment="Center" FontSize="11" />
+                </StackPanel>
+            </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />

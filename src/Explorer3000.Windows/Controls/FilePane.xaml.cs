@@ -497,15 +497,17 @@ public partial class FilePane : UserControl
     static List<FileItem> Enumerate(string path, CancellationToken ct)
     {
         var list = new List<FileItem>();
+        bool showHidden = App.Config?.ShowHidden == true;
         var opts = new EnumerationOptions
         {
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            AttributesToSkip = showHidden ? 0 : FileAttributes.Hidden | FileAttributes.System,
         };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
         {
             ct.ThrowIfCancellationRequested();
             if (fsi.Name.Equals(DeleteService.StagingName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (showHidden && !FileItem.Visible(fsi.Attributes, fsi.Name, true)) continue;
             try
             {
                 bool dir = fsi is DirectoryInfo;
@@ -1250,7 +1252,18 @@ public partial class FilePane : UserControl
 
     public void RenameSelected()
     {
-        if (Files.SelectedItems.Count != 1 || Files.SelectedItem is not FileItem item) return;
+        if (IsThisPc) return;
+        var selected = Files.SelectedItems.OfType<FileItem>().Where(i => !i.IsDrive).ToList();
+        if (selected.Count > 1)
+        {
+            // Kolejność numeracji = kolejność na liście.
+            selected.Sort((a, b) => _shown.IndexOf(a).CompareTo(_shown.IndexOf(b)));
+            var batch = new BatchRenameDialog(selected) { Owner = Window.GetWindow(this) };
+            if (batch.ShowDialog() == true) App.Ops.Rename(batch.Steps);
+            return;
+        }
+        if (selected.Count != 1) return;
+        var item = selected[0];
 
         var dlg = new InputDialog("Zmień nazwę", "Nowa nazwa:", item.Name, selectWithoutExtension: !item.IsDirectory)
         {
@@ -1260,37 +1273,20 @@ public partial class FilePane : UserControl
 
         var newName = dlg.Value.Trim();
         if (newName.Length == 0 || newName == item.Name) return;
-        if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (Renamer.Validate(newName) is string error)
         {
-            App.Ops.Warn("Nazwa nie może zawierać znaków: \\ / : * ? \" < > |");
+            App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
             return;
         }
 
         var dest = Path.Combine(State.CurrentPath, newName);
-        try
+        if (!string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase) && PathUtil.Exists(dest))
         {
-            if (string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase))
-            {
-                // zmiana tylko wielkości liter - Windows wymaga kroku pośredniego
-                var tmp = Path.Combine(State.CurrentPath, Guid.NewGuid().ToString("N"));
-                PathUtil.Move(item.FullPath, tmp);
-                PathUtil.Move(tmp, dest);
-            }
-            else
-            {
-                if (PathUtil.Exists(dest))
-                {
-                    App.Ops.Warn("Element o tej nazwie już istnieje.");
-                    return;
-                }
-                PathUtil.Move(item.FullPath, dest);
-            }
+            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            return;
+        }
+        if (App.Ops.Rename(new[] { new RenameStep(item.FullPath, dest) }) > 0)
             _ = LoadAsync(selectName: newName);
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
-        }
     }
 
     public void NewFolder()
@@ -1726,7 +1722,7 @@ public partial class FilePane : UserControl
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            AttributesToSkip = App.Config?.ShowHidden == true ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System,
             MatchType = MatchType.Win32,
             MatchCasing = MatchCasing.CaseInsensitive,
         };

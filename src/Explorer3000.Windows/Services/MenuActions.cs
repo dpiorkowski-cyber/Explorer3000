@@ -46,6 +46,8 @@ public static class MenuActions
                 return new MenuAction(L(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
             case "rename" when t.Single != null && files:
                 return new MenuAction(L(id), pane.RenameSelected);
+            case "rename" when t.Items.Count > 1 && files && !t.Items.Any(i => i.IsDrive):
+                return new MenuAction($"Zmień nazwy ({t.Items.Count})…\tF2", pane.RenameSelected);
             case "delete" when items && files:
                 return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
             case "deletePermanent" when items && files:

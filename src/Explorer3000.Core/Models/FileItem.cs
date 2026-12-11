@@ -19,6 +19,33 @@ public sealed class FileItem : INotifyPropertyChanged
     public double DriveUsage { get; init; }
     public string DriveSpaceText { get; init; } = "";
 
+    /// <summary>Ustawienie „Pokaż rozszerzenia” (menu Widok), wspólne dla wszystkich paneli.</summary>
+    public static bool ShowExtensions { get; set; } = true;
+
+    /// <summary>Nazwa na liście: bez rozszerzenia, gdy rozszerzenia są schowane (pliki „.bashrc” zostają w całości).</summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (ShowExtensions || IsDirectory || IsDrive) return Name;
+            var stem = System.IO.Path.GetFileNameWithoutExtension(Name);
+            return stem.Length > 0 ? stem : Name;
+        }
+    }
+
+    /// <summary>Ukryty (atrybut Windows albo nazwa od kropki na Linuksie) - widoczny tylko z „Pokaż ukryte”, wyszarzony.</summary>
+    public bool IsHidden => !IsDrive && ((Attributes & FileAttributes.Hidden) != 0 || (Name.Length > 1 && Name[0] == '.'));
+
+    /// <summary>Czy element pokazać na liście. Chronione pliki systemowe Windows (ukryte i systemowe) zawsze są schowane, jak w Eksploratorze.</summary>
+    public static bool Visible(FileAttributes attributes, string name, bool showHidden)
+    {
+        bool hidden = (attributes & FileAttributes.Hidden) != 0;
+        bool system = (attributes & FileAttributes.System) != 0;
+        if (hidden && system) return false;
+        if (showHidden) return true;
+        return !hidden && !system && !(name.Length > 1 && name[0] == '.' && !OperatingSystem.IsWindows());
+    }
+
     /// <summary>Folder, w którym leży element (kolumna w wynikach wyszukiwania).</summary>
     public string ParentFolder => System.IO.Path.GetDirectoryName(FullPath) ?? "";
 

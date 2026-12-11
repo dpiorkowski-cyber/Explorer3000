@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _viewButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -119,6 +120,11 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_favoritesButton, Dock.Right);
         DockPanel.SetDock(_sortButton, Dock.Right);
         DockPanel.SetDock(_topmostButton, Dock.Right);
+        DockPanel.SetDock(_viewButton, Dock.Right);
+        _viewButton.Content = new TextBlock { Text = "👁 ▾", FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_viewButton, "Widok: pliki ukryte, rozszerzenia, okienko podglądu");
+        _viewButton.Click += (_, _) => ShowViewMenu();
+        UpdateViewButton();
         _topmostButton.Click += (_, _) =>
         {
             Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
@@ -135,6 +141,7 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_sortButton);
         topBar.Children.Add(_topmostButton);
+        topBar.Children.Add(_viewButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -381,6 +388,46 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)" : "Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)");
     }
 
+    // =====================================================================
+    // Menu „Widok”: pliki ukryte, rozszerzenia
+    // =====================================================================
+
+    void ShowViewMenu()
+    {
+        var cm = new ContextMenu();
+        void Toggle(string header, string? gesture, bool on, Action click)
+        {
+            var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
+            if (gesture != null) mi.InputGesture = KeyGesture.Parse(gesture);
+            mi.Click += (_, _) => click();
+            cm.Items.Add(mi);
+        }
+        Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle("Pokaż rozszerzenia nazw plików", null, Cfg.ShowExtensions, ToggleExtensions);
+        cm.Open(_viewButton);
+    }
+
+    public void ToggleHidden()
+    {
+        Cfg.ShowHidden = !Cfg.ShowHidden;
+        UpdateViewButton();
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowHidden ? "Pliki ukryte są widoczne (wyszarzone)" : "Pliki ukryte są schowane");
+    }
+
+    public void ToggleExtensions()
+    {
+        Cfg.ShowExtensions = !Cfg.ShowExtensions;
+        FileItem.ShowExtensions = Cfg.ShowExtensions;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowExtensions ? "Rozszerzenia nazw są widoczne" : "Rozszerzenia nazw są schowane");
+    }
+
+    /// <summary>Przycisk „Widok” podświetlony, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
+    void UpdateViewButton() => _viewButton.Background = Cfg.ShowHidden ? Look.AccentSoft : null;
+
     void ShowSortMenu()
     {
         var cm = new ContextMenu();
@@ -459,6 +506,7 @@ public sealed partial class MainWindow : Window
         else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
         else if (e.Key == Key.B && shift && !inText) ToggleFavorites();
         else if (e.Key == Key.Z && !inText) App.Ops.Undo();
+        else if (e.Key == Key.H && !shift && !inText) ToggleHidden();
         else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
         else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
         {

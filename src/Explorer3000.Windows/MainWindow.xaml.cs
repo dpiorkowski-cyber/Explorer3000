@@ -88,6 +88,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
         BuildSortButton();
         ApplyTopmost();
+        UpdateViewButton();
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -367,6 +368,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         else if (e.Key == Key.Z && !inText)
         {
             App.Ops.Undo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.H && !shift && !inText)
+        {
+            ToggleHidden();
             e.Handled = true;
         }
         else if (e.Key == Key.Tab)
@@ -1186,6 +1192,50 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    // =====================================================================
+    // Menu „Widok”: pliki ukryte, rozszerzenia
+    // =====================================================================
+
+    void ViewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var cm = new ContextMenu { PlacementTarget = ViewButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        MenuItem Toggle(string header, string gesture, bool on, Action click)
+        {
+            var mi = new MenuItem { Header = header, InputGestureText = gesture, IsCheckable = true, IsChecked = on };
+            mi.Click += (_, _) => click();
+            cm.Items.Add(mi);
+            return mi;
+        }
+        Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle("Pokaż rozszerzenia nazw plików", "", Cfg.ShowExtensions, ToggleExtensions);
+        cm.IsOpen = true;
+    }
+
+    public void ToggleHidden()
+    {
+        Cfg.ShowHidden = !Cfg.ShowHidden;
+        UpdateViewButton();
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowHidden ? "Pliki ukryte są widoczne (wyszarzone)" : "Pliki ukryte są schowane");
+    }
+
+    public void ToggleExtensions()
+    {
+        Cfg.ShowExtensions = !Cfg.ShowExtensions;
+        FileItem.ShowExtensions = Cfg.ShowExtensions;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowExtensions ? "Rozszerzenia nazw są widoczne" : "Rozszerzenia nazw są schowane");
+    }
+
+    /// <summary>Przycisk „Widok” w kolorze zaznaczenia, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
+    void UpdateViewButton()
+    {
+        if (Cfg.ShowHidden) ViewButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");
+        else ViewButton.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
+    }
+
     void TopmostButton_Click(object sender, RoutedEventArgs e)
     {
         Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;

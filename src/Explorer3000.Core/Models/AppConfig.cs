@@ -40,6 +40,10 @@ public sealed class AppConfig
     /// </summary>
     public Dictionary<string, List<string>> SidebarOrder { get; set; } = new();
 
+    /// <summary>Menu „Widok”: pliki ukryte (wyszarzone; chronione pliki systemowe Windows dalej schowane) i rozszerzenia nazw.</summary>
+    public bool ShowHidden { get; set; }
+    public bool ShowExtensions { get; set; } = true;
+
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
     public bool FavoritesVisible { get; set; }

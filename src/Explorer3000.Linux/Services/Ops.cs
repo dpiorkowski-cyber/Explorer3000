@@ -257,9 +257,31 @@ public sealed class Ops
         }
     }
 
+    // ---------------------------------------------------------- zmiana nazw
+
+    /// <summary>Zmienia nazwy (jedną albo wiele) i zapisuje to do cofnięcia Ctrl+Z. Zwraca liczbę zmienionych.</summary>
+    public int Rename(IReadOnlyList<RenameStep> steps)
+    {
+        if (steps.Count == 0) return 0;
+        var result = Renamer.Apply(steps);
+        if (result.Done.Count > 0)
+        {
+            PushUndo(new RenameUndo(result.Done));
+            var text = result.Done.Count == 1
+                ? $"Zmieniono nazwę na „{Path.GetFileName(result.Done[0].To)}”"
+                : $"Zmieniono nazwy: {Fmt.Count(result.Done.Count)}";
+            _w.ShowToast(text, "Cofnij", Undo);
+            Status(text + " (Ctrl+Z cofa)");
+        }
+        _w.RefreshVisiblePanes();
+        if (result.Errors.Count > 0) ShowErrors("Nie wszystkie nazwy udało się zmienić:", result.Errors);
+        return result.Done.Count;
+    }
+
     // ---------------------------------------------------------- cofanie (Ctrl+Z)
 
     abstract record UndoEntry;
+    sealed record RenameUndo(List<RenameStep> Done) : UndoEntry;
     sealed record TrashUndo(List<Trash.Entry> Entries) : UndoEntry;
     sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
 
@@ -285,6 +307,18 @@ public sealed class Ops
 
         switch (entry)
         {
+            case RenameUndo r:
+            {
+                var result = Renamer.Undo(r.Done);
+                var text = r.Done.Count == 1
+                    ? $"Cofnięto zmianę nazwy: „{Path.GetFileName(r.Done[0].From)}”"
+                    : $"Cofnięto zmianę nazw: {Fmt.Count(result.Done.Count)}";
+                _w.ShowToast(text, null, null);
+                Status(text);
+                _w.RefreshVisiblePanes();
+                if (result.Errors.Count > 0) ShowErrors("Nie wszystkie nazwy udało się przywrócić:", result.Errors);
+                break;
+            }
             case TrashUndo t:
             {
                 var errors = new List<string>();

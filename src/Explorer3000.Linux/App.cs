@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
@@ -61,6 +61,7 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         Config = ConfigService.Load();
+        Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
         ApplyTheme(Config.ThemeMode);
 

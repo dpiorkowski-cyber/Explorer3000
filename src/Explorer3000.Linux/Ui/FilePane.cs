@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -52,7 +52,12 @@ public sealed partial class FilePane : UserControl
 
     static AppConfig Cfg => App.Config;
 
-    static readonly IValueConverter CutOpacity = new FuncValueConverter<bool, double>(cut => cut ? 0.45 : 1.0);
+    // Wycięte (Ctrl+X) mocniej, ukryte (z „Pokaż ukryte”) lżej przygaszone.
+    static readonly IMultiValueConverter RowOpacity = new FuncMultiValueConverter<bool, double>(v =>
+    {
+        var a = v.ToList();
+        return a.Count > 0 && a[0] ? 0.45 : a.Count > 1 && a[1] ? 0.55 : 1.0;
+    });
     static readonly IValueConverter DropBackground = new FuncValueConverter<bool, IBrush>(drop => drop ? Look.AccentSoft : Brushes.Transparent);
 
     // --- dane
@@ -229,7 +234,11 @@ public sealed partial class FilePane : UserControl
         {
             Setters =
             {
-                new Setter(Visual.OpacityProperty, new Binding(nameof(FileItem.IsCut)) { Converter = CutOpacity }),
+                new Setter(Visual.OpacityProperty, new MultiBinding
+                {
+                    Bindings = { new Binding(nameof(FileItem.IsCut)), new Binding(nameof(FileItem.IsHidden)) },
+                    Converter = RowOpacity,
+                }),
                 new Setter(DataGridRow.BackgroundProperty, new Binding(nameof(FileItem.IsDropTarget)) { Converter = DropBackground }),
             },
         });
@@ -358,7 +367,7 @@ public sealed partial class FilePane : UserControl
                 icon.Bind(AvPath.DataProperty, new Binding { Converter = GeometryConv });
                 icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new Binding { Converter = BrushConv });
                 var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-                text.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.Name)));
+                text.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.DisplayName)));
                 var bar = new ProgressBar { Height = 3, MinHeight = 3, MinWidth = 140, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 2, 0, 0) };
                 bar.Bind(RangeBase.ValueProperty, new Binding(nameof(FileItem.DriveUsage)));
                 bar.Bind(IsVisibleProperty, new Binding(nameof(FileItem.IsDrive)));
@@ -714,7 +723,8 @@ public sealed partial class FilePane : UserControl
     static List<FileItem> Enumerate(string path, CancellationToken ct)
     {
         var list = new List<FileItem>();
-        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+        // Na Linuksie .NET oznacza pliki od kropki jako Hidden - jedno ustawienie dla obu systemów.
+        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = App.Config?.ShowHidden == true ? 0 : FileAttributes.Hidden | FileAttributes.System };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
         {
             ct.ThrowIfCancellationRequested();
@@ -1348,6 +1358,7 @@ public sealed partial class FilePane : UserControl
             }
             Add(cm, "Wklej", () => _ = App.Ops.PasteAsync(folderTarget ?? State.CurrentPath), "Ctrl+V", Ops.ClipboardHasFiles);
             if (single != null) Add(cm, "Zmień nazwę", () => _ = RenameSelected(), "F2");
+            else if (!background && selected.Count > 1) Add(cm, $"Zmień nazwy ({selected.Count})…", () => _ = RenameSelected(), "F2");
             if (!background)
             {
                 Add(cm, "Przenieś do kosza", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: false), "Delete");
@@ -1441,32 +1452,33 @@ public sealed partial class FilePane : UserControl
 
     async Task RenameSelected()
     {
-        if (SelectedFileItems is not { Count: 1 } sel) return;
-        var item = sel[0];
+        if (SelectedFileItems is not { Count: > 0 } sel || sel.Any(i => i.IsDrive)) return;
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window == null) return;
+        if (sel.Count > 1)
+        {
+            // Kolejność numeracji = kolejność na liście.
+            var ordered = sel.OrderBy(i => _shown.IndexOf(i)).ToList();
+            var steps = await BatchRenameWindow.Ask(window, ordered);
+            if (steps is { Count: > 0 }) App.Ops.Rename(steps);
+            return;
+        }
+        var item = sel[0];
         var newName = (await Dialogs.Input(window, "Zmień nazwę", "Nowa nazwa:", item.Name, selectWithoutExtension: !item.IsDirectory))?.Trim();
         if (string.IsNullOrEmpty(newName) || newName == item.Name) return;
-        if (newName.Contains('/') || newName == "." || newName == "..")
+        if (Renamer.Validate(newName) is string error)
         {
-            App.Ops.Warn("Nazwa nie może zawierać znaku „/”.");
+            App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
             return;
         }
         var dest = Path.Combine(State.CurrentPath, newName);
-        try
+        if (PathUtil.Exists(dest))
         {
-            if (PathUtil.Exists(dest))
-            {
-                App.Ops.Warn("Element o tej nazwie już istnieje.");
-                return;
-            }
-            PathUtil.Move(item.FullPath, dest);
+            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            return;
+        }
+        if (App.Ops.Rename(new[] { new RenameStep(item.FullPath, dest) }) > 0)
             _ = LoadAsync(selectName: newName);
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
-        }
     }
 
     async Task NewFolder()
@@ -1706,7 +1718,7 @@ public sealed partial class FilePane : UserControl
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            AttributesToSkip = (App.Config?.ShowHidden == true ? 0 : FileAttributes.Hidden | FileAttributes.System) | FileAttributes.ReparsePoint,
             MatchType = MatchType.Win32,
             MatchCasing = MatchCasing.CaseInsensitive,
         };

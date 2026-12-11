@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -72,6 +72,7 @@ public partial class App : Application
         }
 
         Config = ConfigService.Load();
+        Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
 
         AnalysisWorker.Instance.Inspector = new WindowsInspector();
