@@ -19,6 +19,8 @@ public sealed partial class MainWindow : Window
         public required Grid Root { get; init; }
         public required List<FilePane> Panes { get; init; }
         public FilePane? Active { get; set; }
+        /// <summary>Panel aktywny przed obecnym (przycisk ⇄ porównuje te dwa).</summary>
+        public FilePane? Previous { get; set; }
         public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
     }
 
@@ -31,6 +33,8 @@ public sealed partial class MainWindow : Window
     readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _viewButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _compareButton = new() { Padding = new Thickness(8, 3) };
+    readonly Button _compareMenuButton = new() { Padding = new Thickness(3, 3), Margin = new Thickness(1, 0, 6, 0) };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -128,6 +132,14 @@ public sealed partial class MainWindow : Window
         _viewButton.Content = new TextBlock { Text = "👁 ▾", FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(_viewButton, "Widok: pliki ukryte, rozszerzenia, okienko podglądu");
         _viewButton.Click += (_, _) => ShowViewMenu();
+        DockPanel.SetDock(_compareButton, Dock.Right);
+        DockPanel.SetDock(_compareMenuButton, Dock.Right);
+        _compareButton.Content = new TextBlock { Text = "⇄", FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_compareButton, "Porównaj foldery dwóch ostatnio używanych paneli");
+        _compareButton.Click += (_, _) => CompareOpenPanes();
+        _compareMenuButton.Content = new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_compareMenuButton, "Wybierz dwa panele do porównania");
+        _compareMenuButton.Click += (_, _) => { if (CurrentView is { } v) ShowComparePicker(v, null); };
         UpdateViewButton();
         _topmostButton.Click += (_, _) =>
         {
@@ -146,6 +158,8 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_sortButton);
         topBar.Children.Add(_topmostButton);
         topBar.Children.Add(_viewButton);
+        topBar.Children.Add(_compareMenuButton);
+        topBar.Children.Add(_compareButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -585,6 +599,7 @@ public sealed partial class MainWindow : Window
     void SetActivePane(WorkspaceView view, FilePane? pane)
     {
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
+        if (view.Active != null && view.Active != pane) view.Previous = view.Active;
         view.Active = pane;
         _info.Text = pane?.InfoText ?? "";
         UpdatePreview();
@@ -1144,6 +1159,127 @@ public sealed partial class MainWindow : Window
             return;
         mw.BringToFront();
         mw.ShowFileInActivePane(path.Length > 1 ? path.TrimEnd('/') : path);
+    }
+
+    /// <summary>Pojedynczy element tego samego rodzaju zaznaczony w innym panelu tego samego obszaru (dla „Porównaj z…”) albo null.</summary>
+    public static string? OtherPaneSelection(FilePane pane, bool directory)
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw
+            || mw.ViewOf(pane) is not { } view)
+            return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc && p.IsVisible)
+            .Select(p => p.SingleSelected)
+            .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
+
+    static void ComparePanes(WorkspaceView view, FilePane a, FilePane b)
+    {
+        var (l, r) = view.Panes.IndexOf(a) <= view.Panes.IndexOf(b) ? (a, b) : (b, a);
+        FolderCompareWindow.Open(l.State.CurrentPath, r.State.CurrentPath);
+    }
+
+    /// <summary>
+    /// Przycisk ⇄: dwa panele - od razu; więcej - aktywny panel z panelem aktywnym tuż przed nim
+    /// (klik w jeden panel, w drugi, potem ⇄). Bez poprzedniego panelu: miniatura układu do wyboru.
+    /// </summary>
+    void CompareOpenPanes()
+    {
+        var view = CurrentView;
+        var panes = view?.Panes.Where(Comparable).ToList() ?? new();
+        if (panes.Count < 2)
+        {
+            SetStatus("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)");
+            return;
+        }
+        if (panes.Count == 2)
+        {
+            ComparePanes(view!, panes[0], panes[1]);
+            return;
+        }
+        if (view!.Active is { } a && view.Previous is { } b && a != b && panes.Contains(a) && panes.Contains(b))
+        {
+            ComparePanes(view, a, b);
+            return;
+        }
+        ShowComparePicker(view, view.Active);
+    }
+
+    /// <summary>Miniatura układu paneli: kafelki z nazwami folderów, klik w dwa uruchamia porównanie.</summary>
+    void ShowComparePicker(WorkspaceView view, FilePane? preselected)
+    {
+        var panes = view.Panes.Where(p => p.IsVisible && p.Bounds.Width > 0).ToList();
+        if (panes.Count == 0) return;
+        const double maxW = 340, maxH = 220;
+        double rw = view.Root.Bounds.Width, rh = view.Root.Bounds.Height;
+        double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
+        var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
+        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        FilePane? first = preselected != null && Comparable(preselected) ? preselected : null;
+        var tiles = new Dictionary<FilePane, Border>();
+
+        void Paint()
+        {
+            hint.Text = first == null ? "Wybierz pierwszy panel" : $"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)";
+            foreach (var (p, t) in tiles) t.Background = p == first ? Look.AccentSoft : Look.Card;
+        }
+
+        foreach (var p in panes)
+        {
+            var pos = p.TranslatePoint(new Point(0, 0), view.Root) ?? new Point(0, 0);
+            bool ok = Comparable(p);
+            var tile = new Border
+            {
+                Width = Math.Max(20, p.Bounds.Width * scale - 4),
+                Height = Math.Max(20, p.Bounds.Height * scale - 4),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Look.Stroke,
+                Padding = new Thickness(4),
+                Cursor = ok ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
+                Opacity = ok ? 1 : 0.4,
+                Child = new TextBlock
+                {
+                    Text = p.IsThisPc ? "Ten komputer" : PathUtil.DisplayName(p.State.CurrentPath),
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 11,
+                    FontWeight = p == view.Active ? FontWeight.SemiBold : FontWeight.Normal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                },
+            };
+            ToolTip.SetTip(tile, p.IsThisPc ? "Ten komputer" : p.State.CurrentPath);
+            Canvas.SetLeft(tile, pos.X * scale + 2);
+            Canvas.SetTop(tile, pos.Y * scale + 2);
+            if (ok)
+            {
+                tile.PointerReleased += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    if (first == null || first == p)
+                    {
+                        first = first == p ? null : p;
+                        Paint();
+                        return;
+                    }
+                    flyout.Hide();
+                    ComparePanes(view, first, p);
+                };
+            }
+            tiles[p] = tile;
+            canvas.Children.Add(tile);
+        }
+        Paint();
+        var body = new StackPanel { Margin = new Thickness(4) };
+        body.Children.Add(hint);
+        body.Children.Add(canvas);
+        flyout.Content = body;
+        flyout.ShowAt(_compareMenuButton);
     }
 
     void ShowFileInActivePane(string file)

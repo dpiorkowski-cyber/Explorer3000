@@ -62,9 +62,12 @@ Funkcje eksploratora (testy 1.2f–1.2j zaliczone):
 
 Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właściwości” z uprawnieniami, wszystkie funkcje z tej listy.
 
-Dalej z listy funkcji: porównanie folderów, potem widok zajętości dysku z rozmiarami folderów.
+- Porównanie folderów (`FolderCompare` w Core, Windows `FolderCompareDialog`, Linux `FolderCompareWindow`): rozmiar i data (tolerancja 2 s), na życzenie zawartość, filtry i sortowanie. Wejścia: dwa zaznaczone w jednym panelu, element zaznaczony tu z zaznaczonym w drugim panelu, przycisk ⇄ na górnym pasku (dwa panele od razu, więcej: aktywny z poprzednio aktywnym; ▾ obok: miniatura układu, klik w dwa kafelki). Test 1.2p zaliczony na Windows.
+- Windows: panel przy systemowych oknach otwierania i zapisu (`Services/FileDialogBar.cs`). Hak WinEvent poza procesem (bez wstrzykiwania), rozpoznanie okna `#32770` z widokiem folderu i polem nazwy (id 1148 / 1001 / 1152; ponawiane przez 5 s, bo kontrolki powstają po fokusie). Kolumny: sekcje paska bocznego (`Sidebar.PlaceGroups`), Przypięte, „Otwarte w Explorer3000”; odświeżane po powrocie do okna i co sekundę. Klik: ścieżka w pole nazwy + IDOK, potem przywrócona wpisana nazwa. Okno bez aktywacji (`WS_EX_NOACTIVATE`). Wyłączane w ⚙ (`FileDialogBar`). Test 1.2p zaliczony.
 
-Zaplanowane (decyzja właściciela 2026-12-11): **pasek szybkiego przełączania przy systemowych oknach otwierania / zapisu** (np. „Prześlij plik” w przeglądarce). Bez wstrzykiwania kodu do innych procesów: Explorer3000 wykrywa okno dialogowe na wierzchu (hak WinEvent, jak w `WinEHook`), pokazuje obok mały pasek z folderami otwartymi w panelach i przypiętymi, a klik wpisuje ścieżkę w pole nazwy okna i zatwierdza. Linux: osobny temat (backend `xdg-desktop-portal` FileChooser), na później.
+Dalej z listy funkcji: widok zajętości dysku (gałąź agenta), potem kolumna rozmiaru folderów.
+
+W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
 
 Następne kroki:
 

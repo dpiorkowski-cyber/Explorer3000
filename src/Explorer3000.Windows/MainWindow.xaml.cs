@@ -25,6 +25,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         public required List<FilePane> Panes { get; init; }
         public FilePane? Active { get; set; }
 
+        /// <summary>Panel aktywny przed obecnym (przycisk ⇄ porównuje te dwa).</summary>
+        public FilePane? Previous { get; set; }
+
         /// <summary>Wszystkie panele obszaru, także odłożone przy zmianie na mniejszy układ.</summary>
         public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
     }
@@ -443,6 +446,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void SetActivePane(WorkspaceView view, FilePane? pane)
     {
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
+        if (view.Active != null && view.Active != pane) view.Previous = view.Active;
         view.Active = pane;
         InfoText.Text = pane?.InfoText ?? "";
         UpdatePreview();
@@ -1330,6 +1334,147 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         mw.ShowFileInActivePane(path.TrimEnd('\\'));
     }
 
+    /// <summary>
+    /// Pojedynczy element tego samego rodzaju (folder albo plik) zaznaczony w innym panelu tego samego obszaru
+    /// (dla „Porównaj z zaznaczonym w drugim panelu”) albo null.
+    /// </summary>
+    public static string? OtherPaneSelection(FilePane pane, bool directory)
+    {
+        if (Application.Current?.MainWindow is not MainWindow mw || mw.ViewOf(pane) is not { } view) return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc && p.IsVisible)
+            .Select(p => p.SingleSelected)
+            .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
+
+    static void ComparePanes(FilePane a, FilePane b) => FolderCompareDialog.Open(a.State.CurrentPath, b.State.CurrentPath);
+
+    /// <summary>
+    /// Przycisk ⇄: dwa panele - od razu; więcej - aktywny panel z panelem aktywnym tuż przed nim
+    /// (klik w jeden panel, w drugi, potem ⇄). Bez poprzedniego panelu: miniatura układu do wyboru.
+    /// </summary>
+    void CompareButton_Click(object sender, RoutedEventArgs e)
+    {
+        var view = CurrentView;
+        var panes = view?.Panes.Where(Comparable).ToList() ?? new();
+        if (panes.Count < 2)
+        {
+            SetStatus("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)");
+            return;
+        }
+        if (panes.Count == 2)
+        {
+            ComparePanes(panes[0], panes[1]);
+            return;
+        }
+        if (view!.Active is { } a && view.Previous is { } b && a != b && panes.Contains(a) && panes.Contains(b))
+        {
+            // Lewy / górny panel po lewej stronie porównania.
+            var (l, r) = view.Panes.IndexOf(a) <= view.Panes.IndexOf(b) ? (a, b) : (b, a);
+            ComparePanes(l, r);
+            return;
+        }
+        ShowComparePicker(view, view.Active);
+    }
+
+    void CompareMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentView is { } view) ShowComparePicker(view, null);
+    }
+
+    /// <summary>Miniatura układu paneli: kafelki z nazwami folderów, klik w dwa uruchamia porównanie.</summary>
+    void ShowComparePicker(WorkspaceView view, FilePane? preselected)
+    {
+        var panes = view.Panes.Where(p => p.IsVisible && p.ActualWidth > 0).ToList();
+        if (panes.Count == 0) return;
+        const double maxW = 340, maxH = 220;
+        double rw = view.Root.ActualWidth, rh = view.Root.ActualHeight;
+        double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
+        var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
+        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = CompareMenuButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+        };
+        FilePane? first = preselected != null && Comparable(preselected) ? preselected : null;
+        var tiles = new Dictionary<FilePane, Border>();
+
+        void Paint()
+        {
+            hint.Text = first == null ? "Wybierz pierwszy panel" : $"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)";
+            foreach (var (p, t) in tiles)
+            {
+                if (p == first) t.SetResourceReference(Border.BackgroundProperty, "SystemAccentColorPrimaryBrush");
+                else t.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+            }
+        }
+
+        foreach (var p in panes)
+        {
+            var pos = p.TranslatePoint(new Point(0, 0), view.Root);
+            bool ok = Comparable(p);
+            var tile = new Border
+            {
+                Width = Math.Max(20, p.ActualWidth * scale - 4),
+                Height = Math.Max(20, p.ActualHeight * scale - 4),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4),
+                Cursor = ok ? Cursors.Hand : Cursors.Arrow,
+                Opacity = ok ? 1 : 0.4,
+                ToolTip = p.IsThisPc ? "Ten komputer" : p.State.CurrentPath,
+                Child = new TextBlock
+                {
+                    Text = p.IsThisPc ? "Ten komputer" : PathUtil.DisplayName(p.State.CurrentPath),
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 11,
+                    FontWeight = p == view.Active ? FontWeights.SemiBold : FontWeights.Normal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                },
+            };
+            tile.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+            Canvas.SetLeft(tile, pos.X * scale + 2);
+            Canvas.SetTop(tile, pos.Y * scale + 2);
+            if (ok)
+            {
+                tile.MouseLeftButtonUp += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    if (first == null || first == p)
+                    {
+                        first = first == p ? null : p;
+                        Paint();
+                        return;
+                    }
+                    popup.IsOpen = false;
+                    var (l, r) = view.Panes.IndexOf(first) <= view.Panes.IndexOf(p) ? (first, p) : (p, first);
+                    ComparePanes(l, r);
+                };
+            }
+            tiles[p] = tile;
+            canvas.Children.Add(tile);
+        }
+        Paint();
+
+        var body = new StackPanel { Margin = new Thickness(12) };
+        body.Children.Add(hint);
+        body.Children.Add(canvas);
+        var border = new Border { Child = body, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        border.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        popup.Child = border;
+        popup.IsOpen = true;
+    }
+
     void ShowFileInActivePane(string file)
     {
         var dir = Path.GetDirectoryName(file);
@@ -1499,6 +1644,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
         cm.Items.Add(asDefault);
         cm.Items.Add(BuildBackgroundMenuItem());
+        cm.Items.Add(BuildFileDialogBarMenuItem());
 
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);

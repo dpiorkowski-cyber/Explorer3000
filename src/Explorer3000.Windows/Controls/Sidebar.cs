@@ -422,6 +422,49 @@ public sealed class Sidebar : UserControl
     /// Elementy sekcji w kolejności użytkownika: najpierw te zapamiętane (w zapisanej kolejności),
     /// potem nowe, w kolejności naturalnej.
     /// </summary>
+    /// <summary>
+    /// Sekcje paska bocznego jako listy folderów (dla paska przy oknach otwierania i zapisu), w kolejności użytkownika,
+    /// bez względu na to, czy sekcja jest rozwinięta. Tylko lokalizacje, do których da się przejść.
+    /// </summary>
+    public IReadOnlyList<(string Title, IReadOnlyList<(string Name, string Path)> Items)> PlaceGroups()
+    {
+        List<(string Name, string Path)> Ordered(string section, IEnumerable<(string Key, string Name, string Path)> items)
+        {
+            var list = items.ToList();
+            if (_cfg.SidebarOrder.TryGetValue(section, out var saved) && saved.Count > 0)
+            {
+                int Rank(string key)
+                {
+                    int i = saved.FindIndex(s => s.Equals(key, StringComparison.OrdinalIgnoreCase));
+                    return i < 0 ? int.MaxValue : i;
+                }
+                list = list.Select((x, i) => (x, i)).OrderBy(t => Rank(t.x.Key)).ThenBy(t => t.i).Select(t => t.x).ToList();
+            }
+            return list.Select(x => (x.Name, x.Path)).ToList();
+        }
+
+        var groups = new List<(string, IReadOnlyList<(string, string)>)>
+        {
+            ("Ten komputer", Ordered("pc", _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => !c.Offline && PathUtil.SamePath(c.Path, d.Root)))
+                .Select(d => (d.Root, d.DisplayName, d.Root)))),
+            (Environment.UserName, new[]
+                {
+                    (Environment.UserName, KnownPaths.Profile),
+                    ("Pobrane", KnownPaths.Downloads),
+                    ("Pulpit", KnownPaths.Desktop),
+                    ("Dokumenty", KnownPaths.Documents),
+                    ("Obrazy", KnownPaths.Pictures),
+                    ("Muzyka", KnownPaths.Music),
+                    ("Wideo", KnownPaths.Videos),
+                }.Where(c => !string.IsNullOrEmpty(c.Item2) && Directory.Exists(c.Item2)).ToList()),
+            ("Chmura", Ordered("cloud", _cloud.Where(c => !c.Offline).Select(c => (c.Key, c.Name, c.Path)))),
+            ("Sieć", Ordered("net", _mapped.Where(m => m.Connected).Select(m => ("drive:" + m.Letter, m.DisplayName, m.Root))
+                .Concat(_cfg.NetworkPlaces.Where(p => !Network.IsServerRoot(p)).Select(p => (p, Network.ShareName(p), p))))),
+            ("WSL i kontenery", Ordered("wsl", _wsl.Select(w => (w.Path, w.Name, w.Path)))),
+        };
+        return groups.Where(g => g.Item2.Count > 0).ToList();
+    }
+
     void AddSection(string section, IEnumerable<(string Key, Func<Border> Build)> items)
     {
         var list = items.ToList();

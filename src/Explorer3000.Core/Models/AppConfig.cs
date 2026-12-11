@@ -99,6 +99,9 @@ public sealed class AppConfig
     /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem (Windows i Linux).</summary>
     public bool RunInBackground { get; set; }
 
+    /// <summary>Windows: pasek z folderami Explorer3000 przy systemowych oknach otwierania i zapisu plików.</summary>
+    public bool FileDialogBar { get; set; } = true;
+
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
     public bool CheckUpdatesOnStartup { get; set; } = true;
     public DateTime? LastUpdateCheck { get; set; }
