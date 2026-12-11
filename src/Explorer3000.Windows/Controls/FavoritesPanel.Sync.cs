@@ -51,6 +51,8 @@ public sealed partial class FavoritesPanel
         Button? add = null;
         add = Small("+", "Nowe zadanie albo import z FreeFileSync", () => ShowAddMenu(add!));
         Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)", EditSyncSettings);
+        var history = Small("", "Historia synchronizacji: wszystkie uruchomienia z raportami", SyncHistoryDialog.ShowSingle);
+        history.Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = Wpf.Ui.Controls.SymbolRegular.History24, FontSize = 15 };
 
         // Kliknięcie w nazwę sekcji zwija ją do samego nagłówka na dole panelu.
         var toggle = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń" };
@@ -269,7 +271,7 @@ public sealed partial class FavoritesPanel
         Add("Synchronizuj od razu", () => RunJob(job, skipPreview: true));
         cm.Items.Add(new Separator());
         Add("Edytuj…", () => EditJob(job));
-        Add("Pokaż log", () => ShowLog(job), File.Exists(SyncRunner.LogFile(job)));
+        Add("Pokaż log", () => ShowLog(job), SyncRunner.HasLog(job));
         if (job.Pairs.Count > 0)
         {
             Add("Pokaż lewy folder", () => ShowInFolderRequested?.Invoke(job.Pairs[0].Left.TrimEnd('\\') + "\\"), Directory.Exists(job.Pairs[0].Left));
@@ -282,16 +284,31 @@ public sealed partial class FavoritesPanel
         cm.IsOpen = true;
     }
 
+    /// <summary>Otwarte okna synchronizacji (po id zadania) - drugie ▶ przy tym samym zadaniu tylko je pokazuje.</summary>
+    readonly Dictionary<string, SyncRunDialog> _running = new();
+
+    /// <summary>Okno synchronizacji nie blokuje programu: w trakcie analizy i kopiowania można dalej pracować.</summary>
     void RunJob(SyncJob job, bool skipPreview)
     {
-        var dlg = new SyncRunDialog(job, skipPreview) { Owner = Window.GetWindow(this) };
-        dlg.ShowDialog();
-        if (dlg.Result != null)
+        if (_running.TryGetValue(job.Id, out var open))
         {
-            App.Ops.Status($"Synchronizacja „{job.Name}”: {dlg.Result.Summary()}");
-            App.Ops.RefreshPanes();
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
         }
-        Rebuild();
+        var dlg = new SyncRunDialog(job, skipPreview);
+        _running[job.Id] = dlg;
+        dlg.Closed += (_, _) =>
+        {
+            _running.Remove(job.Id);
+            if (dlg.Result != null)
+            {
+                App.Ops.Status($"Synchronizacja „{job.Name}”: {dlg.Result.Summary()}");
+                App.Ops.RefreshPanes();
+            }
+            Rebuild();
+        };
+        dlg.Show();
     }
 
     /// <summary>Z menu folderu: kreator z tym folderem po lewej i podfolderem domyślnego katalogu kopii po prawej.</summary>
@@ -364,10 +381,15 @@ public sealed partial class FavoritesPanel
         ConfigChanged?.Invoke();
     }
 
-    static void ShowLog(SyncJob job)
+    void ShowLog(SyncJob job)
     {
-        try { Process.Start(new ProcessStartInfo(SyncRunner.LogFile(job)) { UseShellExecute = true }); }
-        catch (Exception ex) { App.Ops.Warn("Nie udało się otworzyć logu:\n" + ex.Message); }
+        var text = SyncRunner.ReadLog(job);
+        if (text == null)
+        {
+            App.Ops.Warn("To zadanie nie ma jeszcze logu.");
+            return;
+        }
+        new ReportDialog($"Log: {job.Name}", text, SyncRunner.LogFile(job)).Show();
     }
 
     void ImportFfs()

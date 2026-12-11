@@ -67,9 +67,9 @@ jobs:
 
       - name: Test pakowania (.deb, tar.gz, PKGBUILD)
         run: |
-          packaging/linux/build-linux.sh 1.0.1
-          dpkg-deb -I dist/explorer3000_1.0.1_amd64.deb
-          dpkg-deb -c dist/explorer3000_1.0.1_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
+          packaging/linux/build-linux.sh 1.1.0
+          dpkg-deb -I dist/explorer3000_1.1.0_amd64.deb
+          dpkg-deb -c dist/explorer3000_1.1.0_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
           cat dist/aur/PKGBUILD | grep -E "pkgver|sha256"
 
       - uses: actions/upload-artifact@v4

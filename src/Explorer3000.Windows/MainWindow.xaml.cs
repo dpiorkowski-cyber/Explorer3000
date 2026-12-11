@@ -1185,6 +1185,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    /// <summary>
+    /// Pokazuje plik albo folder w aktywnym panelu Explorer3000 (z okien synchronizacji, raportu i historii),
+    /// zamiast w Eksploratorze Windows. Element, którego już nie ma: sam folder nadrzędny.
+    /// </summary>
+    public static void Reveal(string path)
+    {
+        if (Application.Current?.MainWindow is not MainWindow mw) return;
+        mw.BringToFront();
+        mw.ShowFileInActivePane(path.TrimEnd('\\'));
+    }
+
     void ShowFileInActivePane(string file)
     {
         var dir = Path.GetDirectoryName(file);

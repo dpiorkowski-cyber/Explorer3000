@@ -12,7 +12,32 @@ permissions:
   contents: write
 
 jobs:
+  # Tag musi wyglądać jak v1.2.3 i zgadzać się z <Version> w obu projektach. Inaczej nic nie jest budowane
+  # (tag „v.1.0.1” dał pusty release; tag na starym commicie opublikowałby starą wersję pod nowym numerem).
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sprawdzenie taga i wersji w projektach
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$tag' nie wygląda jak v1.2.3 (np. v1.0.1). Usuń go i wypchnij poprawny."
+            exit 1
+          fi
+          v="${tag#v}"
+          for p in src/Explorer3000.Windows/Explorer3000.csproj src/Explorer3000.Linux/Explorer3000.Linux.csproj; do
+            pv=$(grep -oP '(?<=<Version>)[^<]+' "$p")
+            if [ "$pv" != "$v" ]; then
+              echo "::error::$p ma wersję $pv, a tag $tag. Tag jest na złym commicie albo wersja nie została podbita."
+              exit 1
+            fi
+          done
+          echo "Tag $tag zgodny z wersją w projektach."
+
   linux:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +59,7 @@ jobs:
             dist/explorer3000-bin-aur-*.tar.gz
 
   release:
+    needs: check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

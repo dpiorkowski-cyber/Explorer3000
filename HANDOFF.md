@@ -1,11 +1,14 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, wydanie v1.0.1)
+# HANDOFF: dalsze prace (stan na 2026-12-11, wydanie v1.1.0)
 
 ## Stan
+
+- **v1.1.0** (2026-12-11, gałąź `feat/v1.1`): punkty 1-9 z sekcji „v1.1” niżej. Wszystkie testy ręczne na Windows zaliczone przez właściciela. Wersja podbita w `.csproj`, `app.manifest`, `build-linux.sh`, `build.yml` i README. Linux tylko zbudowany, test na Mincie przy okazji.
 
 - **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela.
 - **v1.0.0: synchronizacja folderów** (PR #21 `feat/sync`, opis niżej) i podbicie wersji (PR `chore/v1.0.0`). Testy ręczne interfejsu na Windows zaliczone przez właściciela. Kolejność: #20, #21, `chore/v1.0.0`, potem tag `v1.0.0` (robi właściciel).
 - **v1.0.1: poprawki** (gałąź `release/v1.0.1`): dyski z BitLockerem i zaznaczanie prostokątem (punkty 1 i 5 niżej). Dysk z BitLockerem przetestował właściciel na wewnętrznym dysku SATA (`manage-bde -lock X: -ForceDismount`). Po scaleniu tag `v1.0.1` (robi właściciel).
 - Windows i Linux mają te same funkcje. Wyjątki wynikają z platformy: Windows ma instalator i winget, a Linux ma `.deb`, tar.gz i AUR.
+- Wydanie 1.0.1 (2026-12-10): pierwszy tag miał postać `v.1.0.1`. Build padł na wersji `.1.0.1`, release był pusty, a program nie widział aktualizacji. Release i tag zostały usunięte, a `v1.0.1` wypchnięty na `main` (ff27f31). Od 1.1 `release.yml` ma zadanie `check`: tag musi pasować do `v1.2.3` i zgadzać się z `<Version>` w obu projektach, inaczej nic się nie buduje. `Updates.TryParseVersion` toleruje `v.1.2.3`.
 - Zadanie Windows w `release.yml` padło raz (przy v0.6.0) na błędzie 500 GitHuba przy wysyłaniu plików. Pomogło `gh run rerun <id> --failed`.
 - Struktura:
   - `src/Explorer3000.Core`: wspólne modele, konfiguracja, SingleInstance, Transfer (z cofaniem), `Updates`, `FavoritesStore`, `SortPrefs` (sortowanie domyślne i zapamiętane dla folderów) i `Services/Sync` (silnik synchronizacji, filtr wykluczeń, import FFS, uruchamianie zadań).
@@ -38,10 +41,57 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
 ## W toku: v1.1 (gałąź `feat/v1.1`), plan właściciela z 2026-12-10
 
 1. **Dyski zablokowane BitLockerem** (zrobione, test ręczny zaliczony, wydane w 1.0.1): `Services/DriveList.cs` pokazuje niegotowy dysk lokalny/wymienny, gdy właściwość powłoki `System.Volume.BitLockerProtection` = 6 (bez administratora). Kliknięcie otwiera systemowe „Odblokuj dysk” (czynność `unlock-bde`). Odblokowanie nie wysyła `WM_DEVICECHANGE`, więc `MainWindow` co 3 s porównuje gotowość lokalnych dysków (ok. 0,3 ms) i odświeża pasek i „Ten komputer”.
-2. **Podgląd synchronizacji jak lista w eksploratorze**: kolumny (akcja, nazwa, folder, rozmiar, data), sortowanie po kliknięciu w nagłówek.
-3. **Postęp jak w FreeFileSync**: dwa wykresy (MB/s i pliki/s), czas trwania i szacowany czas do końca.
-4. **Raport po synchronizacji** do obejrzenia od razu, log w Markdownie zamiast `.log`.
+2. **Podgląd synchronizacji jak lista w eksploratorze** (zrobione, czeka na test ręczny; właściciel dorzucił podsumowanie po ludzku i filtr):
+   - Core `SyncPreview`: `Rows` (wiersze `SyncPreviewRow`: akcja, nazwa, folder, rozmiar, data, cel, uwaga; błędy odczytu też jako wiersze), `Filters` i `Count` do filtra, `Describe`: zdania po polsku z odmianą (`Pl`: 1 plik, 2-4 pliki, 5+/12-14 plików), np. „Do „X” trafią 3 nowe pliki (12 MB), powstaną 2 nowe foldery.”, „Z „X” znikną 2 elementy (…, w tym 1 folder z całą zawartością), bo nie ma ich w „Y”. Trafią do Kosza.”, „Najwięcej zmian w: Projekty (41), Zdjęcia (13).”
+   - `SyncAction.Modified`: data ze źródła kopii albo z usuwanego elementu, dopisywana po zaplanowaniu pary.
+   - UI: `SyncPreviewPanel` (Windows `Controls/`, Linux `Ui/`): podsumowanie, przyciski filtra z liczbami (Wszystko, Kopiowanie, Aktualizacja, Usuwanie, Nowe foldery, Konflikty, Błędy odczytu; puste ukryte), lista z wirtualizacją (bez limitu 2000), sortowanie nagłówkiem (akcja według ważności, rozmiar po bajtach, data po dacie), kolor akcji, podpowiedź z pełną ścieżką, dwuklik pokazuje element w Eksploratorze / otwiera folder. Okno synchronizacji szersze (980 / 1000).
+   - Uwaga WPF: własny `RowStyle` w DataGrid tworzonym w kodzie gubi styl wiersza WPF-UI (biały tekst na białym tle), dlatego podpowiedź jest ustawiana w `LoadingRow`.
+   - Sprawdzone: test Core 66/66 (odmiana, wiersze, filtry, daty, zdania podsumowania, „bez zmian”), 71/71. Panel Windows wyrenderowany na prawdziwym planie, także z filtrem „Usuwanie”. Linux tylko zbudowany.
+3. **Postęp jak w FreeFileSync** (zrobione, czeka na test ręczny): `SyncProgressPanel` (Windows `Controls/`, Linux `Ui/`) pokazuje osobno dane i elementy. Każde ma bieżącą prędkość, „X z Y”, pasek i wykres prędkości w czasie (`SpeedGraph`). Pod spodem czas i „Pozostało: ok. …”. Na końcu średnie prędkości i łączny czas. Obliczenia w Core `SyncSpeedMeter`: próbka co 0,5 s, prędkość z ostatnich 5 s, czas do końca z bajtów albo (gdy nic nie jest kopiowane) z elementów, od 2 s. Historia do 120 punktów, starsza połowa uśredniana parami, więc wykres obejmuje cały przebieg. Panel Windows wyrenderowany z symulowanym postępem i obejrzany, Linux tylko zbudowany.
+4. **Raport po synchronizacji** (zrobione, czeka na test ręczny):
+   - `SyncEngine.Execute` zapisuje dziennik `SyncResult.Log` (`SyncLogItem`: godzina, czynność, ścieżka, rozmiar, błąd), jak „Dziennik” w FFS.
+   - `SyncReport.Markdown` buduje raport: nagłówek z datą i wynikiem, tabela podsumowania, pary, dziennik (błędy najpierw).
+   - Log zadania to `<id>.md`, najnowsze uruchomienie na górze, przycinany całymi uruchomieniami do ~1 MB, do 1000 wpisów dziennika na uruchomienie. Stary `<id>.log` przy pierwszym zapisie trafia na koniec jako blok kodu „Wcześniejszy log (sprzed wersji 1.1)” i jest usuwany.
+   - Podgląd w programie (bez zewnętrznej przeglądarki Markdownu): `MarkdownLite` w Core parsuje podzbiór Markdownu (nagłówki, akapity, listy, tabele, kod), a rysuje go Windows `Dialogs/ReportDialog.cs` (FlowDocument) i Linux `Ui/ReportWindow.cs` (SelectableTextBlock). Przyciski: „Kopiuj Markdown” i „Pokaż plik” (Windows, zaznacza w Eksploratorze) albo „Otwórz plik” (Linux, xdg-open).
+   - Wejścia: „Pokaż raport” w oknie synchronizacji po zakończeniu, „Pokaż log” w menu zadania.
+   - Sprawdzone: test Core 33/33 (parser, dziennik z prawdziwego wykonania, raport, log z migracją i przycinaniem) i dotychczasowy 71/71. Okno Windows wyrenderowane poza ekranem do PNG i obejrzane. Okno Linux tylko zbudowane.
 5. **Zaznaczanie prostokątem** (zgłoszone w trakcie, zrobione, wydane w 1.0.1): przytrzymanie LPM i przeciągnięcie. Wcześniej przeciągnięcie zawsze zaczynało przenoszenie plików. Teraz prostokąt startuje w pustym miejscu pod listą albo na niezaznaczonym wierszu poza kolumną „Nazwa”. Z nazwy albo z zaznaczonego wiersza dalej przeciąga się pliki. Z Ctrl prostokąt dokłada do zaznaczenia, a przy krawędzi lista sama się przewija. Wiersze wyznacza indeks i stała wysokość wiersza, więc działa też dla wierszy poza ekranem (wirtualizacja). Windows: `Controls/FilePane.Marquee.cs`, nakładka `MarqueeRect` w XAML i `FileGrid.SetSelection` (zmienia tylko różnice). Linux: `Ui/FilePane.Marquee.cs` (pozycja liczona od widocznego wiersza, przewijanie przez `ScrollIntoView`).
+
+6. **Postęp analizy** (zgłoszone w trakcie, przy kopii 500 GB z SSD na USB HDD analiza trwała długo bez żadnej informacji; zrobione, czeka na test ręczny):
+   - Na bieżąco: ile plików i GB policzono po każdej stronie, skanowany folder, czas. `SyncEngine.Plan(..., IProgress<SyncScanProgress>)`, raport co ~200 ms.
+   - Obie strony skanowane **równolegle, gdy leżą na różnych dyskach** (`MountOf`: najdłuższy pasujący korzeń z `DriveInfo`, działa też na Linuksie). Na tym samym dysku po kolei. Dotyczy też ponownego skanu przy zapisie stanu obustronnej.
+   - `<id>.scan.json` (`SyncRunner.ScanStats`): ile plików miała ostatnia pełna analiza i ile trwała. Przy następnej pasek analizy pokazuje procent (najwyżej 99%) i czas do końca.
+   - Decyzja: pamięć ostatniego skanu nie pozwala pominąć czytania. Zmiana zawartości pliku nie zmienia daty folderu, więc bez przejścia folderów nie wiadomo, co się zmieniło. Rozmiar i data przychodzą z samego listowania folderu, bez osobnego odczytu na plik. Pewny skrót to tylko dziennik zmian NTFS (USN), ale wymaga administratora i nie działa na exFAT/FAT (typowe dyski USB), więc odpada.
+   - Sprawdzone: test Core 51/51 (postęp, liczniki przez pary, statystyki, szacunek, anulowanie), 71/71, skan równoległy na dysku `subst` (300 plików, poprawny plan i wykonanie).
+
+Testy ręczne punktów 2, 3, 4 i 6 na Windows (właściciel, 2026-12-11): zaliczone, z uwagami poprawionymi w punkcie 7.
+
+7. **Poprawki po testach 1.1** (zrobione, czeka na test ręczny):
+   - Okno synchronizacji nie blokuje programu: `Show` zamiast `ShowDialog`, własny przycisk na pasku zadań, bez właściciela. Drugie ▶ przy tym samym zadaniu wysuwa otwarte okno (`_running` w `FavoritesPanel.Sync`). Okna raportu i logu też nie blokują.
+   - Okno raportu pokazuje tylko nagłówek, podsumowanie i pary (`SyncReport.WithoutJournal`, także dla logu z wieloma uruchomieniami; stary log sprzed 1.1 jest pomijany). Pod spodem zdanie `JournalNote` z liczbą pominiętych wpisów. Powód: dziennik z dziesiątkami tysięcy wierszy sprawiał, że przewijanie miało kilka sekund opóźnienia.
+   - Przyciski „Otwórz w Markdown” (domyślny program dla `.md`; bez pliku zapisuje kopię w `%TEMP%\Explorer3000`) i „Pokaż plik raportu”. Ten drugi i dwuklik w podglądzie pokazują element w Explorer3000 (`MainWindow.Reveal`), a nie w Eksploratorze Windows.
+   - Podgląd: sortowana kolumna oznaczona jak w liście plików. Windows: `SortHeaderTemplate` przeniesiony do `App.xaml`. Linux: `Ui/GridSort.cs`. Sortowanie widoku ustawiane po podpięciu `ItemsSource`, bo DataGrid je przy tym czyści.
+8. **Historia synchronizacji** (prośba właściciela, zrobione, czeka na test ręczny):
+   - Ikona zegara na lewo od ⚙ w nagłówku sekcji „Synchronizacja” (Linux: „≡”) otwiera jedno okno historii (`SyncHistoryDialog` / `SyncHistoryWindow`).
+   - Kolumny: zadanie, status (z „· harmonogram”), czas wykonania (domyślnie od najnowszych), czas trwania, pliki (skopiowane, zaktualizowane, usunięte), rozmiar, odnośniki „Pokaż” (okno podsumowania) i „Markdown” (pełny raport). Sortowanie po każdej kolumnie, dwuklik = podsumowanie, przycisk „Folder raportów”.
+   - Core `SyncHistory`: `SyncRunner.Record` dopisuje wiersz do `<config>/Sync/history.jsonl` (tylko dopisanie z ponowieniem, bo pisze też proces `--sync`) i zapisuje pełny raport do `Sync/Reports/<data> <zadanie>.md` (do 100 000 wpisów dziennika). Przycinanie: 1000 wpisów historii, raportów najwyżej 300 i 200 MB. Okno odświeża się po nowym wpisie w tym procesie i przy aktywacji (harmonogram). Usunięcie zadania nie kasuje jego historii.
+   - Historia zaczyna się od 1.1. Wcześniejsze uruchomienia są tylko w logach zadań.
+   - Sprawdzone: test Core 17/17 (raport bez dziennika, log z dwoma uruchomieniami i starym logiem, odmiana, nazwy plików, `Record` → historia i raport, uszkodzony wiersz, przycinanie po liczbie i rozmiarze). Build Windows i Linux.
+
+Punkty 7 i 8 przetestowane przez właściciela na Windows (2026-12-11): zaliczone.
+
+9. **Druga runda uwag** (zrobione, czeka na test ręczny):
+   - Podgląd: domyślnie sortowany po dacie modyfikacji, od najnowszych (Windows i Linux).
+   - W trakcie kopiowania dwie linie: „Z: źródło” i „Do: cel” (`SyncProgress.Target`, `Describe()`).
+   - Kopiowanie „falami” i przycinanie systemu (100% dysku systemowego) przy kopii dużych plików na dysk USB. Przyczyna: zwykły zapis przez pamięć podręczną systemu przy szybkim źródle i wolnym celu. Dane czekające na zapis zapełniają pamięć, system wstrzymuje zapis (okresy 0 B/s), a inne programy trafiają do pliku stronicowania. Poprawka: pliki od 64 MB na Windows idą przez `CopyFileEx` z `COPY_FILE_NO_BUFFERING` (`UnbufferedCopy`, jak Eksplorator i `robocopy /J`). Gdy system odmówi (np. plik otwarty do zapisu przez inny program), zostaje zwykła kopia. Zwykła kopia (Linux i zapasowa ścieżka) robi `Flush(true)` co 64 MB.
+   - Sprawdzone: test na prawdziwych plikach 13/13 (200 MB przez `CopyFileEx`, 202 kroki postępu, te same bajty, czas modyfikacji i atrybut ukryty zachowane, przerwanie bez plików tymczasowych, plik otwarty do zapisu kopiowany zwykłą drogą, dwie linie opisu). Na dysku USB do sprawdzenia przez właściciela: równa prędkość i brak przycięć.
+
+Test ręczny punktów 7 i 8:
+
+1. ▶ przy dużym zadaniu, w trakcie analizy i kopiowania klikaj w programie: działa normalnie, okno synchronizacji jest na pasku zadań. Drugie ▶ przy tym samym zadaniu pokazuje to samo okno.
+2. Podgląd: „Akcja ▲” w kolorze akcentu, po kliknięciu w „Rozmiar” strzałka przechodzi tam. Dwuklik na wierszu pokazuje element w Explorer3000.
+3. Po synchronizacji „Pokaż raport”: tylko nagłówek, tabela i pary, zdanie o pełnym raporcie, płynne przewijanie. „Otwórz w Markdown” otwiera `.md` w domyślnym programie, a „Pokaż plik raportu” zaznacza go w Explorer3000.
+4. Ikona historii (na lewo od ⚙): lista od najnowszych, sortowanie nagłówkami, „Pokaż” i „Markdown”, dwuklik, „Folder raportów”. Zadanie z harmonogramu pojawia się po powrocie do okna (wymaga zainstalowanej 1.1, bo harmonogram uruchamia program z Program Files).
 
 Test ręczny punktu 1 (zaliczony): zablokuj dysk (zewnętrzny albo wewnętrzny przez `manage-bde -lock X: -ForceDismount`) → widać „Dysk zablokowany (X:)” z kłódką → kliknięcie → okno BitLockera → po odblokowaniu dysk sam zmienia się na zwykły (bez restartu).
 

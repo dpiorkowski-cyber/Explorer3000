@@ -24,6 +24,7 @@ public sealed class SyncRunDialog : DialogBase
     readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
     readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
     readonly Button _cancel = new() { Content = "Anuluj", MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _report = new() { Content = "Pokaż raport", MinWidth = 120, Visibility = Visibility.Collapsed, ToolTip = "Podsumowanie i dziennik: co po kolei zrobiono" };
     readonly Button _override = new()
     {
         Content = "Synchronizuj mimo to",
@@ -33,6 +34,8 @@ public sealed class SyncRunDialog : DialogBase
         ToolTip = "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia",
     };
     static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+    readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
+    readonly Controls.SyncPreviewPanel _preview = new() { Visibility = Visibility.Collapsed };
     readonly CancellationTokenSource _cts = new();
     IDisposable? _lock;
     SyncPlan? _plan;
@@ -40,12 +43,17 @@ public sealed class SyncRunDialog : DialogBase
 
     /// <summary>Wynik do odświeżenia panelu (null = nic nie zrobiono).</summary>
     public SyncResult? Result { get; private set; }
+    /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
+    SyncHistoryEntry? _entry;
 
-    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base($"Synchronizacja: {job.Name}", 760)
+    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base($"Synchronizacja: {job.Name}", 980)
     {
         _job = job;
         _skipPreview = skipPreview;
         SizeToContent = SizeToContent.Height;
+        // Okno nie blokuje programu (otwierane przez Show), więc ma własny przycisk na pasku zadań.
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         _title = Label("Analiza folderów…");
         _title.FontWeight = FontWeights.SemiBold;
@@ -73,6 +81,7 @@ public sealed class SyncRunDialog : DialogBase
             _title.ClearValue(TextBlock.ForegroundProperty);
             _title.Text = "Analiza folderów…";
             _list.Visibility = Visibility.Collapsed;
+            _preview.Visibility = Visibility.Collapsed;
             _bar.Visibility = Visibility.Visible;
             _bar.IsIndeterminate = true;
             _lock?.Dispose();
@@ -81,6 +90,12 @@ public sealed class SyncRunDialog : DialogBase
         };
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        _report.Click += (_, _) =>
+        {
+            if (Result == null) return;
+            new ReportDialog($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
+        };
+        buttons.Children.Add(_report);
         buttons.Children.Add(_override);
         buttons.Children.Add(_primary);
         buttons.Children.Add(_cancel);
@@ -89,6 +104,8 @@ public sealed class SyncRunDialog : DialogBase
         body.Children.Add(_title);
         body.Children.Add(_info);
         body.Children.Add(_bar);
+        body.Children.Add(_progress);
+        body.Children.Add(_preview);
         body.Children.Add(_list);
         body.Children.Add(buttons);
         SetBody(body);
@@ -102,7 +119,11 @@ public sealed class SyncRunDialog : DialogBase
                 _cts.Cancel();
             }
         };
-        Closed += (_, _) => _lock?.Dispose();
+        Closed += (_, _) =>
+        {
+            _progress.Stop();
+            _lock?.Dispose();
+        };
     }
 
     async Task AnalyzeAsync(bool allowEmptySide = false)
@@ -117,7 +138,26 @@ public sealed class SyncRunDialog : DialogBase
         {
             _running = true;
             _cancel.Content = "Przerwij";
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide));
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var last = SyncRunner.LoadScanStats(_job);
+            var scan = new Progress<SyncScanProgress>(p =>
+            {
+                if (!_running) return;
+                var est = SyncRunner.ScanEstimate(last, p.TotalFiles, started.Elapsed);
+                _title.Text = $"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}"
+                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? $" · zostało ok. {SyncSpeedMeter.Clock(r)}" : "") : "")
+                    + (p.Pairs > 1 ? $" (para {p.Pair} z {p.Pairs})" : "");
+                if (est is { } e2)
+                {
+                    _bar.IsIndeterminate = false;
+                    _bar.Maximum = 1000;
+                    _bar.Value = e2.Fraction * 1000;
+                }
+                _info.Text = $"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}";
+            });
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
+            SyncRunner.SaveScanStats(_job, _plan);
+            _info.Text = $"{SyncRunner.ModeName(_job.Mode)}: " + string.Join(", ", _job.Pairs.Select(p => $"{p.Left} → {p.Right}"));
         }
         catch (OperationCanceledException)
         {
@@ -160,22 +200,10 @@ public sealed class SyncRunDialog : DialogBase
         else _title.ClearValue(TextBlock.ForegroundProperty);
         _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
 
-        var notes = new List<string>();
-        notes.AddRange(plan.Fatals.Select(f => "⚠ " + f));
-        if (plan.Conflicts > 0) notes.Add($"⚠ Konflikty do ręcznego rozstrzygnięcia (pominięte): {plan.Conflicts}");
-        int scanErrors = plan.Pairs.Sum(p => p.ScanErrors.Count);
-        if (scanErrors > 0) notes.Add($"⚠ Nie udało się odczytać: {scanErrors} (szczegóły na liście)");
-        _info.Text = notes.Count > 0 ? string.Join("\n", notes) : _info.Text;
-        _list.Items.Clear();
-        foreach (var pp in plan.Pairs)
-        {
-            if (plan.Pairs.Count > 1) _list.Items.Add($"── {pp.Pair.Left} → {pp.Pair.Right}");
-            foreach (var e in pp.ScanErrors.Take(50)) _list.Items.Add("!  " + e);
-            foreach (var a in pp.Actions.OrderBy(a => a.Kind == SyncActionKind.Conflict ? 0 : a.IsDelete ? 1 : 2).Take(2000))
-                _list.Items.Add(Line(a));
-            if (pp.Actions.Count > 2000) _list.Items.Add($"... i {pp.Actions.Count - 2000} więcej");
-        }
-        _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Podsumowanie po ludzku (z wstrzymanymi parami, konfliktami i błędami odczytu), filtr i lista zmian.
+        _list.Visibility = Visibility.Collapsed;
+        _preview.Show(plan);
+        _preview.Visibility = Visibility.Visible;
 
         if (plan.HasChanges)
         {
@@ -187,23 +215,6 @@ public sealed class SyncRunDialog : DialogBase
         {
             _cancel.Content = "Zamknij";
         }
-    }
-
-    static string Line(SyncAction a)
-    {
-        var sign = a.Kind switch
-        {
-            SyncActionKind.CopyToRight => a.Overwrite ? "→ zaktualizuj" : "→ kopiuj   ",
-            SyncActionKind.CopyToLeft => a.Overwrite ? "← zaktualizuj" : "← kopiuj   ",
-            SyncActionKind.CreateDirRight => "→ folder   ",
-            SyncActionKind.CreateDirLeft => "← folder   ",
-            SyncActionKind.DeleteRight => "✕ usuń z prawej",
-            SyncActionKind.DeleteLeft => "✕ usuń z lewej",
-            _ => "⚠ konflikt ",
-        };
-        var size = a.Bytes > 0 ? $"  ({Fmt.Size(a.Bytes)})" : "";
-        var note = a.Note != null ? $"  - {a.Note}" : "";
-        return $"{sign}  {a.Relative}{(a.IsDirectory ? Path.DirectorySeparatorChar.ToString() : "")}{size}{note}";
     }
 
     async void Primary()
@@ -219,17 +230,19 @@ public sealed class SyncRunDialog : DialogBase
         _primary.Visibility = Visibility.Collapsed;
         _cancel.Content = "Przerwij";
         _list.Visibility = Visibility.Collapsed;
-        _bar.Visibility = Visibility.Visible;
-        _bar.IsIndeterminate = false;
-        _bar.Maximum = 1000;
+        _preview.Visibility = Visibility.Collapsed;
+        _bar.Visibility = Visibility.Collapsed;
+        _progress.Visibility = Visibility.Visible;
+        _progress.Start();
         _title.Text = "Synchronizacja…";
 
         var progress = new Progress<SyncProgress>(p =>
         {
+            if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
-            _bar.Value = Math.Clamp(frac, 0, 1) * 1000;
-            _title.Text = $"Synchronizacja… {p.ItemsDone}/{p.ItemsTotal}" + (p.BytesTotal > 0 ? $", {Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : "");
-            _info.Text = p.Current;
+            _title.Text = $"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}";
+            _progress.Report(p);
+            _info.Text = p.Describe(); // skąd i dokąd
         });
 
         SyncResult result;
@@ -245,7 +258,8 @@ public sealed class SyncRunDialog : DialogBase
         }
         _running = false;
         Result = result;
-        SyncRunner.Record(_job, result, scheduled: false);
+        _progress.Finish(result);
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? "Przerwano: " + result.Summary()
             : result.Ok ? "Gotowe: " + result.Summary()
             : "Zakończono z błędami: " + result.Summary(), result.Errors);
@@ -254,12 +268,13 @@ public sealed class SyncRunDialog : DialogBase
     void Done(string title, IEnumerable<string>? errors)
     {
         _title.Text = title;
-        _info.Text = Result != null ? $"Czas: {Result.Duration.TotalSeconds:0.#} s" : "";
+        _info.Text = ""; // czas i prędkości pokazuje panel postępu
         _bar.Visibility = Visibility.Collapsed;
         _list.Items.Clear();
         foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
         _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _primary.Visibility = Visibility.Collapsed;
+        _report.Visibility = Result != null ? Visibility.Visible : Visibility.Collapsed;
         _cancel.Content = "Zamknij";
         _cancel.IsDefault = true;
         _cancel.Focus();

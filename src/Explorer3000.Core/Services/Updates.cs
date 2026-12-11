@@ -113,7 +113,8 @@ public static class Updates
 
     public static bool TryParseVersion(string tag, out Version version)
     {
-        var s = tag.Trim().TrimStart('v', 'V');
+        // „v1.2.3”, ale też literówki w rodzaju „v.1.2.3” albo „V 1.2.3”.
+        var s = tag.Trim().TrimStart('v', 'V', '.', ' ');
         int cut = s.IndexOfAny(new[] { '-', '+' });
         if (cut >= 0) s = s[..cut];
         if (int.TryParse(s, out var major)) s = major + ".0";

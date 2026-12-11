@@ -22,8 +22,54 @@ public static class SyncRunner
     public const string Flag = "--sync";
 
     static string StatusFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".status.json");
-    public static string LogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".log");
+    /// <summary>Log zadania w Markdownie, najnowsze uruchomienie na górze.</summary>
+    public static string LogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".md");
+    /// <summary>Log tekstowy sprzed 1.1 - przy pierwszym zapisie przenoszony na koniec logu <c>.md</c>.</summary>
+    static string LegacyLogFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".log");
     static string LockFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".lock");
+    static string ScanFile(SyncJob job) => Path.Combine(SyncEngine.StateDir, job.Id + ".scan.json");
+
+    /// <summary>Ostatnia analiza: ile plików i ile trwała - przy następnej pasek analizy pokazuje procent i czas do końca.</summary>
+    public sealed record ScanStats(long Files, double Seconds);
+
+    public static ScanStats? LoadScanStats(SyncJob job)
+    {
+        try
+        {
+            var f = ScanFile(job);
+            return File.Exists(f) ? JsonSerializer.Deserialize<ScanStats>(File.ReadAllText(f)) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Zapamiętuje wynik analizy, o ile objęła wszystkie pary (wstrzymana para dałaby zaniżoną liczbę).</summary>
+    public static void SaveScanStats(SyncJob job, SyncPlan plan)
+    {
+        if (plan.Pairs.Any(p => p.Fatal != null) || plan.ScannedFiles == 0) return;
+        try
+        {
+            Directory.CreateDirectory(SyncEngine.StateDir);
+            File.WriteAllText(ScanFile(job), JsonSerializer.Serialize(new ScanStats(plan.ScannedFiles, plan.ScanTime.TotalSeconds)));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Postęp analizy względem poprzedniej: ułamek (najwyżej 0,99 - liczba plików mogła urosnąć) i szacowany czas
+    /// do końca (od 3 s analizy). Null, gdy nie ma poprzedniej analizy.
+    /// </summary>
+    public static (double Fraction, TimeSpan? Remaining)? ScanEstimate(ScanStats? last, long filesSoFar, TimeSpan elapsed)
+    {
+        if (last == null || last.Files <= 0) return null;
+        double f = Math.Clamp((double)filesSoFar / last.Files, 0, 0.99);
+        TimeSpan? rem = null;
+        if (elapsed.TotalSeconds >= 3 && f > 0.01)
+            rem = TimeSpan.FromSeconds(Math.Ceiling(elapsed.TotalSeconds * (1 - f) / f));
+        return (f, rem);
+    }
 
     /// <summary>Blokada zadania; null, gdy zadanie już trwa (w tym albo innym procesie).</summary>
     public static IDisposable? TryLock(SyncJob job)
@@ -52,31 +98,47 @@ public static class SyncRunner
         }
     }
 
-    /// <summary>Zapisuje status i dopisuje przebieg do logu (log przycinany do ok. 1 MB).</summary>
-    public static void Record(SyncJob job, SyncResult result, bool scheduled)
+    /// <summary>
+    /// Zapisuje status, dopisuje raport na górę logu (log przycinany całymi uruchomieniami do ok. 1 MB)
+    /// i dodaje uruchomienie do historii synchronizacji z pełnym raportem w osobnym pliku.
+    /// </summary>
+    public static SyncHistoryEntry Record(SyncJob job, SyncResult result, bool scheduled)
     {
+        var entry = SyncHistory.Add(job, result, scheduled, SyncReport.Markdown(job, result, scheduled, SyncHistory.ReportEntries));
         try
         {
             Directory.CreateDirectory(SyncEngine.StateDir);
             var status = new SyncStatus { LastRunUtc = DateTime.UtcNow, Ok = result.Ok, Summary = result.Summary(), Scheduled = scheduled };
             File.WriteAllText(StatusFile(job), JsonSerializer.Serialize(status));
 
-            var sb = new StringBuilder();
-            sb.AppendLine($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss} {job.Name} ({ModeName(job.Mode)}{(scheduled ? ", z harmonogramu" : "")}) - {(result.Ok ? "OK" : "BŁĘDY")}, {result.Duration.TotalSeconds:0.#} s");
-            sb.AppendLine(result.Summary());
-            foreach (var e in result.Errors.Take(500)) sb.AppendLine("  ! " + e);
-            if (result.Errors.Count > 500) sb.AppendLine($"  ... i {result.Errors.Count - 500} więcej");
             var log = LogFile(job);
-            File.AppendAllText(log, sb.ToString());
-            var info = new FileInfo(log);
-            if (info.Length > 1_000_000)
+            var existing = File.Exists(log) ? File.ReadAllText(log) : null;
+            var legacy = LegacyLogFile(job);
+            if (File.Exists(legacy))
             {
-                var text = File.ReadAllText(log);
-                File.WriteAllText(log, text[^500_000..]);
+                existing = (existing ?? "").TrimEnd() + "\n\n" + SyncReport.LegacySection(File.ReadAllText(legacy));
             }
+            var run = SyncReport.Markdown(job, result, scheduled, SyncReport.LogEntriesInFile);
+            File.WriteAllText(log, SyncReport.PrependRun(job, existing, run), new UTF8Encoding(false));
+            if (File.Exists(legacy)) File.Delete(legacy);
         }
         catch { }
+        return entry;
     }
+
+    /// <summary>Log do obejrzenia (Markdown) albo null, gdy zadanie jeszcze nie biegło.</summary>
+    public static string? ReadLog(SyncJob job)
+    {
+        try
+        {
+            if (File.Exists(LogFile(job))) return File.ReadAllText(LogFile(job));
+            if (File.Exists(LegacyLogFile(job))) return SyncReport.LegacySection(File.ReadAllText(LegacyLogFile(job)));
+        }
+        catch { }
+        return null;
+    }
+
+    public static bool HasLog(SyncJob job) => File.Exists(LogFile(job)) || File.Exists(LegacyLogFile(job));
 
     /// <summary>Pełne uruchomienie bez podglądu (harmonogram). Zwraca null, gdy zadanie już trwa.</summary>
     public static SyncResult? RunUnattended(SyncJob job, ISyncTrash trash, CancellationToken ct = default)
@@ -87,6 +149,7 @@ public static class SyncRunner
         try
         {
             var plan = SyncEngine.Plan(job, ct);
+            SaveScanStats(job, plan);
             result = SyncEngine.Execute(plan, trash, null, ct);
         }
         catch (OperationCanceledException)
@@ -106,7 +169,7 @@ public static class SyncRunner
     public static void Forget(SyncJob job)
     {
         SyncEngine.ForgetState(job);
-        foreach (var f in new[] { StatusFile(job), LogFile(job) })
+        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job), ScanFile(job) })
         {
             try { if (File.Exists(f)) File.Delete(f); } catch { }
         }

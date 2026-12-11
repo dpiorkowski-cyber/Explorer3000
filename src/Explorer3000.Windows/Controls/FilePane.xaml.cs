@@ -70,7 +70,7 @@ public partial class FilePane : UserControl
         };
 
         Files.Sorting += Files_Sorting;
-        var headerTemplate = (DataTemplate)Resources["SortHeaderTemplate"];
+        var headerTemplate = (DataTemplate)FindResource("SortHeaderTemplate"); // App.xaml
         foreach (var col in Files.Columns) col.HeaderTemplate = headerTemplate;
         Files.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         Files.PreviewKeyDown += Files_PreviewKeyDown;

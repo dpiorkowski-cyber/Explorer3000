@@ -15,6 +15,7 @@ Do tego panel ulubionych plików i skryptów oraz wbudowana synchronizacja folde
 - **Pasek boczny:** Ten komputer (z dyskami, także pendrive'ami po podłączeniu), folder użytkownika (AppData, Pobrane, Pulpit, Dokumenty, Obrazy, Muzyka, Wideo) i **Przypięte**. Kliknięcie otwiera folder w aktywnym panelu. Pliki można upuszczać prosto na foldery z paska. Folder przypinasz prawym klikiem albo przeciągając go na sekcję „Przypięte”, a kolejność zmieniasz przeciąganiem.
 - **Ulubione pliki** (gwiazdka przy prawej krawędzi górnego paska, Ctrl+Shift+B): zwijany panel po prawej ze skryptami i dokumentami otwieranymi jednym kliknięciem. Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Domyślnie to tylko link do oryginału. Z opcją „Zachowaj kopię” aplikacja trzyma kopię w `Ulubione` w folderze konfiguracji, odświeża ją po zmianie pliku i otwiera ją, gdy oryginał zniknie (znaczek „kopia”). Skrypty (`.bat`, `.cmd`, `.ps1`, a na Linuxie pliki wykonywalne z `#!`) uruchamiają się w oknie konsoli, które zostaje otwarte. Programy uruchamiają się bez niego. Można to zmienić dla każdego pliku.
 - **Synchronizacja folderów** (dolna, zwijana część panelu ulubionych, oddzielona przesuwaną belką): uproszczony FreeFileSync. Zadanie to jedna lub więcej par folderów i rodzaj: **lustrzana** (prawy folder staje się kopią lewego), **obustronna** (zmiany i usunięcia z obu stron, przy zmianie po obu stronach wygrywa nowszy), **scalanie** (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) albo **uaktualnij** (tylko nowe i nowsze pliki, nic nie jest usuwane). Kliknięcie w zadanie otwiera edycję, a ▶ pokazuje podgląd (ile skopiuje, nadpisze i usunie) i synchronizuje z postępem. Kolejność zmieniasz przeciąganiem. Usunięte i nadpisane pliki trafiają do Kosza. Wykluczenia w składni FreeFileSync. Prawy klik na folderze → **Dodaj do synchronizacji** tworzy kopię do domyślnego katalogu (dwa takie katalogi ustawiasz przez ⚙ w nagłówku sekcji). „+” → **Importuj z FreeFileSync** przenosi istniejące zadania (`.ffs_gui`, `.ffs_batch`). Opcjonalny **harmonogram** z dowolną liczbą terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu) dopisuje zadanie do Harmonogramu zadań Windows (folder `\Explorer3000\`) albo do `crontab` / autostartu na Linuksie. Wtedy uruchamia się bez okna (`Explorer3000 --sync <id>`), a o błędach informuje powiadomieniem. Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo jedna strona jest nagle pusta (np. odłączony dysk). Jeśli pusta strona jest zamierzona, okno podglądu ma przycisk „Synchronizuj mimo to”, a harmonogram zawsze taką parę pomija. Folder z wykluczoną zawartością nie jest usuwany w całości.
+- **Podgląd, postęp i historia synchronizacji:** podgląd zmian to lista jak w eksploratorze, z podsumowaniem zwykłymi zdaniami, filtrem (kopiowanie, aktualizacja, usuwanie, konflikty) i sortowaniem. Postęp pokazuje dane i elementy osobno, z wykresami prędkości, czasem do końca oraz ścieżkami „Z:” i „Do:”. Duże pliki kopiują się z pominięciem pamięci podręcznej systemu, więc kopia na wolny dysk USB idzie równo i nie przycina komputera. Okno synchronizacji nie blokuje programu. Po zakończeniu „Pokaż raport” daje podsumowanie, a pełny raport z dziennikiem zdarzeń otwiera się w Markdownie. Ikona zegara w nagłówku sekcji otwiera **historię synchronizacji**: wszystkie uruchomienia (także z harmonogramu) ze statusem, czasem, liczbą plików i rozmiarem, z sortowaniem i odnośnikami do podsumowania i raportu.
 - **Pomoc** (⚙ → Pomoc): opis najważniejszych funkcji i skróty klawiszowe.
 - **Ten komputer:** widok dysków z wolnym miejscem i paskiem zajętości. „W górę” z `C:\` prowadzi właśnie tutaj.
 - **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze. Kliknięcie w nagłówek zmienia sortowanie i zapamiętuje je dla tego folderu we wszystkich panelach. Domyślne sortowanie pozostałych folderów wybierasz przyciskiem ⇅ na górnym pasku.
@@ -111,13 +112,13 @@ dotnet run --project src/Explorer3000.Windows      # Windows
 
 ```bash
 dotnet run --project src/Explorer3000.Linux        # Linux
-packaging/linux/build-linux.sh 1.0.1               # .deb + tar.gz + PKGBUILD do dist/
+packaging/linux/build-linux.sh 1.1.0               # .deb + tar.gz + PKGBUILD do dist/
 ```
 
 Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```powershell
-.\build-installer.ps1 -Version 1.0.1
+.\build-installer.ps1 -Version 1.1.0
 ```
 
 Wynik trafia do `dist\`.
@@ -127,15 +128,15 @@ Wynik trafia do `dist\`.
 Wypchnij tag z numerem wersji:
 
 ```powershell
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
 
 ## Konfiguracja
 
-`%APPDATA%\Explorer3000\config.json` to czytelny JSON z obszarami, układami i folderami. Łatwo go zbackupować albo przenieść na inny komputer. Folder otworzysz z menu ⚙. W podfolderze `Sync` są stan synchronizacji obustronnej, wynik ostatniego uruchomienia i log każdego zadania.
+`%APPDATA%\Explorer3000\config.json` to czytelny JSON z obszarami, układami i folderami. Łatwo go zbackupować albo przenieść na inny komputer. Folder otworzysz z menu ⚙. W podfolderze `Sync` są stan synchronizacji obustronnej, wynik ostatniego uruchomienia i log każdego zadania (`<id>.md`, Markdown, najnowsze uruchomienie na górze). Historia wszystkich uruchomień jest w `Sync/history.jsonl`, a pełne raporty w `Sync/Reports` (najnowsze 300).
 
 ## Stack
 
