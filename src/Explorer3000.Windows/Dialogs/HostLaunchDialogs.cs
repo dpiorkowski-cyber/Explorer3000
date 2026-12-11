@@ -148,7 +148,7 @@ public sealed class HostViewersDialog : DialogBase
         row("Argumenty", _args, null);
         grid.Margin = new Thickness(22, 4, 0, 0);
         body.Children.Add(grid);
-        var help = Label("Zmienne: {host} (adres), {port}, {user}. Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie. " +
+        var help = Label("Zmienne: {host} (adres), {name} (nazwa hosta), {port}, {user}. Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie. " +
                          "RealVNC, UltraVNC i TigerVNC rozumieją „{host}::{port}”.", secondary: true, size: 12);
         help.Margin = new Thickness(22, 4, 0, 0);
         body.Children.Add(help);

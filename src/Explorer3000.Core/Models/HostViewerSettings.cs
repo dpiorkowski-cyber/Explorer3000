@@ -20,7 +20,7 @@ public sealed class HostViewerSettings
     /// <summary>Windows: tvnviewer.exe wskazany ręcznie (gdy nie ma go w Program Files).</summary>
     public string? TightVncPath { get; set; }
 
-    /// <summary>Inna przeglądarka VNC (np. RealVNC, UltraVNC vncviewer.exe) i jej argumenty ze zmiennymi {host} {port} {user}.</summary>
+    /// <summary>Inna przeglądarka VNC (np. RealVNC, UltraVNC vncviewer.exe) i jej argumenty ze zmiennymi {host} {name} {port} {user}.</summary>
     public string? VncProgram { get; set; }
     public string VncArguments { get; set; } = DefaultVncArguments;
 

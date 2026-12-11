@@ -127,6 +127,10 @@ Następne kroki:
 - Poprawki po teście 1.2w (właściciel): kropka stanu połączenia w pasku bocznym (zielona = sesja otwarta, odświeżana co 2 s) i „Połączono / Nie połączono” w podpowiedzi; pasek folderów przy oknach otwierania/zapisu także dla okien samego Explorer3000 (Windows: bez `WINEVENT_SKIPOWNPROCESS`); w oknie „Klucze SSH” przycisk „Przełącz na hasło konta…” (zapomniane hasło do klucza) i wskazówka w pytaniu o hasło do klucza; otwieranie pliku z serwera od 100 MB pyta (rozmiar, folder tymczasowy), za mało miejsca = odmowa (`RemoteOpenGuard`); postęp pobierania/wysyłania najwyżej 10×/s (`Remote.ThrottledProgress`) - wcześniej każde 32 KB szło do wątku UI, przy pliku 7 GB kolejka rosła, okno pokazywało stary stan (~800 MB) i system zwalniał.
   - „Nowy klucz…” raz narysował się bez etykiet i paska tytułu; nie powtórzyło się (właściciel), w testowym programie zawsze poprawne. Obserwować.
 - Backlog testów ręcznych (Windows, odłożone przez właściciela): C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z listy testów 1.2w, plus Mint dla wszystkiego.
+  - 1.2z (do sprawdzenia): karta postępu przy kopiowaniu dużego pliku z serwera pokazuje postęp na bieżąco (w 1.2y było tylko „Przygotowywanie” - błąd w `ThrottledProgress`, poprawiony i pokryty testem).
+  - Testy A (klucze SSH), B (przerywanie) i poprawki 1.2y: zaliczone przez właściciela.
+- Zatwierdzone przez właściciela: użytkownik RDP może mieć spacje w środku (`HostCommand.CheckUser(allowSpaces)` tylko dla RDP), zmienna `{name}` = nazwa hosta z listy (`{host}`/`{address}` = adres).
+- Agenci „Hostów”: launchery scalone (`caf4c1f`, merge `3e57c5e`); sekcja w pasku bocznym i sejf jeszcze w toku na swoich gałęziach.
 
 ## Linux: okno otwierania i zapisu (portal) i pasek folderów
 

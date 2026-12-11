@@ -24,7 +24,7 @@ public sealed record LaunchCommand(string Program, IReadOnlyList<string> Argumen
 }
 
 /// <summary>Sprawdzone dane hosta dla jednego sposobu połączenia.</summary>
-public sealed record HostTarget(string Host, int Port, string User, string? Key)
+public sealed record HostTarget(string Host, int Port, string User, string? Key, string Name = "")
 {
     public bool IsIPv6 => Host.Contains(':');
 
@@ -69,11 +69,18 @@ public static class HostCommand
         return null;
     }
 
-    public static string? CheckUser(string? user, bool required)
+    /// <param name="allowSpaces">RDP: konta Windows typu „Jan Kowalski” (nazwa nie trafia do wiersza poleceń mstsc,
+    /// a w Remminie i FreeRDP jest jednym argumentem). Inne odstępy (tabulator itp.) i spacje na brzegach - nadal nie.</param>
+    public static string? CheckUser(string? user, bool required, bool allowSpaces = false)
     {
         if (string.IsNullOrEmpty(user)) return required ? "Podaj użytkownika (w hoście albo w tym sposobie połączenia)." : null;
         if (user.StartsWith('-')) return "Nazwa użytkownika nie może zaczynać się od „-”.";
-        if (user.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return "Nazwa użytkownika nie może zawierać spacji ani znaków sterujących.";
+        if (allowSpaces)
+        {
+            if (user != user.Trim() || user.Any(c => char.IsControl(c) || (char.IsWhiteSpace(c) && c != ' ')))
+                return "Nazwa użytkownika nie może zawierać znaków sterujących ani spacji na początku i końcu.";
+        }
+        else if (user.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return "Nazwa użytkownika nie może zawierać spacji ani znaków sterujących.";
         if (user.Length > 256) return "Nazwa użytkownika jest za długa.";
         var bad = user.FirstOrDefault(c => UserForbidden.Contains(c));
         if (bad != '\0') return $"Nazwa użytkownika zawiera niedozwolony znak „{bad}”.";
@@ -112,10 +119,11 @@ public static class HostCommand
         int port = host.PortFor(method);
         Throw(CheckPort(port));
         var user = (host.UserFor(method) ?? "").Trim();
-        Throw(CheckUser(user, userRequired));
+        Throw(CheckUser(user, userRequired, allowSpaces: method.Kind == HostMethodKind.Rdp));
         var key = string.IsNullOrWhiteSpace(host.KeyPath) ? null : host.KeyPath.Trim();
         Throw(CheckKeyPath(key));
-        return new HostTarget(address, port, user, key);
+        var name = new string(host.DisplayName.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return new HostTarget(address, port, user, key, name);
     }
 
     // ---------------------------------------------------------- szablon argumentów
@@ -171,12 +179,13 @@ public static class HostCommand
         return result;
     }
 
-    static readonly Regex Placeholder = new(@"\{(host|address|port|user|key)\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Placeholder = new(@"\{(host|address|name|port|user|key)\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static IReadOnlyDictionary<string, string> Values(HostTarget t) => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["host"] = t.Host,
         ["address"] = t.Host,
+        ["name"] = t.Name, // nazwa hosta z listy (np. „NAS w piwnicy”)
         ["port"] = t.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ["user"] = t.User,
         ["key"] = t.Key ?? "",
@@ -221,7 +230,7 @@ public static class HostCommand
     /// </summary>
     public static LaunchCommand FreeRdp(string path, HostTarget t, int majorVersion)
     {
-        Throw(CheckUser(t.User, required: true));
+        Throw(CheckUser(t.User, required: true, allowSpaces: true));
         return new LaunchCommand(path, new[] { "/v:" + t.HostPort, "/u:" + t.User, "/from-stdin", majorVersion >= 3 ? "/cert:tofu" : "/cert-tofu" })
         {
             PasswordOnStdin = true,

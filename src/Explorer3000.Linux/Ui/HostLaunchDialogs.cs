@@ -168,7 +168,7 @@ public static class HostLaunchDialogs
         Row("Program", program, browse);
         Row("Argumenty", args, null);
         w.Body.Children.Add(grid);
-        w.Body.Children.Add(Look.Text("Zmienne: {host} (adres), {port}, {user}. Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie. " +
+        w.Body.Children.Add(Look.Text("Zmienne: {host} (adres), {name} (nazwa hosta), {port}, {user}. Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie. " +
                                       "TigerVNC, RealVNC i TightVNC rozumieją „{host}::{port}”.", 12, muted: true));
         void UpdateEnabled() => program.IsEnabled = args.IsEnabled = browse.IsEnabled = vnc.SelectedIndex == 1;
         vnc.SelectionChanged += (_, _) => UpdateEnabled();

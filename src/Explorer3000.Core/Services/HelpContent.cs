@@ -106,7 +106,7 @@ public static class HelpContent
                     : "VNC: Remmina (vnc://), vncviewer (TigerVNC) albo gvncviewer, albo inny program z argumentami „{host}::{port}”. O hasło pyta przeglądarka VNC.",
                 "Programy połączeń (wybór i ścieżki) są w ustawieniach sekcji Hosty; okno pokazuje, co znaleziono, i podpowiada, co doinstalować.",
                 "Strona WWW: adres z ustawień sposobu połączenia albo https://adres[:port] (http dla portu 80). Tylko http i https.",
-                "Własny program: program i argumenty ze zmiennymi {host} {address} {port} {user} {key}. Najpierw podział argumentów (\"…\" grupuje), potem podstawienie, więc wartość nigdy nie tworzy nowego argumentu. Adres i użytkownik nie mogą zaczynać się od „-” ani mieć spacji.",
+                "Własny program: program i argumenty ze zmiennymi {host} (adres), {address} (to samo), {name} (nazwa hosta z listy), {port}, {user}, {key}. Najpierw podział argumentów (\"…\" grupuje), potem podstawienie, więc wartość nigdy nie tworzy nowego argumentu. Adres i użytkownik nie mogą zaczynać się od „-” ani mieć spacji (wyjątek: użytkownik RDP, np. „Jan Kowalski”).",
                 "Przy pierwszym uruchomieniu programu z bazy hostów i po każdej jego zmianie widać dokładny program i argumenty i trzeba się zgodzić - baza od kogoś innego mogłaby zawierać szkodliwe polecenie. Zgody są ważne tylko na tym komputerze.",
             }),
         };

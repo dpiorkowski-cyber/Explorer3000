@@ -18,7 +18,7 @@ public enum HostMethodKind
     /// <summary>Strona WWW, np. panel administracyjny (https://host).</summary>
     Web,
 
-    /// <summary>Własny program z argumentami {host} {port} {user} {key} {address}.</summary>
+    /// <summary>Własny program z argumentami {host} {address} {name} {port} {user} {key}.</summary>
     Custom,
 }
 
@@ -46,7 +46,7 @@ public sealed class HostMethod
     /// <summary>Własny program (Custom) albo inna przeglądarka niż domyślna z ustawień (RDP/VNC).</summary>
     public string? Program { get; set; }
 
-    /// <summary>Argumenty własnego programu ze zmiennymi {host} {port} {user} {key} {address}.</summary>
+    /// <summary>Argumenty własnego programu ze zmiennymi {host} {address} {name} {port} {user} {key}.</summary>
     public string? Arguments { get; set; }
 
     /// <summary>

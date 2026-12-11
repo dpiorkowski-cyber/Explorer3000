@@ -231,7 +231,8 @@ public static class Remote
     sealed class ThrottledProgress(IProgress<ulong> inner) : IProgress<ulong>
     {
         readonly object _lock = new();
-        long _lastTick = long.MinValue;
+        long _lastTick;
+        bool _started; // pierwsze zgłoszenie zawsze przechodzi (bez odejmowania od wartości granicznej)
         ulong _value;
         bool _pending;
 
@@ -243,11 +244,12 @@ public static class Remote
             {
                 _value = value;
                 long now = Environment.TickCount64;
-                if (now - _lastTick < 100)
+                if (_started && now - _lastTick < 100)
                 {
                     _pending = true;
                     return;
                 }
+                _started = true;
                 _lastTick = now;
                 _pending = false;
             }
