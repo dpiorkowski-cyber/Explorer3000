@@ -1010,6 +1010,18 @@ public sealed partial class MainWindow : Window
         mw.ShowFileInActivePane(path.Length > 1 ? path.TrimEnd('/') : path);
     }
 
+    /// <summary>Bieżący folder innego widocznego panelu tego samego obszaru (dla „Porównaj…”) albo null.</summary>
+    public static string? OtherPaneFolder(FilePane pane)
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw
+            || mw.ViewOf(pane) is not { } view)
+            return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc)
+            .Select(p => p.State.CurrentPath)
+            .FirstOrDefault(Directory.Exists);
+    }
+
     void ShowFileInActivePane(string file)
     {
         var dir = Path.GetDirectoryName(file);

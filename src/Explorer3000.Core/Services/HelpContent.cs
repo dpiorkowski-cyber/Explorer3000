@@ -38,6 +38,7 @@ public static class HelpContent
                 "Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze.",
                 $"Delete przenosi do {trash} bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).",
                 "Ctrl+Z cofa przeniesienie, kopiowanie i usunięcie (do 20 operacji wstecz).",
+                "Prawy klik → Porównaj…: dwa zaznaczone foldery (albo pliki) albo zaznaczony folder z folderem drugiego panelu. Lista pokazuje, co jest tylko po lewej, tylko po prawej i co się różni (rozmiar, data, na życzenie zawartość).",
             }),
             new("Ulubione pliki", new[]
             {

@@ -100,6 +100,7 @@ public sealed class MenuConfig
         X("notepad", enabled: false);
         X("zip");
         X("unzip");
+        X("compare");
         m.Entries.Add(new MenuEntry { Kind = MenuEntryKind.AnalystGroup, Id = "analyst" });
         X("hash", analyst: true);
         X("virustotal", analyst: true);
@@ -190,6 +191,7 @@ public static class MenuCatalog
         ["notepad"] = ("Otwórz w Notatniku", "Podgląd dowolnego pliku jako tekstu"),
         ["zip"] = ("Utwórz archiwum ZIP", "Wbudowane, bez 7-Zipa"),
         ["unzip"] = ("Rozpakuj tutaj", "Pliki .zip do folderu o tej samej nazwie"),
+        ["compare"] = ("Porównaj…", "Dwa zaznaczone foldery albo pliki, albo folder z bieżącym folderem drugiego panelu"),
         ["hash"] = ("Oblicz hash", "SHA-256, SHA-1 i MD5 z kopiowaniem"),
         ["virustotal"] = ("Sprawdź w VirusTotal", "Wyszukuje sam hash SHA-256, plik nie jest wysyłany"),
         ["signature"] = ("Sprawdź podpis cyfrowy", "Wystawca, ważność i łańcuch certyfikatów"),

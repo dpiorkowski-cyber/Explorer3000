@@ -133,6 +133,14 @@ public static class MenuActions
                 return new MenuAction(X(id), () => _ = ZipAsync(t));
             case "unzip" when t.AllFiles && t.Items.All(i => i.FullPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
                 return new MenuAction(X(id), () => _ = UnzipAsync(t));
+            case "compare" when !t.IsThisPc && (t.Items.Count == 2 && (t.AllFiles || t.AllFolders) || single is { IsDirectory: true }):
+            {
+                // Dwa zaznaczone foldery / pliki albo zaznaczony folder z bieżącym folderem innego panelu.
+                if (t.Items.Count == 2) return new MenuAction(X(id), () => FolderCompareDialog.Open(t.Items[0].FullPath, t.Items[1].FullPath));
+                var other = MainWindow.OtherPaneFolder(t.Pane);
+                if (other == null || PathUtil.SamePath(other, single!.FullPath)) return null;
+                return new MenuAction($"Porównaj z „{PathUtil.DisplayName(other)}” (drugi panel)…", () => FolderCompareDialog.Open(single.FullPath, other));
+            }
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:

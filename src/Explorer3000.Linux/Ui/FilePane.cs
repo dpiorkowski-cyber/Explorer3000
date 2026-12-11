@@ -1392,6 +1392,11 @@ public sealed partial class FilePane : UserControl
             if (!background) Add(cm, "Utwórz archiwum ZIP", () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
             if (!background && selected.All(i => !i.IsDirectory && i.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
                 Add(cm, "Rozpakuj tutaj", () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
+            // Porównaj: dwa zaznaczone foldery / pliki albo zaznaczony folder z bieżącym folderem innego panelu.
+            if (selected.Count == 2 && selected[0].IsDirectory == selected[1].IsDirectory)
+                Add(cm, "Porównaj…", () => FolderCompareWindow.Open(selected[0].FullPath, selected[1].FullPath));
+            else if (single is { IsDirectory: true } && MainWindow.OtherPaneFolder(this) is { } other && !PathUtil.SamePath(other, single.FullPath))
+                Add(cm, $"Porównaj z „{PathUtil.DisplayName(other)}” (drugi panel)…", () => FolderCompareWindow.Open(single.FullPath, other));
             if (background)
             {
                 Add(cm, "Nowy folder", () => _ = NewFolder(), "Ctrl+Shift+N");

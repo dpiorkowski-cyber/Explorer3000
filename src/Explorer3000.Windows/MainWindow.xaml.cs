@@ -1196,6 +1196,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         mw.ShowFileInActivePane(path.TrimEnd('\\'));
     }
 
+    /// <summary>Bieżący folder innego widocznego panelu tego samego obszaru (dla „Porównaj…”) albo null.</summary>
+    public static string? OtherPaneFolder(FilePane pane)
+    {
+        if (Application.Current?.MainWindow is not MainWindow mw || mw.ViewOf(pane) is not { } view) return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc)
+            .Select(p => p.State.CurrentPath)
+            .FirstOrDefault(Directory.Exists);
+    }
+
     void ShowFileInActivePane(string file)
     {
         var dir = Path.GetDirectoryName(file);

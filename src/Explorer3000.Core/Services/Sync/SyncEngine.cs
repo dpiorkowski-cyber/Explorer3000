@@ -141,7 +141,7 @@ public sealed class SyncResult
 public static class SyncEngine
 {
     public const string TempSuffix = ".e3sync.tmp";
-    static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
     public static string StateDir => Path.Combine(ConfigService.Dir, "Sync");
 
