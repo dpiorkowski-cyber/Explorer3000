@@ -16,6 +16,7 @@ public sealed class Operations
     public void SaveConfig() => _w.ScheduleSave();
     public void RefreshPanes() => _w.RefreshVisiblePanes();
     public void Prompt(string text, params (string Label, Action Action)[] buttons) => _w.ShowPrompt(text, buttons);
+    public Controls.ProgressCard StartProgress(string title, int delayMs = 0) => _w.StartProgress(title, delayMs);
 
     // ---------------------------------------------------------- przypięte foldery
 
@@ -108,13 +109,17 @@ public sealed class Operations
     async Task TransferRemoteAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
         string noun = isMove ? "Przenoszenie" : "Kopiowanie";
+        string targetName = PathUtil.DisplayName(targetDir);
         Status($"{noun}: przygotowanie...");
+        // Karta z „Przerwij” już na czas przygotowania: przeglądanie dużego drzewa na serwerze też trwa.
+        using var card = _w.StartProgress($"{noun} → {targetName}");
+        card.Report("Przygotowanie…", null);
         RemotePlan plan;
         try
         {
             if (!RemotePath.IsRemote(targetDir) && !Directory.Exists(targetDir))
                 throw new InvalidOperationException("Folder docelowy nie istnieje.");
-            plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, CancellationToken.None);
+            plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, card.Token);
         }
         catch (OperationCanceledException)
         {
@@ -140,7 +145,7 @@ public sealed class Operations
                 $"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}.\n\n" +
                 "Tak - zastąp je\nNie - pomiń je, skopiuj resztę\nAnuluj - nic nie rób",
                 noun, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-            if (answer == MessageBoxResult.Cancel)
+            if (answer == MessageBoxResult.Cancel || card.Token.IsCancellationRequested)
             {
                 Status("Anulowano");
                 return;
@@ -154,6 +159,7 @@ public sealed class Operations
             if (finished) return;
             var pct = p.Total > 0 ? $" {p.Bytes * 100 / p.Total}%" : "";
             Status($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})");
+            card.Report($"{p.Name} · {Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)}{pct}", p.Total > 0 ? (double)p.Bytes / p.Total : null);
         });
         Task DeleteLocal(IReadOnlyList<string> paths) => _w.Dispatcher.InvokeAsync(() =>
         {
@@ -164,7 +170,7 @@ public sealed class Operations
         RemoteResult result;
         try
         {
-            result = await RemoteTransfer.ExecuteAsync(plan, overwrite, progress, DeleteLocal, CancellationToken.None);
+            result = await RemoteTransfer.ExecuteAsync(plan, overwrite, progress, DeleteLocal, card.Token);
         }
         catch (Exception ex)
         {
@@ -175,12 +181,12 @@ public sealed class Operations
             return;
         }
         finished = true;
-        string past = isMove ? "Przeniesiono" : "Skopiowano";
-        var summary = $"{past} {Fmt.Count(result.Done)}";
-        if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
-        if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
-        Status(summary + " → " + PathUtil.DisplayName(targetDir));
+        card.Dispose();
+        var summary = RemoteTransfer.Summary(result, isMove, targetName);
+        Status(summary);
+        if (result.Cancelled) _w.ShowToast(summary, null, null);
         _w.RefreshVisiblePanes();
+        if (RemoteTransfer.IncompleteWarning(result) is { } warning) Warn(warning);
         if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
     }
 
@@ -460,18 +466,31 @@ public sealed class Operations
             return;
         Status("Usuwanie...");
         var errors = new List<string>();
-        foreach (var p in paths)
+        int deleted = 0;
+        bool cancelled = false;
+        using (var card = _w.StartProgress("Usuwanie z serwera", delayMs: 600))
         {
-            try
+            foreach (var p in paths)
             {
-                await Remote.DeleteAsync(p);
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"{RemotePath.Name(p)}: {ex.Message}");
+                card.Report(RemotePath.Name(p), paths.Count > 1 ? (double)deleted / paths.Count : null);
+                try
+                {
+                    await Remote.DeleteAsync(p, card.Token);
+                    deleted++;
+                }
+                catch (OperationCanceledException) when (card.Token.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{RemotePath.Name(p)}: {ex.Message}");
+                }
             }
         }
-        Status(errors.Count == 0 ? $"Usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+        Status(cancelled ? $"Usuwanie przerwane: usunięto {deleted} z {Fmt.Count(paths.Count)} (przerwany folder mógł zostać usunięty częściowo)"
+            : errors.Count == 0 ? $"Usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
         _w.RefreshVisiblePanes();
         if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
     }

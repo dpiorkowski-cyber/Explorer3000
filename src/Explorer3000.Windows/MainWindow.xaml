@@ -126,6 +126,10 @@
                 </StackPanel>
             </Border>
 
+            <!-- Karty postępu długich operacji z serwerem (z przyciskiem „Przerwij”) -->
+            <StackPanel x:Name="ProgressHost" Grid.Column="0" Grid.ColumnSpan="7"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,18" />
+
             <!-- Pasek pytania (np. propozycja dodania pozycji do menu) -->
             <Border x:Name="PromptBar" Grid.Column="0" Grid.ColumnSpan="7" Visibility="Collapsed"
                     HorizontalAlignment="Center" VerticalAlignment="Top"

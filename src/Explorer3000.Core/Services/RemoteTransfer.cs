@@ -9,7 +9,13 @@ public sealed record RemotePlan(List<RemoteStep> Steps, List<string> TopSources,
     public long TotalBytes => Steps.Where(s => !s.IsDirectory).Sum(s => s.Length);
 }
 
-public sealed record RemoteResult(int Done, int Skipped, List<string> Errors);
+/// <param name="Cancelled">Przerwane przez użytkownika: Done mówi, ile plików zdążyło się skopiować.</param>
+/// <param name="Incomplete">Istniejące pliki, których zastępowanie przerwano - mogą być niekompletne.</param>
+/// <param name="SourcesKept">Przeniesienie przerwane: oryginały zostały na miejscu.</param>
+public sealed record RemoteResult(int Done, int Skipped, List<string> Errors, bool Cancelled = false, List<string>? Incomplete = null, bool SourcesKept = false)
+{
+    public int Files { get; init; }
+}
 
 /// <summary>
 /// Kopiowanie i przenoszenie z udziałem serwera: lokalnie → serwer (wysyłanie), serwer → lokalnie (pobieranie),
@@ -81,14 +87,22 @@ public static class RemoteTransfer
 
     /// <param name="overwrite">Istniejące pliki: true = zastąp, false = pomiń.</param>
     /// <param name="deleteLocal">Przenoszenie z dysku lokalnego: usunięcie oryginałów (aplikacja przenosi je do Kosza).</param>
+    /// <param name="ct">
+    /// Przerwanie: bez wyjątku - wynik ma <see cref="RemoteResult.Cancelled"/> i mówi, co zdążyło się zrobić. Przerwany plik
+    /// nie zostaje w połowie: pobierany znika razem z „.e3k-part”, wysyłany jest usuwany z serwera, jeśli to ta operacja
+    /// go utworzyła (zastępowany trafia do <see cref="RemoteResult.Incomplete"/>). Przy przenoszeniu oryginały zostają.
+    /// </param>
     public static async Task<RemoteResult> ExecuteAsync(RemotePlan plan, bool overwrite, IProgress<(long Bytes, long Total, string Name)>? progress,
         Func<IReadOnlyList<string>, Task>? deleteLocal, CancellationToken ct)
     {
         int done = 0, skipped = 0;
+        int files = plan.Steps.Count(s => !s.IsDirectory);
         var errors = new List<string>();
+        var partial = new List<string>();         // zastępowane pliki, których kopiowanie przerwano
         long bytes = 0, total = plan.TotalBytes;
         var failedTops = new HashSet<string>();   // błąd: dalsze kroki tego elementu pomijamy
         var incomplete = new HashSet<string>();   // pominięte pliki: przy przenoszeniu nie usuwamy źródła
+        bool cancelled = false;
 
         // Przeniesienie w obrębie jednego połączenia: zmiana nazwy całego elementu, bez kopiowania.
         if (plan.IsMove)
@@ -96,6 +110,11 @@ public static class RemoteTransfer
             var renamed = new List<string>();
             foreach (var top in plan.TopSources)
             {
+                if (ct.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
                 var step = plan.Steps.First(s => s.Source == top);
                 if (!RemotePath.IsRemote(top) || !RemotePath.IsRemote(step.Target) || step.Exists) continue;
                 if (!RemotePath.TryParse(top, out var a) || !RemotePath.TryParse(step.Target, out var b) || a.Authority != b.Authority) continue;
@@ -105,7 +124,12 @@ public static class RemoteTransfer
                     renamed.Add(top);
                     done++;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception ex)
                 {
                     errors.Add($"{NameOf(top)}: {ex.Message}");
                     failedTops.Add(top);
@@ -113,14 +137,20 @@ public static class RemoteTransfer
             }
             if (renamed.Count > 0)
             {
+                files -= plan.Steps.Count(s => !s.IsDirectory && renamed.Any(r => s.Source == r || s.Source.StartsWith(r + "/", StringComparison.Ordinal)));
+                files += renamed.Count;
                 plan.Steps.RemoveAll(s => renamed.Any(r => s.Source == r || s.Source.StartsWith(r + "/", StringComparison.Ordinal)));
                 plan.TopSources.RemoveAll(renamed.Contains);
             }
         }
 
-        foreach (var s in plan.Steps)
+        foreach (var s in cancelled ? Enumerable.Empty<RemoteStep>() : plan.Steps)
         {
-            ct.ThrowIfCancellationRequested();
+            if (ct.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
+            }
             var top = plan.TopSources.FirstOrDefault(t => s.Source == t || s.Source.StartsWith(t.TrimEnd('/', '\\') + (RemotePath.IsRemote(t) ? "/" : "\\"), StringComparison.Ordinal));
             if (top != null && failedTops.Contains(top)) continue;
             try
@@ -143,40 +173,62 @@ public static class RemoteTransfer
                 var name = NameOf(s.Source);
                 long start = bytes;
                 var p = progress == null ? null : new Progress<ulong>(n => progress.Report((start + (long)n, total, name)));
-                await CopyFileAsync(s, p, ct).ConfigureAwait(false);
+                await CopyFileAsync(s, p, partial, ct).ConfigureAwait(false);
                 bytes = start + s.Length;
                 progress?.Report((bytes, total, name));
                 done++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
+            }
+            catch (Exception ex)
             {
                 errors.Add($"{NameOf(s.Source)}: {ex.Message}");
                 if (top != null) failedTops.Add(top);
             }
         }
 
-        // Przeniesienie: źródła, które w całości się skopiowały.
+        // Przeniesienie: źródła, które w całości się skopiowały. Po przerwaniu nic nie usuwamy.
+        bool kept = false;
         if (plan.IsMove)
         {
             var ok = plan.TopSources.Where(t => !failedTops.Contains(t) && !incomplete.Contains(t)).ToList();
-            var local = ok.Where(t => !RemotePath.IsRemote(t)).ToList();
-            foreach (var t in ok.Where(RemotePath.IsRemote))
+            if (cancelled)
             {
-                try { await Remote.DeleteAsync(t, ct).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add($"Nie usunięto źródła {NameOf(t)}: {ex.Message}"); }
+                kept = ok.Count > 0;
             }
-            if (local.Count > 0 && deleteLocal != null) await deleteLocal(local).ConfigureAwait(false);
+            else
+            {
+                var local = ok.Where(t => !RemotePath.IsRemote(t)).ToList();
+                foreach (var t in ok.Where(RemotePath.IsRemote))
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        // Wszystko już skopiowane: przerwanie usuwania zostawia tylko nadmiarowe oryginały.
+                        cancelled = kept = true;
+                        break;
+                    }
+                    try { await Remote.DeleteAsync(t, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { cancelled = kept = true; break; }
+                    catch (Exception ex) { errors.Add($"Nie usunięto źródła {NameOf(t)}: {ex.Message}"); }
+                }
+                if (!cancelled && local.Count > 0 && deleteLocal != null) await deleteLocal(local).ConfigureAwait(false);
+                else if (cancelled && local.Count > 0) kept = true;
+            }
         }
-        return new RemoteResult(done, skipped, errors);
+        return new RemoteResult(done, skipped, errors, cancelled, partial, kept) { Files = files };
     }
 
-    static async Task CopyFileAsync(RemoteStep s, IProgress<ulong>? progress, CancellationToken ct)
+    /// <param name="partial">Tu trafia cel, którego zastępowanie przerwano (plik mógł zostać niekompletny).</param>
+    static async Task CopyFileAsync(RemoteStep s, IProgress<ulong>? progress, List<string> partial, CancellationToken ct)
     {
         bool srcRemote = RemotePath.IsRemote(s.Source), dstRemote = RemotePath.IsRemote(s.Target);
         if (!srcRemote && dstRemote)
         {
             await using var input = new FileStream(s.Source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, useAsync: true);
-            await Remote.UploadAsync(input, s.Target, true, progress, ct).ConfigureAwait(false);
+            await UploadAsync(input, s, progress, partial, ct).ConfigureAwait(false);
             await TrySetRemoteTime(s.Target, File.GetLastWriteTimeUtc(s.Source), ct).ConfigureAwait(false);
         }
         else if (srcRemote && !dstRemote)
@@ -205,7 +257,7 @@ public static class RemoteTransfer
                 {
                     await Remote.DownloadAsync(s.Source, output, null, ct).ConfigureAwait(false);
                     output.Position = 0;
-                    await Remote.UploadAsync(output, s.Target, true, progress, ct).ConfigureAwait(false);
+                    await UploadAsync(output, s, progress, partial, ct).ConfigureAwait(false);
                 }
                 await TrySetRemoteTime(s.Target, s.Modified.ToUniversalTime(), ct).ConfigureAwait(false);
             }
@@ -215,6 +267,60 @@ public static class RemoteTransfer
             }
         }
     }
+
+    /// <summary>
+    /// Wysłanie pliku na serwer. Przerwane albo nieudane: plik utworzony przez tę operację jest usuwany z serwera
+    /// (bez połówek pod właściwą nazwą); zastępowany istniejący plik zostaje i przy przerwaniu trafia do <paramref name="partial"/>.
+    /// </summary>
+    static async Task UploadAsync(Stream input, RemoteStep s, IProgress<ulong>? progress, List<string> partial, CancellationToken ct)
+    {
+        try
+        {
+            await Remote.UploadAsync(input, s.Target, true, progress, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            bool removed = false;
+            // Po zerwanym połączeniu nie łączymy się od nowa tylko po to, żeby sprzątać (mogłoby zapytać o hasło).
+            bool connected = Remote.ConnectionFor(s.Target) is { } conn && Remote.IsConnected(conn);
+            if (!s.Exists && connected)
+            {
+                try
+                {
+                    // Bez tokenu: ten już jest przerwany, a sprzątanie musi się wykonać.
+                    if (await Remote.ExistsAsync(s.Target, CancellationToken.None).ConfigureAwait(false))
+                        await Remote.DeleteAsync(s.Target, CancellationToken.None).ConfigureAwait(false);
+                    removed = true;
+                }
+                catch
+                {
+                }
+            }
+            if (ex is OperationCanceledException && !removed) partial.Add(s.Target);
+            throw;
+        }
+    }
+
+    /// <summary>Podsumowanie na pasek stanu (wspólne dla Windows i Linuksa), także po przerwaniu.</summary>
+    public static string Summary(RemoteResult r, bool isMove, string targetName)
+    {
+        string past = isMove ? "Przeniesiono" : "Skopiowano";
+        string s = r.Cancelled
+            ? $"{(isMove ? "Przenoszenie" : "Kopiowanie")} przerwane: {past.ToLowerInvariant()} {r.Done} z {Fmt.Count(r.Files)}"
+            : $"{past} {Fmt.Count(r.Done)}";
+        if (r.Skipped > 0) s += $", pominięto {r.Skipped}";
+        if (r.Errors.Count > 0) s += $", błędy: {r.Errors.Count}";
+        s += " → " + targetName;
+        if (r.SourcesKept) s += " (oryginały zostały na miejscu)";
+        return s;
+    }
+
+    /// <summary>Ostrzeżenie o plikach, których zastępowanie przerwano; null, gdy takich nie ma.</summary>
+    public static string? IncompleteWarning(RemoteResult r) =>
+        r.Incomplete is { Count: > 0 } list
+            ? "Przerwano w trakcie zastępowania istniejącego pliku. Ten plik może być teraz niekompletny:\n\n" +
+              string.Join("\n", list.Take(10).Select(NameOf)) + (list.Count > 10 ? $"\n…i {list.Count - 10} więcej" : "")
+            : null;
 
     static async Task TrySetRemoteTime(string uri, DateTime utc, CancellationToken ct)
     {

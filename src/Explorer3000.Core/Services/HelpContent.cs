@@ -80,7 +80,10 @@ public static class HelpContent
                 "Przy pierwszym połączeniu porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
                 "Hasła są w " + (windows ? "Menedżerze poświadczeń Windows" : "pęku kluczy systemu (Secret Service)") + ", nigdy w pliku konfiguracji. Prawy klik na połączeniu: zapomnij hasło, rozłącz, edytuj.",
                 "Kopiowanie i przenoszenie między dyskiem a serwerem: Ctrl+C / Ctrl+V albo przeciąganie (domyślnie kopia, z Shift przeniesienie). Usuwanie z serwera jest trwałe.",
+                "Długie kopiowanie, usuwanie i pobieranie pliku pokazują kartę postępu w prawym dolnym rogu. „Przerwij” zatrzymuje operację bez połówek plików; jeśli przerwano zastępowanie istniejącego pliku, program o tym powie. Przerwane przenoszenie zostawia oryginały na miejscu.",
                 "Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem.",
+                "Klucze SSH: " + (windows ? "Dodaj… → Klucze SSH…" : "Sieć → Klucze SSH…") + ", prawy klik na połączeniu albo „Klucze…” w oknie połączenia. Lista kluczy z folderu .ssh (rodzaj, odcisk, czy jest hasło), nowy klucz ed25519 (systemowy ssh-keygen), import pliku klucza z uprawnieniami tylko dla Ciebie (PuTTY .ppk trzeba najpierw wyeksportować w PuTTYgen), kopiowanie i zapis klucza publicznego.",
+                "„Zainstaluj na serwerze…” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id), logując się obecnym sposobem; potem możesz przełączyć połączenie na logowanie kluczem. Hasła do kluczy program nie zapisuje na dysku.",
             }),
             new("Menu kontekstowe i ustawienia", new[]
             {

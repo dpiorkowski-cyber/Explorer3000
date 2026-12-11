@@ -411,6 +411,15 @@ public sealed class Sidebar : UserControl
                     EditRemote(null);
                 };
                 _rows.Children.Add(sftp);
+                var keys = MakeRow(1, "Klucze SSH…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Nowy klucz, import, eksport klucza publicznego, instalacja na serwerze");
+                keys.Opacity = 0.75;
+                keys.PointerReleased += (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left) return;
+                    e.Handled = true;
+                    ShowSshKeys(null);
+                };
+                _rows.Children.Add(keys);
             }
         }
 
@@ -458,6 +467,14 @@ public sealed class Sidebar : UserControl
         if (existing == null) await OpenRemote(c, newWorkspace: false);
     }
 
+    /// <summary>Okno kluczy SSH; z menu połączenia to połączenie jest wybrane do instalacji klucza.</summary>
+    async void ShowSshKeys(RemoteConnection? c)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        await new SshKeysWindow(c, pick: false).ShowDialog<bool>(owner);
+        ConfigChanged?.Invoke();
+    }
+
     async Task OpenRemote(RemoteConnection c, bool newWorkspace)
     {
         try
@@ -498,6 +515,7 @@ public sealed class Sidebar : UserControl
             Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
             cm.Items.Add(new Separator());
             Add("Edytuj połączenie…", () => EditRemote(c));
+            Add("Klucze SSH…", () => ShowSshKeys(c));
             Add("Rozłącz", () =>
             {
                 Remote.Disconnect(c);
