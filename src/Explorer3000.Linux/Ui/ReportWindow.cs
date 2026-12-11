@@ -24,16 +24,22 @@ public sealed class ReportWindow : Window
 
     /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
     /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
-    public ReportWindow(string title, string markdown, string? file = null)
+    /// <param name="guide">Poradnik, nie raport: tekst w całości, bez uwagi o dzienniku zdarzeń.</param>
+    public ReportWindow(string title, string markdown, string? file = null, bool guide = false)
     {
         Title = title;
         Width = 900;
         Height = 640;
         MinHeight = 320;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = App.Config?.AlwaysOnTop == true;
 
-        var shown = Explorer3000.Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
-        shown += "\n" + Explorer3000.Services.Sync.SyncReport.JournalNote(removed) + "\n";
+        var shown = markdown;
+        if (!guide)
+        {
+            shown = Explorer3000.Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
+            shown += "\n" + Explorer3000.Services.Sync.SyncReport.JournalNote(removed) + "\n";
+        }
         var body = new StackPanel { Margin = new Thickness(20, 8, 20, 16) };
         foreach (var block in Parse(shown)) body.Children.Add(Render(block));
 

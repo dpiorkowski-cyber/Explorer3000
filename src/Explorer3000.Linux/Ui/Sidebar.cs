@@ -116,7 +116,7 @@ public sealed class Sidebar : UserControl
     }
 
     /// <summary>Ścieżka zdalna (gvfs albo udział sieciowy): bez sprawdzania istnienia na wątku okna.</summary>
-    bool IsRemote(string path) => Gvfs.Contains(path) || _mounts.Any(m => m.Network && (path == m.Root.TrimEnd('/') || path.StartsWith(m.Root.TrimEnd('/') + "/", StringComparison.Ordinal)));
+    bool IsRemote(string path) => Gvfs.Contains(path) || _mounts.Any(m => (m.Network || m.Cloud) &&(path == m.Root.TrimEnd('/') || path.StartsWith(m.Root.TrimEnd('/') + "/", StringComparison.Ordinal)));
 
     bool Available(string path) => KnownPaths.IsThisPc(path) || IsRemote(path) || Directory.Exists(path);
 
@@ -170,9 +170,71 @@ public sealed class Sidebar : UserControl
 
     // ---------------------------------------------------------- budowanie
 
+    // ---------------------------------------------------------- kolejność w sekcjach
+
+    /// <summary>Klucze elementów sekcji w kolejności wyświetlania (do przesuwania).</summary>
+    readonly Dictionary<string, List<string>> _sectionKeys = new();
+
+    /// <summary>Wiersz → (sekcja, klucz) - dla menu kontekstowego.</summary>
+    readonly Dictionary<Control, (string Section, string Key)> _orderOf = new();
+
+    /// <summary>
+    /// Elementy sekcji w kolejności użytkownika: najpierw te zapamiętane (w zapisanej kolejności),
+    /// potem nowe, w kolejności naturalnej.
+    /// </summary>
+    void AddSection(string section, IEnumerable<(string Key, Func<Border> Build)> items)
+    {
+        var list = items.ToList();
+        if (_cfg.SidebarOrder.TryGetValue(section, out var saved) && saved.Count > 0)
+        {
+            int Rank(string key)
+            {
+                int i = saved.FindIndex(s => s.Equals(key, StringComparison.OrdinalIgnoreCase));
+                return i < 0 ? int.MaxValue : i;
+            }
+            list = list.Select((x, i) => (x, i)).OrderBy(t => Rank(t.x.Key)).ThenBy(t => t.i).Select(t => t.x).ToList();
+        }
+        _sectionKeys[section] = list.Select(x => x.Key).ToList();
+        foreach (var (key, build) in list)
+        {
+            var row = build();
+            _orderOf[row] = (section, key);
+            _rows.Children.Add(row);
+        }
+    }
+
+    void MoveItem(string section, string key, int to)
+    {
+        if (!_sectionKeys.TryGetValue(section, out var keys)) return;
+        int from = keys.FindIndex(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (from < 0 || to < 0 || to >= keys.Count || from == to) return;
+        var order = keys.ToList();
+        order.RemoveAt(from);
+        order.Insert(to, key);
+        _cfg.SidebarOrder[section] = order;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    /// <summary>„Przesuń wyżej / niżej” w menu elementu sekcji (pomija wiersze bez kolejności).</summary>
+    void AddOrderMenu(ContextMenu cm, Control row)
+    {
+        if (!_orderOf.TryGetValue(row, out var o) || !_sectionKeys.TryGetValue(o.Section, out var keys) || keys.Count < 2) return;
+        int i = keys.FindIndex(k => k.Equals(o.Key, StringComparison.OrdinalIgnoreCase));
+        cm.Items.Add(new Separator());
+        var up = new MenuItem { Header = "Przesuń wyżej", IsEnabled = i > 0 };
+        up.Click += (_, _) => MoveItem(o.Section, o.Key, i - 1);
+        var down = new MenuItem { Header = "Przesuń niżej", IsEnabled = i < keys.Count - 1 };
+        down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
+        cm.Items.Add(up);
+        cm.Items.Add(down);
+    }
+
     public void Rebuild()
     {
         _rows.Children.Clear();
+        _orderOf.Clear();
+        _sectionKeys.Clear();
 
         // Ten komputer
         bool pcOpen = _cfg.SidebarThisPcExpanded;
@@ -186,13 +248,13 @@ public sealed class Sidebar : UserControl
         _rows.Children.Add(pc);
         if (pcOpen)
         {
-            foreach (var m in _mounts.Where(m => !m.Network)) // udziały sieciowe są w „Sieć”
+            AddSection("pc", _mounts.Where(m => !m.Network && !m.Cloud).Select(m => (m.Root, (Func<Border>)(() => // udziały sieciowe są w „Sieć”
             {
                 var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}");
                 AttachNavigation(row, m.Root, pinnable: true);
                 AttachFileDrop(row, m.Root, m.Name);
-                _rows.Children.Add(row);
-            }
+                return row;
+            }))));
         }
 
         // Folder domowy
@@ -218,13 +280,61 @@ public sealed class Sidebar : UserControl
                 KnownPaths.XdgUserDir("XDG_VIDEOS_DIR") ?? KnownPaths.Videos,
                 Path.Combine(KnownPaths.Profile, ".config"),
             };
-            foreach (var dir in dirs.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct())
+            AddSection("user", dirs.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct().Select(dir => (dir, (Func<Border>)(() =>
             {
                 var name = PathUtil.DisplayName(dir);
                 var row = MakeRow(1, name, Look.Icon(Look.FolderGeo, Look.BrushFor(new FileItem { Name = name, FullPath = dir, IsDirectory = true })), null, null, dir);
                 AttachNavigation(row, dir, pinnable: true);
                 AttachFileDrop(row, dir, name);
-                _rows.Children.Add(row);
+                return row;
+            }))));
+        }
+
+        // Chmura: dyski rclone (i podobne) oraz konta z „Kont online” (gvfs). Zawsze widoczna - z poradnikiem.
+        {
+            bool open = _cfg.SidebarCloudExpanded;
+            void Toggle(bool v)
+            {
+                _cfg.SidebarCloudExpanded = v;
+                Rebuild();
+                ConfigChanged?.Invoke();
+            }
+            var cloud = MakeRow(0, "Chmura", Look.Icon(Look.CloudGeo, Look.Muted), open, Toggle);
+            cloud.PointerReleased += (_, e) =>
+            {
+                if (e.InitialPressMouseButton != MouseButton.Left) return;
+                e.Handled = true;
+                Toggle(!open);
+            };
+            _rows.Children.Add(cloud);
+            if (open)
+            {
+                var items = _mounts.Where(m => m.Cloud).Select(m => (m.Root, (Func<Border>)(() =>
+                {
+                    var tip = $"{m.Root}\n{(m.Source.Length > 0 ? "rclone: " + m.Source : m.Type)}"
+                        + (m.Total > 0 ? $"\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}" : "");
+                    var row = MakeRow(1, m.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
+                    AttachNavigation(row, m.Root, pinnable: true);
+                    AttachFileDrop(row, m.Root, m.Name);
+                    return row;
+                }))).Concat(_gvfs.Where(g => g.Cloud).Select(g => (g.Uri, (Func<Border>)(() =>
+                {
+                    var row = MakeRow(1, g.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, $"{g.Uri}\n{g.Path}\nKonto z „Kont online” (gvfs)");
+                    AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
+                    AttachFileDrop(row, g.Path, g.Name);
+                    return row;
+                }))));
+                AddSection("cloud", items);
+                var guide = MakeRow(1, "Jak podłączyć chmurę…", Look.Icon(Look.CloudGeo, Look.Muted), null, null,
+                    "Google Drive, Proton Drive, iCloud Drive, OneDrive na Linuksie - krótki poradnik");
+                guide.Opacity = 0.75;
+                guide.PointerReleased += (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left) return;
+                    e.Handled = true;
+                    ShowCloudGuide();
+                };
+                _rows.Children.Add(guide);
             }
         }
 
@@ -247,28 +357,29 @@ public sealed class Sidebar : UserControl
             _rows.Children.Add(net);
             if (open)
             {
-                foreach (var m in _mounts.Where(m => m.Network))
+                // Klucz udziału gvfs i dodanego adresu to adres bez użytkownika - podłączony i odłączony trzymają miejsce.
+                var items = _mounts.Where(m => m.Network).Select(m => (m.Root, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{m.Root}\nUdział sieciowy");
                     AttachNavigation(row, m.Root, pinnable: true);
                     AttachFileDrop(row, m.Root, m.Name);
-                    _rows.Children.Add(row);
-                }
-                foreach (var g in _gvfs)
+                    return row;
+                }))).Concat(_gvfs.Where(g => !g.Cloud).Select(g => (g.Uri.Length > 0 ? Gvfs.WithoutUser(g.Uri) : g.Path, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, g.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{g.Uri}\n{g.Path}");
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
-                    _rows.Children.Add(row);
-                }
-                foreach (var uri in _cfg.NetworkPlaces.Where(u => !_gvfs.Any(g => Gvfs.WithoutUser(g.Uri).Equals(Gvfs.WithoutUser(u), StringComparison.OrdinalIgnoreCase))))
+                    return row;
+                })))).Concat(_cfg.NetworkPlaces.Where(u => !_gvfs.Any(g => Gvfs.WithoutUser(g.Uri).Equals(Gvfs.WithoutUser(u), StringComparison.OrdinalIgnoreCase)))
+                    .Select(uri => (Gvfs.WithoutUser(uri), (Func<Border>)(() =>
                 {
                     // Dodany wcześniej, teraz odłączony: kliknięcie łączy ponownie.
                     var row = MakeRow(1, Gvfs.WithoutUser(uri).Split("://", 2)[^1], Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{uri}\nOdłączony - kliknij, aby połączyć");
                     row.Opacity = 0.6;
                     AttachPlace(row, uri);
-                    _rows.Children.Add(row);
-                }
+                    return row;
+                }))));
+                AddSection("net", items);
                 var add = MakeRow(1, "Połącz z serwerem…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Udział SMB, np. smb://truenas/dane");
                 add.Opacity = 0.75;
                 add.PointerReleased += (_, e) =>
@@ -282,6 +393,23 @@ public sealed class Sidebar : UserControl
         }
 
         RebuildPinned();
+    }
+
+    /// <summary>Poradnik „Chmura na Linuksie” (docs/linux-chmura.md wbudowany w program).</summary>
+    static void ShowCloudGuide()
+    {
+        string text;
+        try
+        {
+            using var s = typeof(Sidebar).Assembly.GetManifestResourceStream("linux-chmura.md");
+            using var r = new StreamReader(s!);
+            text = r.ReadToEnd();
+        }
+        catch
+        {
+            text = "# Chmura na Linuksie\n\nNie udało się wczytać poradnika. Jest też w repozytorium: docs/linux-chmura.md.";
+        }
+        new ReportWindow("Chmura na Linuksie", text, guide: true).Show();
     }
 
     /// <summary>Dodany adres, który nie jest podłączony: klik łączy, prawy klik pozwala usunąć z listy.</summary>
@@ -304,6 +432,7 @@ public sealed class Sidebar : UserControl
                 };
                 cm.Items.Add(connect);
                 cm.Items.Add(remove);
+                AddOrderMenu(cm, row);
                 cm.Open(row);
                 return;
             }
@@ -503,6 +632,7 @@ public sealed class Sidebar : UserControl
                 RefreshMounts();
             });
         }
+        AddOrderMenu(cm, anchor);
         cm.Open(anchor);
     }
 

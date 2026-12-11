@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -18,7 +18,10 @@ namespace Explorer3000.Linux.Ui;
 public sealed partial class FavoritesPanel
 {
     static readonly IBrush OkBrush = new SolidColorBrush(Color.Parse("#3CA55C"));
+    /// <summary>▶ grupy (wszystkie zadania) - fioletowe, odróżnia się od ▶ pojedynczego zadania.</summary>
+    static readonly IBrush GroupRunBrush = new SolidColorBrush(Color.Parse("#9B6BE0"));
     static readonly DataFormat<string> SyncReorderFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-sync-index");
+    static readonly DataFormat<string> SyncGroupFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-sync-group");
 
     string SyncSignature() => string.Join("\n", _cfg.SyncJobs.Select(j =>
     {
@@ -38,25 +41,11 @@ public sealed partial class FavoritesPanel
             return b;
         }
         var add = Small("+", "Nowe zadanie albo import z FreeFileSync");
-        add.Click += (_, _) =>
-        {
-            var cm = new ContextMenu();
-            var create = new MenuItem { Header = "Nowe zadanie…" };
-            create.Click += (_, _) => EditJob(null);
-            var import = new MenuItem { Header = "Importuj z FreeFileSync…" };
-            import.Click += (_, _) => ImportFfs();
-            var group = new MenuItem { Header = "Nowa grupa…" };
-            group.Click += (_, _) => NewGroup(null);
-            cm.Items.Add(create);
-            cm.Items.Add(import);
-            cm.Items.Add(new Separator());
-            cm.Items.Add(group);
-            cm.Open(add);
-        };
+        add.Click += (_, _) => ShowAddMenu(add);
         Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)").Click += (_, _) => EditSyncSettings();
         Small("≡", "Historia synchronizacji: wszystkie uruchomienia z raportami").Click += (_, _) => SyncHistoryWindow.ShowSingle();
         Small("🗓", "Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie").Click += (_, _) =>
-            SyncPlanWindow.ShowSingle(() => _cfg.SyncJobs, j => RunJob(j, skipPreview: false), j => EditJob(j));
+            SyncPlanWindow.ShowSingle(() => _cfg.SyncJobs, RunBatch, j => EditJob(j), ShowAddMenu);
 
         // Kliknięcie w nazwę sekcji zwija ją do samego nagłówka na dole panelu.
         var toggle = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
@@ -75,12 +64,10 @@ public sealed partial class FavoritesPanel
         return head;
     }
 
-    /// <summary>Zadania bez grupy na górze, pod nimi grupy (zwijane nagłówki) w kolejności z konfiguracji.</summary>
+    /// <summary>Grupy (zwijane nagłówki) na górze w kolejności z konfiguracji, pod nimi zadania bez grupy.</summary>
     void RebuildSync()
     {
         _syncRows.Children.Clear();
-        for (int i = 0; i < _cfg.SyncJobs.Count; i++)
-            if (_cfg.SyncJobs[i].Group == null) _syncRows.Children.Add(MakeSyncRow(_cfg.SyncJobs[i], i, indent: 0));
         foreach (var group in _cfg.SyncGroups)
         {
             bool open = !_cfg.SyncGroupsCollapsed.Contains(group);
@@ -89,6 +76,8 @@ public sealed partial class FavoritesPanel
             for (int i = 0; i < _cfg.SyncJobs.Count; i++)
                 if (_cfg.SyncJobs[i].Group == group) _syncRows.Children.Add(MakeSyncRow(_cfg.SyncJobs[i], i, indent: 14));
         }
+        for (int i = 0; i < _cfg.SyncJobs.Count; i++)
+            if (_cfg.SyncJobs[i].Group == null) _syncRows.Children.Add(MakeSyncRow(_cfg.SyncJobs[i], i, indent: 0));
         SyncPlanWindow.RefreshOpen();
         _syncRows.Children.Add(new TextBlock
         {
@@ -100,6 +89,23 @@ public sealed partial class FavoritesPanel
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(8, 4, 8, 6),
         });
+    }
+
+    /// <summary>Menu „+”: w nagłówku sekcji i w panelu synchronizacji (to samo).</summary>
+    void ShowAddMenu(Control anchor)
+    {
+        var cm = new ContextMenu();
+        var create = new MenuItem { Header = "Nowe zadanie…" };
+        create.Click += (_, _) => EditJob(null);
+        var import = new MenuItem { Header = "Importuj z FreeFileSync…" };
+        import.Click += (_, _) => ImportFfs();
+        var group = new MenuItem { Header = "Nowa grupa…" };
+        group.Click += (_, _) => NewGroup(null);
+        cm.Items.Add(create);
+        cm.Items.Add(import);
+        cm.Items.Add(new Separator());
+        cm.Items.Add(group);
+        cm.Open(anchor);
     }
 
     // ---------------- grupy
@@ -126,6 +132,28 @@ public sealed partial class FavoritesPanel
             Margin = new Thickness(6, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // ▶ fioletowe - wszystkie zadania grupy po kolei (zielone ▶ przy zadaniu uruchamia jedno).
+        var runAll = new Button
+        {
+            Content = "▶",
+            FontSize = 14,
+            Padding = new Thickness(6, 0, 6, 1),
+            Margin = new Thickness(4, 0, 0, 0),
+            Foreground = GroupRunBrush,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            IsEnabled = jobs.Count > 0,
+        };
+        ToolTip.SetTip(runAll, $"Synchronizuj wszystkie zadania z grupy ({jobs.Count}) po kolei");
+        runAll.Click += (_, e) =>
+        {
+            e.Handled = true;
+            RunBatch(jobs, $"grupę „{group}”");
+        };
+        DockPanel.SetDock(runAll, Dock.Right);
+        dock.Children.Add(runAll);
         DockPanel.SetDock(count, Dock.Right);
         dock.Children.Add(count);
         dock.Children.Add(new TextBlock { Text = group, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
@@ -143,24 +171,77 @@ public sealed partial class FavoritesPanel
             + (scheduled > 0 ? $", {scheduled} z harmonogramem" : "") + "\nKliknięcie: zwiń / rozwiń. Przeciągnij tu zadanie, aby dodać je do grupy.");
         row.PointerEntered += (_, _) => row.Background = Look.Hover;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
+        // Kliknięcie zwija i rozwija, przeciągnięcie zmienia kolejność grup.
+        bool pressed = false;
+        Point start = default;
+        PointerPressedEventArgs? pressEvent = null;
         row.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(row).Properties.IsRightButtonPressed) return;
-            e.Handled = true;
-            ShowGroupMenu(row, group);
+            var props = e.GetCurrentPoint(row).Properties;
+            if (props.IsRightButtonPressed)
+            {
+                e.Handled = true;
+                ShowGroupMenu(row, group);
+                return;
+            }
+            pressed = props.IsLeftButtonPressed;
+            start = e.GetPosition(row);
+            pressEvent = e;
+        };
+        row.PointerMoved += async (_, e) =>
+        {
+            if (!pressed || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || _cfg.SyncGroups.Count < 2) return;
+            var p = e.GetPosition(row);
+            if (Math.Abs(p.X - start.X) < 4 && Math.Abs(p.Y - start.Y) < 4) return;
+            pressed = false;
+            if (pressEvent == null) return;
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(SyncGroupFormat, group));
+            try { await DragDrop.DoDragDropAsync(pressEvent, data, DragDropEffects.Move); }
+            catch { }
+            finally { pressEvent = null; }
         };
         row.PointerReleased += (_, e) =>
         {
-            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            if (e.InitialPressMouseButton != MouseButton.Left || !pressed) return;
+            pressed = false;
             e.Handled = true;
             if (!_cfg.SyncGroupsCollapsed.Remove(group)) _cfg.SyncGroupsCollapsed.Add(group);
             Rebuild();
             ConfigChanged?.Invoke();
         };
 
+        // Upuszczenie zadania na nagłówek: zadanie trafia na koniec grupy.
+        // Upuszczenie innej grupy: kreska nad albo pod nagłówkiem, jak przy zadaniach.
         DragDrop.SetAllowDrop(row, true);
+        var basePadding = row.Padding;
+        void Hide()
+        {
+            row.Background = Brushes.Transparent;
+            row.BorderThickness = new Thickness(0);
+            row.Padding = basePadding;
+        }
         void Over(object? sender, DragEventArgs e)
         {
+            if (e.DataTransfer.TryGetValue(SyncGroupFormat) is { } other)
+            {
+                e.Handled = true;
+                int gFrom = _cfg.SyncGroups.IndexOf(other), gTo = _cfg.SyncGroups.IndexOf(group);
+                if (gFrom < 0 || gFrom == gTo)
+                {
+                    e.DragEffects = DragDropEffects.None;
+                    Hide();
+                    return;
+                }
+                e.DragEffects = DragDropEffects.Move;
+                bool up = gFrom > gTo;
+                row.BorderBrush = Look.Accent;
+                row.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
+                row.Padding = up
+                    ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
+                    : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+                return;
+            }
             if (DraggedIndex(e) is not int from) return;
             e.Handled = true;
             bool ok = from < _cfg.SyncJobs.Count && _cfg.SyncJobs[from].Group != group;
@@ -169,10 +250,17 @@ public sealed partial class FavoritesPanel
         }
         row.AddHandler(DragDrop.DragEnterEvent, Over);
         row.AddHandler(DragDrop.DragOverEvent, Over);
-        row.AddHandler(DragDrop.DragLeaveEvent, (_, _) => row.Background = Brushes.Transparent);
+        row.AddHandler(DragDrop.DragLeaveEvent, (_, _) => Hide());
         row.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
-            row.Background = Brushes.Transparent;
+            Hide();
+            if (e.DataTransfer.TryGetValue(SyncGroupFormat) is { } other)
+            {
+                e.Handled = true;
+                int gFrom = _cfg.SyncGroups.IndexOf(other), gTo = _cfg.SyncGroups.IndexOf(group);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => MoveGroup(gFrom, gTo));
+                return;
+            }
             if (DraggedIndex(e) is not int from || from >= _cfg.SyncJobs.Count) return;
             e.Handled = true;
             var job = _cfg.SyncJobs[from];
@@ -191,6 +279,9 @@ public sealed partial class FavoritesPanel
             cm.Items.Add(mi);
         }
         int index = _cfg.SyncGroups.IndexOf(group);
+        var jobs = _cfg.SyncJobs.Where(j => j.Group == group).ToList();
+        Add($"Synchronizuj wszystkie zadania z grupy ({jobs.Count})", () => RunBatch(jobs, $"grupę „{group}”"), jobs.Count > 0);
+        cm.Items.Add(new Separator());
         Add("Nowe zadanie w tej grupie…", () => EditJob(null, group: group));
         cm.Items.Add(new Separator());
         Add("Zmień nazwę grupy…", () => RenameGroup(group));
@@ -204,7 +295,7 @@ public sealed partial class FavoritesPanel
     /// <summary>Pyta o nazwę grupy; null, gdy anulowano albo nazwa jest pusta lub zajęta.</summary>
     async Task<string?> AskGroupName(string title, string initial, string? except = null)
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return null;
+        if (DialogOwner is not Window w) return null;
         var name = (await Dialogs.Input(w, title, "Nazwa grupy, np. „Moje katalogi”, „Na NAS”:", initial))?.Trim();
         if (string.IsNullOrEmpty(name)) return null;
         if (_cfg.SyncGroups.Any(g => g != except && g.Equals(name, StringComparison.CurrentCultureIgnoreCase)))
@@ -509,15 +600,18 @@ public sealed partial class FavoritesPanel
     readonly Dictionary<string, SyncRunWindow> _running = new();
 
     /// <summary>Okno synchronizacji nie blokuje programu: w trakcie analizy i kopiowania można dalej pracować.</summary>
-    void RunJob(SyncJob job, bool skipPreview)
+    void RunJob(SyncJob job, bool skipPreview) => StartJob(job, skipPreview, inBatch: false);
+
+    /// <summary>Uruchamia zadanie (albo pokazuje już otwarte okno tego zadania) i zwraca jego okno.</summary>
+    SyncRunWindow StartJob(SyncJob job, bool skipPreview, bool inBatch)
     {
         if (_running.TryGetValue(job.Id, out var open))
         {
             if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
             open.Activate();
-            return;
+            return open;
         }
-        var dlg = new SyncRunWindow(job, skipPreview);
+        var dlg = new SyncRunWindow(job, skipPreview) { AutoCloseOnSuccess = inBatch };
         _running[job.Id] = dlg;
         dlg.Closed += (_, _) =>
         {
@@ -530,6 +624,76 @@ public sealed partial class FavoritesPanel
             Rebuild();
         };
         dlg.Show();
+        return dlg;
+    }
+
+    bool _batchRunning;
+
+    /// <summary>Okno nad którym otwierać pytania i edycję: aktywne (np. panel synchronizacji), inaczej główne.</summary>
+    Window? DialogOwner =>
+        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+            ?.Windows.FirstOrDefault(w => w.IsActive) ?? TopLevel.GetTopLevel(this) as Window;
+
+    /// <summary>
+    /// Uruchamia kilka zadań po kolei, bez podglądu (jak harmonogram). Okna zakończone bez błędów zamykają się
+    /// same, a okna z błędem albo wstrzymane zabezpieczeniem zostają otwarte.
+    /// </summary>
+    async void RunBatch(IReadOnlyList<SyncJob> jobs, string what)
+    {
+        if (jobs.Count == 0) return;
+        if (_batchRunning)
+        {
+            App.Ops.Warn("Kolejka zadań już trwa. Poczekaj, aż się skończy.");
+            return;
+        }
+        if (jobs.Count == 1)
+        {
+            RunJob(jobs[0], skipPreview: false);
+            return;
+        }
+        if (DialogOwner is not { } owner) return;
+        bool deletes = jobs.Any(j => j.Mode is SyncMode.Mirror or SyncMode.TwoWay);
+        if (!await Dialogs.Confirm(owner, "Synchronizacja",
+                $"Uruchomić {what}: {jobs.Count} {SyncPreview.Pl(jobs.Count, "zadanie", "zadania", "zadań")} po kolei, bez podglądu zmian?\n\n"
+                + string.Join("\n", jobs.Select(j => $"• {j.Name} ({SyncRunner.ModeName(j.Mode)})"))
+                + (deletes ? "\n\nTryby lustrzany i obustronny usuwają pliki (do kosza). Zabezpieczenia działają jak w harmonogramie: para jest wstrzymywana, gdy źródło nie istnieje albo jedna strona jest nagle pusta." : ""),
+                "Uruchom", "Anuluj"))
+            return;
+
+        _batchRunning = true;
+        int i = 0;
+        void Next()
+        {
+            if (i >= jobs.Count)
+            {
+                _batchRunning = false;
+                App.Ops.Status($"Synchronizacja: zakończono {jobs.Count} {SyncPreview.Pl(jobs.Count, "zadanie", "zadania", "zadań")} ({what})");
+                return;
+            }
+            var job = jobs[i++];
+            if (_running.ContainsKey(job.Id))
+            {
+                Next(); // to zadanie ma już otwarte okno - nie czekamy na nie
+                return;
+            }
+            App.Ops.Status($"Synchronizacja {i} z {jobs.Count}: {job.Name}");
+            var dlg = StartJob(job, skipPreview: true, inBatch: true);
+            // Następne zadanie dopiero po zamknięciu okna (udane zamyka się samo), żeby okna się nie nakładały.
+            // Okno z błędem albo wstrzymane zostaje otwarte - wtedy kolejka idzie dalej od razu.
+            bool done = false;
+            void Go()
+            {
+                if (done) return;
+                done = true;
+                Avalonia.Threading.Dispatcher.UIThread.Post(Next);
+            }
+            dlg.Finished += closesItself =>
+            {
+                if (!closesItself) Go();
+            };
+            dlg.Closed += (_, _) => Go();
+        }
+        Next();
     }
 
     /// <summary>Z menu folderu: kreator z tym folderem po lewej i podfolderem domyślnego katalogu kopii po prawej.</summary>
@@ -545,7 +709,7 @@ public sealed partial class FavoritesPanel
 
     async void EditJob(SyncJob? job, bool isNew = false, string? group = null)
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        if (DialogOwner is not Window w) return;
         isNew |= job == null;
         if (job == null && group != null) job = new SyncJob { Excludes = SyncJob.DefaultExcludes(), Group = group };
         var dlg = new SyncJobWindow(job, isNew, _cfg.SyncTargets);
@@ -570,7 +734,7 @@ public sealed partial class FavoritesPanel
 
     async void EditSyncSettings()
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        if (DialogOwner is not Window w) return;
         var dlg = new SyncSettingsWindow(_cfg.SyncTargets);
         if (!await dlg.ShowDialog<bool>(w)) return;
         _cfg.SyncTargets = dlg.Targets;
@@ -580,7 +744,7 @@ public sealed partial class FavoritesPanel
 
     async void DeleteJob(SyncJob job)
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        if (DialogOwner is not Window w) return;
         if (!await Dialogs.Confirm(w, "Synchronizacja", $"Usunąć zadanie „{job.Name}”?\n\nFoldery i pliki zostają nietknięte. Znika tylko zadanie (i jego wpis w harmonogramie).", "Usuń", "Anuluj"))
             return;
         try { SyncScheduler.Remove(job); } catch { }
@@ -602,7 +766,7 @@ public sealed partial class FavoritesPanel
 
     async void ImportFfs()
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        if (DialogOwner is not Window w) return;
         var files = await w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Importuj zadania z FreeFileSync",

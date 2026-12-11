@@ -34,6 +34,12 @@ public sealed class AppConfig
     /// <summary>Lokalizacje sieciowe dodane ręcznie (<c>\\serwer</c> albo <c>\\serwer\udział</c>), w sekcji „Sieć”.</summary>
     public List<string> NetworkPlaces { get; set; } = new();
 
+    /// <summary>
+    /// Kolejność elementów w sekcjach paska bocznego ustawiona przez użytkownika (sekcja → klucze, zwykle ścieżki).
+    /// Elementów spoza listy (nowy dysk, nowa chmura) nie ma w kolejności - trafiają na koniec sekcji.
+    /// </summary>
+    public Dictionary<string, List<string>> SidebarOrder { get; set; } = new();
+
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
     public bool FavoritesVisible { get; set; }
@@ -129,6 +135,9 @@ public sealed class AppConfig
         SidebarPinnedRatio = Math.Clamp(double.IsNaN(SidebarPinnedRatio) ? 0.35 : SidebarPinnedRatio, 0.12, 0.85);
         NetworkPlaces ??= new();
         NetworkPlaces = NetworkPlaces.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        SidebarOrder ??= new();
+        foreach (var k in SidebarOrder.Keys.ToList())
+            SidebarOrder[k] = (SidebarOrder[k] ?? new()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)

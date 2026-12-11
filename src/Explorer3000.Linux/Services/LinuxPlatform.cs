@@ -7,13 +7,20 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Services;
 
 /// <summary>Punkt montowania widoczny w "Ten komputer" i na pasku bocznym.</summary>
-public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false);
+/// <param name="Cloud">Dysk w chmurze zamontowany przez rclone (albo google-drive-ocamlfuse, onedriver) - trafia do „Chmura”.</param>
+/// <param name="Source">Źródło z /proc/mounts, np. <c>gdrive:</c> (zdalny dysk rclone).</param>
+public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "");
 
 /// <summary>
 /// Udział podłączony przez gvfs (menedżer plików Minta, <c>gio mount</c>): katalog w
 /// <c>/run/user/&lt;uid&gt;/gvfs</c>, np. <c>smb-share:server=truenas,share=dane</c>.
 /// </summary>
-public sealed record GvfsMount(string Name, string Path, string Uri);
+public sealed record GvfsMount(string Name, string Path, string Uri)
+{
+    /// <summary>Konto w chmurze z „Kont online” (Google Drive, OneDrive) - trafia do „Chmura”, nie do „Sieć”.</summary>
+    public bool Cloud => Uri.StartsWith("google-drive://", StringComparison.OrdinalIgnoreCase) ||
+                         Uri.StartsWith("onedrive://", StringComparison.OrdinalIgnoreCase);
+}
 
 public static class Gvfs
 {
@@ -63,6 +70,12 @@ public static class Gvfs
         props.TryGetValue("share", out var share);
         props.TryGetValue("user", out var user);
         host ??= server ?? "";
+        // Konta online: google-drive:host=gmail.com,user=jan → „Google Drive (jan@gmail.com)”.
+        if (scheme is "google-drive" or "onedrive")
+        {
+            var account = user != null ? $"{user}@{host}" : host;
+            return ($"{(scheme == "google-drive" ? "Google Drive" : "OneDrive")} ({account})", $"{scheme}://{account}");
+        }
         var proto = scheme switch { "smb-share" or "smb-server" => "smb", "dav" => "dav", _ => scheme };
         var uri = $"{proto}://{(user != null ? user + "@" : "")}{host}{(share != null ? "/" + share : "")}";
         var name = share != null ? $"{share} ({host})" : $"{host} ({proto.ToUpperInvariant()})";
@@ -167,9 +180,35 @@ public static class Mounts
 
     static readonly string[] IgnoredPrefixes = { "/proc", "/sys", "/dev", "/snap", "/boot", "/var/lib/docker", "/var/snap" };
 
+    /// <summary>Systemy plików dysków w chmurze (FUSE): rclone, google-drive-ocamlfuse, onedriver.</summary>
+    static readonly HashSet<string> CloudFs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "fuse.rclone", "rclone", "fuse.google-drive-ocamlfuse", "fuse.onedriver",
+    };
+
+    /// <summary>Punkt montowania → źródło (pierwsza kolumna /proc/mounts, np. <c>gdrive:</c> dla rclone).</summary>
+    static Dictionary<string, string> Sources()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/mounts"))
+            {
+                var f = line.Split(' ');
+                if (f.Length < 3) continue;
+                // Spacje w ścieżkach są zapisane jako \040.
+                map[Unescape(f[1])] = Unescape(f[0]);
+            }
+        }
+        catch { }
+        return map;
+        static string Unescape(string s) => s.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\134", "\\");
+    }
+
     public static List<MountInfo> List()
     {
         var list = new List<MountInfo>();
+        var sources = Sources();
         foreach (var d in DriveInfo.GetDrives())
         {
             try
@@ -180,14 +219,25 @@ public static class Mounts
                 if (IgnoredPrefixes.Any(p => root == p || root.StartsWith(p + "/"))) continue;
                 if ((root == "/run" || root.StartsWith("/run/")) && !root.StartsWith("/run/media/")) continue;
                 if (root is "/tmp" or "/var/tmp" or "/dev/shm") continue;
-                if (d.TotalSize <= 0) continue;
+                bool cloud = CloudFs.Contains(d.DriveFormat);
+                // Chmura bez limitu (np. Proton przez rclone) zgłasza rozmiar 0 - i tak ją pokazujemy.
+                if (d.TotalSize <= 0 && !cloud) continue;
 
-                bool removable = root.StartsWith("/media/") || root.StartsWith("/run/media/");
-                bool network = d.DriveType == DriveType.Network ||
-                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs";
-                string type = root == "/" ? "System" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
-                string name = root == "/" ? "System (/)" : $"{Path.GetFileName(root.TrimEnd('/'))} ({root})";
-                list.Add(new MountInfo(name, root, type, d.AvailableFreeSpace, d.TotalSize, removable, network));
+                bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
+                bool network = !cloud && (d.DriveType == DriveType.Network ||
+                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
+                string type = root == "/" ? "System" : cloud ? "Chmura" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
+                string folder = Path.GetFileName(root.TrimEnd('/'));
+                string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
+                long free = 0, total = 0;
+                try
+                {
+                    free = d.AvailableFreeSpace;
+                    total = d.TotalSize;
+                }
+                catch { }
+                sources.TryGetValue(root.Length > 1 ? root.TrimEnd('/') : root, out var source);
+                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, source ?? ""));
             }
             catch
             {

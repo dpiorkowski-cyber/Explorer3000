@@ -24,6 +24,8 @@ public class DialogWindow : Window
         CanResize = false;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        // „Zawsze na wierzchu”: okna bez właściciela (synchronizacja, raport) inaczej chowałyby się pod głównym.
+        Topmost = App.Config?.AlwaysOnTop == true;
         var dock = new DockPanel();
         DockPanel.SetDock(Footer, Dock.Bottom);
         dock.Children.Add(Footer);

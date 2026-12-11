@@ -31,6 +31,7 @@ public static class Look
     public static readonly Geometry DriveGeo = Geometry.Parse("M1,5 L15,5 L15,11 L1,11 Z");
     public static readonly Geometry ComputerGeo = Geometry.Parse("M1,2 L15,2 L15,11 L1,11 Z M5,13 L11,13 L11,14.5 L5,14.5 Z");
     public static readonly Geometry HomeGeo = Geometry.Parse("M8,1 L15,7.5 L13,7.5 L13,15 L3,15 L3,7.5 L1,7.5 Z");
+    public static readonly Geometry CloudGeo = Geometry.Parse("M4.5,13 C2.5,13 1,11.6 1,9.8 C1,8.2 2.2,6.9 3.8,6.7 C4.3,4.6 6,3 8.2,3 C10.4,3 12.2,4.6 12.6,6.7 C14,6.9 15,8.1 15,9.6 C15,11.5 13.6,13 11.7,13 Z");
     public static readonly Geometry PinGeo = Geometry.Parse("M5,1 L11,1 L10,6 L12.5,8.5 L8.6,8.5 L8,15 L7.4,8.5 L3.5,8.5 L6,6 Z");
 
     static readonly HashSet<string> Images = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".ico", ".tif", ".tiff", ".heic", ".raw" };

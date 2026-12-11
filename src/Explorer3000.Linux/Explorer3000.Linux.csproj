@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <None Include="..\..\Assets\icon-512.png" Link="explorer3000.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Poradnik „Chmura na Linuksie” (sekcja Chmura na pasku → „Jak podłączyć chmurę…”) -->
+    <EmbeddedResource Include="..\..\docs\linux-chmura.md" LogicalName="linux-chmura.md" />
   </ItemGroup>
 
 </Project>

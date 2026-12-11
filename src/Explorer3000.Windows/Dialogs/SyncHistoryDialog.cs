@@ -64,6 +64,9 @@ public sealed class SyncHistoryDialog : DialogBase
             GridLinesVisibility = DataGridGridLinesVisibility.None,
             SelectionMode = DataGridSelectionMode.Single,
             RowHeight = 26,
+            Background = Brushes.Transparent,
+            RowStyle = (Style)Application.Current.FindResource("E3GridRowStyle"),
+            CellStyle = (Style)Application.Current.FindResource("E3GridCellStyle"),
             EnableRowVirtualization = true,
             Margin = new Thickness(20, 4, 20, 0),
         };

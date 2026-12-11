@@ -234,6 +234,8 @@ public sealed class Sidebar : UserControl
     public void Rebuild()
     {
         _rows.Children.Clear();
+        _orderOf.Clear();
+        _sectionKeys.Clear();
 
         // --- Ten komputer + dyski
         bool pcOpen = _cfg.SidebarThisPcExpanded;
@@ -248,13 +250,14 @@ public sealed class Sidebar : UserControl
         if (pcOpen)
         {
             // Dyski sieciowe są w „Sieć”, a dysk Google Drive w „Chmura” (w widoku „Ten komputer” są wszystkie).
-            foreach (var d in _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => PathUtil.SamePath(c.Path, d.Root))))
-            {
-                var row = MakeRow(1, d.DisplayName, ShellPathIcons.Get(d.Root), null, null, null);
-                AttachNavigation(row, d.Root, pinnable: true);
-                AttachFileDrop(row, d.Root, d.DisplayName, pinIndex: null);
-                _rows.Children.Add(row);
-            }
+            AddSection("pc", _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => !c.Offline && PathUtil.SamePath(c.Path, d.Root)))
+                .Select(d => (d.Root, (Func<Border>)(() =>
+                {
+                    var row = MakeRow(1, d.DisplayName, ShellPathIcons.Get(d.Root), null, null, null);
+                    AttachNavigation(row, d.Root, pinnable: true);
+                    AttachFileDrop(row, d.Root, d.DisplayName, pinIndex: null);
+                    return row;
+                }))));
         }
 
         // --- Folder użytkownika
@@ -280,14 +283,14 @@ public sealed class Sidebar : UserControl
                 ("Muzyka", KnownPaths.Music),
                 ("Wideo", KnownPaths.Videos),
             };
-            foreach (var (name, path) in children)
-            {
-                if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) continue;
-                var row = MakeRow(1, name, ShellPathIcons.Get(path), null, null, null);
-                AttachNavigation(row, path, pinnable: true);
-                AttachFileDrop(row, path, name, pinIndex: null);
-                _rows.Children.Add(row);
-            }
+            AddSection("user", children.Where(c => !string.IsNullOrEmpty(c.Path) && Directory.Exists(c.Path))
+                .Select(c => (c.Path, (Func<Border>)(() =>
+                {
+                    var row = MakeRow(1, c.Name, ShellPathIcons.Get(c.Path), null, null, null);
+                    AttachNavigation(row, c.Path, pinnable: true);
+                    AttachFileDrop(row, c.Path, c.Name, pinIndex: null);
+                    return row;
+                }))));
         }
 
         // --- Chmura
@@ -297,13 +300,35 @@ public sealed class Sidebar : UserControl
             _rows.Children.Add(SectionRow("Chmura", SymbolRegular.Cloud24, open, v => _cfg.SidebarCloudExpanded = v));
             if (open)
             {
-                foreach (var c in _cloud)
+                AddSection("cloud", _cloud.Select(c => (c.Key, (Func<Border>)(() =>
                 {
+                    if (c.Offline)
+                    {
+                        var off = MakeRow(1, c.Name + " (offline)", null, SymbolRegular.CloudOff24, null, null,
+                            tooltip: $"{c.Name} nie jest uruchomiony.\nKliknij, aby go uruchomić - dysk pojawi się na liście po chwili.");
+                        off.Opacity = 0.55;
+                        off.MouseLeftButtonUp += (_, e) =>
+                        {
+                            e.Handled = true;
+                            LaunchCloud(c);
+                        };
+                        off.MouseRightButtonUp += (_, e) =>
+                        {
+                            e.Handled = true;
+                            var cm = new ContextMenu { PlacementTarget = off, Placement = PlacementMode.MousePoint };
+                            var run = new MenuItem { Header = $"Uruchom {c.Name}" };
+                            run.Click += (_, _) => LaunchCloud(c);
+                            cm.Items.Add(run);
+                            AddOrderMenu(cm, off);
+                            cm.IsOpen = true;
+                        };
+                        return off;
+                    }
                     var row = MakeRow(1, c.Name, ShellPathIcons.Get(c.Path), null, null, null, tooltip: c.Path);
                     AttachNavigation(row, c.Path, pinnable: true);
                     AttachFileDrop(row, c.Path, c.Name, pinIndex: null);
-                    _rows.Children.Add(row);
-                }
+                    return row;
+                }))));
             }
         }
 
@@ -319,7 +344,7 @@ public sealed class Sidebar : UserControl
             _rows.Children.Add(netRow);
             if (open)
             {
-                foreach (var m in _mapped)
+                var items = _mapped.Select(m => ("drive:" + m.Letter, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, m.DisplayName, m.Connected ? ShellPathIcons.Get(m.Root) : null,
                         m.Connected ? null : SymbolRegular.PlugDisconnected24, null, null,
@@ -327,16 +352,16 @@ public sealed class Sidebar : UserControl
                     if (!m.Connected) row.Opacity = 0.6;
                     AttachMappedDrive(row, m);
                     if (m.Connected) AttachFileDrop(row, m.Root, m.DisplayName, pinIndex: null);
-                    _rows.Children.Add(row);
-                }
-                foreach (var place in _cfg.NetworkPlaces)
+                    return row;
+                }))).Concat(_cfg.NetworkPlaces.Select(place => (place, (Func<Border>)(() =>
                 {
                     var name = Network.IsServerRoot(place) ? place.TrimStart('\\') : Network.ShareName(place);
                     var row = MakeRow(1, name, null, Network.IsServerRoot(place) ? SymbolRegular.Server24 : SymbolRegular.FolderGlobe20, null, null, tooltip: place);
                     AttachNavigation(row, place, pinnable: !Network.IsServerRoot(place), networkPlace: place);
                     if (!Network.IsServerRoot(place)) AttachFileDrop(row, place, name, pinIndex: null);
-                    _rows.Children.Add(row);
-                }
+                    return row;
+                }))));
+                AddSection("net", items);
                 var add = MakeRow(1, "Dodaj…", null, SymbolRegular.Add24, null, null,
                     tooltip: "Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)");
                 add.Opacity = 0.75;
@@ -356,18 +381,182 @@ public sealed class Sidebar : UserControl
             _rows.Children.Add(SectionRow("WSL i kontenery", SymbolRegular.Box24, open, v => _cfg.SidebarVirtualExpanded = v));
             if (open)
             {
-                foreach (var w in _wsl)
+                AddSection("wsl", _wsl.Select(w => (w.Path, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, w.Name, null, w.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ? SymbolRegular.Cube24 : SymbolRegular.WindowConsole20, null, null,
                         tooltip: $"{w.Path}\nOtwarcie uruchamia system w WSL, jeśli nie działa");
                     AttachNavigation(row, w.Path, pinnable: true);
                     AttachFileDrop(row, w.Path, w.Name, pinIndex: null);
-                    _rows.Children.Add(row);
-                }
+                    return row;
+                }))));
             }
         }
 
         RebuildPinned();
+    }
+
+    // =====================================================================
+    // Kolejność elementów w sekcjach (przeciąganie i „Przesuń wyżej / niżej”)
+    // =====================================================================
+
+    const string ItemFormat = "Explorer3000.SidebarItem";
+
+    /// <summary>Klucze elementów sekcji w kolejności wyświetlania (do przesuwania).</summary>
+    readonly Dictionary<string, List<string>> _sectionKeys = new();
+
+    /// <summary>Wiersz → (sekcja, klucz) - dla menu kontekstowego i upuszczania.</summary>
+    readonly Dictionary<Border, (string Section, string Key)> _orderOf = new();
+
+    Point _itemPress;
+    Border? _itemPressRow;
+
+    /// <summary>
+    /// Elementy sekcji w kolejności użytkownika: najpierw te zapamiętane (w zapisanej kolejności),
+    /// potem nowe, w kolejności naturalnej.
+    /// </summary>
+    void AddSection(string section, IEnumerable<(string Key, Func<Border> Build)> items)
+    {
+        var list = items.ToList();
+        if (_cfg.SidebarOrder.TryGetValue(section, out var saved) && saved.Count > 0)
+        {
+            int Rank(string key)
+            {
+                int i = saved.FindIndex(s => s.Equals(key, StringComparison.OrdinalIgnoreCase));
+                return i < 0 ? int.MaxValue : i;
+            }
+            list = list.Select((x, i) => (x, i)).OrderBy(t => Rank(t.x.Key)).ThenBy(t => t.i).Select(t => t.x).ToList();
+        }
+        _sectionKeys[section] = list.Select(x => x.Key).ToList();
+        foreach (var (key, build) in list)
+        {
+            var row = build();
+            AttachOrder(row, section, key);
+            _rows.Children.Add(row);
+        }
+    }
+
+    /// <summary>Przenosi element sekcji na miejsce <paramref name="to"/> i zapamiętuje całą kolejność sekcji.</summary>
+    void MoveItem(string section, string key, int to)
+    {
+        if (!_sectionKeys.TryGetValue(section, out var keys)) return;
+        int from = keys.FindIndex(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (from < 0 || to < 0 || to >= keys.Count || from == to) return;
+        var order = keys.ToList();
+        order.RemoveAt(from);
+        order.Insert(to, key);
+        _cfg.SidebarOrder[section] = order;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
+
+    /// <summary>„Przesuń wyżej / niżej” w menu elementu sekcji (pomija wiersze bez kolejności).</summary>
+    void AddOrderMenu(ContextMenu cm, Border row)
+    {
+        if (!_orderOf.TryGetValue(row, out var o) || !_sectionKeys.TryGetValue(o.Section, out var keys) || keys.Count < 2) return;
+        int i = keys.FindIndex(k => k.Equals(o.Key, StringComparison.OrdinalIgnoreCase));
+        cm.Items.Add(new Separator());
+        var up = new MenuItem { Header = "Przesuń wyżej", IsEnabled = i > 0 };
+        up.Click += (_, _) => MoveItem(o.Section, o.Key, i - 1);
+        var down = new MenuItem { Header = "Przesuń niżej", IsEnabled = i < keys.Count - 1 };
+        down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
+        cm.Items.Add(up);
+        cm.Items.Add(down);
+    }
+
+    /// <summary>Przeciąganie elementu w obrębie jego sekcji: kreska nad albo pod wierszem docelowym, jak w panelu ulubionych.</summary>
+    void AttachOrder(Border row, string section, string key)
+    {
+        _orderOf[row] = (section, key);
+        row.AllowDrop = true;
+        var basePadding = row.Padding;
+
+        row.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _itemPress = e.GetPosition(this);
+            _itemPressRow = row;
+        };
+        row.MouseMove += (_, e) =>
+        {
+            if (_itemPressRow != row || e.LeftButton != MouseButtonState.Pressed || _sectionKeys[section].Count < 2) return;
+            var p = e.GetPosition(this);
+            if (Math.Abs(p.X - _itemPress.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - _itemPress.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            _itemPressRow = null;
+            try { DragDrop.DoDragDrop(row, new DataObject(ItemFormat, section + "\n" + key), DragDropEffects.Move); }
+            finally { HideLabel(); }
+        };
+        row.PreviewMouseLeftButtonUp += (_, _) => _itemPressRow = null;
+
+        int? From(DragEventArgs e)
+        {
+            if (e.Data.GetData(ItemFormat) is not string s) return null;
+            var parts = s.Split('\n', 2);
+            if (parts.Length != 2 || parts[0] != section) return null;
+            int i = _sectionKeys[section].FindIndex(k => k.Equals(parts[1], StringComparison.OrdinalIgnoreCase));
+            return i < 0 ? null : i;
+        }
+        void Hide()
+        {
+            row.BorderThickness = new Thickness(0);
+            row.Padding = basePadding;
+        }
+        void Over(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(ItemFormat)) return;
+            e.Handled = true;
+            int target = _sectionKeys[section].FindIndex(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (From(e) is not int from || from == target)
+            {
+                e.Effects = DragDropEffects.None;
+                Hide();
+                return;
+            }
+            e.Effects = DragDropEffects.Move;
+            bool up = from > target;
+            row.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+            row.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
+            row.Padding = up
+                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
+                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+        }
+        row.DragEnter += Over;
+        row.DragOver += Over;
+        row.DragLeave += (_, _) => Hide();
+        row.Drop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(ItemFormat)) return;
+            e.Handled = true;
+            Hide();
+            int target = _sectionKeys[section].FindIndex(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (From(e) is int from && from != target && target >= 0)
+            {
+                var moved = _sectionKeys[section][from];
+                Dispatcher.InvokeAsync(() => MoveItem(section, moved, target));
+            }
+        };
+    }
+
+    /// <summary>Program chmury jest wyłączony: uruchamia go i czeka (do minuty), aż pojawi się jego dysk.</summary>
+    async void LaunchCloud(Place place)
+    {
+        try { Process.Start(new ProcessStartInfo(place.Launch!) { UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się uruchomić {place.Name}:\n{ex.Message}");
+            return;
+        }
+        App.Ops.Status($"Uruchamianie {place.Name}… dysk pojawi się na pasku po zalogowaniu programu.");
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Delay(3000);
+            var cloud = await Task.Run(Places.Cloud);
+            var online = cloud.FirstOrDefault(c => c.Key == place.Key && !c.Offline);
+            if (online == null) continue;
+            RefreshDrives();
+            NavigateRequested?.Invoke(online.Path);
+            return;
+        }
     }
 
     /// <summary>Nagłówek sekcji bez własnego folderu: kliknięcie zwija i rozwija.</summary>
@@ -483,6 +672,7 @@ public sealed class Sidebar : UserControl
                 if (err != null) App.Ops.Warn($"Nie udało się odłączyć {m.Letter}:\n{err}");
                 RefreshDrives();
             });
+            AddOrderMenu(cm, row);
             cm.IsOpen = true;
         };
     }
@@ -661,6 +851,7 @@ public sealed class Sidebar : UserControl
                 }
                 catch { }
             }, exists);
+            AddOrderMenu(cm, row);
             cm.IsOpen = true;
         };
     }
@@ -689,6 +880,7 @@ public sealed class Sidebar : UserControl
 
         void Over(object sender, DragEventArgs e)
         {
+            if (e.Data.GetDataPresent(ItemFormat)) return; // zmiana kolejności w sekcji - obsługuje AttachOrder
             e.Handled = true;
 
             if (e.Data.GetDataPresent(PinFormat))
@@ -726,6 +918,7 @@ public sealed class Sidebar : UserControl
         };
         row.Drop += (_, e) =>
         {
+            if (e.Data.GetDataPresent(ItemFormat)) return;
             e.Handled = true;
             row.Background = Brushes.Transparent;
             HideLabel();

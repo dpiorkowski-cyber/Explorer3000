@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -401,6 +401,29 @@ public sealed class SyncRunWindow : DialogWindow
     /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
     SyncHistoryEntry? _entry;
 
+    /// <summary>
+    /// Zadanie skończyło pracę (wykonane, nic do zrobienia, wstrzymane zabezpieczeniem, błąd albo zamknięte okno).
+    /// Kolejka „uruchom wszystkie” startuje wtedy następne zadanie.
+    /// </summary>
+    /// <remarks>Argument: true = bez błędów (okno w kolejce zamknie się samo za chwilę).</remarks>
+    public event Action<bool>? Finished;
+    bool _finished;
+
+    /// <summary>W kolejce: okno zakończone bez błędów (albo bez zmian) zamyka się samo po chwili.</summary>
+    public bool AutoCloseOnSuccess { get; init; }
+
+    void Finish(bool success)
+    {
+        if (_finished) return;
+        _finished = true;
+        Finished?.Invoke(success && AutoCloseOnSuccess);
+        if (success && AutoCloseOnSuccess && IsVisible)
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (!_running) Close();
+            }, TimeSpan.FromSeconds(2));
+    }
+
     public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 1000)
     {
         _job = job;
@@ -445,6 +468,7 @@ public sealed class SyncRunWindow : DialogWindow
         {
             _progress.Stop();
             _lock?.Dispose();
+            Finish(success: false);
         };
     }
 
@@ -513,7 +537,34 @@ public sealed class SyncRunWindow : DialogWindow
         }
         _running = false;
         ShowPreview();
-        if (_skipPreview && _plan.HasChanges && !_plan.Fatals.Any()) Primary();
+        if (!_plan.HasChanges && !_plan.Fatals.Any())
+        {
+            await RecordUpToDateAsync();
+            if (_skipPreview) Finish(success: Result?.Ok == true);
+        }
+        else if (_skipPreview && !_plan.Fatals.Any()) Primary();
+        else if (_skipPreview) Finish(success: false); // wstrzymane zabezpieczeniem
+    }
+
+    /// <summary>
+    /// Analiza doszła do końca i nie ma nic do zrobienia: wykonuje pusty plan (zapis stanu, jak harmonogram)
+    /// i zapisuje uruchomienie („bez zmian”) w statusie, historii i logu - „Ostatnio” pokazuje tę chwilę.
+    /// </summary>
+    async Task RecordUpToDateAsync()
+    {
+        var plan = _plan!;
+        _running = true;
+        SyncResult result;
+        try { result = await Task.Run(() => SyncEngine.Execute(plan, new LinuxSyncTrash(), null, CancellationToken.None)); }
+        catch (Exception ex)
+        {
+            result = new SyncResult();
+            result.Errors.Add(ex.Message);
+        }
+        _running = false;
+        Result = result;
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
+        _report.IsVisible = true;
     }
 
     void ShowPreview()
@@ -605,5 +656,6 @@ public sealed class SyncRunWindow : DialogWindow
         _cancel.Content = "Zamknij";
         _cancel.IsDefault = true;
         Dispatcher.UIThread.Post(() => _cancel.Focus());
+        Finish(success: Result is { Ok: true, Cancelled: false } && items.Count == 0);
     }
 }

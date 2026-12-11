@@ -50,6 +50,7 @@ public sealed class SyncHistoryWindow : Window
         Height = 600;
         MinHeight = 300;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = App.Config?.AlwaysOnTop == true;
 
         _grid = new DataGrid
         {

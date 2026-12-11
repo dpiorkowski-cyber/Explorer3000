@@ -1197,6 +1197,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void ApplyTopmost()
     {
         Topmost = Cfg.AlwaysOnTop;
+        // Otwarte okna programu idą razem z głównym, inaczej panel synchronizacji czy historia byłyby pod nim.
+        foreach (var w in Application.Current.Windows.OfType<Window>())
+            if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
         TopmostIcon.Symbol = Cfg.AlwaysOnTop ? Wpf.Ui.Controls.SymbolRegular.PinOff24 : Wpf.Ui.Controls.SymbolRegular.Pin24;
         TopmostIcon.Filled = Cfg.AlwaysOnTop;
         if (Cfg.AlwaysOnTop) TopmostButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");

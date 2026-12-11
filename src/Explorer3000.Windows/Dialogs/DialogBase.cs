@@ -16,6 +16,8 @@ public abstract class DialogBase : FluentWindow
         ShowInTaskbar = false;
         ExtendsContentIntoTitleBar = true;
         WindowBackdropType = WindowBackdropType.Mica;
+        // „Zawsze na wierzchu”: okna bez właściciela (panel, historia, synchronizacja) inaczej chowałyby się pod głównym.
+        Topmost = App.Config?.AlwaysOnTop == true;
     }
 
     protected void SetBody(UIElement body)

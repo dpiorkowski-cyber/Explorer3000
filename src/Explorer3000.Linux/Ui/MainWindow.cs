@@ -372,6 +372,10 @@ public sealed partial class MainWindow : Window
     void ApplyTopmost()
     {
         Topmost = Cfg.AlwaysOnTop;
+        // Otwarte okna programu idą razem z głównym, inaczej panel synchronizacji czy historia byłyby pod nim.
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life)
+            foreach (var w in life.Windows)
+                if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
         _topmostButton.Content = new TextBlock { Text = "📌", FontSize = 13, Opacity = Cfg.AlwaysOnTop ? 1 : 0.45, VerticalAlignment = VerticalAlignment.Center };
         _topmostButton.Background = Cfg.AlwaysOnTop ? Look.AccentSoft : null;
         ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)" : "Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)");

@@ -5,7 +5,17 @@ using Microsoft.Win32;
 namespace Explorer3000.Services;
 
 /// <summary>Miejsce na pasku bocznym spoza dysków: chmura albo system Linux w WSL.</summary>
-public sealed record Place(string Name, string Path);
+/// <remarks>
+/// <see cref="Launch"/>: program chmury jest zainstalowany, ale nie działa (offline) - <see cref="Path"/> jest pusta,
+/// a kliknięcie uruchamia program. <see cref="Key"/>: stały klucz do zapamiętania kolejności na pasku.
+/// </remarks>
+public sealed record Place(string Name, string Path, string? Launch = null)
+{
+    public bool Offline => Launch != null;
+    public string Key => Offline || Name.StartsWith("Google Drive", StringComparison.OrdinalIgnoreCase) && Path.Length <= 3
+        ? "google-drive"
+        : Path;
+}
 
 /// <summary>
 /// Chmury i systemy WSL do paska bocznego. Chmury: te same wpisy, które Eksplorator Windows pokazuje w lewym
@@ -53,9 +63,34 @@ public static class Places
             }
             catch { }
         }
+        // Google Drive zainstalowany, ale wyłączony (brak dysku): wpis offline, kliknięcie go uruchamia.
+        if (!list.Any(p => p.Key == "google-drive") && GoogleDriveExe() is { } exe)
+            list.Add(new Place("Google Drive", "", exe));
         return list
-            .GroupBy(p => p.Path.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+            .GroupBy(p => p.Offline ? p.Key : p.Path.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase).Select(g => g.First())
             .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Ścieżka GoogleDriveFS.exe z wpisu deinstalacji (instalator dla komputera albo użytkownika); null, gdy nie ma.</summary>
+    static string? GoogleDriveExe()
+    {
+        foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser })
+        {
+            try
+            {
+                using var un = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (un == null) continue;
+                foreach (var id in un.GetSubKeyNames())
+                {
+                    using var key = un.OpenSubKey(id);
+                    if (key?.GetValue("DisplayName") is not string name || !name.Equals("Google Drive", StringComparison.OrdinalIgnoreCase)) continue;
+                    var exe = (key.GetValue("InstallLocation") as string ?? (key.GetValue("DisplayIcon") as string)?.Split(',')[0])?.Trim('"');
+                    if (exe != null && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(exe)) return exe;
+                }
+            }
+            catch { }
+        }
+        return null;
     }
 
     /// <summary>Dysk wirtualny Google Drive dla komputerów (tryb strumieniowania) - trafia do „Chmura”, nie do dysków.</summary>

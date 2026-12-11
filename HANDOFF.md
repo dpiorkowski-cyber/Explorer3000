@@ -28,6 +28,26 @@ Krok 1 (zrobiony, czeka na test ręczny):
   - nowy „Panel synchronizacji” (ikona kalendarza na lewo od historii) pokazuje zadania z harmonogramem, ostatni wynik i najbliższe uruchomienie (`SyncPlanRow`, `SyncSchedule.NextRun`).
 - Testy Core: harmonogram i grupy 16/16.
 
+Poprawki po testach 1.2a–1.2e (wszystkie zaliczone):
+
+- Kolejność elementów w sekcjach paska (`SidebarOrder`): na Windows przeciąganie i menu, na Linuksie menu „Przesuń wyżej / niżej”.
+- Wyłączony Google Drive pokazuje się jako „(offline)”. Kliknięcie uruchamia GoogleDriveFS.exe (ścieżka z wpisu deinstalacji).
+- Grupy synchronizacji są na górze listy i przesuwa się je przeciąganiem nagłówka. Menu grupy ma „Synchronizuj wszystkie zadania z grupy”.
+- Kolejka zadań (`RunBatch`): zadania idą po kolei bez podglądu, a okna bez błędów zamykają się same (`SyncRunDialog.Finished`, `AutoCloseOnSuccess`).
+- Panel synchronizacji:
+  - pola wyboru;
+  - przyciski „Synchronizuj wszystko” i „Synchronizuj zaznaczone”;
+  - „+” jak w panelu;
+  - podświetlenie wiersza (style `E3GridRowStyle` i `E3GridCellStyle` w App.xaml, także w historii).
+- „Zawsze na wierzchu” obejmuje też okna programu bez właściciela.
+- Linux, sekcja „Chmura”:
+  - wykrywa mounty `fuse.rclone`, google-drive-ocamlfuse, onedriver oraz gvfs `google-drive` i `onedrive`;
+  - wiersz „Jak podłączyć chmurę…” otwiera poradnik `docs/linux-chmura.md`, wbudowany w program jako zasób.
+- Fioletowy przycisk ▶ na nagłówku grupy uruchamia wszystkie jej zadania. Kolejka czeka, aż samozamykające się okno się zamknie (wcześniej otwierały się wszystkie naraz).
+- Zielony „+” w panelu synchronizacji.
+- Ręczne uruchomienie bez zmian też zapisuje status (`RecordUpToDateAsync`). Podgląd anulowany i analiza zatrzymana przez zabezpieczenie nie zapisują.
+- Panel synchronizacji ma kolumny „Ostatnio ręcznie” i „Ostatnio automatycznie” (`SyncStatus.Next`). Dla starszych statusów brakującą datę bierze z historii.
+
 Następne kroki:
 
 - Krok 2: warstwa dostawców plików i SFTP:
