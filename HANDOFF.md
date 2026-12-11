@@ -1,6 +1,8 @@
-# HANDOFF: dalsze prace (stan na 2026-12-11, v1.1 w toku na `feat/v1.1`)
+# HANDOFF: dalsze prace (stan na 2026-12-11, wydanie v1.1.0)
 
 ## Stan
+
+- **v1.1.0** (2026-12-11, gałąź `feat/v1.1`): punkty 1-9 z sekcji „v1.1” niżej. Wszystkie testy ręczne na Windows zaliczone przez właściciela. Wersja podbita w `.csproj`, `app.manifest`, `build-linux.sh`, `build.yml` i README. Linux tylko zbudowany, test na Mincie przy okazji.
 
 - **v0.8.0 wydane** (2026-12-10), tak samo v0.7.0 i v0.6.0 tego dnia. Wszystkie testy ręczne v0.8.0 zaliczone przez właściciela.
 - **v1.0.0: synchronizacja folderów** (PR #21 `feat/sync`, opis niżej) i podbicie wersji (PR `chore/v1.0.0`). Testy ręczne interfejsu na Windows zaliczone przez właściciela. Kolejność: #20, #21, `chore/v1.0.0`, potem tag `v1.0.0` (robi właściciel).
