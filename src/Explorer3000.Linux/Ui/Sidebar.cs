@@ -277,6 +277,7 @@ public sealed class Sidebar : UserControl
         {
             cm.Items.Add(new Separator());
             Add("Otwórz terminal tutaj", () => Desktop.OpenTerminal(path), exists);
+            Add("Analizuj zajętość…", () => DiskUsageWindow.ShowFor(path), exists);
         }
         cm.Open(anchor);
     }

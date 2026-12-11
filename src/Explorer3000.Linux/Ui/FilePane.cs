@@ -1372,6 +1372,7 @@ public sealed partial class FilePane : UserControl
             else Add(cm, background ? "Przypnij ten folder do paska" : "Przypnij do paska", () => App.Ops.Pin(target));
             Add(cm, "Otwórz terminal tutaj", () => Desktop.OpenTerminal(target));
             if (Directory.Exists(target)) Add(cm, "Dodaj do synchronizacji…", () => App.Ops.AddToSync(target));
+            if (Directory.Exists(target)) Add(cm, "Analizuj zajętość…", () => DiskUsageWindow.ShowFor(target));
         }
 
         if (singleFile)

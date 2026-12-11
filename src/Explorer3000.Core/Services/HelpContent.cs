@@ -68,6 +68,7 @@ public static class HelpContent
             {
                 "Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz prawym klikiem na nagłówku.",
                 "Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików.",
+                "Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików.",
             }),
             new("Menu kontekstowe i ustawienia", new[]
             {

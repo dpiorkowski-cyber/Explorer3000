@@ -133,6 +133,12 @@ public static class MenuActions
                 return new MenuAction(X(id), () => _ = ZipAsync(t));
             case "unzip" when t.AllFiles && t.Items.All(i => i.FullPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
                 return new MenuAction(X(id), () => _ = UnzipAsync(t));
+            case "diskUsage":
+            {
+                // Zaznaczony folder albo dysk (także w „Ten komputer”), a na tle: bieżący folder.
+                var dir = single is { IsDirectory: true } d ? d.FullPath : t.IsBackground && !t.IsThisPc ? t.Folder : null;
+                return dir == null ? null : new MenuAction(X(id), () => DiskUsageDialog.ShowFor(dir));
+            }
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:
