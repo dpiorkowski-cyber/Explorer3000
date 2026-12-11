@@ -129,6 +129,11 @@ public static class Dialogs
         var auth = new ComboBox { ItemsSource = new[] { "Hasło", "Klucz prywatny (plik)" }, SelectedIndex = c.Auth == RemoteAuth.Key ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var key = new TextBox { Text = c.KeyPath ?? "" };
         var browse = new Button { Content = "Przeglądaj…" };
+        var keysButton = new Button { Content = "Klucze…", Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(keysButton, "Klucze SSH: nowy, import, eksport, instalacja na serwerze");
+        var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        keyButtons.Children.Add(browse);
+        keyButtons.Children.Add(keysButton);
         var start = new TextBox { Text = c.StartPath };
         var grid = Form(out var row);
         row("Nazwa", name, null);
@@ -136,7 +141,7 @@ public static class Dialogs
         row("Port", port, null);
         row("Użytkownik", user, null);
         row("Logowanie", auth, null);
-        row("Plik klucza", key, browse);
+        row("Plik klucza", key, keyButtons);
         row("Folder startowy", start, null);
         void UpdateKey() => key.IsEnabled = browse.IsEnabled = auth.SelectedIndex == 1;
         auth.SelectionChanged += (_, _) => UpdateKey();
@@ -149,6 +154,16 @@ public static class Dialogs
             if (Directory.Exists(ssh)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(ssh);
             var files = await storage.OpenFilePickerAsync(opts);
             if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) key.Text = p;
+        };
+        // Wybór klucza z listy (albo nowy / zaimportowany): ustawia logowanie kluczem i plik.
+        keysButton.Click += async (_, _) =>
+        {
+            var current = (key.Text ?? "").Trim();
+            var keys = new SshKeysWindow(c, pick: true, selectPath: current.Length > 0 ? current : null);
+            await keys.ShowDialog<bool>(w);
+            if (keys.SelectedKeyPath == null) return;
+            auth.SelectedIndex = 1;
+            key.Text = keys.SelectedKeyPath;
         };
         w.Body.Children.Add(grid);
         var help = new TextBlock

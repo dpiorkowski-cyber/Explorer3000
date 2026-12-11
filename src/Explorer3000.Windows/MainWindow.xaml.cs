@@ -301,6 +301,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         PromptBar.Visibility = Visibility.Visible;
     }
 
+    /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
+    public ProgressCard StartProgress(string title, int delayMs = 0) => new(ProgressHost, title, delayMs);
+
     void HideToast()
     {
         _toastTimer.Stop();

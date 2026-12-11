@@ -266,6 +266,10 @@ public sealed partial class MainWindow : Window
         Grid.SetColumnSpan(_toast, 7);
         center.Children.Add(_toast);
 
+        // Karty postępu długich operacji z serwerem (z przyciskiem „Przerwij”), prawy dolny róg.
+        Grid.SetColumnSpan(_progressHost, 7);
+        center.Children.Add(_progressHost);
+
         // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
         var promptContent = new StackPanel { Orientation = Orientation.Horizontal };
         promptContent.Children.Add(_promptText);
@@ -381,6 +385,11 @@ public sealed partial class MainWindow : Window
         }
         _prompt.IsVisible = true;
     }
+
+    readonly StackPanel _progressHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 18) };
+
+    /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
+    public ProgressCard StartProgress(string title, int delayMs = 0) => new(_progressHost, title, delayMs);
 
     void HideToast()
     {

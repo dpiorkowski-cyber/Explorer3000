@@ -75,7 +75,19 @@ Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właś
   - Pasek boczny → Sieć: połączenia, „Połączenie SFTP…”, menu (edytuj, rozłącz, zapomnij hasło, zapomnij klucz serwera, usuń). Panel: lista, w górę, F2, Delete (trwale), nowy folder, własne menu kontekstowe; bez analizy, rozmiarów folderów, podglądu, porównania.
   - Schowek Windows: adresy jako tekst przez Win32 (`Operations.SetClipboardText`; `Clipboard.SetText` z WPF przegrywał z programami czytającymi schowek), lista w aplikacji ważna, dopóki schowek się nie zmienił. Linux: własny format `application/x-explorer3000-remote`.
   - Przeciąganie z serwera albo na serwer domyślnie kopiuje (Shift przenosi). Pliki otwierane przez kopię w folderze tymczasowym; po zapisie pytanie „na wierzchu” o odesłanie.
-  - Brakuje: menu poświadczeń z importem i eksportem kluczy SSH, przerywania długich transferów (postęp tylko na pasku stanu), cofania Ctrl+Z dla serwera.
+  - Brakuje: cofania Ctrl+Z dla serwera.
+- SFTP (krok 2, reszta, gałąź agenta na bazie `feat/v1.2`), zbudowane na obu systemach, czeka na test ręczny:
+  - Okno „Klucze SSH” (Windows `Dialogs/SshKeysDialog.cs`, Linux `Ui/SshKeysWindow.cs`, logika w Core `SshKeys`). Otwierane z paska: Windows „Dodaj… → Klucze SSH…”, Linux wiersz „Klucze SSH…” pod „Połączenie SFTP…”; na obu z menu połączenia i przyciskiem „Klucze…” obok pliku klucza w oknie połączenia (tam „Użyj tego klucza” wpisuje plik i przełącza na logowanie kluczem).
+  - Lista kluczy prywatnych z `~/.ssh` (`%USERPROFILE%\.ssh`): rodzaj (ED25519, RSA 4096…), komentarz, odcisk SHA256, z hasłem czy bez, które połączenia go używają. Odcisk z pliku `.pub`, a bez niego z nagłówka formatu OpenSSH (jawny także przy kluczu z hasłem).
+  - Nowy klucz ed25519 systemowym `ssh-keygen` (Windows `System32\OpenSSH`, potem PATH). Hasło nie idzie w wierszu poleceń: `SSH_ASKPASS` + `SSH_ASKPASS_REQUIRE=force` i mały skrypt w folderze tymczasowym, który wypisuje zmienną środowiskową procesu (Windows `.cmd` z `chcp 65001` i opóźnionym rozwijaniem, Linux `sh`, katalog 700); skrypt usuwany zaraz potem. Po generowaniu sprawdzamy, że klucz z hasłem naprawdę jest zaszyfrowany. Brak `ssh-keygen`: komunikat, co zainstalować (Klient OpenSSH / `openssh-client`).
+  - Import pliku: kopia do `.ssh` pod tą samą nazwą (z `.pub`, jeśli leży obok), przy zajętej nazwie pytanie: zastąp (z pełną ścieżką nadpisywanego pliku) / inna nazwa / anuluj. Uprawnienia: Linux 600 (folder `.ssh` 700, gdy go tworzymy), Windows ACL bez dziedziczenia tylko dla bieżącego użytkownika (kopia tymczasowa dostaje ACL przed podmianą). PuTTY `.ppk` i klucze publiczne odrzucane z wyjaśnieniem.
+  - Klucz publiczny: kopiuj do schowka albo zapisz `.pub`. Bez pliku `.pub` z nagłówka OpenSSH (bez hasła); stary PEM z hasłem: pytanie o hasło i odczyt przez SSH.NET (zamiast `ssh-keygen -y -P`, żeby hasło nie trafiło do wiersza poleceń).
+  - „Zainstaluj na serwerze…” (jak ssh-copy-id): przez sesję SFTP połączenia (loguje się obecnym sposobem), `~/.ssh` tworzony z 700, `authorized_keys` z 600, bez duplikatu (porównanie typu i treści klucza, z opcjami i innym komentarzem). Potem propozycja przełączenia połączenia na klucz; wtedy zapamiętane hasło konta jest usuwane z magazynu (ten sam wpis trzyma hasło do klucza). „Użyj dla połączenia” robi samo przełączenie.
+  - „Usuń…” z potwierdzeniem z nazwą i ścieżką pliku, do Kosza (Windows SHFileOperation, Linux `Trash`), razem z `.pub`.
+  - Przerywanie: karta postępu w prawym dolnym rogu (Windows `Controls/ProgressCard.cs` w `ProgressHost` w MainWindow.xaml, Linux `Ui/ProgressCard.cs`), z paskiem, bieżącym plikiem i „Przerwij”; kilka operacji = kilka kart. Kopiowanie/przenoszenie z serwerem (też przygotowanie planu), usuwanie z serwera (karta po 0,6 s) i pobieranie przy otwieraniu pliku (karta po 0,7 s, z rozmiarem z `StatAsync`).
+  - `RemoteTransfer.ExecuteAsync` po przerwaniu nie rzuca wyjątku: `RemoteResult.Cancelled`, `Files`, `Incomplete`, `SourcesKept`; wspólne `Summary` i `IncompleteWarning` dla obu aplikacji. Pobieranie: `.e3k-part` znika. Wysyłanie (też serwer → serwer): plik utworzony przez tę operację jest usuwany z serwera (także przy błędzie), zastępowany istniejący zostaje i jest zgłaszany jako możliwie niekompletny. Przeniesienie przerwane nie usuwa żadnych oryginałów. Usuwanie drzewa na serwerze sprawdza token między plikami.
+  - Testy Core (osobny projekt konsolowy, serwer SFTP w WSL): klucze 29/29 (generowanie z hasłem ze znakami `&!%"^|<>` i polskimi literami, odcisk = `ssh-keygen -lf`, klucz publiczny bez `.pub`, PEM RSA z hasłem, ACL po imporcie, PuTTY, duplikaty w authorized_keys), instalacja na serwerze 6/6 (700/600, plik bez końcowego `\n`, duplikat, logowanie nowym kluczem), przerywanie 8/8 (wysyłanie, zastępowanie, pobieranie, przenoszenie, serwer → serwer, sesja działa po przerwaniu, usuwanie drzewa).
+  - Do testu ręcznego na Windows i na Mincie: wygląd okna kluczy i karty postępu, generowanie z hasłem i bez, import (w tym nadpisanie i inna nazwa), kopiowanie klucza publicznego, instalacja na serwerze hasłem i przełączenie na klucz, „Przerwij” przy dużym pliku w obie strony, otwieranie dużego pliku z serwera z przerwaniem. Linux: `ssh-keygen` z askpass na Mincie (OpenSSH ≥ 8.4) i czy okno „Klucze SSH” działa z pękiem kluczy.
 
 Linux: wszystkie funkcje z tej listy (z SFTP włącznie) czekają na test na Mincie.
 
@@ -87,7 +99,7 @@ W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i 
 
 Następne kroki:
 
-- Krok 2 (reszta): menu poświadczeń z importem i eksportem kluczy SSH; przerywanie transferów.
+- Krok 2 (reszta): klucze SSH i przerywanie transferów zrobione (wyżej), czekają na test ręczny.
 - Krok 3: FTP i FTPS.
 - Krok 4: synchronizacja z lokalizacjami zdalnymi.
 

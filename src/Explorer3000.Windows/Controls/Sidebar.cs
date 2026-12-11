@@ -646,10 +646,20 @@ public sealed class Sidebar : UserControl
         place.Click += (_, _) => AddNetworkPlace();
         var sftp = new MenuItem { Header = "Połączenie SFTP…" };
         sftp.Click += (_, _) => EditRemote(null);
+        var keys = new MenuItem { Header = "Klucze SSH…" };
+        keys.Click += (_, _) => ShowSshKeys(null);
         cm.Items.Add(map);
         cm.Items.Add(place);
         cm.Items.Add(sftp);
+        cm.Items.Add(keys);
         cm.IsOpen = true;
+    }
+
+    /// <summary>Okno kluczy SSH; z menu połączenia to połączenie jest wybrane do instalacji klucza.</summary>
+    void ShowSshKeys(RemoteConnection? c)
+    {
+        new SshKeysDialog(c, pick: false) { Owner = Window.GetWindow(this) }.ShowDialog();
+        ConfigChanged?.Invoke();
     }
 
     // =====================================================================
@@ -720,6 +730,7 @@ public sealed class Sidebar : UserControl
             Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
             cm.Items.Add(new Separator());
             Add("Edytuj połączenie…", () => EditRemote(c));
+            Add("Klucze SSH…", () => ShowSshKeys(c));
             Add("Rozłącz", () =>
             {
                 Remote.Disconnect(c);

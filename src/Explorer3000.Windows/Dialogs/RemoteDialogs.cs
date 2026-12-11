@@ -99,8 +99,21 @@ public sealed class RemoteConnectionDialog : DialogBase
         row("Port", _port, null);
         row("Użytkownik", _user, null);
         row("Logowanie", _auth, null);
-        row("Plik klucza", _key, _browse);
+        var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        keyButtons.Children.Add(_browse);
+        var keysButton = new Button { Content = "Klucze…", Margin = new Thickness(6, 0, 0, 0), ToolTip = "Klucze SSH: nowy, import, eksport, instalacja na serwerze" };
+        keyButtons.Children.Add(keysButton);
+        row("Plik klucza", _key, keyButtons);
         row("Folder startowy", _start, null);
+
+        // Wybór klucza z listy (albo nowy / zaimportowany): ustawia logowanie kluczem i plik.
+        keysButton.Click += (_, _) =>
+        {
+            var dlg = new SshKeysDialog(_c, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
+            if (dlg.ShowDialog() != true || dlg.SelectedKeyPath == null) return;
+            _auth.SelectedIndex = 1;
+            _key.Text = dlg.SelectedKeyPath;
+        };
 
         _browse.Click += (_, _) =>
         {

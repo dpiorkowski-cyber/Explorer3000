@@ -56,13 +56,20 @@ public static class RemoteFiles
         // Kopia z niewysłanymi zmianami: otwórz ją, nie nadpisuj świeżo pobraną.
         if (session == null || !Modified(session))
         {
+            var name = RemotePath.Name(uri);
+            var part = local + ".e3k-part";
+            // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
+            using var card = App.Ops.StartProgress($"Pobieranie {name}", delayMs: 700);
             try
             {
-                App.Ops.Status($"Pobieranie {RemotePath.Name(uri)}…");
+                App.Ops.Status($"Pobieranie {name}…");
                 Directory.CreateDirectory(Path.GetDirectoryName(local)!);
-                var part = local + ".e3k-part";
+                long total = 0;
+                try { total = (await Remote.StatAsync(uri, card.Token))?.Length ?? 0; } catch (Exception ex) when (ex is not OperationCanceledException) { }
+                var progress = new Progress<ulong>(n => card.Report(total > 0 ? $"{Fmt.Size((long)n)} z {Fmt.Size(total)}" : Fmt.Size((long)n),
+                    total > 0 ? (double)n / total : null));
                 await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
-                    await Remote.DownloadAsync(uri, fs, null);
+                    await Remote.DownloadAsync(uri, fs, progress, card.Token);
                 if (session != null) session.Watcher.EnableRaisingEvents = false;
                 File.Move(part, local, overwrite: true);
                 var fi = new FileInfo(local);
@@ -78,7 +85,7 @@ public static class RemoteFiles
             }
             catch (OperationCanceledException)
             {
-                App.Ops.Status("");
+                App.Ops.Status(card.Token.IsCancellationRequested ? $"Przerwano pobieranie {name}" : "");
                 return;
             }
             catch (Exception ex)
@@ -86,6 +93,11 @@ public static class RemoteFiles
                 App.Ops.Status("");
                 App.Ops.Warn($"Nie udało się pobrać pliku:\n{ex.Message}");
                 return;
+            }
+            finally
+            {
+                // Przerwane albo nieudane pobieranie nie zostawia połowy pliku.
+                try { if (File.Exists(part)) File.Delete(part); } catch { }
             }
         }
         try
