@@ -292,6 +292,58 @@ Ryzyka i ograniczenia:
 - Firefox domyślnie nie używa portalu poza Flatpakiem. Okna GTK3 bez `GTK_USE_PORTAL=1` też nie, dla nich jest pasek.
 - XTest w GTK zależy od skrótu Ctrl+L. Jeśli okno ma fokus w polu wyszukiwania, Ctrl+L i tak otwiera pole ścieżki, ale nie jest to sprawdzone na wszystkich wersjach GTK3.
 
+## Hosty: uruchamianie RDP, VNC, WWW i własnego programu (agent „launchery”)
+
+Pliki: Core `Services/HostCommand.cs` (budowanie poleceń, walidacja, `LaunchApproval`, `HostTools`), `Models/HostViewerSettings.cs` (`AppConfig.HostViewers`), `HostMethod.ApprovedCommandHash`; Windows `Services/HostLaunch.cs` (+ `RdpCredential`), `Dialogs/HostLaunchDialogs.cs`; Linux `Services/HostLaunch.cs`, `Ui/HostLaunchDialogs.cs`. Pasek boczny woła tylko `HostLaunch.CanLaunch / LaunchAsync / ShowSettings(Async)`.
+
+Polecenia (zawsze bez powłoki, `ProcessStartInfo.ArgumentList`):
+
+- RDP Windows: `mstsc.exe /v:host:port`. Hasło z `Remote.Secrets` (cel `host.SecretTarget(m)`) zapisywane przed połączeniem przez `CredWrite` jako `TERMSRV/host` (typ domenowy, trwałość „sesja logowania”). Bez zapamiętanego hasła i bez istniejącego `TERMSRV/host` małe okno: „Zapamiętaj hasło” albo niech pyta mstsc (odmowa pamiętana do końca sesji programu). Nigdy `cmdkey /pass:`.
+- RDP Linux: `remmina -c rdp://user@host:port` (użytkownik zakodowany %XX; Remmina pyta o hasło); bez Remminy `xfreerdp3|xfreerdp /v:host:port /u:user /from-stdin /cert:tofu` (FreeRDP 2: `/cert-tofu`), hasło + nowa linia na stdin, nigdy `/p:`. Wersję `xfreerdp` sprawdza `xfreerdp /version`. Gdy xfreerdp skończy się błędem w ciągu 20 s, okno z końcem jego komunikatów.
+- VNC Windows: `tvnviewer.exe host::port` (Program Files / (x86) albo wskazany), albo inny program z szablonem (domyślnie `{host}::{port}`); okno ustawień podpowiada wykryte RealVNC, UltraVNC, TigerVNC.
+- VNC Linux: `remmina -c vnc://user@host:port`, potem `vncviewer host::port`, potem `gvncviewer host:ekran` (tylko porty 5900-5999), albo inny program.
+- WWW: `method.Url` (bez schematu = `https://`) albo `https://adres[:port]/` (http dla 80); tylko http/https; Windows ShellExecute adresu, Linux `xdg-open`.
+- Własny program: szablon dzielony na argumenty (spacje, `"…"` / `'…'`, podwojony cudzysłów = znak), potem podstawienie `{host}` = `{address}` = adres, `{port}`, `{user}`, `{key}` w każdym argumencie (jedno przejście). Argument, który był samą zmienną i wyszedł pusty, znika. Program szukany w PATH bez bieżącego folderu. Dla `.bat`/`.cmd` użyte wartości nie mogą mieć znaków `&|<>^%!"()`.
+- Inny program w metodzie RDP/VNC (`HostMethod.Program`) też jest traktowany jak własny program (domyślne argumenty `/v:{host}:{port}` albo `{host}::{port}`).
+
+Bezpieczeństwo:
+
+- Walidacja: adres bez „-” na początku, bez spacji i znaków sterujących, tylko litery/cyfry/`.-_` albo poprawny IPv6; użytkownik bez „-” na początku, spacji, znaków sterujących i `"'`$;&|<>(){}[]*?!%^~#,=/:`; port 1-65535; klucz bez „-” na początku i cudzysłowu.
+- Zgoda na program z bazy hostów: okno z programem (pełna ścieżka), argumentami po jednym w wierszu i szablonem; domyślny przycisk „Anuluj”. `ApprovedCommandHash` = HMAC-SHA256(rodzaj, program, szablon) kluczem z pliku `launch-approval.key` w folderze konfiguracji (Linux prawa 600). Baza od kogoś innego niesie jego skrót, który tu nie pasuje, więc i tak pyta. „Cofnij wszystkie zgody…” w ustawieniach usuwa klucz.
+- Sekrety nie trafiają do config.json, hosts.json, plików tymczasowych ani argumentów.
+
+Testy automatyczne: konsola poza repo (204 sprawdzenia `HostCommand`/`LaunchApproval`/`HostTools`: polecenia, walidacja, `-oProxyCommand=calc`, wartości ze spacjami i cudzysłowami, próby wyjścia z cudzysłowu w szablonie, URL-e `file:`/`javascript:`, HMAC z innym kluczem). Żadnego okna ani programu nie uruchomiono.
+
+Test ręczny, Windows (osobna konfiguracja: `EXPLORER3000_CONFIG_DIR`):
+
+1. Hosty → ustawienia programów połączeń: mstsc „wbudowany”, TightVNC „znaleziono w …” albo „nie znaleziono” z podpowiedzią i przyciskiem strony pobierania; „Wskaż tvnviewer.exe…”, „Inny program” z Przeglądaj, wykryte RealVNC/UltraVNC jako przyciski. Zapis i ponowne otwarcie zachowuje wybór.
+2. RDP z użytkownikiem, bez hasła: okno „Pulpit zdalny”; bez „Zapamiętaj” mstsc pyta sam; ponowne kliknięcie w tej sesji już nie pyta. Z „Zapamiętaj”: łączy bez pytania; w Menedżerze poświadczeń jest `Explorer3000/rdp/…` (ogólne) i `TERMSRV/host` (Poświadczenia systemu Windows). Po wylogowaniu `TERMSRV/host` znika, a następne połączenie zapisuje je znowu.
+3. Menedżer zadań → Szczegóły → kolumna „Wiersz polecenia” dla mstsc: tylko `/v:host:port`, bez hasła.
+4. RDP na inny port (np. 13389) i adres IPv6.
+5. VNC z TightVNC (host::port, przeglądarka pyta o hasło); po przełączeniu na RealVNC/UltraVNC - ten sam host.
+6. WWW: bez adresu (`https://adres/`), port 80 (http), port 8443, własny adres `nas.lan/ui`; adres `file:///C:/Windows` - komunikat o http/https.
+7. Własny program (np. `putty.exe`, argumenty `-ssh {user}@{host} -P {port}`): pierwsze kliknięcie pokazuje okno zgody (Enter = Anuluj); po „Uruchom” następne bez pytania; po zmianie argumentów w edytorze hosta znowu pyta. Restart programu: nie pyta.
+8. Import bazy z innego komputera z własnym programem i `ApprovedCommandHash`: pyta mimo zapisanego skrótu.
+9. Host z adresem `-oProxyCommand=calc` albo użytkownikiem ze spacją: czytelny komunikat, nic się nie uruchamia.
+
+Test ręczny, Mint:
+
+1. Programy połączeń: stan Remminy (z wtyczkami RDP/VNC albo podpowiedź `remmina-plugin-rdp`/`-vnc`), FreeRDP, vncviewer, gvncviewer.
+2. RDP przez Remminę: `rdp://user@host:port`, Remmina pyta o hasło. Użytkownik `DOMENA\jan` - sprawdzić, czy Remmina odczytuje `%5C` (ryzyko niżej).
+3. RDP przez xfreerdp (tryb „xfreerdp” w ustawieniach): pytanie o hasło z „Zapamiętaj” (wymaga libsecret-tools), połączenie; `ps -ef | grep freerdp` - brak hasła w argumentach. Złe hasło: okno z błędem xfreerdp. Mint 21: `xfreerdp` 2.x (`/cert-tofu`), Mint 22: `xfreerdp3` jeśli jest freerdp3-x11.
+4. VNC przez Remminę, potem bez Remminy przez vncviewer (TigerVNC), gvncviewer na porcie 5901.
+5. WWW przez xdg-open. Własny program z oknem zgody: program graficzny, np. `firefox` z argumentami `https://{host}:{port}/` (ssh nie nadaje się: potrzebuje terminala).
+
+Ryzyka i pytania:
+
+- Remmina i użytkownik z `\` albo `@`: kodujemy %XX; nie sprawdzone, czy każda wersja Remminy to dekoduje.
+- xfreerdp z `/cert:tofu` ufa certyfikatowi przy pierwszym połączeniu bez pytania (pytanie w konsoli czytałoby hasło ze stdin). Zmieniony certyfikat = odmowa i okno z błędem.
+- Windows: Credential Guard może blokować zapisane poświadczenia dla RDP („nie można użyć zapisanych poświadczeń”) - wtedy mstsc pyta sam.
+- Walidacja użytkownika (bez spacji) odrzuca konta Windows typu „Jan Kowalski” - decyzja właściciela z planu; do zmiany, jeśli przeszkadza przy RDP (tam użytkownik nie idzie w argumentach).
+- `{host}` i `{address}` dają to samo (adres); jeśli `{host}` miał być nazwą wyświetlaną, zmienić w `HostCommand.Values`.
+- Import paczki (`HostsBundle.RestoreSecrets`) zapisuje dowolne cele z paczki; warto ograniczyć do celów hostów z paczki (zakres agenta „sejf”). Klucz zgód nie jest w magazynie sekretów, więc paczka go nie podmieni.
+- „Zapomnij hasło” w pasku bocznym dla RDP na Windows powinno wołać `HostLaunch.ForgetRdpPassword` (usuwa też `TERMSRV/host`).
+
 ## Stan
 
 - **v1.1.0** (2026-12-11, gałąź `feat/v1.1`): punkty 1-9 z sekcji „v1.1” niżej. Wszystkie testy ręczne na Windows zaliczone przez właściciela. Wersja podbita w `.csproj`, `app.manifest`, `build-linux.sh`, `build.yml` i README. Linux tylko zbudowany, test na Mincie przy okazji.

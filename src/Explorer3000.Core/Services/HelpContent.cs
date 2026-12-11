@@ -96,6 +96,19 @@ public static class HelpContent
                     ? "⚙: motyw, domyślny eksplorator (Win+E i foldery z innych programów), polecane programy, aktualizacje, folder konfiguracji."
                     : "⚙: motyw, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, polecane programy, aktualizacje, folder konfiguracji.",
             }),
+            new("Hosty: pulpit zdalny, VNC, WWW, własny program", new[]
+            {
+                windows
+                    ? "Pulpit zdalny otwiera wbudowany mstsc. Zapamiętane hasło program przekazuje przez Menedżera poświadczeń (TERMSRV/host), nigdy w linii poleceń; bez niego Pulpit zdalny pyta sam."
+                    : "Pulpit zdalny: Remmina (rdp://), a bez niej xfreerdp. Hasło dla xfreerdp idzie przez standardowe wejście, nigdy w linii poleceń; certyfikat serwera zostaje zapamiętany przy pierwszym połączeniu.",
+                windows
+                    ? "VNC: TightVNC Viewer (z Program Files) albo inny program, np. RealVNC czy UltraVNC, z argumentami „{host}::{port}”. O hasło pyta przeglądarka VNC."
+                    : "VNC: Remmina (vnc://), vncviewer (TigerVNC) albo gvncviewer, albo inny program z argumentami „{host}::{port}”. O hasło pyta przeglądarka VNC.",
+                "Programy połączeń (wybór i ścieżki) są w ustawieniach sekcji Hosty; okno pokazuje, co znaleziono, i podpowiada, co doinstalować.",
+                "Strona WWW: adres z ustawień sposobu połączenia albo https://adres[:port] (http dla portu 80). Tylko http i https.",
+                "Własny program: program i argumenty ze zmiennymi {host} {address} {port} {user} {key}. Najpierw podział argumentów (\"…\" grupuje), potem podstawienie, więc wartość nigdy nie tworzy nowego argumentu. Adres i użytkownik nie mogą zaczynać się od „-” ani mieć spacji.",
+                "Przy pierwszym uruchomieniu programu z bazy hostów i po każdej jego zmianie widać dokładny program i argumenty i trzeba się zgodzić - baza od kogoś innego mogłaby zawierać szkodliwe polecenie. Zgody są ważne tylko na tym komputerze.",
+            }),
         };
         if (!windows)
             list.Add(new("Okna otwierania i zapisu", new[]
