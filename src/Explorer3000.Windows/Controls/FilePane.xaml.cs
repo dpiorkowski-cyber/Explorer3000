@@ -1603,6 +1603,12 @@ public partial class FilePane : UserControl
         }
         Add("Nowy folder", NewFolder, gesture: "Ctrl+Shift+N");
         Add("Kopiuj ścieżkę", CopyPathsAsText, gesture: "Ctrl+Shift+C");
+        // Tylko SFTP: ssh w Windows Terminal (albo konsoli) od razu w tym folderze serwera.
+        if (Remote.ConnectionFor(State.CurrentPath) is { Protocol: RemoteProtocol.Sftp } conn)
+        {
+            var here = RemotePath.ServerPath(State.CurrentPath);
+            Add("Terminal SSH tutaj", () => HostActions.OpenSshHere(conn, here));
+        }
         Add("Odśwież", HardRefresh, gesture: "F5");
         cm.IsOpen = true;
     }

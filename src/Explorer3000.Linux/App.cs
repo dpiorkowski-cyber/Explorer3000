@@ -101,6 +101,21 @@ public sealed class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    static bool _migrating;
+
+    /// <summary>
+    /// Połączenia z config.json (sprzed sekcji „Hosty”) do bazy hostów. Config jest czyszczony dopiero po udanym
+    /// zapisie bazy; przy błędzie połączenia zostają w config.json i działają dalej (następna próba przy starcie).
+    /// </summary>
+    static void MigrateConnections()
+    {
+        if (_migrating || Hosts.IsLocked || Config.RemoteConnections.Count == 0) return;
+        _migrating = true;
+        try { HostsMigration.Run(Hosts, Config, () => ConfigService.Save(Config)); }
+        catch { }
+        finally { _migrating = false; }
+    }
+
     /// <summary>
     /// Połączenia SFTP/FTP/FTPS: hasła w Secret Service (secret-tool), pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.
     /// Pytania przychodzą z wątku łączenia, który czeka na odpowiedź; wątek UI w tym czasie nie jest zablokowany.
@@ -108,8 +123,24 @@ public sealed class App : Application
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
         Remote.Secrets = new SecretToolStore();
-        Remote.Connections = () => Config.RemoteConnections;
-        Remote.ConnectionChanged = _ => Avalonia.Threading.Dispatcher.UIThread.Post(() => ConfigService.Save(Config));
+        // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
+        Remote.Connections = () =>
+        {
+            var hosts = Hosts.Connections;
+            var old = Config.RemoteConnections;
+            return old.Count == 0 ? hosts : hosts.Concat(old.ToArray()).ToList();
+        };
+        Remote.ConnectionChanged = c => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (Config.RemoteConnections.Contains(c)) ConfigService.Save(Config);
+            else if (!Hosts.IsLocked)
+            {
+                try { Hosts.Save(); }
+                catch { } // klucz serwera zostaje w pamięci; zapisze go następna zmiana bazy
+            }
+        });
+        MigrateConnections();
+        Hosts.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(MigrateConnections); // zablokowana baza: po odblokowaniu
         Window Owner() => desktop.Windows.FirstOrDefault(w => w.IsActive) ?? main;
         Remote.ConfirmHostKey = q => Avalonia.Threading.Dispatcher.UIThread
             .InvokeAsync(() => Dialogs.TrustHostKey(Owner(), q)).GetAwaiter().GetResult();

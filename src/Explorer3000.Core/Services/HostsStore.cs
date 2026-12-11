@@ -197,12 +197,27 @@ public sealed class HostsStore
         return moved;
     }
 
+    /// <summary>
+    /// Zmiana bazy (dodanie, edycja, usunięcie hosta, zwinięcie grupy) pod blokadą - wątki łączenia czytają
+    /// <see cref="Connections"/> równolegle - i od razu zapis. Zablokowana baza: wyjątek, nic nie zmienia.
+    /// </summary>
+    public void Update(Action<HostsDatabase> change)
+    {
+        lock (_gate)
+        {
+            if (IsLocked) throw new InvalidOperationException("Baza hostów jest zablokowana.");
+            change(_db);
+        }
+        Save();
+    }
+
     /// <summary>Kolejność grup: istniejące grupy hostów w zapisanej kolejności, nowe na końcu.</summary>
     static void CleanGroups(HostsDatabase db)
     {
         var used = db.Hosts.Select(h => h.Group ?? "").Where(g => g.Length > 0).Distinct(StringComparer.CurrentCulture).ToList();
         db.GroupOrder = db.GroupOrder.Where(used.Contains).Concat(used.Where(g => !db.GroupOrder.Contains(g))).ToList();
-        db.CollapsedGroups = db.CollapsedGroups.Where(used.Contains).ToList();
+        // Zwinięta może być też grupa nadrzędna („Klienci” przy hostach w „Klienci/ACME”).
+        db.CollapsedGroups = db.CollapsedGroups.Where(g => used.Any(u => u == g || u.StartsWith(g + "/", StringComparison.Ordinal))).Distinct().ToList();
     }
 
     void WriteAtomic(string path, byte[] data)

@@ -1,0 +1,530 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Microsoft.Win32;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
+using ComboBox = System.Windows.Controls.ComboBox;
+using ListBox = System.Windows.Controls.ListBox;
+using MessageBox = System.Windows.MessageBox;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = System.Windows.Controls.TextBox;
+
+namespace Explorer3000.Dialogs;
+
+/// <summary>
+/// Host z sekcji „Hosty”: nazwa, adres, grupa, użytkownik, klucz, notatki i lista sposobów połączenia
+/// (terminal SSH, pliki SFTP/FTP/FTPS, RDP, VNC, WWW, własny program). Haseł tu nie ma.
+/// </summary>
+public sealed class HostDialog : DialogBase
+{
+    readonly HostEntry _h;
+    readonly HostEntry? _before;
+    readonly TextBox _name = new();
+    readonly TextBox _address = new();
+    readonly ComboBox _group = new() { IsEditable = true };
+    readonly TextBox _user = new();
+    readonly TextBox _key = new();
+    readonly TextBox _notes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 52, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly ListBox _methods = new() { Height = 128 };
+
+    public HostEntry Result => _h;
+
+    public HostDialog(HostEntry host, bool isNew, IEnumerable<string> groups) : base(isNew ? "Nowy host" : "Host", 600)
+    {
+        _h = host.Clone();
+        _before = isNew ? null : host.Clone();
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+
+        _name.Text = _h.Name;
+        _address.Text = _h.Address;
+        foreach (var g in groups) _group.Items.Add(g);
+        _group.Text = _h.Group;
+        _user.Text = _h.User;
+        _key.Text = _h.KeyPath ?? "";
+        _notes.Text = _h.Notes;
+
+        var grid = RemoteUi.Form(out var row);
+        row("Nazwa", _name, null);
+        row("Adres", _address, null);
+        row("Grupa", _group, null);
+        row("Użytkownik", _user, null);
+        var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        var browse = new Button { Content = "Przeglądaj…" };
+        var keys = new Button { Content = "Klucze…", Margin = new Thickness(6, 0, 0, 0), ToolTip = "Klucze SSH: nowy, import, eksport, instalacja na serwerze" };
+        keyButtons.Children.Add(browse);
+        keyButtons.Children.Add(keys);
+        row("Plik klucza", _key, keyButtons);
+        row("Notatki", _notes, null);
+        _address.ToolTip = "Nazwa DNS albo adres IP, bez portu (port ma każdy sposób połączenia)";
+        _group.ToolTip = "Ukośnik tworzy podgrupę, np. Klienci/ACME";
+        _key.ToolTip = "Klucz prywatny SSH dla terminala i plików SFTP (puste = bez klucza)";
+
+        browse.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Title = "Wybierz klucz prywatny", Filter = "Wszystkie pliki|*.*", InitialDirectory = Directory.Exists(SshKeys.Folder) ? SshKeys.Folder : "" };
+            if (dlg.ShowDialog(this) == true) _key.Text = dlg.FileName;
+        };
+        keys.Click += (_, _) =>
+        {
+            var sftp = HostEdit.FileMethods(_h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
+            var dlg = new SshKeysDialog(sftp, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
+            if (dlg.ShowDialog() != true || dlg.SelectedKeyPath == null) return;
+            _key.Text = dlg.SelectedKeyPath;
+            // Jak w oknie połączenia: wybrany klucz = logowanie kluczem dla plików SFTP.
+            foreach (var (_, c) in HostEdit.FileMethods(_h))
+                if (c.Protocol == RemoteProtocol.Sftp && c.Auth == RemoteAuth.Password) c.Auth = RemoteAuth.Key;
+            RefreshMethods(_methods.SelectedIndex);
+        };
+
+        var methodsTitle = Label("Sposoby połączenia", size: 13);
+        methodsTitle.FontWeight = FontWeights.SemiBold;
+        methodsTitle.Margin = new Thickness(0, 12, 0, 4);
+        _methods.MouseDoubleClick += (_, _) => EditMethod();
+        var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var add = Small("Dodaj ▾", () => { });
+        add.Click += (_, _) => ShowAddMenu(add);
+        buttons.Children.Add(add);
+        buttons.Children.Add(Small("Edytuj…", EditMethod));
+        buttons.Children.Add(Small("Usuń", RemoveMethod));
+        buttons.Children.Add(Small("W górę", () => MoveMethod(-1)));
+        buttons.Children.Add(Small("W dół", () => MoveMethod(1)));
+
+        var help = Label("Kliknięcie hosta w pasku otwiera pliki, a bez nich terminal SSH. Hasła podasz przy połączeniu " +
+                         "(zapamiętane trafiają do Menedżera poświadczeń Windows, nigdy do pliku hostów).", secondary: true, size: 12);
+        help.Margin = new Thickness(0, 8, 0, 0);
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(grid);
+        body.Children.Add(methodsTitle);
+        body.Children.Add(_methods);
+        body.Children.Add(buttons);
+        body.Children.Add(help);
+        body.Children.Add(RemoteUi.Footer("Zapisz", Save));
+        SetBody(body);
+        RefreshMethods(0);
+        Loaded += (_, _) => (string.IsNullOrEmpty(_address.Text) ? _address : _name).Focus();
+    }
+
+    static Button Small(string text, Action action)
+    {
+        var b = new Button { Content = text, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4) };
+        b.Click += (_, _) => action();
+        return b;
+    }
+
+    void RefreshMethods(int select)
+    {
+        _methods.Items.Clear();
+        foreach (var m in _h.Methods)
+        {
+            var name = new TextBlock { Text = m.DisplayName, FontWeight = FontWeights.SemiBold };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            var info = new TextBlock { Text = HostEdit.Describe(_h, m), FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            info.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Tag = m, Margin = new Thickness(2, 2, 2, 2) };
+            line.Children.Add(name);
+            line.Children.Add(info);
+            _methods.Items.Add(line);
+        }
+        if (_h.Methods.Count > 0) _methods.SelectedIndex = Math.Clamp(select, 0, _h.Methods.Count - 1);
+    }
+
+    HostMethod? Selected => (_methods.SelectedItem as FrameworkElement)?.Tag as HostMethod;
+
+    static readonly (HostMethodKind Kind, RemoteProtocol Protocol, string Label)[] AddKinds =
+    [
+        (HostMethodKind.Ssh, RemoteProtocol.Sftp, "Terminal SSH"),
+        (HostMethodKind.Files, RemoteProtocol.Sftp, "Pliki (SFTP)"),
+        (HostMethodKind.Files, RemoteProtocol.Ftps, "Pliki (FTPS)"),
+        (HostMethodKind.Files, RemoteProtocol.Ftp, "Pliki (FTP)"),
+        (HostMethodKind.Rdp, RemoteProtocol.Sftp, "Pulpit zdalny (RDP)"),
+        (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
+        (HostMethodKind.Web, RemoteProtocol.Sftp, "Strona WWW"),
+        (HostMethodKind.Custom, RemoteProtocol.Sftp, "Własny program"),
+    ];
+
+    void ShowAddMenu(FrameworkElement anchor)
+    {
+        var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        foreach (var (kind, protocol, label) in AddKinds)
+        {
+            var mi = new MenuItem { Header = label };
+            mi.Click += (_, _) =>
+            {
+                var m = new HostMethod { Kind = kind };
+                if (kind == HostMethodKind.Files)
+                    m.Connection = new RemoteConnection
+                    {
+                        Protocol = protocol, Port = RemoteConnection.DefaultPort(protocol, false),
+                        Auth = protocol == RemoteProtocol.Sftp && _key.Text.Trim().Length > 0 ? RemoteAuth.Key : RemoteAuth.Password,
+                    };
+                var dlg = new HostMethodDialog(m, CurrentHostForMethods(), isNew: true) { Owner = this };
+                if (dlg.ShowDialog() != true) return;
+                _h.Methods.Add(dlg.Result);
+                RefreshMethods(_h.Methods.Count - 1);
+            };
+            cm.Items.Add(mi);
+        }
+        cm.IsOpen = true;
+    }
+
+    /// <summary>Host z bieżącymi polami okna (podpowiedzi w oknie sposobu: użytkownik, adres, klucz).</summary>
+    HostEntry CurrentHostForMethods()
+    {
+        var h = _h.Clone();
+        h.Address = _address.Text.Trim();
+        h.User = _user.Text.Trim();
+        h.KeyPath = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null;
+        return h;
+    }
+
+    void EditMethod()
+    {
+        if (Selected is not { } m) return;
+        int i = _h.Methods.IndexOf(m);
+        var dlg = new HostMethodDialog(m, CurrentHostForMethods(), isNew: false) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        _h.Methods[i] = dlg.Result;
+        RefreshMethods(i);
+    }
+
+    void RemoveMethod()
+    {
+        if (Selected is not { } m) return;
+        int i = _h.Methods.IndexOf(m);
+        _h.Methods.RemoveAt(i);
+        RefreshMethods(i);
+    }
+
+    void MoveMethod(int delta)
+    {
+        if (Selected is not { } m) return;
+        int i = _h.Methods.IndexOf(m), j = i + delta;
+        if (j < 0 || j >= _h.Methods.Count) return;
+        (_h.Methods[i], _h.Methods[j]) = (_h.Methods[j], _h.Methods[i]);
+        RefreshMethods(j);
+    }
+
+    void Save()
+    {
+        _h.Name = _name.Text;
+        _h.Address = _address.Text;
+        _h.Group = _group.Text;
+        _h.User = _user.Text;
+        _h.KeyPath = _key.Text;
+        _h.Notes = _notes.Text.Trim();
+        HostEdit.Prepare(_h, _before);
+        if (HostEdit.Problem(_h) is { } problem)
+        {
+            MessageBox.Show(this, problem, Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        DialogResult = true;
+    }
+}
+
+/// <summary>Jeden sposób połączenia hosta: rodzaj, nazwa, port, użytkownik i pola zależne od rodzaju.</summary>
+public sealed class HostMethodDialog : DialogBase
+{
+    readonly HostMethod _m;
+    readonly HostEntry _host;
+    readonly ComboBox _kind = new();
+    readonly TextBox _name = new();
+    readonly TextBox _port = new() { Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBlock _portHint = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
+    readonly TextBox _user = new();
+    // pliki
+    readonly ComboBox _protocol = new();
+    readonly CheckBox _implicit = new() { Content = "FTPS niejawne (TLS od razu, zwykle port 990)", Margin = new Thickness(0, 6, 0, 0) };
+    readonly ComboBox _auth = new();
+    readonly TextBox _start = new();
+    // WWW i własny program
+    readonly TextBox _url = new();
+    readonly TextBox _program = new();
+    readonly TextBox _args = new();
+    readonly TextBlock _ftpWarning = new()
+    {
+        Text = "FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. " +
+               "Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP.",
+        TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 8, 0, 0),
+        Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x2E)),
+    };
+
+    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
+    static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
+
+    public HostMethod Result => _m;
+
+    HostMethodKind Kind => Kinds[Math.Max(0, _kind.SelectedIndex)];
+    RemoteProtocol Protocol => Protocols[Math.Max(0, _protocol.SelectedIndex)];
+    bool Implicit => Protocol == RemoteProtocol.Ftps && _implicit.IsChecked == true;
+    int DefaultPort => Kind == HostMethodKind.Files ? RemoteConnection.DefaultPort(Protocol, Implicit) : HostMethod.DefaultPort(Kind);
+
+    public HostMethodDialog(HostMethod method, HostEntry host, bool isNew) : base(isNew ? "Nowy sposób połączenia" : "Sposób połączenia", 560)
+    {
+        _m = method.Clone();
+        _host = host;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        var c = _m.Connection ?? new RemoteConnection();
+
+        foreach (var k in Kinds) _kind.Items.Add(HostMethod.KindName(k));
+        _kind.SelectedIndex = Array.IndexOf(Kinds, _m.Kind);
+        _name.Text = _m.Name ?? "";
+        _name.ToolTip = "Nazwa w menu hosta; puste = nazwa rodzaju";
+        _user.Text = _m.User ?? "";
+        _user.ToolTip = "Puste = użytkownik hosta";
+        _protocol.Items.Add("SFTP (SSH)");
+        _protocol.Items.Add("FTPS (FTP z szyfrowaniem TLS)");
+        _protocol.Items.Add("FTP (bez szyfrowania)");
+        _protocol.SelectedIndex = Array.IndexOf(Protocols, c.Protocol);
+        _implicit.IsChecked = c.FtpsImplicit;
+        // Pozycje w kolejności RemoteAuth: hasło, klucz (tylko SFTP), anonimowo (tylko FTP/FTPS).
+        _auth.Items.Add(new ComboBoxItem { Content = "Hasło" });
+        _auth.Items.Add(new ComboBoxItem { Content = "Klucz prywatny (plik klucza hosta)" });
+        _auth.Items.Add(new ComboBoxItem { Content = "Anonimowo (bez hasła)" });
+        _auth.SelectedIndex = (int)c.Auth;
+        _start.Text = c.StartPath;
+        _start.ToolTip = "Folder otwierany po połączeniu; puste = katalog domowy";
+        _url.Text = _m.Url ?? "";
+        _program.Text = _m.Program ?? "";
+        _args.Text = _m.Arguments ?? "";
+        int port = _m.Kind == HostMethodKind.Files ? c.Port : _m.Port ?? HostMethod.DefaultPort(_m.Kind);
+        _port.Text = port > 0 ? port.ToString() : "";
+
+        var common = RemoteUi.Form(out var row);
+        row("Rodzaj", _kind, null);
+        row("Nazwa (opcjonalna)", _name, null);
+        var portLine = new StackPanel { Orientation = Orientation.Horizontal };
+        portLine.Children.Add(_port);
+        _portHint.Margin = new Thickness(10, 0, 0, 0);
+        _portHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        portLine.Children.Add(_portHint);
+        row("Port", portLine, null);
+        row("Użytkownik", _user, null);
+
+        var files = RemoteUi.Form(out var frow);
+        frow("Protokół", new StackPanel { Children = { _protocol, _implicit } }, null);
+        frow("Logowanie", _auth, null);
+        frow("Folder startowy", _start, null);
+        var filesBox = new StackPanel();
+        filesBox.Children.Add(files);
+        filesBox.Children.Add(_ftpWarning);
+        string? trusted = c.HostKeySha256 != null ? $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}"
+            : c.CertificateSha256 != null ? $"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}" : null;
+        if (trusted != null) filesBox.Children.Add(Label(trusted + "\nZmiana adresu, portu albo protokołu go skasuje.", secondary: true, size: 12));
+
+        var web = RemoteUi.Form(out var wrow);
+        wrow("Adres strony", _url, null);
+        _url.ToolTip = "Puste = https://adres hosta";
+
+        var custom = RemoteUi.Form(out var crow);
+        var browse = new Button { Content = "Przeglądaj…" };
+        browse.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Title = "Wybierz program", Filter = "Programy|*.exe;*.cmd;*.bat|Wszystkie pliki|*.*" };
+            if (dlg.ShowDialog(this) == true) _program.Text = dlg.FileName;
+        };
+        crow("Program", _program, browse);
+        crow("Argumenty", _args, null);
+        var customBox = new StackPanel();
+        customBox.Children.Add(custom);
+        customBox.Children.Add(Label("Zmienne w argumentach: {host} (nazwa), {address}, {port}, {user}, {key} (plik klucza).", secondary: true, size: 12));
+
+        _kind.SelectionChanged += (_, _) => UpdateKind(filesBox, web, customBox);
+        var portFor = (c.Protocol, c.FtpsImplicit);
+        void FollowPort()
+        {
+            // Port idzie za protokołem, dopóki użytkownik nie wpisał własnego.
+            var now = (Protocol, Implicit);
+            var t = _port.Text.Trim();
+            if (t.Length == 0 || t == RemoteConnection.DefaultPort(portFor.Item1, portFor.Item2).ToString())
+                _port.Text = RemoteConnection.DefaultPort(now.Item1, now.Item2).ToString();
+            portFor = now;
+            UpdateHints();
+        }
+        _protocol.SelectionChanged += (_, _) =>
+        {
+            UpdateProtocol();
+            FollowPort();
+        };
+        _implicit.Checked += (_, _) => FollowPort();
+        _implicit.Unchecked += (_, _) => FollowPort();
+        _user.TextChanged += (_, _) => UpdateHints();
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(common);
+        body.Children.Add(filesBox);
+        body.Children.Add(web);
+        body.Children.Add(customBox);
+        body.Children.Add(RemoteUi.Footer(isNew ? "Dodaj" : "Zapisz", Save));
+        SetBody(body);
+        _shownKind = _m.Kind;
+        UpdateKind(filesBox, web, customBox);
+        UpdateProtocol();
+    }
+
+    HostMethodKind _shownKind;
+
+    void UpdateKind(FrameworkElement files, FrameworkElement web, FrameworkElement custom)
+    {
+        // Zmiana rodzaju: port domyślny poprzedniego rodzaju przechodzi na domyślny nowego.
+        int oldDefault = _shownKind == HostMethodKind.Files ? RemoteConnection.DefaultPort(Protocol, Implicit) : HostMethod.DefaultPort(_shownKind);
+        if (_port.Text.Trim() == oldDefault.ToString() || _port.Text.Trim().Length == 0)
+            _port.Text = DefaultPort > 0 ? DefaultPort.ToString() : "";
+        _shownKind = Kind;
+        files.Visibility = Kind == HostMethodKind.Files ? Visibility.Visible : Visibility.Collapsed;
+        web.Visibility = Kind == HostMethodKind.Web ? Visibility.Visible : Visibility.Collapsed;
+        custom.Visibility = Kind == HostMethodKind.Custom ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHints();
+    }
+
+    void UpdateProtocol()
+    {
+        bool sftp = Protocol == RemoteProtocol.Sftp;
+        ((ComboBoxItem)_auth.Items[1]).IsEnabled = sftp && _host.KeyPath != null;
+        ((ComboBoxItem)_auth.Items[2]).IsEnabled = !sftp;
+        if (_auth.SelectedIndex < 0 || !((ComboBoxItem)_auth.Items[_auth.SelectedIndex]).IsEnabled) _auth.SelectedIndex = 0;
+        _implicit.Visibility = Protocol == RemoteProtocol.Ftps ? Visibility.Visible : Visibility.Collapsed;
+        _ftpWarning.Visibility = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp ? Visibility.Visible : Visibility.Collapsed;
+        _auth.ToolTip = _host.KeyPath == null ? "Logowanie kluczem: najpierw wskaż plik klucza w hoście" : null;
+    }
+
+    void UpdateHints()
+    {
+        _portHint.Text = DefaultPort > 0 ? $"domyślnie {DefaultPort}" : "";
+        _user.ToolTip = _host.User.Length > 0 ? $"Puste = użytkownik hosta ({_host.User})" : "Puste = użytkownik hosta";
+        _ftpWarning.Visibility = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Save()
+    {
+        int? port = null;
+        var pt = _port.Text.Trim();
+        if (pt.Length > 0)
+        {
+            if (!int.TryParse(pt, out int p) || p is < 1 or > 65535)
+            {
+                MessageBox.Show(this, "Port musi być liczbą od 1 do 65535 (albo pusty = domyślny).", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            port = p;
+        }
+        if (Kind == HostMethodKind.Custom && _program.Text.Trim().Length == 0)
+        {
+            MessageBox.Show(this, "Podaj program.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var user = _user.Text.Trim();
+        if (user.Length > 0 && (user.StartsWith('-') || user.Any(char.IsWhiteSpace)))
+        {
+            MessageBox.Show(this, "Nazwa użytkownika nie może zaczynać się od „-” ani zawierać spacji.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        _m.Kind = Kind;
+        _m.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : null;
+        _m.User = user.Length > 0 ? user : null;
+        _m.Url = Kind == HostMethodKind.Web && _url.Text.Trim().Length > 0 ? _url.Text.Trim() : null;
+        _m.Program = Kind == HostMethodKind.Custom ? _program.Text.Trim() : null;
+        _m.Arguments = Kind == HostMethodKind.Custom && _args.Text.Trim().Length > 0 ? _args.Text.Trim() : null;
+        if (Kind == HostMethodKind.Files)
+        {
+            var c = _m.Connection ?? new RemoteConnection();
+            c.Protocol = Protocol;
+            c.FtpsImplicit = Implicit;
+            c.Port = port ?? DefaultPort;
+            c.Auth = (RemoteAuth)Math.Max(0, _auth.SelectedIndex);
+            var s = _start.Text.Trim();
+            c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
+            _m.Connection = c;
+            _m.Port = null; // port plików trzyma połączenie
+        }
+        else
+        {
+            _m.Connection = null;
+            _m.Port = port == null || port == DefaultPort ? null : port;
+        }
+        DialogResult = true;
+    }
+}
+
+/// <summary>Podgląd importu: hosty z polami wyboru, uwagi (np. klucz .ppk) i co zrobić z tymi, które już są w bazie.</summary>
+public sealed class HostImportDialog : DialogBase
+{
+    readonly List<(HostImportItem Item, CheckBox Box)> _rows = new();
+    readonly ComboBox _policy = new() { MinWidth = 200 };
+
+    public List<HostEntry> Selected { get; } = new();
+    public DuplicatePolicy Policy { get; private set; } = DuplicatePolicy.Skip;
+
+    public HostImportDialog(string source, List<HostImportItem> items, HostsDatabase db) : base("Import hostów: " + source, 680)
+    {
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        var duplicates = HostsBundle.Duplicates(db, new HostsDatabase { Hosts = items.Select(i => i.Host).ToList() });
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(Label($"Znaleziono {items.Count} {(items.Count == 1 ? "host" : "hostów")}. Zaznaczone trafią do grupy „{HostImport.ImportGroup}”. " +
+                                "Hasła nie są importowane - podasz je przy pierwszym połączeniu.", secondary: true, size: 12));
+        var list = new StackPanel();
+        foreach (var item in items)
+        {
+            var h = item.Host;
+            bool dup = duplicates.Contains(h);
+            var text = new StackPanel();
+            var name = Label(h.DisplayName + (dup ? "   (już jest w bazie)" : ""), size: 13);
+            name.FontWeight = FontWeights.SemiBold;
+            text.Children.Add(name);
+            var methods = string.Join(", ", h.Methods.Select(m => m.DisplayName + (m.Kind == HostMethodKind.Ssh || m.Port != null ? $" :{h.PortFor(m)}" : "")));
+            text.Children.Add(Label($"{(h.User.Length > 0 ? h.User + "@" : "")}{h.Address} · {methods}" +
+                                    (h.KeyPath != null ? $" · klucz {Path.GetFileName(h.KeyPath)}" : "") + $" · {item.Source}", secondary: true, size: 12));
+            foreach (var note in item.Notes)
+            {
+                var n = Label("⚠ " + note, size: 12);
+                n.Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x2E));
+                text.Children.Add(n);
+            }
+            var box = new CheckBox { Content = text, IsChecked = !dup, Margin = new Thickness(0, 4, 0, 4), VerticalContentAlignment = VerticalAlignment.Top };
+            _rows.Add((item, box));
+            list.Children.Add(box);
+        }
+        body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, Margin = new Thickness(0, 10, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+        var all = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var selAll = new Button { Content = "Zaznacz wszystkie", Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 4, 10, 4) };
+        selAll.Click += (_, _) => { foreach (var (_, b) in _rows) b.IsChecked = true; };
+        var selNone = new Button { Content = "Odznacz wszystkie", Padding = new Thickness(10, 4, 10, 4) };
+        selNone.Click += (_, _) => { foreach (var (_, b) in _rows) b.IsChecked = false; };
+        all.Children.Add(selAll);
+        all.Children.Add(selNone);
+        body.Children.Add(all);
+
+        if (duplicates.Count > 0)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            var l = Label("Hosty, które już są w bazie:", size: 13);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            l.Margin = new Thickness(0, 0, 10, 0);
+            line.Children.Add(l);
+            _policy.Items.Add("Pomiń");
+            _policy.Items.Add("Zastąp");
+            _policy.Items.Add("Zachowaj oba");
+            _policy.SelectedIndex = 0;
+            line.Children.Add(_policy);
+            body.Children.Add(line);
+        }
+        body.Children.Add(RemoteUi.Footer("Importuj", () =>
+        {
+            Selected.AddRange(_rows.Where(r => r.Box.IsChecked == true).Select(r => r.Item.Host));
+            Policy = (DuplicatePolicy)Math.Max(0, _policy.SelectedIndex);
+            DialogResult = true;
+        }));
+        SetBody(body);
+    }
+}
