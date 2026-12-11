@@ -44,6 +44,10 @@ public sealed class AppConfig
     public bool ShowHidden { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
+    /// <summary>Okienko podglądu po prawej od paneli (menu Widok, Alt+P) i jego szerokość.</summary>
+    public bool PreviewVisible { get; set; }
+    public double PreviewWidth { get; set; } = 360;
+
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
     public bool FavoritesVisible { get; set; }

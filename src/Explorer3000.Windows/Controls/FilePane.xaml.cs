@@ -182,6 +182,10 @@ public partial class FilePane : UserControl
         if (IsThisPc) Refresh();
     }
 
+    /// <summary>Dla okienka podglądu: jedyny zaznaczony element (albo null) i liczba zaznaczonych.</summary>
+    public FileItem? SingleSelected => Files.SelectedItems.Count == 1 ? Files.SelectedItem as FileItem : null;
+    public int SelectedCount => Files.SelectedItems.Count;
+
     public IReadOnlyList<string> SelectedPaths =>
         Files.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToList();
 

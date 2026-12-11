@@ -556,6 +556,10 @@ public sealed partial class FilePane : UserControl
     public IReadOnlyList<string> SelectedPaths => _grid.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToList();
     List<FileItem> SelectedFileItems => _grid.SelectedItems.Cast<FileItem>().ToList();
 
+    /// <summary>Dla okienka podglądu: jedyny zaznaczony element (albo null) i liczba zaznaczonych.</summary>
+    public FileItem? SingleSelected => _grid.SelectedItems.Count == 1 ? _grid.SelectedItem as FileItem : null;
+    public int SelectedCount => _grid.SelectedItems.Count;
+
     public string InfoText
     {
         get
@@ -1426,6 +1430,8 @@ public sealed partial class FilePane : UserControl
         }
 
         Sep();
+        if (!IsThisPc && TopLevel.GetTopLevel(this) is Window owner && OperatingSystem.IsLinux())
+            Add(cm, "Właściwości", () => PropertiesWindow.ShowFor(owner, background ? Array.Empty<FileItem>() : selected, State.CurrentPath), "Alt+Enter");
         Add(cm, "Pokaż w systemowym menedżerze plików", ShowInSystemFileManager);
         Add(cm, "Odśwież", Refresh, "F5");
         Add(cm, "Własne akcje…", () => App.Ops.EditCustomActions());

@@ -89,6 +89,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         BuildSortButton();
         ApplyTopmost();
         UpdateViewButton();
+        ApplyPreviewVisibility();
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -341,6 +342,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // Alt+P: okienko podglądu (jak w Eksploratorze). Alt przychodzi jako Key.System.
+        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key == Key.System && e.SystemKey == Key.P)
+        {
+            TogglePreview();
+            e.Handled = true;
+            return;
+        }
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
         int n = Cfg.Workspaces.Count;
 
@@ -437,6 +445,50 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
         view.Active = pane;
         InfoText.Text = pane?.InfoText ?? "";
+        UpdatePreview();
+    }
+
+    // =====================================================================
+    // Okienko podglądu
+    // =====================================================================
+
+    PreviewPanel? _preview;
+
+    void UpdatePreview()
+    {
+        if (_preview == null || !Cfg.PreviewVisible) return;
+        var pane = CurrentView?.Active;
+        _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
+    }
+
+    public void TogglePreview()
+    {
+        Cfg.PreviewVisible = !Cfg.PreviewVisible;
+        ApplyPreviewVisibility();
+        ScheduleSave();
+    }
+
+    void ApplyPreviewVisibility()
+    {
+        bool visible = Cfg.PreviewVisible;
+        if (visible && _preview == null)
+        {
+            _preview = new PreviewPanel();
+            _preview.CloseRequested += TogglePreview;
+            PreviewHost.Content = _preview;
+        }
+        PreviewColumn.MinWidth = visible ? 200 : 0;
+        PreviewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
+        PreviewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        PreviewHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        PreviewSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePreview();
+    }
+
+    void PreviewSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        Cfg.PreviewWidth = Math.Clamp(PreviewColumn.ActualWidth, 200, 900);
+        ScheduleSave();
     }
 
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
@@ -566,7 +618,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         pane.StateChanged += ScheduleSave;
         pane.InfoChanged += p =>
         {
-            if (CurrentView is { } v && v.Active == p) InfoText.Text = p.InfoText;
+            if (CurrentView is { } v && v.Active == p)
+            {
+                InfoText.Text = p.InfoText;
+                UpdatePreview();
+            }
         };
         return pane;
     }
@@ -1213,6 +1269,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
         Toggle("Pokaż rozszerzenia nazw plików", "", Cfg.ShowExtensions, ToggleExtensions);
+        Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
         cm.IsOpen = true;
     }
 

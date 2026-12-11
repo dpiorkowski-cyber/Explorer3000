@@ -39,6 +39,10 @@ public sealed partial class MainWindow : Window
     readonly GridSplitter _splitter;
     readonly FavoritesPanel _favorites;
     readonly ColumnDefinition _favoritesColumn;
+    readonly ColumnDefinition _previewColumn, _previewSplitterColumn;
+    readonly GridSplitter _previewSplitter;
+    readonly ContentControl _previewHost = new();
+    PreviewPanel? _preview;
     readonly ColumnDefinition _favoritesSplitterColumn;
     readonly GridSplitter _favoritesSplitter;
     readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(6, 0, 0, 0) };
@@ -170,6 +174,21 @@ public sealed partial class MainWindow : Window
         center.ColumnDefinitions.Add(_splitterColumn);
         center.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
 
+        // Okienko podglądu (menu Widok, Alt+P) między panelami a ulubionymi.
+        _previewSplitterColumn = new ColumnDefinition(new GridLength(0));
+        _previewColumn = new ColumnDefinition(new GridLength(0)) { MaxWidth = 900 };
+        center.ColumnDefinitions.Add(_previewSplitterColumn);
+        center.ColumnDefinitions.Add(_previewColumn);
+        _previewSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent, IsVisible = false };
+        _previewSplitter.DragCompleted += (_, _) =>
+        {
+            Cfg.PreviewWidth = Math.Clamp(_previewColumn.ActualWidth, 200, 900);
+            ScheduleSave();
+        };
+        Grid.SetColumn(_previewSplitter, 3);
+        Grid.SetColumn(_previewHost, 4);
+        _previewHost.IsVisible = false;
+
         // Panel ulubionych po prawej (zwijany).
         _favorites = new FavoritesPanel(Cfg);
         _favorites.ConfigChanged += ScheduleSave;
@@ -184,8 +203,8 @@ public sealed partial class MainWindow : Window
             Cfg.FavoritesWidth = Math.Clamp(_favoritesColumn.ActualWidth, 150, 600);
             ScheduleSave();
         };
-        Grid.SetColumn(_favoritesSplitter, 3);
-        Grid.SetColumn(_favorites, 4);
+        Grid.SetColumn(_favoritesSplitter, 5);
+        Grid.SetColumn(_favorites, 6);
         _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
         _splitter.DragCompleted += (_, _) =>
         {
@@ -197,6 +216,8 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_sidebar);
         center.Children.Add(_splitter);
         center.Children.Add(_workspaceHost);
+        center.Children.Add(_previewSplitter);
+        center.Children.Add(_previewHost);
         center.Children.Add(_favoritesSplitter);
         center.Children.Add(_favorites);
 
@@ -222,7 +243,7 @@ public sealed partial class MainWindow : Window
             Child = toastContent,
         };
         _toast.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_toast, 5);
+        Grid.SetColumnSpan(_toast, 7);
         center.Children.Add(_toast);
 
         // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
@@ -242,7 +263,7 @@ public sealed partial class MainWindow : Window
             Child = promptContent,
         };
         _prompt.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_prompt, 5);
+        Grid.SetColumnSpan(_prompt, 7);
         center.Children.Add(_prompt);
 
         var root = new DockPanel();
@@ -255,6 +276,7 @@ public sealed partial class MainWindow : Window
 
         ApplySidebarVisibility();
         ApplyFavoritesVisibility();
+        ApplyPreviewVisibility();
         RebuildTabs();
         ShowWorkspace();
 
@@ -404,6 +426,7 @@ public sealed partial class MainWindow : Window
         }
         Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
         Toggle("Pokaż rozszerzenia nazw plików", null, Cfg.ShowExtensions, ToggleExtensions);
+        Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
         cm.Open(_viewButton);
     }
 
@@ -492,6 +515,12 @@ public sealed partial class MainWindow : Window
 
     void Window_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.P)
+        {
+            TogglePreview();
+            e.Handled = true;
+            return;
+        }
         if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
         bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         bool inText = FocusManager?.GetFocusedElement() is TextBox;
@@ -558,6 +587,7 @@ public sealed partial class MainWindow : Window
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
         view.Active = pane;
         _info.Text = pane?.InfoText ?? "";
+        UpdatePreview();
     }
 
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
@@ -661,7 +691,11 @@ public sealed partial class MainWindow : Window
         pane.StateChanged += ScheduleSave;
         pane.InfoChanged += p =>
         {
-            if (CurrentView is { } v && v.Active == p) _info.Text = p.InfoText;
+            if (CurrentView is { } v && v.Active == p)
+            {
+                _info.Text = p.InfoText;
+                UpdatePreview();
+            }
         };
         return pane;
     }
@@ -1021,6 +1055,37 @@ public sealed partial class MainWindow : Window
     // =====================================================================
     // Ulubione
     // =====================================================================
+
+    void UpdatePreview()
+    {
+        if (_preview == null || !Cfg.PreviewVisible) return;
+        var pane = CurrentView?.Active;
+        _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
+    }
+
+    public void TogglePreview()
+    {
+        Cfg.PreviewVisible = !Cfg.PreviewVisible;
+        ApplyPreviewVisibility();
+        ScheduleSave();
+    }
+
+    void ApplyPreviewVisibility()
+    {
+        bool visible = Cfg.PreviewVisible;
+        if (visible && _preview == null)
+        {
+            _preview = new PreviewPanel();
+            _preview.CloseRequested += TogglePreview;
+            _previewHost.Content = _preview;
+        }
+        _previewColumn.MinWidth = visible ? 200 : 0;
+        _previewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
+        _previewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        _previewHost.IsVisible = visible;
+        _previewSplitter.IsVisible = visible;
+        UpdatePreview();
+    }
 
     void ApplyFavoritesVisibility()
     {

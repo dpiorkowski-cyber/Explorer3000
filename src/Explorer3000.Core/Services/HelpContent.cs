@@ -39,7 +39,7 @@ public static class HelpContent
                 $"Delete przenosi do {trash} bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).",
                 "Ctrl+Z cofa przeniesienie, kopiowanie, usunięcie i zmianę nazwy (do 20 operacji wstecz). Ctrl+Y ponawia cofniętą.",
                 "F2 przy kilku zaznaczonych otwiera zmianę nazw: wzór z numerem {n} i datą {date}, znajdź i zamień, wielkość liter, podgląd na żywo.",
-                "Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw.",
+                "Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw i włączysz okienko podglądu (Alt+P): obraz, tekst, miniatura PDF lub filmu, liczba elementów folderu.",
             }),
             new("Ulubione pliki", new[]
             {
@@ -96,6 +96,7 @@ public static class HelpContent
         ("Ctrl+Y, Ctrl+Shift+Z", "Ponów cofniętą operację"),
         ("F2", "Zmień nazwę (kilka zaznaczonych: zmiana nazw)"),
         ("Ctrl+H", "Pokaż / schowaj pliki ukryte"),
+        ("Alt+P", "Okienko podglądu"),
         ("Ctrl+Shift+N", "Nowy folder"),
         ("F5", "Odśwież"),
         ("Ctrl+1…9, Ctrl+Tab", "Przełącz obszar roboczy"),

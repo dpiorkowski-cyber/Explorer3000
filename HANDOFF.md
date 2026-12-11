@@ -57,7 +57,14 @@ Funkcje eksploratora (testy 1.2f–1.2j zaliczone):
 - Nagłówek „Miejsca” nad sekcjami paska bocznego.
 - Zmiana nazwy w miejscu: nowy folder, „Nowy → …” z menu Windows (porównanie zawartości folderu przed i po), F2. Linux ma też „Nowy dokument tekstowy”.
 
-Dalej z listy funkcji: okienko podglądu, właściwości z uprawnieniami na Linuksie, porównanie folderów, potem widok zajętości dysku z rozmiarami folderów.
+- Okienko podglądu (Alt+P, Widok → Okienko podglądu): obraz, tekst do 256 KB, folder z liczbą elementów, inne pliki jako miniatura systemowa (Windows `ShellThumbnail`, Linux miniatury freedesktop z `~/.cache/thumbnails`), pod spodem informacje. Logika w Core `Preview`. Test 1.2l zaliczony na Windows.
+- Linux: okno „Właściwości” (`PropertiesWindow`) z uprawnieniami (właściciel / grupa / pozostali × r/w/x, zapis ósemkowy, `File.SetUnixFileMode`), właścicielem i grupą przez `stat`, rozmiarem folderu liczonym w tle.
+
+Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właściwości” z uprawnieniami, wszystkie funkcje z tej listy.
+
+Dalej z listy funkcji: porównanie folderów, potem widok zajętości dysku z rozmiarami folderów.
+
+Zaplanowane (decyzja właściciela 2026-12-11): **pasek szybkiego przełączania przy systemowych oknach otwierania / zapisu** (np. „Prześlij plik” w przeglądarce). Bez wstrzykiwania kodu do innych procesów: Explorer3000 wykrywa okno dialogowe na wierzchu (hak WinEvent, jak w `WinEHook`), pokazuje obok mały pasek z folderami otwartymi w panelach i przypiętymi, a klik wpisuje ścieżkę w pole nazwy okna i zatwierdza. Linux: osobny temat (backend `xdg-desktop-portal` FileChooser), na później.
 
 Następne kroki:
 
@@ -212,9 +219,7 @@ Wszystkie cztery rodzaje sprawdzone też w obu kierunkach na prawdziwych foldera
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
 
-1. **Zbiorcza zmiana nazw:** wzorzec typu `Zdjęcie_{n}` albo zamiana fragmentu nazwy w zaznaczonych plikach.
-2. **Porównanie dwóch folderów** w sąsiednich panelach, z zaznaczeniem różnic (brakujące, nowsze, inny rozmiar).
-3. Synchronizacja, jeśli okaże się potrzebne: wersjonowanie zamiast kosza (folder z datą), timer `systemd --user` zamiast crona (nadrabia przegapione uruchomienia), filtr „uwzględnij” z FFS.
+1. Synchronizacja, jeśli okaże się potrzebne: wersjonowanie zamiast kosza (folder z datą), timer `systemd --user` zamiast crona (nadrabia przegapione uruchomienia), filtr „uwzględnij” z FFS.
 
 ## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
 
