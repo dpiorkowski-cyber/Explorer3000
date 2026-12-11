@@ -60,6 +60,15 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // Proces okna otwierania i zapisu (--portal): bez głównego okna, konfiguracja tylko do odczytu.
+        if (Explorer3000.Linux.Services.Portal.PortalHost.Active)
+        {
+            Config = Explorer3000.Linux.Services.Portal.PortalHost.Config;
+            ApplyTheme(Config.ThemeMode);
+            Explorer3000.Linux.Services.Portal.PortalHost.OnUiReady();
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
         Config = ConfigService.Load();
         Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;

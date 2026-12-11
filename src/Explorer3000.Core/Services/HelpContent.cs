@@ -81,6 +81,12 @@ public static class HelpContent
                     : "⚙: motyw, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, polecane programy, aktualizacje, folder konfiguracji.",
             }),
         };
+        if (!windows)
+            list.Add(new("Okna otwierania i zapisu", new[]
+            {
+                "⚙ → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz.",
+                "Pasek folderów (tylko X11): obok okien „Otwórz / Zapisz” innych programów pojawia się lista folderów Explorer3000. W oknach GTK klik przełącza folder, w innych kopiuje ścieżkę do schowka.",
+            }));
         return list;
     }
 

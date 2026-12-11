@@ -14,7 +14,11 @@ public sealed partial class MainWindow
     bool _hiddenHintShown;
 
     /// <summary>Wywoływane raz po utworzeniu okna (także gdy startuje ukryte z --w-tle).</summary>
-    public void StartBackgroundServices() => ApplyBackgroundMode();
+    public void StartBackgroundServices()
+    {
+        ApplyBackgroundMode();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
+    }
 
     void ApplyBackgroundMode()
     {

@@ -1273,6 +1273,7 @@ public sealed partial class MainWindow : Window
         Add(cm, "Ustaw jako domyślny menedżer plików", () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildHotkeyMenuItem());
+        Add(cm, "Okna otwierania i zapisu…", ShowFileDialogSettings);
         Add(cm, "Własne akcje menu…", EditCustomActions);
         Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));
 

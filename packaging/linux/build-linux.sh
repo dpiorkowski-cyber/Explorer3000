@@ -17,6 +17,8 @@ dotnet publish "$ROOT/src/Explorer3000.Linux/Explorer3000.Linux.csproj" -c Relea
 
 cp "$ROOT/packaging/linux/explorer3000.desktop" "$WORK/explorer3000/"
 cp "$ROOT/LICENSE" "$WORK/explorer3000/"
+# Okno otwierania i zapisu (xdg-desktop-portal): pliki dla pakietów i opis dla wersji tar.gz.
+cp -r "$ROOT/packaging/linux/portal" "$WORK/explorer3000/portal"
 rm -f "$WORK/explorer3000/"*.pdb
 
 echo "==> Archiwum tar.gz"
@@ -32,6 +34,9 @@ ln -s /opt/explorer3000/explorer3000 "$DEB/usr/bin/explorer3000"
 cp "$ROOT/packaging/linux/explorer3000.desktop" "$DEB/usr/share/applications/"
 cp "$ROOT/Assets/icon-512.png" "$DEB/usr/share/icons/hicolor/512x512/apps/explorer3000.png"
 cp "$ROOT/LICENSE" "$DEB/usr/share/doc/explorer3000/copyright"
+# Backend FileChooser: bez wpisu w portals.conf nic nie robi (włącza go użytkownik w ustawieniach).
+install -Dm644 "$ROOT/packaging/linux/portal/explorer3000.portal" "$DEB/usr/share/xdg-desktop-portal/portals/explorer3000.portal"
+install -Dm644 "$ROOT/packaging/linux/portal/org.freedesktop.impl.portal.desktop.explorer3000.service" "$DEB/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service"
 SIZE_KB=$(du -sk "$DEB" | cut -f1)
 
 cat > "$DEB/DEBIAN/control" <<CONTROL
@@ -43,7 +48,7 @@ Architecture: amd64
 Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
 Installed-Size: $SIZE_KB
 Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
-Recommends: xdg-utils, plocate
+Recommends: xdg-utils, plocate, libxtst6
 Homepage: https://github.com/dpiorkowski-cyber/Explorer3000
 Description: Eksplorator plików z obszarami roboczymi
  Obszary robocze na pasku zakładek, 12 układów paneli, pasek boczny z
