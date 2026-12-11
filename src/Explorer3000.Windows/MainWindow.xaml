@@ -42,6 +42,10 @@
                     <TextBlock Text=" ▾" VerticalAlignment="Center" FontSize="11" />
                 </StackPanel>
             </Button>
+            <Button x:Name="TopmostButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0" Click="TopmostButton_Click"
+                    ToolTip="Zawsze na wierzchu">
+                <ui:SymbolIcon x:Name="TopmostIcon" Symbol="Pin24" />
+            </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />

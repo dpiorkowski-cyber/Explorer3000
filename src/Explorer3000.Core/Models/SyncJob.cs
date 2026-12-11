@@ -39,9 +39,16 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SyncSchedule? Schedule { get; set; }
 
+    /// <summary>Grupa w panelu synchronizacji (zwijana lista); puste = zadanie bez grupy, na górze listy.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));
+
+    /// <summary>Najbliższe automatyczne uruchomienie po <paramref name="now"/> (bez „przy logowaniu”); null, gdy brak terminów z godziną.</summary>
+    public DateTime? NextRun(DateTime now) => Schedules.Select(s => s.NextRun(now)).Where(t => t != null).Min();
 
     public static List<string> DefaultExcludes() => new()
     {
@@ -122,6 +129,36 @@ public sealed class SyncSchedule
             SyncScheduleKind.Interval => IntervalLabel(ValidInterval()),
             _ => "przy logowaniu",
         };
+    }
+
+    /// <summary>
+    /// Najbliższy termin po <paramref name="now"/> (czas lokalny). Odstępy liczą się od północy, jak w Harmonogramie
+    /// zadań Windows i w cronie. „Przy logowaniu” nie ma terminu (null).
+    /// </summary>
+    public DateTime? NextRun(DateTime now)
+    {
+        var (h, m) = ParsedTime();
+        switch (Kind)
+        {
+            case SyncScheduleKind.Daily:
+            {
+                var t = now.Date.AddHours(h).AddMinutes(m);
+                return t > now ? t : t.AddDays(1);
+            }
+            case SyncScheduleKind.Weekly:
+            {
+                var t = now.Date.AddHours(h).AddMinutes(m).AddDays(((int)Day - (int)now.DayOfWeek + 7) % 7);
+                return t > now ? t : t.AddDays(7);
+            }
+            case SyncScheduleKind.Interval:
+            {
+                int every = ValidInterval();
+                var minutes = (int)(now - now.Date).TotalMinutes / every * every + every;
+                return now.Date.AddMinutes(minutes);
+            }
+            default:
+                return null;
+        }
     }
 
     public static string DayName(DayOfWeek d) => d switch

@@ -14,8 +14,10 @@ using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
 namespace Explorer3000.Controls;
 
 /// <summary>
-/// Pasek po lewej: Ten komputer (z dyskami), folder użytkownika (z podfolderami) i Przypięte.
-/// Kliknięcie otwiera folder w aktywnym panelu. Na każdy folder można upuszczać pliki.
+/// Pasek po lewej. U góry rozwijane sekcje: Ten komputer (dyski lokalne), folder użytkownika, Chmura
+/// (OneDrive, iCloud, Proton Drive, Google Drive…), Sieć (zmapowane dyski i dodane lokalizacje) oraz
+/// WSL i kontenery. Na dole, zawsze widoczne i oddzielone belką: Przypięte (zwijane, jak „Synchronizacja”
+/// w prawym panelu). Kliknięcie otwiera folder w aktywnym panelu. Na każdy folder można upuszczać pliki.
 /// </summary>
 public sealed class Sidebar : UserControl
 {
@@ -27,11 +29,21 @@ public sealed class Sidebar : UserControl
 
     readonly AppConfig _cfg;
     readonly StackPanel _rows = new();
+    readonly StackPanel _pinRows = new();
     readonly Grid _root = new();
+    readonly Grid _layout = new();
+    readonly RowDefinition _topRow = new();
+    readonly RowDefinition _pinRow = new();
+    readonly GridSplitter _splitter;
+    readonly ScrollViewer _pinScroll;
+    readonly TextBlock _pinChevron = new() { FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center };
     readonly Popup _dragPopup;
     readonly TextBlock _dragText;
 
-    List<(string Name, string Root)> _drives = new();
+    List<DriveList.Drive> _drives = new();
+    List<Place> _cloud = new();
+    List<Place> _wsl = new();
+    List<Network.MappedDrive> _mapped = new();
 
     Point _pinPress;
     int _pinPressIndex = -1;
@@ -45,8 +57,52 @@ public sealed class Sidebar : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = _rows,
-            Padding = new Thickness(4, 6, 4, 8),
+            Padding = new Thickness(4, 6, 4, 6),
         };
+
+        // Dwa okienka jedno nad drugim: sekcje | belka | Przypięte (zwijane do nagłówka na dole).
+        _layout.RowDefinitions.Add(_topRow);
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _layout.RowDefinitions.Add(_pinRow);
+        _layout.Children.Add(scroll);
+
+        _splitter = new GridSplitter
+        {
+            Height = 5,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ResizeDirection = GridResizeDirection.Rows,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            Cursor = Cursors.SizeNS,
+            Margin = new Thickness(6, 2, 6, 2),
+            ToolTip = "Przeciągnij, żeby zmienić podział",
+        };
+        _splitter.SetResourceReference(BackgroundProperty, "E3AccentBrush");
+        _splitter.DragCompleted += (_, _) =>
+        {
+            double total = _topRow.ActualHeight + _pinRow.ActualHeight;
+            if (total <= 0) return;
+            _cfg.SidebarPinnedRatio = Math.Clamp(_pinRow.ActualHeight / total, 0.12, 0.85);
+            ApplyPinnedLayout();
+            ConfigChanged?.Invoke();
+        };
+        Grid.SetRow(_splitter, 1);
+        _layout.Children.Add(_splitter);
+
+        _pinScroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = _pinRows,
+            Padding = new Thickness(4, 0, 4, 6),
+        };
+        var pinBlock = new DockPanel { LastChildFill = true };
+        var pinHeader = BuildPinnedHeader();
+        DockPanel.SetDock(pinHeader, Dock.Top);
+        pinBlock.Children.Add(pinHeader);
+        pinBlock.Children.Add(_pinScroll);
+        Grid.SetRow(pinBlock, 2);
+        _layout.Children.Add(pinBlock);
+        ApplyPinnedLayout();
 
         _dragText = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeights.SemiBold };
         var labelBorder = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4, 9, 4), Child = _dragText };
@@ -61,7 +117,7 @@ public sealed class Sidebar : UserControl
             Child = labelBorder,
         };
 
-        _root.Children.Add(scroll);
+        _root.Children.Add(_layout);
         _root.Children.Add(_dragPopup);
 
         var frame = new Border
@@ -90,7 +146,7 @@ public sealed class Sidebar : UserControl
 
     public void Pin(string path)
     {
-        if (IsPinned(path) || !Directory.Exists(path)) return;
+        if (IsPinned(path) || !(IsNetwork(path) || Directory.Exists(path))) return;
         _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(path) });
         Rebuild();
         ConfigChanged?.Invoke();
@@ -116,16 +172,59 @@ public sealed class Sidebar : UserControl
         ConfigChanged?.Invoke();
     }
 
-    /// <summary>Wczytuje listę dysków w tle (dyski sieciowe potrafią odpowiadać wolno).</summary>
+    /// <summary>Wczytuje dyski, chmury, WSL i dyski sieciowe w tle (dyski sieciowe potrafią odpowiadać wolno).</summary>
     public async void RefreshDrives()
     {
         try
         {
-            _drives = await Task.Run(() => DriveList.Get().Select(d => (d.DisplayName, d.Root)).ToList());
-            foreach (var (_, root) in _drives) ShellPathIcons.Forget(root);
+            (_drives, _cloud, _wsl, _mapped) = await Task.Run(() => (DriveList.Get(), Places.Cloud(), Places.Wsl(), Network.MappedDrives()));
+            foreach (var d in _drives) ShellPathIcons.Forget(d.Root);
             Rebuild();
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Ścieżka sieciowa (UNC, także WSL). Nie sprawdzamy jej istnienia przy budowaniu paska ani przed
+    /// nawigacją: niedostępny serwer odpowiada po kilkunastu sekundach, a <c>\\wsl.localhost</c> uruchamia WSL.
+    /// Panel sprawdza ją sam w tle i w razie potrzeby prosi o zalogowanie.
+    /// </summary>
+    static bool IsNetwork(string path) => path.StartsWith(@"\\", StringComparison.Ordinal);
+
+    static bool Available(string path) => KnownPaths.IsThisPc(path) || IsNetwork(path) || Directory.Exists(path);
+
+    IntPtr OwnerHandle => Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+
+    /// <summary>Rozwinięta: podział według belki. Zwinięta: tylko nagłówek „Przypięte” na dole paska.</summary>
+    void ApplyPinnedLayout()
+    {
+        bool open = !_cfg.SidebarPinnedCollapsed;
+        _topRow.Height = new GridLength(open ? 1 - _cfg.SidebarPinnedRatio : 1, GridUnitType.Star);
+        _pinRow.Height = open ? new GridLength(_cfg.SidebarPinnedRatio, GridUnitType.Star) : GridLength.Auto;
+        _splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _pinScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _pinChevron.Text = open ? "▾" : "▸";
+    }
+
+    /// <summary>Nagłówek „Przypięte”: kliknięcie zwija i rozwija, upuszczony folder zostaje przypięty.</summary>
+    FrameworkElement BuildPinnedHeader()
+    {
+        var header = new TextBlock { Text = "Przypięte", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        _pinChevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        line.Children.Add(_pinChevron);
+        line.Children.Add(header);
+        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń" };
+        box.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            _cfg.SidebarPinnedCollapsed = !_cfg.SidebarPinnedCollapsed;
+            ApplyPinnedLayout();
+            ConfigChanged?.Invoke();
+        };
+        AttachPinDropZone(box, header);
+        return box;
     }
 
     // =====================================================================
@@ -148,11 +247,12 @@ public sealed class Sidebar : UserControl
         _rows.Children.Add(pcRow);
         if (pcOpen)
         {
-            foreach (var (name, root) in _drives)
+            // Dyski sieciowe są w „Sieć”, a dysk Google Drive w „Chmura” (w widoku „Ten komputer” są wszystkie).
+            foreach (var d in _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => PathUtil.SamePath(c.Path, d.Root))))
             {
-                var row = MakeRow(1, name, ShellPathIcons.Get(root), null, null, null);
-                AttachNavigation(row, root, pinnable: true);
-                AttachFileDrop(row, root, name, pinIndex: null);
+                var row = MakeRow(1, d.DisplayName, ShellPathIcons.Get(d.Root), null, null, null);
+                AttachNavigation(row, d.Root, pinnable: true);
+                AttachFileDrop(row, d.Root, d.DisplayName, pinIndex: null);
                 _rows.Children.Add(row);
             }
         }
@@ -190,31 +290,221 @@ public sealed class Sidebar : UserControl
             }
         }
 
-        // --- Przypięte
-        var header = new TextBlock
+        // --- Chmura
+        if (_cloud.Count > 0)
         {
-            Text = "Przypięte",
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(8, 14, 6, 4),
-        };
-        header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var headerBox = new Border { Child = header, Background = Brushes.Transparent };
-        AttachPinDropZone(headerBox, header);
-        _rows.Children.Add(headerBox);
+            bool open = _cfg.SidebarCloudExpanded;
+            _rows.Children.Add(SectionRow("Chmura", SymbolRegular.Cloud24, open, v => _cfg.SidebarCloudExpanded = v));
+            if (open)
+            {
+                foreach (var c in _cloud)
+                {
+                    var row = MakeRow(1, c.Name, ShellPathIcons.Get(c.Path), null, null, null, tooltip: c.Path);
+                    AttachNavigation(row, c.Path, pinnable: true);
+                    AttachFileDrop(row, c.Path, c.Name, pinIndex: null);
+                    _rows.Children.Add(row);
+                }
+            }
+        }
 
+        // --- Sieć
+        {
+            bool open = _cfg.SidebarNetworkExpanded;
+            var netRow = SectionRow("Sieć", SymbolRegular.Globe24, open, v => _cfg.SidebarNetworkExpanded = v);
+            netRow.MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ShowNetworkAddMenu(netRow);
+            };
+            _rows.Children.Add(netRow);
+            if (open)
+            {
+                foreach (var m in _mapped)
+                {
+                    var row = MakeRow(1, m.DisplayName, m.Connected ? ShellPathIcons.Get(m.Root) : null,
+                        m.Connected ? null : SymbolRegular.PlugDisconnected24, null, null,
+                        tooltip: m.Connected ? $"{m.Remote}\nDysk sieciowy {m.Letter}" : $"{m.Remote}\nOdłączony - kliknij, aby połączyć");
+                    if (!m.Connected) row.Opacity = 0.6;
+                    AttachMappedDrive(row, m);
+                    if (m.Connected) AttachFileDrop(row, m.Root, m.DisplayName, pinIndex: null);
+                    _rows.Children.Add(row);
+                }
+                foreach (var place in _cfg.NetworkPlaces)
+                {
+                    var name = Network.IsServerRoot(place) ? place.TrimStart('\\') : Network.ShareName(place);
+                    var row = MakeRow(1, name, null, Network.IsServerRoot(place) ? SymbolRegular.Server24 : SymbolRegular.FolderGlobe20, null, null, tooltip: place);
+                    AttachNavigation(row, place, pinnable: !Network.IsServerRoot(place), networkPlace: place);
+                    if (!Network.IsServerRoot(place)) AttachFileDrop(row, place, name, pinIndex: null);
+                    _rows.Children.Add(row);
+                }
+                var add = MakeRow(1, "Dodaj…", null, SymbolRegular.Add24, null, null,
+                    tooltip: "Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)");
+                add.Opacity = 0.75;
+                add.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    ShowNetworkAddMenu(add);
+                };
+                _rows.Children.Add(add);
+            }
+        }
+
+        // --- WSL i kontenery
+        if (_wsl.Count > 0)
+        {
+            bool open = _cfg.SidebarVirtualExpanded;
+            _rows.Children.Add(SectionRow("WSL i kontenery", SymbolRegular.Box24, open, v => _cfg.SidebarVirtualExpanded = v));
+            if (open)
+            {
+                foreach (var w in _wsl)
+                {
+                    var row = MakeRow(1, w.Name, null, w.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ? SymbolRegular.Cube24 : SymbolRegular.WindowConsole20, null, null,
+                        tooltip: $"{w.Path}\nOtwarcie uruchamia system w WSL, jeśli nie działa");
+                    AttachNavigation(row, w.Path, pinnable: true);
+                    AttachFileDrop(row, w.Path, w.Name, pinIndex: null);
+                    _rows.Children.Add(row);
+                }
+            }
+        }
+
+        RebuildPinned();
+    }
+
+    /// <summary>Nagłówek sekcji bez własnego folderu: kliknięcie zwija i rozwija.</summary>
+    Border SectionRow(string text, SymbolRegular symbol, bool open, Action<bool> set)
+    {
+        void Toggle(bool v)
+        {
+            set(v);
+            Rebuild();
+            ConfigChanged?.Invoke();
+        }
+        var row = MakeRow(0, text, null, symbol, open, Toggle);
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            Toggle(!open);
+        };
+        return row;
+    }
+
+    void ShowNetworkAddMenu(FrameworkElement anchor)
+    {
+        var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        var map = new MenuItem { Header = "Mapuj dysk sieciowy…" };
+        map.Click += (_, _) =>
+        {
+            if (Network.ShowMapDialog(OwnerHandle)) RefreshDrives();
+        };
+        var place = new MenuItem { Header = "Dodaj lokalizację sieciową…" };
+        place.Click += (_, _) => AddNetworkPlace();
+        cm.Items.Add(map);
+        cm.Items.Add(place);
+        cm.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Adres serwera albo udziału (<c>\\truenas</c>, <c>\\truenas\dane</c>, także <c>smb://truenas/dane</c>).
+    /// Po dodaniu łączy (z oknem logowania, gdy trzeba) i otwiera w aktywnym panelu.
+    /// </summary>
+    void AddNetworkPlace()
+    {
+        var dlg = new InputDialog("Dodaj lokalizację sieciową", "Adres serwera albo udziału, np. \\\\truenas albo \\\\truenas\\dane:", @"\\")
+        {
+            Owner = Window.GetWindow(this),
+        };
+        if (dlg.ShowDialog() != true) return;
+        var unc = ToUnc(dlg.Value);
+        if (unc == null)
+        {
+            App.Ops.Warn("To nie wygląda na adres sieciowy. Wpisz np. \\\\truenas albo \\\\truenas\\dane.");
+            return;
+        }
+        if (!_cfg.NetworkPlaces.Any(p => p.Equals(unc, StringComparison.OrdinalIgnoreCase)))
+        {
+            _cfg.NetworkPlaces.Add(unc);
+            _cfg.SidebarNetworkExpanded = true;
+            Rebuild();
+            ConfigChanged?.Invoke();
+        }
+        NavigateRequested?.Invoke(unc);
+    }
+
+    /// <summary><c>\\serwer\udział</c>, <c>serwer\udział</c>, <c>smb://serwer/udział</c> → <c>\\serwer\udział</c>.</summary>
+    public static string? ToUnc(string text)
+    {
+        var t = text.Trim().Trim('"');
+        if (t.StartsWith("smb://", StringComparison.OrdinalIgnoreCase)) t = t[6..];
+        t = t.Replace('/', '\\').TrimStart('\\').TrimEnd('\\');
+        if (t.Length == 0 || t.Contains(':') || t.Contains(' ') && !t.Contains('\\')) return null;
+        return @"\\" + t;
+    }
+
+    void AttachMappedDrive(Border row, Network.MappedDrive m)
+    {
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!m.Connected)
+            {
+                var err = Network.Reconnect(OwnerHandle, m);
+                if (err != null)
+                {
+                    if (err.Length > 0) App.Ops.Warn($"Nie udało się połączyć z {m.Remote}:\n{err}");
+                    return;
+                }
+                RefreshDrives();
+            }
+            NavigateRequested?.Invoke(m.Root);
+        };
+        row.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var cm = new ContextMenu { PlacementTarget = row, Placement = PlacementMode.MousePoint };
+            void Add(string header, Action action, bool enabled = true)
+            {
+                var mi = new MenuItem { Header = header, IsEnabled = enabled };
+                mi.Click += (_, _) => action();
+                cm.Items.Add(mi);
+            }
+            Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(m.Root), m.Connected);
+            Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(m.Root), m.Connected);
+            cm.Items.Add(new Separator());
+            if (IsPinned(m.Root)) Add("Odepnij z paska", () => Unpin(m.Root));
+            else Add("Przypnij do paska", () => Pin(m.Root), m.Connected);
+            cm.Items.Add(new Separator());
+            Add($"Odłącz dysk {m.Letter}", () =>
+            {
+                var err = Network.Disconnect(m.Letter, force: false);
+                if (err != null && MessageBox.Show(Window.GetWindow(this),
+                        $"Nie udało się odłączyć {m.Letter}:\n{err}\n\nOdłączyć mimo to? Otwarte pliki z tego dysku mogą stracić niezapisane zmiany.",
+                        "Odłącz dysk sieciowy", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                    err = Network.Disconnect(m.Letter, force: true);
+                if (err != null) App.Ops.Warn($"Nie udało się odłączyć {m.Letter}:\n{err}");
+                RefreshDrives();
+            });
+            cm.IsOpen = true;
+        };
+    }
+
+    void RebuildPinned()
+    {
+        _pinRows.Children.Clear();
         for (int i = 0; i < _cfg.Pinned.Count; i++)
         {
             var pin = _cfg.Pinned[i];
-            bool exists = Directory.Exists(pin.Path);
+            bool exists = Available(pin.Path);
             string name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-            var row = MakeRow(0, name, exists ? ShellPathIcons.Get(pin.Path) : null,
-                exists ? null : SymbolRegular.FolderProhibited24, null, null,
+            // Ikona powłoki dla ścieżki sieciowej odpytuje serwer - zamiast niej symbol.
+            bool net = IsNetwork(pin.Path);
+            var row = MakeRow(0, name, exists && !net ? ShellPathIcons.Get(pin.Path) : null,
+                !exists ? SymbolRegular.FolderProhibited24 : net ? SymbolRegular.FolderGlobe20 : null, null, null,
                 tooltip: exists ? pin.Path : $"{pin.Path}\n(folder niedostępny)");
             if (!exists) row.Opacity = 0.55;
             AttachNavigation(row, pin.Path, pinnable: true, pin: pin);
             AttachFileDrop(row, pin.Path, name, pinIndex: i);
             AttachPinDrag(row, i);
-            _rows.Children.Add(row);
+            _pinRows.Children.Add(row);
         }
 
         var hint = new TextBlock
@@ -230,7 +520,7 @@ public sealed class Sidebar : UserControl
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
         var zone = new Border { Child = hint, MinHeight = 60, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
         AttachPinDropZone(zone, null);
-        _rows.Children.Add(zone);
+        _pinRows.Children.Add(zone);
     }
 
     Border MakeRow(int level, string text, ImageSource? icon, SymbolRegular? symbol,
@@ -295,12 +585,12 @@ public sealed class Sidebar : UserControl
     // Klik i menu kontekstowe
     // =====================================================================
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null)
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, string? networkPlace = null)
     {
         row.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            if (!KnownPaths.IsThisPc(path) && !Directory.Exists(path))
+            if (!Available(path))
             {
                 if (DriveList.IsLocked(path))
                 {
@@ -326,7 +616,7 @@ public sealed class Sidebar : UserControl
                 cm.Items.Add(mi);
             }
 
-            bool exists = KnownPaths.IsThisPc(path) || Directory.Exists(path);
+            bool exists = Available(path);
             Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(path), exists);
             if (!KnownPaths.IsThisPc(path))
                 Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
@@ -342,6 +632,23 @@ public sealed class Sidebar : UserControl
                 cm.Items.Add(new Separator());
                 if (IsPinned(path)) Add("Odepnij z paska", () => Unpin(path));
                 else Add("Przypnij do paska", () => Pin(path), exists);
+            }
+
+            if (networkPlace != null)
+            {
+                cm.Items.Add(new Separator());
+                Add("Zaloguj się jako inny użytkownik…", () =>
+                {
+                    var err = Network.Connect(OwnerHandle, networkPlace, prompt: true);
+                    if (err == null) NavigateRequested?.Invoke(networkPlace);
+                    else if (err.Length > 0) App.Ops.Warn($"Nie udało się połączyć z {networkPlace}:\n{err}");
+                });
+                Add("Usuń z listy", () =>
+                {
+                    _cfg.NetworkPlaces.RemoveAll(p => p.Equals(networkPlace, StringComparison.OrdinalIgnoreCase));
+                    Rebuild();
+                    ConfigChanged?.Invoke();
+                });
             }
 
             cm.Items.Add(new Separator());
@@ -534,7 +841,7 @@ public sealed class Sidebar : UserControl
 
     static DragDropEffects ComputeEffect(DragEventArgs e, string[] paths, string target)
     {
-        if (!Directory.Exists(target)) return DragDropEffects.None;
+        if (!Available(target)) return DragDropEffects.None; // sieć: sprawdzi kopiowanie, nie każde poruszenie myszą
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
 
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;

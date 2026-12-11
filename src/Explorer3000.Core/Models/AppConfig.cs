@@ -23,6 +23,16 @@ public sealed class AppConfig
     public bool SidebarVisible { get; set; } = true;
     public bool SidebarThisPcExpanded { get; set; } = true;
     public bool SidebarUserExpanded { get; set; } = true;
+    /// <summary>Okno programu zawsze na wierzchu (przycisk na górnym pasku).</summary>
+    public bool AlwaysOnTop { get; set; }
+    public bool SidebarCloudExpanded { get; set; } = true;
+    public bool SidebarNetworkExpanded { get; set; } = true;
+    public bool SidebarVirtualExpanded { get; set; } = true;
+    /// <summary>„Przypięte” na dole paska: udział w wysokości (belka) i zwinięcie do samego nagłówka.</summary>
+    public double SidebarPinnedRatio { get; set; } = 0.35;
+    public bool SidebarPinnedCollapsed { get; set; }
+    /// <summary>Lokalizacje sieciowe dodane ręcznie (<c>\\serwer</c> albo <c>\\serwer\udział</c>), w sekcji „Sieć”.</summary>
+    public List<string> NetworkPlaces { get; set; } = new();
 
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
@@ -31,6 +41,12 @@ public sealed class AppConfig
 
     /// <summary>Zadania synchronizacji (dół panelu ulubionych).</summary>
     public List<SyncJob> SyncJobs { get; set; } = new();
+
+    /// <summary>Grupy zadań synchronizacji (zwijane listy w panelu), w kolejności wyświetlania.</summary>
+    public List<string> SyncGroups { get; set; } = new();
+
+    /// <summary>Grupy zwinięte do samego nagłówka.</summary>
+    public List<string> SyncGroupsCollapsed { get; set; } = new();
 
     /// <summary>Domyślne katalogi kopii (⚙ w sekcji Synchronizacja) - „Dodaj do synchronizacji” proponuje podfolder w jednym z nich.</summary>
     public List<string> SyncTargets { get; set; } = new();
@@ -110,6 +126,9 @@ public sealed class AppConfig
         SyncTargets ??= new();
         SyncTargets = SyncTargets.Where(t => !string.IsNullOrWhiteSpace(t)).Take(2).ToList();
         SyncPaneRatio = Math.Clamp(double.IsNaN(SyncPaneRatio) ? 0.5 : SyncPaneRatio, 0.15, 0.85);
+        SidebarPinnedRatio = Math.Clamp(double.IsNaN(SidebarPinnedRatio) ? 0.35 : SidebarPinnedRatio, 0.12, 0.85);
+        NetworkPlaces ??= new();
+        NetworkPlaces = NetworkPlaces.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)
@@ -126,7 +145,17 @@ public sealed class AppConfig
             j.Schedules.RemoveAll(s => s == null);
             if (string.IsNullOrWhiteSpace(j.Id)) j.Id = Guid.NewGuid().ToString("N")[..12];
             if (!Enum.IsDefined(j.Mode)) j.Mode = SyncMode.Mirror;
+            j.Group = string.IsNullOrWhiteSpace(j.Group) ? null : j.Group.Trim();
         }
+        // Grupy: kolejność z listy, a grupa wpisana tylko w zadaniu (ręczna edycja) dochodzi na koniec.
+        SyncGroups ??= new();
+        SyncGroups = SyncGroups.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim())
+            .Concat(SyncJobs.Where(j => j.Group != null).Select(j => j.Group!))
+            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        foreach (var j in SyncJobs.Where(j => j.Group != null))
+            j.Group = SyncGroups.First(g => g.Equals(j.Group, StringComparison.CurrentCultureIgnoreCase));
+        SyncGroupsCollapsed ??= new();
+        SyncGroupsCollapsed = SyncGroupsCollapsed.Where(g => SyncGroups.Contains(g)).Distinct().ToList();
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         if (!SortPrefs.IsValidKey(DefaultSortBy))
         {

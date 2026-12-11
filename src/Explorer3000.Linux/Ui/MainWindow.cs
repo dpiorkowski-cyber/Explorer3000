@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -117,14 +118,23 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_layoutButton, Dock.Right);
         DockPanel.SetDock(_favoritesButton, Dock.Right);
         DockPanel.SetDock(_sortButton, Dock.Right);
+        DockPanel.SetDock(_topmostButton, Dock.Right);
+        _topmostButton.Click += (_, _) =>
+        {
+            Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
+            ApplyTopmost();
+            ScheduleSave();
+        };
+        ApplyTopmost();
         var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
         DockPanel.SetDock(title, Dock.Right);
-        // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie.
+        // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie, zawsze na wierzchu.
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_favoritesButton);
         topBar.Children.Add(_layoutButton);
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_sortButton);
+        topBar.Children.Add(_topmostButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -358,6 +368,14 @@ public sealed partial class MainWindow : Window
     // =====================================================================
 
     void UpdateSortButton() => _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+
+    void ApplyTopmost()
+    {
+        Topmost = Cfg.AlwaysOnTop;
+        _topmostButton.Content = new TextBlock { Text = "📌", FontSize = 13, Opacity = Cfg.AlwaysOnTop ? 1 : 0.45, VerticalAlignment = VerticalAlignment.Center };
+        _topmostButton.Background = Cfg.AlwaysOnTop ? Look.AccentSoft : null;
+        ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)" : "Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)");
+    }
 
     void ShowSortMenu()
     {
@@ -876,7 +894,7 @@ public sealed partial class MainWindow : Window
         Show();
         Activate();
         Topmost = true;
-        Topmost = false;
+        Topmost = Cfg.AlwaysOnTop;
     }
 
     void OpenInNewWorkspace(string path)

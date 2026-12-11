@@ -87,6 +87,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
         BuildSortButton();
+        ApplyTopmost();
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -953,7 +954,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             retry.Start();
         }
         Topmost = true;
-        Topmost = false;
+        Topmost = Cfg.AlwaysOnTop;
         Focus();
     }
 
@@ -1185,6 +1186,24 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    void TopmostButton_Click(object sender, RoutedEventArgs e)
+    {
+        Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
+        ApplyTopmost();
+        ScheduleSave();
+    }
+
+    /// <summary>„Zawsze na wierzchu”: okno nad innymi programami, przycisk w kolorze akcentu, gdy włączone.</summary>
+    void ApplyTopmost()
+    {
+        Topmost = Cfg.AlwaysOnTop;
+        TopmostIcon.Symbol = Cfg.AlwaysOnTop ? Wpf.Ui.Controls.SymbolRegular.PinOff24 : Wpf.Ui.Controls.SymbolRegular.Pin24;
+        TopmostIcon.Filled = Cfg.AlwaysOnTop;
+        if (Cfg.AlwaysOnTop) TopmostButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");
+        else TopmostButton.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
+        TopmostButton.ToolTip = Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, żeby wyłączyć)" : "Zawsze na wierzchu";
+    }
+
     /// <summary>
     /// Pokazuje plik albo folder w aktywnym panelu Explorer3000 (z okien synchronizacji, raportu i historii),
     /// zamiast w Eksploratorze Windows. Element, którego już nie ma: sam folder nadrzędny.

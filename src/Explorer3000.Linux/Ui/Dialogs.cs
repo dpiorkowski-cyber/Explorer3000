@@ -35,7 +35,7 @@ public class DialogWindow : Window
         };
     }
 
-    protected Button AddButton(string text, Action onClick, bool primary = false)
+    public Button AddButton(string text, Action onClick, bool primary = false)
     {
         var b = new Button { Content = text, MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
         if (primary)

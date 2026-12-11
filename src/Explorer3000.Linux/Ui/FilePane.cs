@@ -328,7 +328,7 @@ public sealed partial class FilePane : UserControl
         AnalysisWorker.Instance.Updated += OnAnalysisUpdated;
 
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
-            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p))) ?? KnownPaths.Profile;
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && (Gvfs.Contains(p) ? Gvfs.IsMounted(p) : Directory.Exists(p)))) ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
 
@@ -598,7 +598,8 @@ public sealed partial class FilePane : UserControl
         {
             try { full = PathUtil.Normalize(Environment.ExpandEnvironmentVariables(trimmed)); }
             catch { return false; }
-            if (!Directory.Exists(full)) return false;
+            // gvfs (FUSE) potrafi zawisnąć przy niedostępnym serwerze: nie sprawdzamy w wątku UI, błąd pokaże ładowanie.
+            if (!Gvfs.Contains(full) && !Directory.Exists(full)) return false;
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))

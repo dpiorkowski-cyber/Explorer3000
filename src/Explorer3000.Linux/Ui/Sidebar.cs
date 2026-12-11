@@ -10,7 +10,11 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
 
-/// <summary>Pasek po lewej: Ten komputer (punkty montowania), folder domowy z podfolderami XDG i Przypięte.</summary>
+/// <summary>
+/// Pasek po lewej. U góry rozwijane sekcje: Ten komputer (punkty montowania), folder domowy z podfolderami XDG
+/// i Sieć (udziały cifs/nfs/sshfs, udziały gvfs z menedżera plików, „Połącz z serwerem…”). Na dole, zawsze
+/// widoczne i oddzielone belką: Przypięte (zwijane, jak „Synchronizacja” w prawym panelu).
+/// </summary>
 public sealed class Sidebar : UserControl
 {
     public event Action<string>? NavigateRequested;
@@ -18,13 +22,56 @@ public sealed class Sidebar : UserControl
     public event Action? ConfigChanged;
 
     readonly AppConfig _cfg;
-    readonly StackPanel _rows = new() { Margin = new Thickness(4, 6, 4, 8) };
+    readonly StackPanel _rows = new() { Margin = new Thickness(4, 6, 4, 6) };
+    readonly StackPanel _pinRows = new() { Margin = new Thickness(4, 0, 4, 6) };
+    readonly Grid _layout = new();
+    readonly GridSplitter _splitter;
+    readonly ScrollViewer _pinScroll;
+    readonly TextBlock _pinChevron = new() { FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Muted };
     List<MountInfo> _mounts = new();
+    List<GvfsMount> _gvfs = new();
     string _mountsSignature = "";
 
     public Sidebar(AppConfig cfg)
     {
         _cfg = cfg;
+
+        // Dwa okienka jedno nad drugim: sekcje | belka | Przypięte (zwijane do nagłówka na dole).
+        _layout.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        _layout.Children.Add(new ScrollViewer { Content = _rows });
+
+        _splitter = new GridSplitter
+        {
+            Height = 5,
+            ResizeDirection = GridResizeDirection.Rows,
+            Background = Look.Accent,
+            Margin = new Thickness(6, 2),
+            CornerRadius = new CornerRadius(2),
+        };
+        ToolTip.SetTip(_splitter, "Przeciągnij, żeby zmienić podział");
+        _splitter.DragCompleted += (_, _) =>
+        {
+            double top = _layout.RowDefinitions[0].ActualHeight, pin = _layout.RowDefinitions[2].ActualHeight;
+            if (top + pin <= 0) return;
+            _cfg.SidebarPinnedRatio = Math.Clamp(pin / (top + pin), 0.12, 0.85);
+            ApplyPinnedLayout();
+            ConfigChanged?.Invoke();
+        };
+        Grid.SetRow(_splitter, 1);
+        _layout.Children.Add(_splitter);
+
+        _pinScroll = new ScrollViewer { Content = _pinRows };
+        var pinBlock = new DockPanel();
+        var pinHeader = BuildPinnedHeader();
+        DockPanel.SetDock(pinHeader, Dock.Top);
+        pinBlock.Children.Add(pinHeader);
+        pinBlock.Children.Add(_pinScroll);
+        Grid.SetRow(pinBlock, 2);
+        _layout.Children.Add(pinBlock);
+        ApplyPinnedLayout();
+
         Content = new Border
         {
             CornerRadius = new CornerRadius(8),
@@ -32,11 +79,46 @@ public sealed class Sidebar : UserControl
             BorderBrush = Look.Stroke,
             Background = Look.Card,
             Margin = new Thickness(3),
-            Child = new ScrollViewer { Content = _rows },
+            Child = _layout,
         };
         Rebuild();
         RefreshMounts();
     }
+
+    /// <summary>Rozwinięta: podział według belki. Zwinięta: tylko nagłówek „Przypięte” na dole paska.</summary>
+    void ApplyPinnedLayout()
+    {
+        bool open = !_cfg.SidebarPinnedCollapsed;
+        _layout.RowDefinitions[0].Height = new GridLength(open ? 1 - _cfg.SidebarPinnedRatio : 1, GridUnitType.Star);
+        _layout.RowDefinitions[2].Height = open ? new GridLength(_cfg.SidebarPinnedRatio, GridUnitType.Star) : GridLength.Auto;
+        _splitter.IsVisible = open;
+        _pinScroll.IsVisible = open;
+        _pinChevron.Text = open ? "▾" : "▸";
+    }
+
+    Control BuildPinnedHeader()
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        line.Children.Add(_pinChevron);
+        line.Children.Add(Look.Text("Przypięte", 13, bold: true, muted: true));
+        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = new Cursor(StandardCursorType.Hand) };
+        ToolTip.SetTip(box, "Zwiń / rozwiń");
+        box.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Handled = true;
+            _cfg.SidebarPinnedCollapsed = !_cfg.SidebarPinnedCollapsed;
+            ApplyPinnedLayout();
+            ConfigChanged?.Invoke();
+        };
+        AttachPinDrop(box);
+        return box;
+    }
+
+    /// <summary>Ścieżka zdalna (gvfs albo udział sieciowy): bez sprawdzania istnienia na wątku okna.</summary>
+    bool IsRemote(string path) => Gvfs.Contains(path) || _mounts.Any(m => m.Network && (path == m.Root.TrimEnd('/') || path.StartsWith(m.Root.TrimEnd('/') + "/", StringComparison.Ordinal)));
+
+    bool Available(string path) => KnownPaths.IsThisPc(path) || IsRemote(path) || Directory.Exists(path);
 
     // ---------------------------------------------------------- przypięte
 
@@ -44,7 +126,7 @@ public sealed class Sidebar : UserControl
 
     public void Pin(string path)
     {
-        if (IsPinned(path) || !Directory.Exists(path)) return;
+        if (IsPinned(path) || !Available(path)) return;
         _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(path) });
         Rebuild();
         ConfigChanged?.Invoke();
@@ -72,11 +154,12 @@ public sealed class Sidebar : UserControl
     {
         try
         {
-            var mounts = await Task.Run(() => Mounts.List());
-            var sig = string.Join("|", mounts.Select(m => m.Root));
+            var (mounts, gvfs) = await Task.Run(() => (Mounts.List(), Gvfs.List()));
+            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)));
             if (sig == _mountsSignature && _mounts.Count > 0) return;
             _mountsSignature = sig;
             _mounts = mounts;
+            _gvfs = gvfs;
             Rebuild();
             MountsChanged?.Invoke();
         }
@@ -103,7 +186,7 @@ public sealed class Sidebar : UserControl
         _rows.Children.Add(pc);
         if (pcOpen)
         {
-            foreach (var m in _mounts)
+            foreach (var m in _mounts.Where(m => !m.Network)) // udziały sieciowe są w „Sieć”
             {
                 var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}");
                 AttachNavigation(row, m.Root, pinnable: true);
@@ -145,27 +228,158 @@ public sealed class Sidebar : UserControl
             }
         }
 
-        // Przypięte
-        var header = new Border
+        // Sieć
         {
-            Background = Brushes.Transparent,
-            Padding = new Thickness(8, 14, 6, 4),
-            Child = Look.Text("Przypięte", 13, bold: true, muted: true),
-        };
-        AttachPinDrop(header);
-        _rows.Children.Add(header);
+            bool open = _cfg.SidebarNetworkExpanded;
+            void Toggle(bool v)
+            {
+                _cfg.SidebarNetworkExpanded = v;
+                Rebuild();
+                ConfigChanged?.Invoke();
+            }
+            var net = MakeRow(0, "Sieć", Look.Icon(Look.DriveGeo, Look.Muted), open, Toggle);
+            net.PointerReleased += (_, e) =>
+            {
+                if (e.InitialPressMouseButton != MouseButton.Left) return;
+                e.Handled = true;
+                Toggle(!open);
+            };
+            _rows.Children.Add(net);
+            if (open)
+            {
+                foreach (var m in _mounts.Where(m => m.Network))
+                {
+                    var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{m.Root}\nUdział sieciowy");
+                    AttachNavigation(row, m.Root, pinnable: true);
+                    AttachFileDrop(row, m.Root, m.Name);
+                    _rows.Children.Add(row);
+                }
+                foreach (var g in _gvfs)
+                {
+                    var row = MakeRow(1, g.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{g.Uri}\n{g.Path}");
+                    AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
+                    AttachFileDrop(row, g.Path, g.Name);
+                    _rows.Children.Add(row);
+                }
+                foreach (var uri in _cfg.NetworkPlaces.Where(u => !_gvfs.Any(g => Gvfs.WithoutUser(g.Uri).Equals(Gvfs.WithoutUser(u), StringComparison.OrdinalIgnoreCase))))
+                {
+                    // Dodany wcześniej, teraz odłączony: kliknięcie łączy ponownie.
+                    var row = MakeRow(1, Gvfs.WithoutUser(uri).Split("://", 2)[^1], Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{uri}\nOdłączony - kliknij, aby połączyć");
+                    row.Opacity = 0.6;
+                    AttachPlace(row, uri);
+                    _rows.Children.Add(row);
+                }
+                var add = MakeRow(1, "Połącz z serwerem…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Udział SMB, np. smb://truenas/dane");
+                add.Opacity = 0.75;
+                add.PointerReleased += (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left) return;
+                    e.Handled = true;
+                    ConnectToServer(null);
+                };
+                _rows.Children.Add(add);
+            }
+        }
 
+        RebuildPinned();
+    }
+
+    /// <summary>Dodany adres, który nie jest podłączony: klik łączy, prawy klik pozwala usunąć z listy.</summary>
+    void AttachPlace(Border row, string uri)
+    {
+        row.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton == MouseButton.Right)
+            {
+                e.Handled = true;
+                var cm = new ContextMenu();
+                var connect = new MenuItem { Header = "Połącz…" };
+                connect.Click += (_, _) => ConnectToServer(uri);
+                var remove = new MenuItem { Header = "Usuń z listy" };
+                remove.Click += (_, _) =>
+                {
+                    _cfg.NetworkPlaces.RemoveAll(p => p.Equals(uri, StringComparison.OrdinalIgnoreCase));
+                    Rebuild();
+                    ConfigChanged?.Invoke();
+                };
+                cm.Items.Add(connect);
+                cm.Items.Add(remove);
+                cm.Open(row);
+                return;
+            }
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Handled = true;
+            ConnectToServer(uri);
+        };
+    }
+
+    /// <summary>
+    /// „Połącz z serwerem”: adres <c>smb://serwer/udział</c>, użytkownik i hasło (puste = anonimowo albo z pęku
+    /// kluczy). Łączy przez gvfs (jak menedżer plików Minta), zapamiętuje adres w „Sieć” i otwiera udział.
+    /// </summary>
+    async void ConnectToServer(string? preset)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var w = new DialogWindow("Połącz z serwerem", 460);
+        var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://truenas/dane" };
+        var user = new TextBox { PlaceholderText = "puste = anonimowo albo zapamiętane hasło" };
+        var pass = new TextBox { PasswordChar = '•' };
+        var error = Look.Text("", 12);
+        error.Foreground = Look.Alert;
+        w.Body.Children.Add(Look.Text("Adres udziału", 13));
+        w.Body.Children.Add(address);
+        w.Body.Children.Add(Look.Text("Użytkownik", 13));
+        w.Body.Children.Add(user);
+        w.Body.Children.Add(Look.Text("Hasło", 13));
+        w.Body.Children.Add(pass);
+        w.Body.Children.Add(error);
+        Button? ok = null;
+        ok = w.AddButton("Połącz", async () =>
+        {
+            var uri = address.Text?.Trim() ?? "";
+            if (!uri.Contains("://")) uri = "smb://" + uri.TrimStart('/', '\\').Replace('\\', '/');
+            if (uri.Length <= "smb://".Length)
+            {
+                error.Text = "Podaj adres, np. smb://truenas/dane";
+                return;
+            }
+            ok!.IsEnabled = false;
+            error.Text = "Łączenie…";
+            var err = await Gvfs.MountAsync(uri, user.Text?.Trim(), null, pass.Text);
+            ok.IsEnabled = true;
+            if (err != null)
+            {
+                error.Text = err;
+                return;
+            }
+            var path = Gvfs.PathFor(uri);
+            if (!_cfg.NetworkPlaces.Any(p => Gvfs.WithoutUser(p).Equals(Gvfs.WithoutUser(uri), StringComparison.OrdinalIgnoreCase)))
+                _cfg.NetworkPlaces.Add(Gvfs.WithoutUser(uri));
+            _cfg.SidebarNetworkExpanded = true;
+            ConfigChanged?.Invoke();
+            _mountsSignature = "";
+            RefreshMounts();
+            w.Close(true);
+            if (path != null) NavigateRequested?.Invoke(path);
+        }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        await w.ShowDialog<bool>(owner);
+    }
+
+    void RebuildPinned()
+    {
+        _pinRows.Children.Clear();
         for (int i = 0; i < _cfg.Pinned.Count; i++)
         {
             var pin = _cfg.Pinned[i];
-            bool exists = Directory.Exists(pin.Path);
+            bool exists = Available(pin.Path);
             var name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
             var row = MakeRow(0, name, Look.Icon(Look.PinGeo, exists ? Look.Accent : Look.Muted), null, null,
                 exists ? pin.Path : $"{pin.Path}\n(folder niedostępny)");
             if (!exists) row.Opacity = 0.55;
             AttachNavigation(row, pin.Path, pinnable: true, pin: pin, index: i);
             AttachFileDrop(row, pin.Path, name);
-            _rows.Children.Add(row);
+            _pinRows.Children.Add(row);
         }
 
         var hint = new Border
@@ -176,7 +390,7 @@ public sealed class Sidebar : UserControl
             Child = Look.Text(_cfg.Pinned.Count == 0 ? "Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska" : "Przeciągnij tu folder, aby go przypiąć", 11, muted: true),
         };
         AttachPinDrop(hint);
-        _rows.Children.Add(hint);
+        _pinRows.Children.Add(hint);
     }
 
     Border MakeRow(int level, string text, Control icon, bool? expanded, Action<bool>? onToggle, string? tip = null)
@@ -219,7 +433,7 @@ public sealed class Sidebar : UserControl
         return row;
     }
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, int index = -1)
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, int index = -1, GvfsMount? gvfs = null)
     {
         bool pressed = false;
         row.PointerPressed += (_, e) =>
@@ -228,7 +442,7 @@ public sealed class Sidebar : UserControl
             if (props.IsRightButtonPressed)
             {
                 e.Handled = true;
-                ShowMenu(row, path, pinnable, pin, index);
+                ShowMenu(row, path, pinnable, pin, index, gvfs);
                 return;
             }
             pressed = props.IsLeftButtonPressed;
@@ -238,7 +452,7 @@ public sealed class Sidebar : UserControl
             if (!pressed) return;
             pressed = false;
             e.Handled = true;
-            if (!KnownPaths.IsThisPc(path) && !Directory.Exists(path))
+            if (!Available(path))
             {
                 App.Ops.Warn($"Folder jest niedostępny:\n{path}");
                 return;
@@ -247,7 +461,7 @@ public sealed class Sidebar : UserControl
         };
     }
 
-    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, int index)
+    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, int index, GvfsMount? gvfs = null)
     {
         var cm = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -256,7 +470,7 @@ public sealed class Sidebar : UserControl
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        bool exists = KnownPaths.IsThisPc(path) || Directory.Exists(path);
+        bool exists = Available(path);
         Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(path), exists);
         if (!KnownPaths.IsThisPc(path)) Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
         if (pin != null)
@@ -276,7 +490,18 @@ public sealed class Sidebar : UserControl
         if (!KnownPaths.IsThisPc(path))
         {
             cm.Items.Add(new Separator());
-            Add("Otwórz terminal tutaj", () => Desktop.OpenTerminal(path), exists);
+            Add("Otwórz terminal tutaj", () => Desktop.OpenTerminal(path), exists && gvfs == null);
+        }
+        if (gvfs != null)
+        {
+            cm.Items.Add(new Separator());
+            Add("Odłącz", async () =>
+            {
+                string? error = await Gvfs.UnmountAsync(gvfs.Path);
+                if (!string.IsNullOrEmpty(error)) App.Ops.Warn($"Nie udało się odłączyć:\n{error}");
+                _mountsSignature = "";
+                RefreshMounts();
+            });
         }
         cm.Open(anchor);
     }

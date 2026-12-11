@@ -1,4 +1,42 @@
-# HANDOFF: dalsze prace (stan na 2026-12-11, wydanie v1.1.0)
+# HANDOFF: dalsze prace (stan na 2026-12-11, faza 1.2 w toku)
+
+## W toku: faza 1.2 (gałąź `feat/v1.2`, jedno wydanie 1.2.0 na końcu)
+
+Cel: dyski sieciowe (SMB), SSH/SFTP i FTP przeglądane jak zwykłe foldery, lokalizacje zdalne w synchronizacji.
+
+Decyzje właściciela:
+
+- Usuwanie zdalne: ręczne w panelu jest trwałe (po potwierdzeniu). Synchronizacja przenosi pliki do `.explorer3000-kosz/<data>/` na serwerze i czyści je po X dniach. Tak samo dla dysków sieciowych.
+- Hasła tylko w Menedżerze poświadczeń Windows albo Secret Service (GNOME Keyring), nigdy w `config.json`. Odcisk klucza hosta trzeba potwierdzić przy pierwszym połączeniu. Zmieniony klucz blokuje połączenie z ostrzeżeniem.
+- Biblioteki: SSH.NET i FluentFTP (obie MIT). Zwykłe FTP pokazuje ostrzeżenie.
+- Docelowy serwer: TrueNAS (SMB i SFTP). Testy na serwerach w WSL Ubuntu (openssh-server, vsftpd).
+
+Krok 1 (zrobiony, czeka na test ręczny):
+
+- Pasek boczny ma zwijane sekcje: „Ten komputer”, folder użytkownika, „Chmura” (iCloud, OneDrive, Proton Drive, Google Drive z rejestru), „Sieć” i „WSL i kontenery”. „Przypięte” jest zawsze na dole, z belką i zwijaniem, jak „Synchronizacja” w panelu po prawej.
+- „Sieć” na Windows:
+  - zmapowane dyski (rozłączone są przygaszone, kliknięcie łączy ponownie);
+  - lokalizacje `\\serwer` i `\\serwer\udział`;
+  - mapowanie dysku systemowym oknem;
+  - lista udziałów serwera przez NetShareEnum;
+  - logowanie oknem systemowym przy odmowie dostępu.
+- „Sieć” na Linuksie: gvfs (`gio mount`) z oknem „Połącz z serwerem” i „Odłącz”. W wątku UI nie ma `Directory.Exists` na gvfs.
+- Przycisk „Zawsze na wierzchu” (`AlwaysOnTop`) na lewo od domyślnego sortowania.
+- Panel Synchronizacja:
+  - grupy jako zwijane listy (`SyncJob.Group`, `SyncGroups`, `SyncGroupsCollapsed`); zadanie trafia do grupy przez menu „Przenieś do grupy” albo przeciągnięcie na nagłówek lub zadanie z grupy;
+  - zadania z harmonogramem mają zegar w kolorze akcentu i kropkowane podkreślenie;
+  - nowy „Panel synchronizacji” (ikona kalendarza na lewo od historii) pokazuje zadania z harmonogramem, ostatni wynik i najbliższe uruchomienie (`SyncPlanRow`, `SyncSchedule.NextRun`).
+- Testy Core: harmonogram i grupy 16/16.
+
+Następne kroki:
+
+- Krok 2: warstwa dostawców plików i SFTP:
+  - zapisane połączenia;
+  - menu poświadczeń z importem i eksportem kluczy SSH;
+  - potwierdzanie klucza hosta;
+  - otwieranie pliku zdalnego przez kopię tymczasową z pytaniem o odesłanie.
+- Krok 3: FTP i FTPS.
+- Krok 4: synchronizacja z lokalizacjami zdalnymi.
 
 ## Stan
 

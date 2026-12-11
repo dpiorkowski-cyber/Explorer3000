@@ -137,7 +137,8 @@ public partial class FilePane : UserControl
         SearchScope.SelectedIndex = 0;
 
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
-            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)))
+            // Ścieżki sieciowej nie sprawdzamy przy starcie (wyłączony serwer zatrzymałby okno) - panel pokaże błąd.
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && (IsUnc(p) || Directory.Exists(p))))
             ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
@@ -242,7 +243,9 @@ public partial class FilePane : UserControl
             {
                 return false;
             }
-            if (!Directory.Exists(full))
+            // Sieć: bez sprawdzania na wątku okna (niedostępny serwer odpowiada po kilkunastu sekundach).
+            // LoadAsync sprawdzi w tle, poprosi o zalogowanie albo pokaże błąd w panelu.
+            if (!IsUnc(full) && !Directory.Exists(full))
             {
                 // Dysk zablokowany BitLockerem: systemowe okno odblokowania, a po odblokowaniu lista dysków
                 // odświeży się sama (MainWindow pilnuje gotowości dysków).
@@ -260,11 +263,13 @@ public partial class FilePane : UserControl
 
         CloseSearch(reload: false);
         _deepCts?.Cancel();
+        _loginTried = null; // każde wejście może raz zapytać o login
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(App.Config, full);
         PathBox.Text = DisplayPath;
-        if (IsThisPc)
+        if (IsThisPc || IsUnc(full))
         {
+            // Sieć: obserwator powstaje dopiero po udanym wczytaniu (jego konstruktor sprawdza folder).
             _watcher?.Dispose();
             _watcher = null;
         }
@@ -289,9 +294,24 @@ public partial class FilePane : UserControl
 
     string DisplayPath => IsThisPc ? "Ten komputer" : State.CurrentPath;
 
+    /// <summary>Ścieżka sieciowa <c>\\serwer\…</c> (także <c>\\wsl.localhost\…</c>), bez <c>\\?\</c>.</summary>
+    static bool IsUnc(string path) =>
+        path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
+
     public void GoUp()
     {
         if (IsThisPc) return;
+        // \\serwer\udział → \\serwer (lista udziałów), \\serwer → Ten komputer.
+        if (Network.IsServerRoot(State.CurrentPath))
+        {
+            NavigateTo(KnownPaths.ThisPc, selectName: State.CurrentPath);
+            return;
+        }
+        if (Network.ShareRoot(State.CurrentPath) is { } share && PathUtil.SamePath(share, State.CurrentPath) && Network.ServerOf(share) is { } server)
+        {
+            NavigateTo(server, selectName: Path.GetFileName(share));
+            return;
+        }
         var parent = Directory.GetParent(State.CurrentPath)?.FullName;
         if (parent != null)
             NavigateTo(parent, selectName: Path.GetFileName(State.CurrentPath));
@@ -391,6 +411,9 @@ public partial class FilePane : UserControl
     // Wczytywanie i sortowanie
     // =====================================================================
 
+    /// <summary>Ścieżka, dla której już pokazano okno logowania (drugi raz nie pytamy w kółko).</summary>
+    string? _loginTried;
+
     async Task LoadAsync(bool navigation = false, string? selectName = null)
     {
         _loadCts?.Cancel();
@@ -407,7 +430,10 @@ public partial class FilePane : UserControl
         List<FileItem> items;
         try
         {
-            items = await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token) : Enumerate(path, cts.Token), cts.Token);
+            items = await Task.Run(() =>
+                KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token)
+                : Network.IsServerRoot(path) ? EnumerateServer(path)
+                : Enumerate(path, cts.Token), cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -415,11 +441,30 @@ public partial class FilePane : UserControl
         }
         catch (Exception ex)
         {
-            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
+            if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+            // Udział albo serwer wymaga logowania: systemowe okno poświadczeń (raz na wejście), potem jeszcze raz.
+            if (IsUnc(path) && Network.NeedsLogin(ex) && !PathUtil.SamePath(_loginTried, path))
+            {
+                _loginTried = path;
+                var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+                var err = Network.Connect(owner, path, prompt: false);
+                if (err == null)
+                {
+                    await LoadAsync(navigation, selectName);
+                    return;
+                }
+                ShowError(err.Length == 0
+                    ? $"Brak dostępu do {path}.\nOtwórz jeszcze raz, żeby się zalogować."
+                    : $"Nie można połączyć z {path}.\n{err}");
+                return;
+            }
+            ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+        if (navigation) _loginTried = null;
+        // Sieć: obserwator zmian dopiero teraz, gdy wiadomo, że folder odpowiada.
+        if (navigation && IsUnc(path) && !Network.IsServerRoot(path)) SetupWatcher(path);
 
         // Odświeżenie, po którym na dysku nic się nie zmieniło (częste przy pobieraniu,
         // indeksowaniu, antywirusie): nie przebudowuj listy.
@@ -481,6 +526,25 @@ public partial class FilePane : UserControl
             }
         }
         return list;
+    }
+
+    /// <summary>
+    /// <c>\\serwer</c>: udziały jako foldery (jak w Eksploratorze). <c>\\wsl.localhost</c> i <c>\\wsl$</c>:
+    /// zarejestrowane dystrybucje WSL.
+    /// </summary>
+    static List<FileItem> EnumerateServer(string server)
+    {
+        var name = server.TrimStart('\\').TrimEnd('\\');
+        IEnumerable<string> shares = name.Equals("wsl.localhost", StringComparison.OrdinalIgnoreCase) || name.Equals("wsl$", StringComparison.OrdinalIgnoreCase)
+            ? Places.Wsl().Select(p => p.Name)
+            : Network.Shares(server);
+        return shares.Select(s => new FileItem
+        {
+            Name = s,
+            FullPath = $@"\\{name}\{s}",
+            IsDirectory = true,
+            Attributes = FileAttributes.Directory,
+        }).ToList();
     }
 
     static List<FileItem> EnumerateDrives(CancellationToken ct)

@@ -309,6 +309,7 @@ public sealed class SyncJobWindow : DialogWindow
         Result = new SyncJob
         {
             Id = Result.Id,
+            Group = Result.Group,
             Name = name,
             Mode = Mode,
             Pairs = pairs,
