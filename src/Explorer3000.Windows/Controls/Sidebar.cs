@@ -371,7 +371,7 @@ public sealed class Sidebar : UserControl
                 })))).Concat(_cfg.RemoteConnections.Select(c => ("remote:" + c.Id, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, c.DisplayName, null, SymbolRegular.Server24, null, null,
-                        tooltip: $"sftp://{c.User}@{c.Host}:{c.Port}{c.StartPath}\nPołączenie SFTP");
+                        tooltip: c.Describe());
                     AttachRemote(row, c);
                     return row;
                 }))));
@@ -644,7 +644,7 @@ public sealed class Sidebar : UserControl
         };
         var place = new MenuItem { Header = "Dodaj lokalizację sieciową…" };
         place.Click += (_, _) => AddNetworkPlace();
-        var sftp = new MenuItem { Header = "Połączenie SFTP…" };
+        var sftp = new MenuItem { Header = "Połączenie SFTP / FTP…" };
         sftp.Click += (_, _) => EditRemote(null);
         var keys = new MenuItem { Header = "Klucze SSH…" };
         keys.Click += (_, _) => ShowSshKeys(null);
@@ -663,7 +663,7 @@ public sealed class Sidebar : UserControl
     }
 
     // =====================================================================
-    // Połączenia SFTP
+    // Połączenia SFTP / FTP / FTPS
     // =====================================================================
 
     /// <summary>Nowe (null) albo edytowane połączenie; po zapisie nowe od razu się otwiera.</summary>
@@ -730,7 +730,7 @@ public sealed class Sidebar : UserControl
             Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
             cm.Items.Add(new Separator());
             Add("Edytuj połączenie…", () => EditRemote(c));
-            Add("Klucze SSH…", () => ShowSshKeys(c));
+            if (c.Protocol == RemoteProtocol.Sftp) Add("Klucze SSH…", () => ShowSshKeys(c));
             Add("Rozłącz", () =>
             {
                 Remote.Disconnect(c);
@@ -742,7 +742,7 @@ public sealed class Sidebar : UserControl
                 Remote.Secrets?.Delete(c.CredentialTarget);
                 App.Ops.Status("Usunięto hasło z Menedżera poświadczeń");
             }, hasSecret);
-            Add("Zapomnij klucz serwera…", () =>
+            if (c.Protocol == RemoteProtocol.Sftp) Add("Zapomnij klucz serwera…", () =>
             {
                 if (MessageBox.Show(Window.GetWindow(this),
                         $"Zapomnieć zaufany klucz serwera {c.Host}?\n{c.HostKeySha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
@@ -753,6 +753,17 @@ public sealed class Sidebar : UserControl
                 c.HostKeySha256 = null;
                 ConfigChanged?.Invoke();
             }, c.HostKeySha256 != null);
+            if (c.Protocol == RemoteProtocol.Ftps)
+                Add("Zapomnij certyfikat serwera…", () =>
+                {
+                    if (MessageBox.Show(Window.GetWindow(this),
+                            $"Zapomnieć zaufany certyfikat serwera {c.Host}?\n{c.CertificateSha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
+                            "Rób to tylko, gdy wiesz, że serwer dostał nowy certyfikat.",
+                            "Certyfikat serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    Remote.Disconnect(c);
+                    c.CertificateSha256 = null;
+                    ConfigChanged?.Invoke();
+                }, c.CertificateSha256 != null);
             cm.Items.Add(new Separator());
             Add("Usuń połączenie", () =>
             {

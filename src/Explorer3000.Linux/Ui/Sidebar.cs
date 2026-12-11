@@ -388,7 +388,7 @@ public sealed class Sidebar : UserControl
                 })))).Concat(_cfg.RemoteConnections.Select(c => ("remote:" + c.Id, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, c.DisplayName, Look.Icon(Look.DriveGeo, Look.Accent), null, null,
-                        $"sftp://{c.User}@{c.Host}:{c.Port}{c.StartPath}\nPołączenie SFTP");
+                        c.Describe());
                     AttachRemote(row, c);
                     return row;
                 }))));
@@ -402,7 +402,8 @@ public sealed class Sidebar : UserControl
                     ConnectToServer(null);
                 };
                 _rows.Children.Add(add);
-                var sftp = MakeRow(1, "Połączenie SFTP…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Serwer SSH (SFTP): hasło albo klucz prywatny");
+                var sftp = MakeRow(1, "Połączenie SFTP / FTP…", Look.Icon(Look.PinGeo, Look.Muted), null, null,
+                    "Serwer SSH (SFTP): hasło albo klucz prywatny\nSerwer FTPS albo FTP: hasło albo anonimowo");
                 sftp.Opacity = 0.75;
                 sftp.PointerReleased += (_, e) =>
                 {
@@ -443,7 +444,7 @@ public sealed class Sidebar : UserControl
         new ReportWindow("Chmura na Linuksie", text, guide: true).Show();
     }
 
-    // ---------------------------------------------------------- połączenia SFTP
+    // ---------------------------------------------------------- połączenia SFTP / FTP / FTPS
 
     /// <summary>Nowe (null) albo edytowane połączenie; po zapisie nowe od razu się otwiera.</summary>
     async void EditRemote(RemoteConnection? existing)
@@ -515,7 +516,7 @@ public sealed class Sidebar : UserControl
             Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
             cm.Items.Add(new Separator());
             Add("Edytuj połączenie…", () => EditRemote(c));
-            Add("Klucze SSH…", () => ShowSshKeys(c));
+            if (c.Protocol == RemoteProtocol.Sftp) Add("Klucze SSH…", () => ShowSshKeys(c));
             Add("Rozłącz", () =>
             {
                 Remote.Disconnect(c);
@@ -528,7 +529,17 @@ public sealed class Sidebar : UserControl
                 try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
                 App.Ops.Status("Usunięto zapamiętane hasło");
             }, hasSecret);
-            Add("Zapomnij klucz serwera…", async () =>
+            if (c.Protocol == RemoteProtocol.Ftps)
+                Add("Zapomnij certyfikat serwera…", async () =>
+                {
+                    if (!await Dialogs.Confirm(owner, "Certyfikat serwera",
+                            $"Zapomnieć zaufany certyfikat serwera {c.Host}?\n{c.CertificateSha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
+                            "Rób to tylko, gdy wiesz, że serwer dostał nowy certyfikat.", "Zapomnij", "Anuluj")) return;
+                    Remote.Disconnect(c);
+                    c.CertificateSha256 = null;
+                    ConfigChanged?.Invoke();
+                }, c.CertificateSha256 != null);
+            if (c.Protocol == RemoteProtocol.Sftp) Add("Zapomnij klucz serwera…", async () =>
             {
                 if (!await Dialogs.Confirm(owner, "Klucz serwera",
                         $"Zapomnieć zaufany klucz serwera {c.Host}?\n{c.HostKeySha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Explorer3000.Services;
+
 namespace Explorer3000.Models;
 
 public enum RemoteProtocol { Sftp, Ftp, Ftps }
@@ -7,12 +10,15 @@ public enum RemoteAuth
     /// <summary>Hasło (w Menedżerze poświadczeń / Secret Service, nigdy w config.json).</summary>
     Password,
 
-    /// <summary>Klucz prywatny z pliku; hasło do klucza (jeśli jest) w magazynie poświadczeń.</summary>
+    /// <summary>Klucz prywatny z pliku; hasło do klucza (jeśli jest) w magazynie poświadczeń. Tylko SFTP.</summary>
     Key,
+
+    /// <summary>FTP/FTPS anonimowo: użytkownik „anonymous”, bez pytania o hasło i bez zapisywania czegokolwiek.</summary>
+    Anonymous,
 }
 
 /// <summary>
-/// Zapisane połączenie z serwerem (SFTP, później FTP/FTPS). W konfiguracji są tylko dane jawne:
+/// Zapisane połączenie z serwerem (SFTP, FTP, FTPS). W konfiguracji są tylko dane jawne:
 /// hasła i hasła do kluczy trzyma systemowy magazyn poświadczeń pod <see cref="CredentialTarget"/>.
 /// </summary>
 public sealed class RemoteConnection
@@ -34,6 +40,41 @@ public sealed class RemoteConnection
     /// <summary>Potwierdzony klucz hosta: algorytm i odcisk SHA256 (jak w ssh: "SHA256:..."). Zmiana blokuje połączenie.</summary>
     public string? HostKeyAlgorithm { get; set; }
     public string? HostKeySha256 { get; set; }
+
+    /// <summary>
+    /// FTPS: odcisk SHA256 certyfikatu, któremu użytkownik zaufał mimo braku zaufania systemu (np. samopodpisany),
+    /// jak z <c>openssl x509 -fingerprint -sha256</c>. Inny certyfikat blokuje połączenie. Certyfikatów zaufanych
+    /// przez system nie zapamiętujemy (odnawiają się co kilka miesięcy).
+    /// </summary>
+    public string? CertificateSha256 { get; set; }
+
+    /// <summary>FTPS niejawne (TLS od razu, zwykle port 990) zamiast jawnego (AUTH TLS na porcie 21).</summary>
+    public bool FtpsImplicit { get; set; }
+
+    /// <summary>Domyślny port protokołu: 22 (SFTP), 21 (FTP, FTPS jawne), 990 (FTPS niejawne).</summary>
+    public static int DefaultPort(RemoteProtocol protocol, bool implicitTls) => protocol switch
+    {
+        RemoteProtocol.Sftp => 22,
+        RemoteProtocol.Ftps when implicitTls => 990,
+        _ => 21,
+    };
+
+    [JsonIgnore]
+    public string ProtocolName => Protocol switch
+    {
+        RemoteProtocol.Ftp => "FTP",
+        RemoteProtocol.Ftps => "FTPS",
+        _ => "SFTP",
+    };
+
+    /// <summary>Podpowiedź do wiersza w pasku bocznym: adres i rodzaj połączenia.</summary>
+    public string Describe() =>
+        RemotePath.Format(this, string.IsNullOrEmpty(StartPath) ? "/" : StartPath) + "\n" + Protocol switch
+        {
+            RemoteProtocol.Ftps => FtpsImplicit ? "Połączenie FTPS (szyfrowane, TLS niejawne)" : "Połączenie FTPS (szyfrowane TLS)",
+            RemoteProtocol.Ftp => "Połączenie FTP - bez szyfrowania",
+            _ => "Połączenie SFTP (SSH)",
+        } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "");
 
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"{User}@{Host}" : Name;
 

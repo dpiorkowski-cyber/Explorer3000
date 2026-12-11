@@ -1,0 +1,298 @@
+using System.Collections.Concurrent;
+using Explorer3000.Models;
+using Renci.SshNet;
+using Renci.SshNet.Common;
+
+namespace Explorer3000.Services;
+
+/// <summary>
+/// SFTP (SSH.NET): jedna sesja na połączenie (wielokrotnie używana, SSH.NET sam przeplata operacje),
+/// weryfikacja klucza hosta przed wysłaniem hasła, hasła z magazynu poświadczeń albo z pytania do użytkownika.
+/// </summary>
+internal sealed class SftpProvider : IRemoteProvider
+{
+    public static readonly SftpProvider Instance = new();
+
+    readonly ConcurrentDictionary<string, SftpClient> _clients = new();
+    readonly ConcurrentDictionary<string, SemaphoreSlim> _connectLocks = new();
+
+    /// <summary>Gotowy klient SFTP dla połączenia (łączy przy pierwszym użyciu i po zerwaniu).</summary>
+    public async Task<SftpClient> ClientAsync(RemoteConnection c, CancellationToken ct = default)
+    {
+        if (_clients.TryGetValue(c.Id, out var existing) && existing.IsConnected) return existing;
+        var gate = _connectLocks.GetOrAdd(c.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_clients.TryGetValue(c.Id, out existing))
+            {
+                if (existing.IsConnected) return existing;
+                _clients.TryRemove(c.Id, out _);
+                try { existing.Dispose(); } catch { }
+            }
+            var client = await Task.Run(() => Connect(c, ct), ct).ConfigureAwait(false);
+            _clients[c.Id] = client;
+            return client;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public Task ConnectAsync(RemoteConnection c, CancellationToken ct) => ClientAsync(c, ct);
+
+    public void Disconnect(RemoteConnection c)
+    {
+        if (_clients.TryRemove(c.Id, out var client))
+        {
+            try { client.Disconnect(); } catch { }
+            client.Dispose();
+        }
+    }
+
+    public bool IsConnected(RemoteConnection c) => _clients.TryGetValue(c.Id, out var cl) && cl.IsConnected;
+
+    static SftpClient Connect(RemoteConnection c, CancellationToken ct)
+    {
+        // Nowy serwer: najpierw jego klucz (bez logowania), dopiero potem hasło - nie wysyłamy hasła niesprawdzonemu serwerowi.
+        if (c.HostKeySha256 == null && ProbeHostKey(c) is { } probed)
+        {
+            if (Remote.ConfirmHostKey?.Invoke(new HostKeyQuestion(c, probed.Algorithm, probed.Sha256)) != true)
+                throw new RemoteCancelledException();
+            c.HostKeyAlgorithm = probed.Algorithm;
+            c.HostKeySha256 = probed.Sha256;
+            Remote.ConnectionChanged?.Invoke(c);
+        }
+
+        var secrets = Remote.Secrets;
+        string? error = null;
+        bool fromStore = true;
+        SecretAnswer? carried = null; // hasło wpisane przed pytaniem o klucz hosta - nie pytaj drugi raz
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            // Sekret: najpierw z magazynu, a po odrzuceniu (albo gdy go brak) - pytanie do użytkownika.
+            string? secret = carried?.Secret ?? (fromStore ? secrets?.Get(c.CredentialTarget) : null);
+            bool remember = carried?.Remember ?? false;
+            carried = null;
+            bool needSecret = c.Auth == RemoteAuth.Password || Remote.KeyNeedsPassphrase(c.KeyPath);
+            if (needSecret && secret == null)
+            {
+                var answer = Remote.AskSecret?.Invoke(new SecretQuestion(c, c.Auth == RemoteAuth.Key, error));
+                if (answer == null) throw new RemoteCancelledException();
+                secret = answer.Secret;
+                remember = answer.Remember;
+            }
+
+            ConnectionInfo info;
+            try
+            {
+                info = BuildInfo(c, secret);
+            }
+            catch (SshException) when (c.Auth == RemoteAuth.Key && needSecret)
+            {
+                // Złe hasło do klucza (SSH.NET nie umie odszyfrować pliku): zapomnij zapamiętane i zapytaj.
+                if (fromStore && secret != null) secrets?.Delete(c.CredentialTarget);
+                fromStore = false;
+                error = "Złe hasło do klucza prywatnego. Spróbuj jeszcze raz.";
+                continue;
+            }
+            var client = new SftpClient(info);
+            string? changed = null;
+            (string Algorithm, string Sha256)? unknown = null;
+            // Bez pytań w tym miejscu: SSH.NET czeka na odpowiedź tylko kilkanaście sekund (limit wymiany kluczy).
+            // Nieznany klucz: przerwij, zapytaj bez pośpiechu i połącz od nowa.
+            client.HostKeyReceived += (_, e) =>
+            {
+                var fp = "SHA256:" + e.FingerPrintSHA256;
+                if (c.HostKeySha256 == null) unknown = (e.HostKeyName, fp);
+                else if (!string.Equals(c.HostKeySha256, fp, StringComparison.Ordinal)) changed = fp;
+                e.CanTrust = c.HostKeySha256 != null && changed == null;
+            };
+            try
+            {
+                client.Connect();
+                // Niezapisane hasło nie psuje udanego połączenia (np. brak magazynu kluczy) - zapyta następnym razem.
+                if (remember && secret != null)
+                {
+                    try { secrets?.Set(c.CredentialTarget, c.User, secret); } catch { }
+                }
+                client.OperationTimeout = TimeSpan.FromSeconds(60);
+                return client;
+            }
+            catch (SshAuthenticationException ex)
+            {
+                client.Dispose();
+                // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
+                if (fromStore && secret != null && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
+                fromStore = false;
+                error = c.Auth == RemoteAuth.Key && !needSecret
+                    ? "Serwer odrzucił klucz: " + ex.Message
+                    : "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+                if (!needSecret) throw new InvalidOperationException(error, ex);
+            }
+            catch (SshConnectionException) when (changed != null)
+            {
+                client.Dispose();
+                throw new HostKeyChangedException(c, c.HostKeySha256!, changed);
+            }
+            catch (SshConnectionException) when (unknown is { } key)
+            {
+                client.Dispose();
+                if (Remote.ConfirmHostKey?.Invoke(new HostKeyQuestion(c, key.Algorithm, key.Sha256)) != true)
+                    throw new RemoteCancelledException();
+                c.HostKeyAlgorithm = key.Algorithm;
+                c.HostKeySha256 = key.Sha256;
+                Remote.ConnectionChanged?.Invoke(c);
+                if (secret != null) carried = new SecretAnswer(secret, remember);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+        }
+        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+    }
+
+    /// <summary>Klucz hosta bez logowania: połączenie przerywane zaraz po wymianie kluczy. Null, gdy się nie udało.</summary>
+    static (string Algorithm, string Sha256)? ProbeHostKey(RemoteConnection c)
+    {
+        (string, string)? key = null;
+        var info = new ConnectionInfo(c.Host, c.Port, c.User, new NoneAuthenticationMethod(c.User)) { Timeout = TimeSpan.FromSeconds(20) };
+        using var client = new SftpClient(info);
+        client.HostKeyReceived += (_, e) =>
+        {
+            key = (e.HostKeyName, "SHA256:" + e.FingerPrintSHA256);
+            e.CanTrust = false;
+        };
+        try { client.Connect(); } catch when (key != null) { }
+        return key;
+    }
+
+    static ConnectionInfo BuildInfo(RemoteConnection c, string? secret)
+    {
+        AuthenticationMethod method;
+        if (c.Auth == RemoteAuth.Key)
+        {
+            if (string.IsNullOrEmpty(c.KeyPath) || !File.Exists(c.KeyPath))
+                throw new InvalidOperationException("Nie ma pliku klucza prywatnego: " + c.KeyPath);
+            var key = string.IsNullOrEmpty(secret) ? new PrivateKeyFile(c.KeyPath) : new PrivateKeyFile(c.KeyPath, secret);
+            method = new PrivateKeyAuthenticationMethod(c.User, key);
+        }
+        else
+        {
+            method = new PasswordAuthenticationMethod(c.User, secret ?? "");
+        }
+        return new ConnectionInfo(c.Host, c.Port, c.User, method) { Timeout = TimeSpan.FromSeconds(20) };
+    }
+
+    // =====================================================================
+    // Operacje na plikach
+    // =====================================================================
+
+    public async Task<string> HomePathAsync(RemoteConnection c, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        return client.WorkingDirectory ?? "/";
+    }
+
+    public async Task<List<RemoteEntry>> ListAsync(RemoteConnection c, string path, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        var list = new List<RemoteEntry>();
+        await foreach (var f in client.ListDirectoryAsync(path, ct).ConfigureAwait(false))
+        {
+            if (f.Name is "." or "..") continue;
+            bool dir = f.IsDirectory;
+            if (f.IsSymbolicLink)
+            {
+                // Dowiązanie: rodzaj wg celu (folder czy plik); zerwane - jak plik.
+                try { dir = (await client.GetAttributesAsync(f.FullName, ct).ConfigureAwait(false)).IsDirectory; } catch { }
+            }
+            list.Add(new RemoteEntry(f.Name, f.FullName, dir, f.IsSymbolicLink, dir ? 0 : f.Length, f.LastWriteTime, ModeOf(f)));
+        }
+        return list;
+    }
+
+    static int ModeOf(Renci.SshNet.Sftp.ISftpFile f)
+    {
+        int m = 0;
+        if (f.OwnerCanRead) m |= 0x100; if (f.OwnerCanWrite) m |= 0x80; if (f.OwnerCanExecute) m |= 0x40;
+        if (f.GroupCanRead) m |= 0x20; if (f.GroupCanWrite) m |= 0x10; if (f.GroupCanExecute) m |= 0x8;
+        if (f.OthersCanRead) m |= 0x4; if (f.OthersCanWrite) m |= 0x2; if (f.OthersCanExecute) m |= 0x1;
+        return m;
+    }
+
+    public async Task<RemoteEntry?> StatAsync(RemoteConnection c, string path, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        if (!await client.ExistsAsync(path, ct).ConfigureAwait(false)) return null;
+        var f = await client.GetAsync(path, ct).ConfigureAwait(false);
+        return new RemoteEntry(f.Name, f.FullName, f.IsDirectory, f.IsSymbolicLink, f.IsDirectory ? 0 : f.Length, f.LastWriteTime, ModeOf(f));
+    }
+
+    public async Task<bool> ExistsAsync(RemoteConnection c, string path, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        return await client.ExistsAsync(path, ct).ConfigureAwait(false);
+    }
+
+    public async Task CreateDirectoryAsync(RemoteConnection c, string path, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        await client.CreateDirectoryAsync(path, ct).ConfigureAwait(false);
+    }
+
+    public async Task RenameAsync(RemoteConnection c, string from, string to, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        await client.RenameFileAsync(from, to, ct).ConfigureAwait(false);
+    }
+
+    public async Task DeleteAsync(RemoteConnection c, string path, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        await DeleteTree(client, path, ct).ConfigureAwait(false);
+    }
+
+    static async Task DeleteTree(SftpClient client, string path, CancellationToken ct)
+    {
+        var f = await client.GetAsync(path, ct).ConfigureAwait(false);
+        if (!f.IsDirectory || f.IsSymbolicLink)
+        {
+            await client.DeleteFileAsync(path, ct).ConfigureAwait(false);
+            return;
+        }
+        var children = new List<Renci.SshNet.Sftp.ISftpFile>();
+        await foreach (var c in client.ListDirectoryAsync(path, ct).ConfigureAwait(false))
+            if (c.Name is not ("." or "..")) children.Add(c);
+        foreach (var c in children)
+        {
+            if (c.IsDirectory && !c.IsSymbolicLink) await DeleteTree(client, c.FullName, ct).ConfigureAwait(false);
+            else await client.DeleteFileAsync(c.FullName, ct).ConfigureAwait(false);
+        }
+        await client.DeleteDirectoryAsync(path, ct).ConfigureAwait(false);
+    }
+
+    public async Task DownloadAsync(RemoteConnection c, string path, Stream output, IProgress<ulong>? progress, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        await client.DownloadFileAsync(path, output, progress == null ? null : new Progress<DownloadFileProgressReport>(p => progress.Report((ulong)p.TotalBytesDownloaded)), ct).ConfigureAwait(false);
+    }
+
+    public async Task UploadAsync(RemoteConnection c, Stream input, string path, bool overwrite, IProgress<ulong>? progress, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        await client.UploadFileAsync(input, path, overwrite, progress == null ? null : new Progress<UploadFileProgressReport>(p => progress.Report((ulong)p.TotalBytesUploaded)), ct).ConfigureAwait(false);
+    }
+
+    public async Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct)
+    {
+        var client = await ClientAsync(c, ct).ConfigureAwait(false);
+        var attrs = await client.GetAttributesAsync(path, ct).ConfigureAwait(false);
+        attrs.LastWriteTimeUtc = modifiedUtc;
+        await Task.Run(() => client.SetAttributes(path, attrs), ct).ConfigureAwait(false);
+    }
+}
