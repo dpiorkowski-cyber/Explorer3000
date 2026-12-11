@@ -397,11 +397,16 @@ public sealed class SyncRunWindow : DialogWindow
     bool _running;
 
     public SyncResult? Result { get; private set; }
+    /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
+    SyncHistoryEntry? _entry;
 
     public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 1000)
     {
         _job = job;
         _skipPreview = skipPreview;
+        // Okno nie blokuje programu (otwierane przez Show), więc ma własny przycisk na pasku zadań.
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _info = Look.Text($"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")), 13, muted: true);
         Body.Children.Add(_title);
         Body.Children.Add(_info);
@@ -415,7 +420,7 @@ public sealed class SyncRunWindow : DialogWindow
         _report = AddButton("Pokaż raport", () =>
         {
             if (Result != null)
-                new ReportWindow($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), SyncRunner.LogFile(_job)).ShowDialog(this);
+                new ReportWindow($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
         });
         ToolTip.SetTip(_report, "Podsumowanie i dziennik: co po kolei zrobiono");
         _report.IsVisible = false;
@@ -578,7 +583,7 @@ public sealed class SyncRunWindow : DialogWindow
         _running = false;
         Result = result;
         _progress.Finish(result);
-        SyncRunner.Record(_job, result, scheduled: false);
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? "Przerwano: " + result.Summary()
             : result.Ok ? "Gotowe: " + result.Summary()
             : "Zakończono z błędami: " + result.Summary(), result.Errors);

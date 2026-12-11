@@ -15,21 +15,28 @@ using Span = Explorer3000.Services.MarkdownLite.Span;
 namespace Explorer3000.Dialogs;
 
 /// <summary>
-/// Podgląd raportu albo logu synchronizacji (Markdown) bez zewnętrznego programu: tekst da się zaznaczać
-/// i kopiować, „Kopiuj Markdown” bierze całość, a „Pokaż plik” wskazuje plik logu w Eksploratorze.
+/// Raport albo log synchronizacji w programie: same podsumowania (bez dziennika zdarzeń, który bywa długi
+/// na dziesiątki tysięcy wierszy). Pełny raport otwiera „Otwórz w Markdown” (domyślny program dla .md),
+/// a „Pokaż plik raportu” wskazuje plik w Explorer3000. Okno nie blokuje programu.
 /// </summary>
 public sealed class ReportDialog : DialogBase
 {
     static readonly Brush CodeBack = new SolidColorBrush(Color.FromArgb(0x22, 0x80, 0x80, 0x80));
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
+    /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
+    /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
     public ReportDialog(string title, string markdown, string? file = null) : base(title, 900)
     {
-        Height = 680;
+        Height = 640;
         MinHeight = 320;
         ResizeMode = ResizeMode.CanResize;
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var doc = Render(markdown);
+        var shown = Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
+        shown += "\n" + Services.Sync.SyncReport.JournalNote(removed) + "\n";
+        var doc = Render(shown);
         var viewer = new FlowDocumentScrollViewer
         {
             Document = doc,
@@ -39,26 +46,30 @@ public sealed class ReportDialog : DialogBase
             Margin = new Thickness(12, 0, 12, 0),
         };
 
-        var copy = new Button { Content = "Kopiuj Markdown", MinWidth = 120, Margin = new Thickness(0, 0, 8, 0) };
-        copy.Click += (_, _) =>
+        bool hasFile = file != null && File.Exists(file);
+        var open = new Button { Content = "Otwórz w Markdown", MinWidth = 140, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Pełny raport z dziennikiem w domyślnym programie dla plików .md" };
+        open.Click += (_, _) =>
         {
-            try { Clipboard.SetText(markdown); copy.Content = "Skopiowano"; }
-            catch { }
+            try
+            {
+                var path = hasFile ? file! : TempCopy(title, markdown);
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Nie udało się otworzyć raportu:\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         };
         var buttons = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = false };
         var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true, IsDefault = true };
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         buttons.Children.Add(close);
-        buttons.Children.Add(copy);
-        if (file != null && File.Exists(file))
+        buttons.Children.Add(open);
+        if (hasFile)
         {
-            var show = new Button { Content = "Pokaż plik", MinWidth = 100, ToolTip = file };
-            show.Click += (_, _) =>
-            {
-                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = false }); }
-                catch { }
-            };
+            var show = new Button { Content = "Pokaż plik raportu", MinWidth = 130, ToolTip = file };
+            show.Click += (_, _) => MainWindow.Reveal(file!);
             buttons.Children.Add(show);
         }
 
@@ -67,6 +78,17 @@ public sealed class ReportDialog : DialogBase
         root.Children.Add(buttons);
         root.Children.Add(viewer);
         SetBody(root);
+    }
+
+    /// <summary>Raport bez pliku (np. zapis się nie udał): kopia w folderze tymczasowym do otwarcia w innym programie.</summary>
+    static string TempCopy(string title, string markdown)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Explorer3000");
+        Directory.CreateDirectory(dir);
+        var name = new string(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray());
+        var path = Path.Combine(dir, name + ".md");
+        File.WriteAllText(path, markdown, new System.Text.UTF8Encoding(false));
+        return path;
     }
 
     static FlowDocument Render(string markdown)

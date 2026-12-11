@@ -57,6 +57,40 @@ public static class SyncReport
         return sb.ToString();
     }
 
+    public const string JournalHeading = "### Dziennik";
+    const string LegacyHeading = "## Wcześniejszy log";
+
+    /// <summary>
+    /// Raport albo log bez dzienników zdarzeń (i bez starego logu tekstowego): nagłówki uruchomień, podsumowania
+    /// i pary. Okno programu pokazuje tylko to, bo dziennik bywa długi na dziesiątki tysięcy wierszy.
+    /// <paramref name="removed"/> to liczba pominiętych wpisów dziennika.
+    /// </summary>
+    public static string WithoutJournal(string markdown, out int removed)
+    {
+        removed = 0;
+        var sb = new StringBuilder(Math.Min(markdown.Length, 64 * 1024));
+        bool skip = false;
+        foreach (var raw in markdown.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line == JournalHeading || line.StartsWith(LegacyHeading, StringComparison.Ordinal)) skip = true;
+            else if (skip && line.StartsWith("## ", StringComparison.Ordinal)) skip = false;
+            if (skip)
+            {
+                if (line.StartsWith("- ", StringComparison.Ordinal)) removed++;
+                continue;
+            }
+            sb.Append(line).Append('\n');
+        }
+        return sb.ToString().TrimEnd() + "\n";
+    }
+
+    /// <summary>Zdanie pod podsumowaniem w oknie raportu: gdzie jest dziennik, którego okno nie pokazuje.</summary>
+    public static string JournalNote(int removed) =>
+        "Pełny raport z dziennikiem zdarzeń"
+        + (removed > 0 ? $" ({removed:N0} {SyncPreview.Pl(removed, "wpis", "wpisy", "wpisów")})" : "")
+        + " jest dostępny w pliku raportu: przyciski „Otwórz w Markdown” i „Pokaż plik raportu” poniżej.";
+
     static string Entry(SyncLogItem e)
     {
         var sb = new StringBuilder("- ");

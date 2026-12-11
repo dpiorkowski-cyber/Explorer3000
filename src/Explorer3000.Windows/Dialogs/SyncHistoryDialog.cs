@@ -1,0 +1,236 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Markup;
+using System.Windows.Media;
+using Explorer3000.Services.Sync;
+using Button = System.Windows.Controls.Button;
+using TextBlock = System.Windows.Controls.TextBlock;
+
+namespace Explorer3000.Dialogs;
+
+/// <summary>
+/// Historia synchronizacji: wszystkie uruchomienia wszystkich zadań (z panelu i z harmonogramu) jako lista
+/// z sortowaniem. Każdy wiersz ma odnośnik do okna z podsumowaniem i do pełnego raportu w Markdownie.
+/// Jedno okno na program, nie blokuje pracy.
+/// </summary>
+public sealed class SyncHistoryDialog : DialogBase
+{
+    static readonly Brush OkBrush = new SolidColorBrush(Color.FromRgb(0x3C, 0xA5, 0x5C));
+    static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+    static SyncHistoryDialog? _open;
+
+    readonly DataGrid _grid;
+    readonly TextBlock _count;
+    readonly List<SyncHistoryEntry> _entries = new();
+    ListCollectionView? _view;
+    DataGridColumn _started = null!;
+
+    /// <summary>Pokazuje okno historii (drugie kliknięcie tylko je wysuwa na wierzch).</summary>
+    public static void ShowSingle()
+    {
+        if (_open != null)
+        {
+            if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
+            _open.Activate();
+            return;
+        }
+        _open = new SyncHistoryDialog();
+        _open.Closed += (_, _) => _open = null;
+        _open.Show();
+    }
+
+    SyncHistoryDialog() : base("Historia synchronizacji", 1040)
+    {
+        Height = 600;
+        MinHeight = 300;
+        ResizeMode = ResizeMode.CanResize;
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _grid = new DataGrid
+        {
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            CanUserSortColumns = true,
+            CanUserResizeColumns = true,
+            CanUserReorderColumns = false,
+            CanUserAddRows = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+            GridLinesVisibility = DataGridGridLinesVisibility.None,
+            SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 26,
+            EnableRowVirtualization = true,
+            Margin = new Thickness(20, 4, 20, 0),
+        };
+        VirtualizingPanel.SetIsVirtualizing(_grid, true);
+        VirtualizingPanel.SetVirtualizationMode(_grid, VirtualizationMode.Recycling);
+
+        var plain = TextStyle(HorizontalAlignment.Left);
+        var right = TextStyle(HorizontalAlignment.Right);
+        right.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(0, 0, 14, 0)));
+        var status = TextStyle(HorizontalAlignment.Left);
+        status.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
+        status.Setters.Add(new Setter(TextBlock.ForegroundProperty, AlertBrush));
+        var ok = new DataTrigger { Binding = new Binding(nameof(SyncHistoryEntry.Status)), Value = "OK" };
+        ok.Setters.Add(new Setter(TextBlock.ForegroundProperty, OkBrush));
+        status.Triggers.Add(ok);
+
+        DataGridTextColumn Col(string header, string binding, string sort, DataGridLength width, Style style) => new()
+        {
+            Header = header,
+            Binding = new Binding(binding),
+            SortMemberPath = sort,
+            Width = width,
+            ElementStyle = style,
+        };
+        var started = Col("Czas wykonania", nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
+        _grid.Columns.Add(Col("Zadanie", nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
+        _grid.Columns.Add(Col("Status", nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
+        _grid.Columns.Add(started);
+        _grid.Columns.Add(Col("Trwało", nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
+        _grid.Columns.Add(Col("Pliki", nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));
+        _grid.Columns.Add(Col("Rozmiar", nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(95), right));
+        _grid.Columns.Add(LinkColumn("Podsumowanie", "Pokaż", "summary", 110));
+        _grid.Columns.Add(LinkColumn("Raport", "Markdown", "report", 95));
+
+        var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
+        foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
+
+        _grid.AddHandler(Hyperlink.ClickEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is Hyperlink { DataContext: SyncHistoryEntry entry, Tag: string what })
+            {
+                e.Handled = true;
+                if (what == "summary") ShowSummary(entry);
+                else OpenReport(entry);
+            }
+        }));
+        _grid.MouseDoubleClick += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src && Services.Visuals.FindAncestor<DataGridRow>(src)?.Item is SyncHistoryEntry entry)
+                ShowSummary(entry);
+        };
+
+        _count = Label("", secondary: true, size: 12);
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        var folder = new Button { Content = "Folder raportów", MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), ToolTip = SyncHistory.ReportsDir };
+        folder.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(SyncHistory.ReportsDir);
+            MainWindow.Reveal(SyncHistory.ReportsDir);
+        };
+        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true };
+        close.Click += (_, _) => Close();
+
+        var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
+        DockPanel.SetDock(close, Dock.Right);
+        DockPanel.SetDock(folder, Dock.Right);
+        footer.Children.Add(close);
+        footer.Children.Add(folder);
+        footer.Children.Add(_count);
+
+        var root = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        root.Children.Add(footer);
+        root.Children.Add(_grid);
+        SetBody(root);
+
+        _started = started;
+        Reload();
+
+        Action changed = () => Dispatcher.BeginInvoke(() => Reload());
+        SyncHistory.Changed += changed;
+        Closed += (_, _) => SyncHistory.Changed -= changed;
+        // Uruchomienia z harmonogramu idą w osobnym procesie - po powrocie do okna lista się odświeża.
+        Activated += (_, _) => Reload();
+    }
+
+    static Style TextStyle(HorizontalAlignment align)
+    {
+        var s = new Style(typeof(TextBlock));
+        s.Setters.Add(new Setter(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center));
+        s.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, align));
+        s.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        return s;
+    }
+
+    /// <summary>Kolumna z odnośnikiem; nieaktywny, gdy plik raportu został już usunięty (przycinanie starych raportów).</summary>
+    static DataGridTemplateColumn LinkColumn(string header, string text, string tag, double width)
+    {
+        var xaml = $@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
+  <TextBlock VerticalAlignment=""Center"">
+    <Hyperlink Tag=""{tag}"" IsEnabled=""{{Binding HasReport, Mode=OneTime}}"" Foreground=""{{DynamicResource E3AccentBrush}}"">{text}</Hyperlink>
+  </TextBlock>
+</DataTemplate>";
+        return new DataGridTemplateColumn
+        {
+            Header = header,
+            Width = new DataGridLength(width),
+            CanUserSort = false,
+            CellTemplate = (DataTemplate)XamlReader.Parse(xaml),
+        };
+    }
+
+    /// <summary>
+    /// Wczytuje historię do tej samej listy i odświeża widok - zmiana ItemsSource skasowałaby sortowanie
+    /// wybrane w nagłówku.
+    /// </summary>
+    void Reload()
+    {
+        var entries = SyncHistory.Load();
+        if (_view == null)
+        {
+            _entries.AddRange(entries);
+            _view = new ListCollectionView(_entries);
+            _grid.ItemsSource = _view;
+            // Domyślnie od najnowszych (po podpięciu - DataGrid czyści sortowanie przy zmianie źródła).
+            _view.SortDescriptions.Add(new SortDescription(nameof(SyncHistoryEntry.Started), ListSortDirection.Descending));
+            _started.SortDirection = ListSortDirection.Descending;
+        }
+        else
+        {
+            if (entries.Count == _entries.Count && entries.Select(e => e.Report).SequenceEqual(_entries.OrderByDescending(e => e.Started).Select(e => e.Report)))
+                return;
+            var selected = (_grid.SelectedItem as SyncHistoryEntry)?.Report;
+            _entries.Clear();
+            _entries.AddRange(entries);
+            _view.Refresh();
+            if (selected != null) _grid.SelectedItem = _entries.FirstOrDefault(e => e.Report == selected);
+        }
+        _count.Text = entries.Count == 0
+            ? "Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu)."
+            : $"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie";
+    }
+
+    static void ShowSummary(SyncHistoryEntry entry)
+    {
+        if (entry.ReportPath is not { } path || !File.Exists(path))
+        {
+            MessageBox.Show("Raport tego uruchomienia został już usunięty (program trzyma najnowsze raporty).", "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Nie udało się odczytać raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        new ReportDialog($"Raport: {entry.JobName} ({entry.StartedText})", text, path).Show();
+    }
+
+    static void OpenReport(SyncHistoryEntry entry)
+    {
+        if (entry.ReportPath is not { } path || !File.Exists(path)) return;
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Nie udało się otworzyć raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+}

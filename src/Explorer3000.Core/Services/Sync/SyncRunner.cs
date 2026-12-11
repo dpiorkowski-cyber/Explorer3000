@@ -98,9 +98,13 @@ public static class SyncRunner
         }
     }
 
-    /// <summary>Zapisuje status i dopisuje raport na górę logu (log przycinany całymi uruchomieniami do ok. 1 MB).</summary>
-    public static void Record(SyncJob job, SyncResult result, bool scheduled)
+    /// <summary>
+    /// Zapisuje status, dopisuje raport na górę logu (log przycinany całymi uruchomieniami do ok. 1 MB)
+    /// i dodaje uruchomienie do historii synchronizacji z pełnym raportem w osobnym pliku.
+    /// </summary>
+    public static SyncHistoryEntry Record(SyncJob job, SyncResult result, bool scheduled)
     {
+        var entry = SyncHistory.Add(job, result, scheduled, SyncReport.Markdown(job, result, scheduled, SyncHistory.ReportEntries));
         try
         {
             Directory.CreateDirectory(SyncEngine.StateDir);
@@ -119,6 +123,7 @@ public static class SyncRunner
             if (File.Exists(legacy)) File.Delete(legacy);
         }
         catch { }
+        return entry;
     }
 
     /// <summary>Log do obejrzenia (Markdown) albo null, gdy zadanie jeszcze nie biegło.</summary>

@@ -79,6 +79,9 @@ public sealed class SyncPreviewPanel : StackPanel
         _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
         _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(90), right));
         _grid.Columns.Add(Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(130), plain));
+        // Nagłówek sortowanej kolumny jak w liście plików: kolor akcentu, pogrubienie, strzałka ▲/▼.
+        var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
+        foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
 
         // Bez własnego RowStyle - zostaje styl wiersza z motywu WPF-UI; podpowiedź ustawiana przy ładowaniu wiersza.
         _grid.LoadingRow += (_, e) => e.Row.ToolTip = (e.Row.Item as SyncPreviewRow)?.Tooltip;
@@ -90,7 +93,7 @@ public sealed class SyncPreviewPanel : StackPanel
 
         var hint = new TextBlock
         {
-            Text = "Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Eksploratorze.",
+            Text = "Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000.",
             FontSize = 12,
             Margin = new Thickness(0, 4, 0, 0),
         };
@@ -118,10 +121,14 @@ public sealed class SyncPreviewPanel : StackPanel
         var rows = SyncPreview.Rows(plan);
         _view = CollectionViewSource.GetDefaultView(rows);
         _view.Filter = o => _filter == null || ((SyncPreviewRow)o).Change == _filter;
+        _grid.ItemsSource = _view;
+        // Sortowanie po podpięciu: DataGrid czyści je przy zmianie źródła.
+        _view.SortDescriptions.Clear();
         _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Order), ListSortDirection.Ascending));
         _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Folder), ListSortDirection.Ascending));
         _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Name), ListSortDirection.Ascending));
-        _grid.ItemsSource = _view;
+        foreach (var col in _grid.Columns) col.SortDirection = null;
+        _grid.Columns[0].SortDirection = ListSortDirection.Ascending; // domyślnie według akcji
         _grid.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         _filter = null;
@@ -144,15 +151,6 @@ public sealed class SyncPreviewPanel : StackPanel
         _filters.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    static void Reveal(string path)
-    {
-        try
-        {
-            if (File.Exists(path) || Directory.Exists(path))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false });
-            else if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = false });
-        }
-        catch { }
-    }
+    /// <summary>Element w Explorer3000 (okno synchronizacji nie blokuje programu). Element, którego jeszcze nie ma: jego folder.</summary>
+    static void Reveal(string path) => MainWindow.Reveal(path);
 }

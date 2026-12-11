@@ -43,12 +43,17 @@ public sealed class SyncRunDialog : DialogBase
 
     /// <summary>Wynik do odświeżenia panelu (null = nic nie zrobiono).</summary>
     public SyncResult? Result { get; private set; }
+    /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
+    SyncHistoryEntry? _entry;
 
     public SyncRunDialog(SyncJob job, bool skipPreview = false) : base($"Synchronizacja: {job.Name}", 980)
     {
         _job = job;
         _skipPreview = skipPreview;
         SizeToContent = SizeToContent.Height;
+        // Okno nie blokuje programu (otwierane przez Show), więc ma własny przycisk na pasku zadań.
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         _title = Label("Analiza folderów…");
         _title.FontWeight = FontWeights.SemiBold;
@@ -88,7 +93,7 @@ public sealed class SyncRunDialog : DialogBase
         _report.Click += (_, _) =>
         {
             if (Result == null) return;
-            new ReportDialog($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), SyncRunner.LogFile(_job)) { Owner = this }.ShowDialog();
+            new ReportDialog($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
         };
         buttons.Children.Add(_report);
         buttons.Children.Add(_override);
@@ -254,7 +259,7 @@ public sealed class SyncRunDialog : DialogBase
         _running = false;
         Result = result;
         _progress.Finish(result);
-        SyncRunner.Record(_job, result, scheduled: false);
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? "Przerwano: " + result.Summary()
             : result.Ok ? "Gotowe: " + result.Summary()
             : "Zakończono z błędami: " + result.Summary(), result.Errors);

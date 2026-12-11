@@ -1,4 +1,4 @@
-# HANDOFF: dalsze prace (stan na 2026-12-10, wydanie v1.0.1)
+# HANDOFF: dalsze prace (stan na 2026-12-11, v1.1 w toku na `feat/v1.1`)
 
 ## Stan
 
@@ -61,6 +61,27 @@ Zaliczone też wszystkie zaległe testy 0.6.0: panel ulubionych na Windows (Ctrl
    - `<id>.scan.json` (`SyncRunner.ScanStats`): ile plików miała ostatnia pełna analiza i ile trwała. Przy następnej pasek analizy pokazuje procent (najwyżej 99%) i czas do końca.
    - Decyzja: pamięć ostatniego skanu nie pozwala pominąć czytania. Zmiana zawartości pliku nie zmienia daty folderu, więc bez przejścia folderów nie wiadomo, co się zmieniło. Rozmiar i data przychodzą z samego listowania folderu, bez osobnego odczytu na plik. Pewny skrót to tylko dziennik zmian NTFS (USN), ale wymaga administratora i nie działa na exFAT/FAT (typowe dyski USB), więc odpada.
    - Sprawdzone: test Core 51/51 (postęp, liczniki przez pary, statystyki, szacunek, anulowanie), 71/71, skan równoległy na dysku `subst` (300 plików, poprawny plan i wykonanie).
+
+Testy ręczne punktów 2, 3, 4 i 6 na Windows (właściciel, 2026-12-11): zaliczone, z uwagami poprawionymi w punkcie 7.
+
+7. **Poprawki po testach 1.1** (zrobione, czeka na test ręczny):
+   - Okno synchronizacji nie blokuje programu: `Show` zamiast `ShowDialog`, własny przycisk na pasku zadań, bez właściciela. Drugie ▶ przy tym samym zadaniu wysuwa otwarte okno (`_running` w `FavoritesPanel.Sync`). Okna raportu i logu też nie blokują.
+   - Okno raportu pokazuje tylko nagłówek, podsumowanie i pary (`SyncReport.WithoutJournal`, także dla logu z wieloma uruchomieniami; stary log sprzed 1.1 jest pomijany). Pod spodem zdanie `JournalNote` z liczbą pominiętych wpisów. Powód: dziennik z dziesiątkami tysięcy wierszy sprawiał, że przewijanie miało kilka sekund opóźnienia.
+   - Przyciski „Otwórz w Markdown” (domyślny program dla `.md`; bez pliku zapisuje kopię w `%TEMP%\Explorer3000`) i „Pokaż plik raportu”. Ten drugi i dwuklik w podglądzie pokazują element w Explorer3000 (`MainWindow.Reveal`), a nie w Eksploratorze Windows.
+   - Podgląd: sortowana kolumna oznaczona jak w liście plików. Windows: `SortHeaderTemplate` przeniesiony do `App.xaml`. Linux: `Ui/GridSort.cs`. Sortowanie widoku ustawiane po podpięciu `ItemsSource`, bo DataGrid je przy tym czyści.
+8. **Historia synchronizacji** (prośba właściciela, zrobione, czeka na test ręczny):
+   - Ikona zegara na lewo od ⚙ w nagłówku sekcji „Synchronizacja” (Linux: „≡”) otwiera jedno okno historii (`SyncHistoryDialog` / `SyncHistoryWindow`).
+   - Kolumny: zadanie, status (z „· harmonogram”), czas wykonania (domyślnie od najnowszych), czas trwania, pliki (skopiowane, zaktualizowane, usunięte), rozmiar, odnośniki „Pokaż” (okno podsumowania) i „Markdown” (pełny raport). Sortowanie po każdej kolumnie, dwuklik = podsumowanie, przycisk „Folder raportów”.
+   - Core `SyncHistory`: `SyncRunner.Record` dopisuje wiersz do `<config>/Sync/history.jsonl` (tylko dopisanie z ponowieniem, bo pisze też proces `--sync`) i zapisuje pełny raport do `Sync/Reports/<data> <zadanie>.md` (do 100 000 wpisów dziennika). Przycinanie: 1000 wpisów historii, raportów najwyżej 300 i 200 MB. Okno odświeża się po nowym wpisie w tym procesie i przy aktywacji (harmonogram). Usunięcie zadania nie kasuje jego historii.
+   - Historia zaczyna się od 1.1. Wcześniejsze uruchomienia są tylko w logach zadań.
+   - Sprawdzone: test Core 17/17 (raport bez dziennika, log z dwoma uruchomieniami i starym logiem, odmiana, nazwy plików, `Record` → historia i raport, uszkodzony wiersz, przycinanie po liczbie i rozmiarze). Build Windows i Linux.
+
+Test ręczny punktów 7 i 8:
+
+1. ▶ przy dużym zadaniu, w trakcie analizy i kopiowania klikaj w programie: działa normalnie, okno synchronizacji jest na pasku zadań. Drugie ▶ przy tym samym zadaniu pokazuje to samo okno.
+2. Podgląd: „Akcja ▲” w kolorze akcentu, po kliknięciu w „Rozmiar” strzałka przechodzi tam. Dwuklik na wierszu pokazuje element w Explorer3000.
+3. Po synchronizacji „Pokaż raport”: tylko nagłówek, tabela i pary, zdanie o pełnym raporcie, płynne przewijanie. „Otwórz w Markdown” otwiera `.md` w domyślnym programie, a „Pokaż plik raportu” zaznacza go w Explorer3000.
+4. Ikona historii (na lewo od ⚙): lista od najnowszych, sortowanie nagłówkami, „Pokaż” i „Markdown”, dwuklik, „Folder raportów”. Zadanie z harmonogramu pojawia się po powrocie do okna (wymaga zainstalowanej 1.1, bo harmonogram uruchamia program z Program Files).
 
 Test ręczny punktu 1 (zaliczony): zablokuj dysk (zewnętrzny albo wewnętrzny przez `manage-bde -lock X: -ForceDismount`) → widać „Dysk zablokowany (X:)” z kłódką → kliknięcie → okno BitLockera → po odblokowaniu dysk sam zmienia się na zwykły (bez restartu).
 

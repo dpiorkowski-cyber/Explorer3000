@@ -50,6 +50,7 @@ public sealed partial class FavoritesPanel
             cm.Open(add);
         };
         Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)").Click += (_, _) => EditSyncSettings();
+        Small("≡", "Historia synchronizacji: wszystkie uruchomienia z raportami").Click += (_, _) => SyncHistoryWindow.ShowSingle();
 
         // Kliknięcie w nazwę sekcji zwija ją do samego nagłówka na dole panelu.
         var toggle = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
@@ -263,8 +264,8 @@ public sealed partial class FavoritesPanel
         Add("Pokaż log", () =>
         {
             var text = SyncRunner.ReadLog(job);
-            if (text != null && TopLevel.GetTopLevel(this) is Window w)
-                new ReportWindow($"Log: {job.Name}", text, SyncRunner.LogFile(job)).ShowDialog(w);
+            if (text != null)
+                new ReportWindow($"Log: {job.Name}", text, SyncRunner.LogFile(job)).Show();
         }, SyncRunner.HasLog(job));
         if (job.Pairs.Count > 0)
         {
@@ -278,17 +279,31 @@ public sealed partial class FavoritesPanel
         cm.Open(anchor);
     }
 
-    async void RunJob(SyncJob job, bool skipPreview)
+    /// <summary>Otwarte okna synchronizacji (po id zadania) - drugie ▶ przy tym samym zadaniu tylko je pokazuje.</summary>
+    readonly Dictionary<string, SyncRunWindow> _running = new();
+
+    /// <summary>Okno synchronizacji nie blokuje programu: w trakcie analizy i kopiowania można dalej pracować.</summary>
+    void RunJob(SyncJob job, bool skipPreview)
     {
-        if (TopLevel.GetTopLevel(this) is not Window w) return;
-        var dlg = new SyncRunWindow(job, skipPreview);
-        await dlg.ShowDialog(w);
-        if (dlg.Result != null)
+        if (_running.TryGetValue(job.Id, out var open))
         {
-            App.Ops.Status($"Synchronizacja „{job.Name}”: {dlg.Result.Summary()}");
-            App.Ops.RefreshAfterExternalDrop();
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
         }
-        Rebuild();
+        var dlg = new SyncRunWindow(job, skipPreview);
+        _running[job.Id] = dlg;
+        dlg.Closed += (_, _) =>
+        {
+            _running.Remove(job.Id);
+            if (dlg.Result != null)
+            {
+                App.Ops.Status($"Synchronizacja „{job.Name}”: {dlg.Result.Summary()}");
+                App.Ops.RefreshAfterExternalDrop();
+            }
+            Rebuild();
+        };
+        dlg.Show();
     }
 
     /// <summary>Z menu folderu: kreator z tym folderem po lewej i podfolderem domyślnego katalogu kopii po prawej.</summary>

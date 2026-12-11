@@ -998,6 +998,18 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    /// <summary>
+    /// Pokazuje plik albo folder w aktywnym panelu Explorer3000 (z okien synchronizacji, raportu i historii),
+    /// zamiast w innym menedżerze plików. Element, którego już nie ma: sam folder nadrzędny.
+    /// </summary>
+    public static void Reveal(string path)
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw)
+            return;
+        mw.BringToFront();
+        mw.ShowFileInActivePane(path.Length > 1 ? path.TrimEnd('/') : path);
+    }
+
     void ShowFileInActivePane(string file)
     {
         var dir = Path.GetDirectoryName(file);

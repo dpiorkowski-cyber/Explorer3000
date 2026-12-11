@@ -13,46 +13,50 @@ using Span = Explorer3000.Services.MarkdownLite.Span;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// Podgląd raportu albo logu synchronizacji (Markdown) w programie: tekst da się zaznaczać,
-/// „Kopiuj Markdown” bierze całość, a „Otwórz plik” otwiera log w domyślnym edytorze.
+/// Raport albo log synchronizacji w programie: same podsumowania (bez dziennika zdarzeń, który bywa długi
+/// na dziesiątki tysięcy wierszy). Pełny raport otwiera „Otwórz w Markdown” (domyślny program dla .md),
+/// a „Pokaż plik raportu” wskazuje plik w Explorer3000. Okno nie blokuje programu.
 /// </summary>
 public sealed class ReportWindow : Window
 {
     static readonly IBrush CodeBack = new SolidColorBrush(Color.Parse("#22808080"));
     static readonly FontFamily Mono = new("monospace");
 
+    /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
+    /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
     public ReportWindow(string title, string markdown, string? file = null)
     {
         Title = title;
         Width = 900;
-        Height = 680;
+        Height = 640;
         MinHeight = 320;
-        ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
+        var shown = Explorer3000.Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
+        shown += "\n" + Explorer3000.Services.Sync.SyncReport.JournalNote(removed) + "\n";
         var body = new StackPanel { Margin = new Thickness(20, 8, 20, 16) };
-        foreach (var block in Parse(markdown)) body.Children.Add(Render(block));
+        foreach (var block in Parse(shown)) body.Children.Add(Render(block));
 
+        bool hasFile = file != null && File.Exists(file);
         var footer = new DockPanel { Margin = new Thickness(20, 8, 20, 16), LastChildFill = false };
         var close = new Button { Content = "Zamknij", MinWidth = 90, IsDefault = true, IsCancel = true };
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         footer.Children.Add(close);
-        var copy = new Button { Content = "Kopiuj Markdown", Margin = new Thickness(0, 0, 8, 0) };
-        copy.Click += async (_, _) =>
+        var open = new Button { Content = "Otwórz w Markdown", Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(open, "Pełny raport z dziennikiem w domyślnym programie dla plików .md");
+        open.Click += (_, _) =>
         {
-            var clip = GetTopLevel(this)?.Clipboard;
-            if (clip == null) return;
-            await clip.SetTextAsync(markdown);
-            copy.Content = "Skopiowano";
+            try { Desktop.Open(hasFile ? file! : TempCopy(title, markdown)); }
+            catch { }
         };
-        footer.Children.Add(copy);
-        if (file != null && File.Exists(file))
+        footer.Children.Add(open);
+        if (hasFile)
         {
-            var open = new Button { Content = "Otwórz plik" };
-            ToolTip.SetTip(open, file);
-            open.Click += (_, _) => Desktop.Open(file);
-            footer.Children.Add(open);
+            var show = new Button { Content = "Pokaż plik raportu" };
+            ToolTip.SetTip(show, file);
+            show.Click += (_, _) => MainWindow.Reveal(file!);
+            footer.Children.Add(show);
         }
 
         var dock = new DockPanel();
@@ -64,6 +68,17 @@ public sealed class ReportWindow : Window
         {
             if (e.Key == Key.Escape) Close();
         };
+    }
+
+    /// <summary>Raport bez pliku (np. zapis się nie udał): kopia w folderze tymczasowym do otwarcia w innym programie.</summary>
+    static string TempCopy(string title, string markdown)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Explorer3000");
+        Directory.CreateDirectory(dir);
+        var name = new string(title.Select(c => c == '/' || c == '\0' ? '_' : c).ToArray());
+        var path = Path.Combine(dir, name + ".md");
+        File.WriteAllText(path, markdown, new System.Text.UTF8Encoding(false));
+        return path;
     }
 
     static Control Render(Block block)

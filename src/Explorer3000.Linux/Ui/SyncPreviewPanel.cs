@@ -34,6 +34,8 @@ public sealed class SyncPreviewPanel : StackPanel
     readonly StackPanel _summary = new() { Spacing = 4 };
     readonly WrapPanel _filters = new();
     readonly DataGrid _grid;
+    readonly GridSort _sort;
+    readonly DataGridColumn _actionCol;
     DataGridCollectionView? _view;
     SyncChange? _filter;
 
@@ -53,12 +55,10 @@ public sealed class SyncPreviewPanel : StackPanel
             SelectionMode = DataGridSelectionMode.Extended,
             RowHeight = 26,
         };
-        _grid.Columns.Add(new DataGridTemplateColumn
+        _sort = new GridSort(_grid, () => _view);
+        _grid.Columns.Add(_actionCol = new DataGridTemplateColumn
         {
-            Header = "Akcja",
             Width = new DataGridLength(130),
-            CanUserSort = true,
-            SortMemberPath = nameof(SyncPreviewRow.Order),
             CellTemplate = new FuncDataTemplate<SyncPreviewRow>((_, _) =>
             {
                 var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
@@ -67,14 +67,13 @@ public sealed class SyncPreviewPanel : StackPanel
                 return t;
             }, supportsRecycling: true),
         });
-        DataGridTextColumn Col(string header, string binding, string sort, DataGridLength width) => new()
+        _sort.Add(_actionCol, "Akcja", nameof(SyncPreviewRow.Order));
+        DataGridTextColumn Col(string header, string binding, string sort, DataGridLength width, bool desc = false)
         {
-            Header = header,
-            Binding = new Binding(binding),
-            SortMemberPath = sort,
-            CanUserSort = true,
-            Width = width,
-        };
+            var col = new DataGridTextColumn { Binding = new Binding(binding), Width = width };
+            _sort.Add(col, header, sort, desc);
+            return col;
+        }
         _grid.Columns.Add(Col("Nazwa", nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star)));
         _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star)));
         _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(95)));
@@ -88,7 +87,7 @@ public sealed class SyncPreviewPanel : StackPanel
         Children.Add(_summary);
         Children.Add(_filters);
         Children.Add(_grid);
-        Children.Add(Look.Text("Kliknij nagłówek, żeby posortować. Dwuklik otwiera folder z elementem.", 12, muted: true));
+        Children.Add(Look.Text("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000.", 12, muted: true));
     }
 
     public void Show(SyncPlan plan)
@@ -107,6 +106,7 @@ public sealed class SyncPreviewPanel : StackPanel
         _filter = null;
         _view = new DataGridCollectionView(rows) { Filter = o => _filter == null || ((SyncPreviewRow)o).Change == _filter };
         _grid.ItemsSource = _view;
+        _sort.Set(_actionCol, descending: false, markOnly: true); // wiersze już ułożone: akcja, folder, nazwa
         _grid.IsVisible = rows.Count > 0;
 
         _filters.Children.Clear();
@@ -128,9 +128,6 @@ public sealed class SyncPreviewPanel : StackPanel
         _filters.IsVisible = rows.Count > 0;
     }
 
-    static void Reveal(string path)
-    {
-        var dir = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
-        if (dir != null && Directory.Exists(dir)) Desktop.Open(dir);
-    }
+    /// <summary>Element w Explorer3000 (okno synchronizacji nie blokuje programu). Element, którego jeszcze nie ma: jego folder.</summary>
+    static void Reveal(string path) => MainWindow.Reveal(path);
 }

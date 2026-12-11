@@ -1,0 +1,209 @@
+using Avalonia;
+using Avalonia.Collections;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Explorer3000.Linux.Services;
+using Explorer3000.Services.Sync;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// Historia synchronizacji: wszystkie uruchomienia wszystkich zadań (z panelu i z harmonogramu) jako lista
+/// z sortowaniem. Każdy wiersz ma odnośnik do okna z podsumowaniem i do pełnego raportu w Markdownie.
+/// Jedno okno na program, nie blokuje pracy.
+/// </summary>
+public sealed class SyncHistoryWindow : Window
+{
+    static readonly IBrush OkBrush = new SolidColorBrush(Color.Parse("#3CA55C"));
+    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush>(s => s == "OK" ? OkBrush : Look.Alert);
+    static SyncHistoryWindow? _open;
+
+    readonly DataGrid _grid;
+    readonly GridSort _sort;
+    readonly TextBlock _count = Look.Text("", 12, muted: true);
+    readonly List<SyncHistoryEntry> _entries = new();
+    DataGridCollectionView? _view;
+
+    /// <summary>Pokazuje okno historii (drugie kliknięcie tylko je wysuwa na wierzch).</summary>
+    public static void ShowSingle()
+    {
+        if (_open != null)
+        {
+            if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
+            _open.Activate();
+            return;
+        }
+        _open = new SyncHistoryWindow();
+        _open.Closed += (_, _) => _open = null;
+        _open.Show();
+    }
+
+    SyncHistoryWindow()
+    {
+        Title = "Historia synchronizacji";
+        Width = 1060;
+        Height = 600;
+        MinHeight = 300;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _grid = new DataGrid
+        {
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            CanUserSortColumns = true,
+            CanUserResizeColumns = true,
+            CanUserReorderColumns = false,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+            GridLinesVisibility = DataGridGridLinesVisibility.None,
+            SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 28,
+            Margin = new Thickness(20, 12, 20, 0),
+        };
+        _sort = new GridSort(_grid, () => _view);
+
+        DataGridColumn Col(string header, string binding, string sort, DataGridLength width, bool right = false, bool desc = false)
+        {
+            DataGridColumn col = right
+                ? new DataGridTemplateColumn
+                {
+                    CellTemplate = new FuncDataTemplate<SyncHistoryEntry>((_, _) =>
+                    {
+                        var t = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 14, 0) };
+                        t.Bind(TextBlock.TextProperty, new Binding(binding));
+                        return t;
+                    }, supportsRecycling: true),
+                }
+                : new DataGridTextColumn { Binding = new Binding(binding) };
+            col.Width = width;
+            _sort.Add(col, header, sort, desc);
+            _grid.Columns.Add(col);
+            return col;
+        }
+
+        Col("Zadanie", nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star));
+        var status = new DataGridTemplateColumn
+        {
+            Width = new DataGridLength(180),
+            CellTemplate = new FuncDataTemplate<SyncHistoryEntry>((_, _) =>
+            {
+                var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
+                t.Bind(TextBlock.TextProperty, new Binding(nameof(SyncHistoryEntry.StatusText)));
+                t.Bind(TextBlock.ForegroundProperty, new Binding(nameof(SyncHistoryEntry.Status)) { Converter = StatusBrush });
+                return t;
+            }, supportsRecycling: true),
+        };
+        _sort.Add(status, "Status", nameof(SyncHistoryEntry.Status));
+        _grid.Columns.Add(status);
+        var started = Col("Czas wykonania", nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(160), desc: true);
+        Col("Trwało", nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(90), right: true, desc: true);
+        Col("Pliki", nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right: true, desc: true);
+        Col("Rozmiar", nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(100), right: true, desc: true);
+        _grid.Columns.Add(LinkColumn("Podsumowanie", "Pokaż", ShowSummary, 120));
+        _grid.Columns.Add(LinkColumn("Raport", "Markdown", OpenReport, 100));
+
+        _grid.DoubleTapped += (_, _) =>
+        {
+            if (_grid.SelectedItem is SyncHistoryEntry e) ShowSummary(e);
+        };
+
+        var folder = new Button { Content = "Folder raportów", Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(folder, SyncHistory.ReportsDir);
+        folder.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(SyncHistory.ReportsDir);
+            MainWindow.Reveal(SyncHistory.ReportsDir);
+        };
+        var close = new Button { Content = "Zamknij", MinWidth = 90, IsCancel = true };
+        close.Click += (_, _) => Close();
+        var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
+        DockPanel.SetDock(close, Dock.Right);
+        DockPanel.SetDock(folder, Dock.Right);
+        footer.Children.Add(close);
+        footer.Children.Add(folder);
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        footer.Children.Add(_count);
+
+        var root = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        root.Children.Add(footer);
+        root.Children.Add(_grid);
+        Content = root;
+
+        Reload();
+        _sort.Set(started, descending: true); // domyślnie od najnowszych
+
+        Action changed = () => Avalonia.Threading.Dispatcher.UIThread.Post(Reload);
+        SyncHistory.Changed += changed;
+        Closed += (_, _) => SyncHistory.Changed -= changed;
+        // Uruchomienia z harmonogramu idą w osobnym procesie - po powrocie do okna lista się odświeża.
+        Activated += (_, _) => Reload();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) Close();
+        };
+    }
+
+    /// <summary>Kolumna z odnośnikiem; nieaktywny, gdy plik raportu został już usunięty (przycinanie starych raportów).</summary>
+    static DataGridTemplateColumn LinkColumn(string header, string text, Action<SyncHistoryEntry> click, double width) => new()
+    {
+        Header = header,
+        Width = new DataGridLength(width),
+        CanUserSort = false,
+        CellTemplate = new FuncDataTemplate<SyncHistoryEntry>((_, _) =>
+        {
+            var b = new Button
+            {
+                Content = text,
+                Padding = new Thickness(6, 0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = Look.Accent,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            b.Bind(IsEnabledProperty, new Binding(nameof(SyncHistoryEntry.HasReport)));
+            b.Click += (_, _) =>
+            {
+                if (b.DataContext is SyncHistoryEntry e) click(e);
+            };
+            return b;
+        }, supportsRecycling: true),
+    };
+
+    /// <summary>Wczytuje historię do tej samej listy i odświeża widok, żeby zostało wybrane sortowanie.</summary>
+    void Reload()
+    {
+        var entries = SyncHistory.Load();
+        if (_view != null && entries.Select(e => e.Report).SequenceEqual(_entries.Select(e => e.Report))) return;
+        _entries.Clear();
+        _entries.AddRange(entries);
+        if (_view == null)
+        {
+            _view = new DataGridCollectionView(_entries);
+            _grid.ItemsSource = _view;
+        }
+        else _view.Refresh();
+        _count.Text = entries.Count == 0
+            ? "Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu)."
+            : $"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie";
+    }
+
+    static void ShowSummary(SyncHistoryEntry entry)
+    {
+        if (entry.ReportPath is not { } path || !File.Exists(path)) return;
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch { return; }
+        new ReportWindow($"Raport: {entry.JobName} ({entry.StartedText})", text, path).Show();
+    }
+
+    static void OpenReport(SyncHistoryEntry entry)
+    {
+        if (entry.ReportPath is { } path && File.Exists(path)) Desktop.Open(path);
+    }
+}
