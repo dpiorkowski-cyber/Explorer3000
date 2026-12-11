@@ -119,6 +119,14 @@ Następne kroki:
 - Krok 2 (reszta): klucze SSH i przerywanie transferów zrobione (wyżej), czekają na test ręczny.
 - Krok 3: FTP i FTPS - zrobione (wyżej), czeka na test ręczny.
 - Krok 4: synchronizacja z lokalizacjami zdalnymi.
+- Hosty (decyzje właściciela): osobna sekcja „Hosty” w pasku bocznym; SSH (terminal), pliki, RDP, VNC (TightVNC, Remmina na Linuksie), WWW, własny program; import z ~/.ssh/config, PuTTY, Remmina; eksport/import bazy i kluczy, opcjonalne hasło główne, szyfrowane kopie z przyciskiem do konfiguratora Synchronizacji. Core gotowy: `HostEntry`, `HostsStore`, `HostsBundle`, `SecureBox` (AES-256-GCM, klucz z hasła Argon2id 64 MiB/3/4).
+  - Ochrona przed innymi procesami użytkownika (zatwierdzone do 1.2): (1) przy haśle głównym hasła serwerów i kluczy w zaszyfrowanej bazie zamiast w Menedżerze poświadczeń / Secret Service; (2) automatyczna blokada po bezczynności (domyślnie 15 min) i przy blokadzie ekranu / uśpieniu, klucz zerowany; (3) sekrety odszyfrowywane tylko na czas połączenia i zerowane; (4) Linux `prctl(PR_SET_DUMPABLE, 0)`.
+  - Na później (nie 1.2): klucze sprzętowe `ed25519-sk` / FIDO2.
+  - Wskaźnik postkwantowy: `RemoteConnection.KeyExchange` (zapisywany po połączeniu SFTP), opis w podpowiedzi połączenia.
+  - Punkty styku (puste, do wypełnienia przez agentów): `App.Hosts` (oba systemy, wczytywane przy starcie, bez migracji), `Services/HostLaunch.cs` (RDP/VNC/WWW/własny program), `Services/HostsVaultUi.cs` (odblokowanie hasłem głównym, okno „Baza hostów”).
+- Poprawki po teście 1.2w (właściciel): kropka stanu połączenia w pasku bocznym (zielona = sesja otwarta, odświeżana co 2 s) i „Połączono / Nie połączono” w podpowiedzi; pasek folderów przy oknach otwierania/zapisu także dla okien samego Explorer3000 (Windows: bez `WINEVENT_SKIPOWNPROCESS`); w oknie „Klucze SSH” przycisk „Przełącz na hasło konta…” (zapomniane hasło do klucza) i wskazówka w pytaniu o hasło do klucza; otwieranie pliku z serwera od 100 MB pyta (rozmiar, folder tymczasowy), za mało miejsca = odmowa (`RemoteOpenGuard`); postęp pobierania/wysyłania najwyżej 10×/s (`Remote.ThrottledProgress`) - wcześniej każde 32 KB szło do wątku UI, przy pliku 7 GB kolejka rosła, okno pokazywało stary stan (~800 MB) i system zwalniał.
+  - „Nowy klucz…” raz narysował się bez etykiet i paska tytułu; nie powtórzyło się (właściciel), w testowym programie zawsze poprawne. Obserwować.
+- Backlog testów ręcznych (Windows, odłożone przez właściciela): C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z listy testów 1.2w, plus Mint dla wszystkiego.
 
 ## Linux: okno otwierania i zapisu (portal) i pasek folderów
 

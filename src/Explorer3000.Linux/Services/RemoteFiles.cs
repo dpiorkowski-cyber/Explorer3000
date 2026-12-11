@@ -64,17 +64,26 @@ public static class RemoteFiles
         {
             var name = RemotePath.Name(uri);
             var part = local + ".e3k-part";
+            // Rozmiar przed pobraniem: duży plik dopiero po pytaniu (i gdy na dysku jest miejsce).
+            long total = 0;
+            try { total = (await Remote.StatAsync(uri))?.Length ?? 0; } catch { }
+            if (total > 0 && RemoteOpenGuard.NotEnoughSpace(TempRoot, name, total) is { } noSpace)
+            {
+                App.Ops.Warn(noSpace);
+                return;
+            }
+            if (total >= RemoteOpenGuard.AskAbove && !await Dialogs.Confirm(App.Ops.Owner, "Otwieranie pliku z serwera",
+                    RemoteOpenGuard.Question(TempRoot, name, total), "Pobierz i otwórz", "Anuluj"))
+                return;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
-            using var card = App.Ops.StartProgress($"Pobieranie {name}", delayMs: 700);
+            using var card = App.Ops.StartProgress($"Pobieranie {name} do folderu tymczasowego", delayMs: 700);
             try
             {
-                App.Ops.Status($"Pobieranie {name}…");
                 var dir = Path.GetDirectoryName(local)!;
+                App.Ops.Status($"Pobieranie {name} do {dir}…");
                 Directory.CreateDirectory(dir);
                 // Kopie z serwera tylko dla właściciela (folder tymczasowy bywa wspólny).
                 try { File.SetUnixFileMode(TempRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
-                long total = 0;
-                try { total = (await Remote.StatAsync(uri, card.Token))?.Length ?? 0; } catch (Exception ex) when (ex is not OperationCanceledException) { }
                 var progress = new Progress<ulong>(n => card.Report(total > 0 ? $"{Fmt.Size((long)n)} z {Fmt.Size(total)}" : Fmt.Size((long)n),
                     total > 0 ? (double)n / total : null));
                 await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))

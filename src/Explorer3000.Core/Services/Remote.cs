@@ -207,16 +207,64 @@ public static class Remote
         return For(c).DeleteAsync(c, RemotePath.ServerPath(uri), ct);
     }
 
-    public static Task DownloadAsync(string uri, Stream output, IProgress<ulong>? progress, CancellationToken ct = default)
+    public static async Task DownloadAsync(string uri, Stream output, IProgress<ulong>? progress, CancellationToken ct = default)
     {
         var c = Require(uri);
-        return For(c).DownloadAsync(c, RemotePath.ServerPath(uri), output, progress, ct);
+        var p = ThrottledProgress.Wrap(progress);
+        await For(c).DownloadAsync(c, RemotePath.ServerPath(uri), output, p, ct).ConfigureAwait(false);
+        p?.Flush();
     }
 
-    public static Task UploadAsync(Stream input, string uri, bool overwrite, IProgress<ulong>? progress, CancellationToken ct = default)
+    public static async Task UploadAsync(Stream input, string uri, bool overwrite, IProgress<ulong>? progress, CancellationToken ct = default)
     {
         var c = Require(uri);
-        return For(c).UploadAsync(c, input, RemotePath.ServerPath(uri), overwrite, progress, ct);
+        var p = ThrottledProgress.Wrap(progress);
+        await For(c).UploadAsync(c, input, RemotePath.ServerPath(uri), overwrite, p, ct).ConfigureAwait(false);
+        p?.Flush();
+    }
+
+    /// <summary>
+    /// Postęp najwyżej 10 razy na sekundę. Biblioteki zgłaszają go po każdym kawałku (32 KB), a każde zgłoszenie
+    /// idzie do wątku UI: przy pliku 7 GB to setki tysięcy odświeżeń i zablokowane okno. Wartość jest narastająca,
+    /// więc pominięte zgłoszenia nic nie gubią; ostatnią wysyła <see cref="Flush"/>.
+    /// </summary>
+    sealed class ThrottledProgress(IProgress<ulong> inner) : IProgress<ulong>
+    {
+        readonly object _lock = new();
+        long _lastTick = long.MinValue;
+        ulong _value;
+        bool _pending;
+
+        public static ThrottledProgress? Wrap(IProgress<ulong>? p) => p == null ? null : new ThrottledProgress(p);
+
+        public void Report(ulong value)
+        {
+            lock (_lock)
+            {
+                _value = value;
+                long now = Environment.TickCount64;
+                if (now - _lastTick < 100)
+                {
+                    _pending = true;
+                    return;
+                }
+                _lastTick = now;
+                _pending = false;
+            }
+            inner.Report(value);
+        }
+
+        public void Flush()
+        {
+            ulong v;
+            lock (_lock)
+            {
+                if (!_pending) return;
+                _pending = false;
+                v = _value;
+            }
+            inner.Report(v);
+        }
     }
 
     public static Task SetModifiedAsync(string uri, DateTime modifiedUtc, CancellationToken ct = default)

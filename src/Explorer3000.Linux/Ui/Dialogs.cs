@@ -262,6 +262,7 @@ public static class Dialogs
                 c.HostKeyAlgorithm = null; // inny adres albo protokół: zaufany klucz (certyfikat) dotyczył starego serwera
                 c.HostKeySha256 = null;
                 c.CertificateSha256 = null;
+                c.KeyExchange = null;
             }
             c.Name = (name.Text ?? "").Trim();
             c.Protocol = proto;
@@ -340,6 +341,8 @@ public static class Dialogs
             IsEnabled = canRemember,
         };
         w.Body.Children.Add(remember);
+        if (q.ForKey)
+            w.Body.Children.Add(Look.Text("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na połączeniu → „Klucze SSH…” → „Przełącz na hasło konta…”.", 12, muted: true));
         SecretAnswer? answer = null;
         w.AddButton("Połącz", () =>
         {

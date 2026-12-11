@@ -17,6 +17,9 @@ public sealed class App : Application
     public static AppConfig Config { get; private set; } = null!;
     public static Ops Ops { get; set; } = null!;
 
+    /// <summary>Baza hostów (hosts.json albo zaszyfrowany hosts.e3k); zaszyfrowana startuje zablokowana.</summary>
+    public static HostsStore Hosts { get; private set; } = null!;
+
     public override void Initialize()
     {
         var accent = Color.Parse("#007063");
@@ -76,6 +79,7 @@ public sealed class App : Application
 
         AnalysisWorker.Instance.Inspector = new LinuxInspector();
         AnalysisWorker.Instance.Config = () => Config;
+        Hosts = HostsStore.Load();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {

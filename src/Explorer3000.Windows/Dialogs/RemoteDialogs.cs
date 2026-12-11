@@ -246,6 +246,7 @@ public sealed class RemoteConnectionDialog : DialogBase
             _c.HostKeyAlgorithm = null;
             _c.HostKeySha256 = null;
             _c.CertificateSha256 = null;
+            _c.KeyExchange = null;
         }
         _c.Name = _name.Text.Trim();
         _c.Protocol = protocol;
@@ -334,6 +335,13 @@ public sealed class SecretDialog : DialogBase
         _box.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(_box);
         body.Children.Add(_remember);
+        if (q.ForKey)
+        {
+            var hint = Label("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na połączeniu → „Klucze SSH…” → „Przełącz na hasło konta…”.",
+                secondary: true, size: 12);
+            hint.Margin = new Thickness(0, 8, 0, 0);
+            body.Children.Add(hint);
+        }
         body.Children.Add(RemoteUi.Footer("Połącz", () =>
         {
             Answer = new SecretAnswer(_box.Password, _remember.IsChecked == true);

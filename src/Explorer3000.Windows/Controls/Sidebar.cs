@@ -372,6 +372,9 @@ public sealed class Sidebar : UserControl
                 {
                     var row = MakeRow(1, c.DisplayName, null, SymbolRegular.Server24, null, null,
                         tooltip: c.Describe());
+                    AddStatusDot(row, c);
+                    // Podpowiedź na bieżąco: stan sesji i (po połączeniu) rodzaj wymiany kluczy.
+                    row.MouseEnter += (_, _) => row.ToolTip = c.Describe() + "\n" + (Remote.IsConnected(c) ? "Połączono" : "Nie połączono");
                     AttachRemote(row, c);
                     return row;
                 }))));
@@ -632,6 +635,44 @@ public sealed class Sidebar : UserControl
             Toggle(!open);
         };
         return row;
+    }
+
+    static readonly Brush ConnectedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73)));
+    static Brush Freeze(Brush b) { b.Freeze(); return b; }
+
+    /// <summary>
+    /// Kropka stanu na końcu wiersza połączenia: zielona = sesja otwarta, szare kółko = nie połączono.
+    /// Sprawdzana co 2 s, póki wiersz jest widoczny (łapie też sesję zamkniętą przez serwer i „Rozłącz”).
+    /// </summary>
+    static System.Windows.Shapes.Ellipse AddStatusDot(Border row, RemoteConnection c)
+    {
+        var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, StrokeThickness = 1.2, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+        var dock = (DockPanel)row.Child;
+        DockPanel.SetDock(dot, Dock.Right);
+        dock.Children.Insert(dock.Children.Count - 1, dot); // ostatnie dziecko (nazwa) wypełnia resztę
+        bool? shown = null;
+        void Update()
+        {
+            bool on = Remote.IsConnected(c);
+            if (shown == on) return;
+            shown = on;
+            if (on)
+            {
+                dot.Fill = ConnectedBrush;
+                dot.Stroke = ConnectedBrush;
+            }
+            else
+            {
+                dot.Fill = Brushes.Transparent;
+                dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextFillColorTertiaryBrush");
+            }
+        }
+        Update();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) => Update();
+        row.Loaded += (_, _) => { Update(); timer.Start(); };
+        row.Unloaded += (_, _) => timer.Stop();
+        return dot;
     }
 
     void ShowNetworkAddMenu(FrameworkElement anchor)

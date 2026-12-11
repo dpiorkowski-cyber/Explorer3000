@@ -70,8 +70,10 @@ public sealed class FileDialogBar : IDisposable
         _groups = groups;
         _proc = OnEvent;
         // Wywołania przychodzą przez pętlę komunikatów wątku, który założył hak (tu: wątek UI).
+        // Także nasz proces: okna otwierania i zapisu Explorer3000 (import klucza, wybór pliku) dostają ten sam panel.
+        // Systemowe okno plików kręci własną pętlę komunikatów na wątku UI, więc panel dalej się rysuje i reaguje.
         _hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _proc, 0, 0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            WINEVENT_OUTOFCONTEXT);
         _follow.Tick += (_, _) => Follow();
         Check(GetForegroundWindow()); // okno już otwarte w chwili włączenia
     }
@@ -90,7 +92,7 @@ public sealed class FileDialogBar : IDisposable
         var edit = FindFileNameBox(fg);
         if (edit == IntPtr.Zero)
         {
-            // Explorer3000 (nasz proces) nie daje zdarzeń, więc tu trafiają tylko inne programy.
+            // Inne okno na pierwszym planie (także okno Explorer3000): panel znika.
             Hide();
             // Okno dialogowe dostaje fokus, zanim powstaną jego kontrolki (pole nazwy, widok folderu):
             // sprawdzamy jeszcze przez kilka sekund, dopóki to okno jest na pierwszym planie.

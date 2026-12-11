@@ -48,6 +48,24 @@ public sealed class RemoteConnection
     /// </summary>
     public string? CertificateSha256 { get; set; }
 
+    /// <summary>
+    /// SFTP: algorytm wymiany kluczy z ostatniego udanego połączenia, np. "mlkem768x25519-sha256".
+    /// Pokazywany w podpowiedzi, żeby było widać, czy ruch jest chroniony przed „nagraj teraz, odszyfruj później”.
+    /// </summary>
+    public string? KeyExchange { get; set; }
+
+    /// <summary>Hybrydowa wymiana kluczy odporna na komputery kwantowe (ML-KEM albo NTRU Prime razem z X25519).</summary>
+    public static bool IsPostQuantum(string keyExchange) =>
+        keyExchange.Contains("mlkem", StringComparison.OrdinalIgnoreCase)
+        || keyExchange.Contains("sntrup", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Jedno zdanie o ostatniej wymianie kluczy; null, gdy jeszcze nie było połączenia (albo to nie SFTP).</summary>
+    [JsonIgnore]
+    public string? KeyExchangeSummary => Protocol != RemoteProtocol.Sftp || string.IsNullOrEmpty(KeyExchange) ? null
+        : IsPostQuantum(KeyExchange)
+            ? $"Ostatnie połączenie: postkwantowe ({KeyExchange})"
+            : $"Ostatnie połączenie: klasyczne ({KeyExchange}) - serwer nie ma wymiany postkwantowej (OpenSSH 9.0+)";
+
     /// <summary>FTPS niejawne (TLS od razu, zwykle port 990) zamiast jawnego (AUTH TLS na porcie 21).</summary>
     public bool FtpsImplicit { get; set; }
 
@@ -74,7 +92,8 @@ public sealed class RemoteConnection
             RemoteProtocol.Ftps => FtpsImplicit ? "Połączenie FTPS (szyfrowane, TLS niejawne)" : "Połączenie FTPS (szyfrowane TLS)",
             RemoteProtocol.Ftp => "Połączenie FTP - bez szyfrowania",
             _ => "Połączenie SFTP (SSH)",
-        } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "");
+        } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "")
+        + (KeyExchangeSummary is { } kex ? "\n" + kex : "");
 
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"{User}@{Host}" : Name;
 

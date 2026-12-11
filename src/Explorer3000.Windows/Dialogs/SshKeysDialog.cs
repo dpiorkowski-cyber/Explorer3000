@@ -85,6 +85,12 @@ public sealed class SshKeysDialog : DialogBase
         serverRow.Children.Add(_connections);
         serverRow.Children.Add(Small("Zainstaluj na serwerze…", () => _ = InstallAsync(), needKey: true, needConnection: true));
         if (!pick) serverRow.Children.Add(Small("Użyj dla połączenia", UseForConnection, needKey: true, needConnection: true));
+        if (!pick)
+        {
+            _toPassword = Small("Przełącz na hasło konta…", SwitchToPassword);
+            _toPassword.ToolTip = "Np. gdy nie pamiętasz hasła do klucza: połączenie przestaje używać klucza i loguje się hasłem konta.";
+            serverRow.Children.Add(_toPassword);
+        }
         body.Children.Add(serverRow);
         body.Children.Add(Label("„Zainstaluj na serwerze” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id), logując się obecnym sposobem połączenia.",
             secondary: true, size: 12));
@@ -115,6 +121,24 @@ public sealed class SshKeysDialog : DialogBase
     {
         foreach (var b in _needKey) b.IsEnabled = Selected != null;
         foreach (var b in _needConnection) b.IsEnabled = Selected != null && SelectedConnection != null;
+        if (_toPassword != null) _toPassword.IsEnabled = SelectedConnection?.Auth == RemoteAuth.Key;
+    }
+
+    Button? _toPassword;
+
+    /// <summary>Połączenie loguje się dalej hasłem konta zamiast kluczem (np. zapomniane hasło do klucza).</summary>
+    void SwitchToPassword()
+    {
+        if (SelectedConnection is not { Auth: RemoteAuth.Key } c) return;
+        if (!Ask($"Połączenie „{c.DisplayName}” przestanie używać klucza {Path.GetFileName(c.KeyPath)} i będzie logować się hasłem konta {c.User}@{c.Host}.\n\n" +
+                 "Zapamiętane hasło do klucza zostanie usunięte z Menedżera poświadczeń. Sam plik klucza zostaje.\n" +
+                 "O hasło konta program zapyta przy następnym połączeniu (serwer musi pozwalać na logowanie hasłem).")) return;
+        Remote.Disconnect(c);
+        try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
+        c.Auth = RemoteAuth.Password;
+        App.Ops.SaveConfig();
+        App.Ops.Status($"Połączenie {c.DisplayName} loguje się teraz hasłem konta");
+        Reload(Selected?.Path);
     }
 
     void Reload(string? select = null)

@@ -119,6 +119,12 @@ internal sealed class SftpProvider : IRemoteProvider
                     try { secrets?.Set(c.CredentialTarget, c.User, secret); } catch { }
                 }
                 client.OperationTimeout = TimeSpan.FromSeconds(60);
+                var kex = client.ConnectionInfo.CurrentKeyExchangeAlgorithm;
+                if (!string.IsNullOrEmpty(kex) && kex != c.KeyExchange)
+                {
+                    c.KeyExchange = kex;
+                    Remote.ConnectionChanged?.Invoke(c);
+                }
                 return client;
             }
             catch (SshAuthenticationException ex)

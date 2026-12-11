@@ -389,6 +389,9 @@ public sealed class Sidebar : UserControl
                 {
                     var row = MakeRow(1, c.DisplayName, Look.Icon(Look.DriveGeo, Look.Accent), null, null,
                         c.Describe());
+                    AddStatusDot(row, c);
+                    // Podpowiedź na bieżąco: stan sesji i (po połączeniu) rodzaj wymiany kluczy.
+                    row.PointerEntered += (_, _) => ToolTip.SetTip(row, c.Describe() + "\n" + (Remote.IsConnected(c) ? "Połączono" : "Nie połączono"));
                     AttachRemote(row, c);
                     return row;
                 }))));
@@ -672,6 +675,34 @@ public sealed class Sidebar : UserControl
         };
         AttachPinDrop(hint);
         _pinRows.Children.Add(hint);
+    }
+
+    static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73));
+
+    /// <summary>
+    /// Kropka stanu na końcu wiersza połączenia: zielona = sesja otwarta, szare kółko = nie połączono.
+    /// Sprawdzana co 2 s, póki wiersz jest w oknie (łapie też sesję zamkniętą przez serwer i „Rozłącz”).
+    /// </summary>
+    static void AddStatusDot(Border row, RemoteConnection c)
+    {
+        var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, StrokeThickness = 1.2, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+        var dock = (DockPanel)row.Child!;
+        DockPanel.SetDock(dot, Dock.Right);
+        dock.Children.Insert(dock.Children.Count - 1, dot); // ostatnie dziecko (nazwa) wypełnia resztę
+        bool? shown = null;
+        void Update()
+        {
+            bool on = Remote.IsConnected(c);
+            if (shown == on) return;
+            shown = on;
+            dot.Fill = on ? ConnectedBrush : Brushes.Transparent;
+            dot.Stroke = on ? ConnectedBrush : Look.Muted;
+        }
+        Update();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) => Update();
+        row.AttachedToVisualTree += (_, _) => { Update(); timer.Start(); };
+        row.DetachedFromVisualTree += (_, _) => timer.Stop();
     }
 
     Border MakeRow(int level, string text, Control icon, bool? expanded, Action<bool>? onToggle, string? tip = null)

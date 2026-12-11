@@ -9,6 +9,9 @@ public partial class App : Application
     public static AppConfig Config { get; private set; } = null!;
     public static Operations Ops { get; set; } = null!;
 
+    /// <summary>Baza hostów (hosts.json albo zaszyfrowany hosts.e3k); zaszyfrowana startuje zablokowana.</summary>
+    public static HostsStore Hosts { get; private set; } = null!;
+
     /// <summary>Prawdziwe zamykanie (Zakończ, aktualizacja, wylogowanie) - wtedy okno nie chowa się do tła.</summary>
     public static bool IsExiting { get; set; }
 
@@ -79,6 +82,7 @@ public partial class App : Application
         AnalysisWorker.Instance.Config = () => Config;
         AnalysisWorker.Instance.LowerThreadPriority = WindowsThreads.EnterBackgroundMode;
         ThemeService.Apply(Config.ThemeMode);
+        Hosts = HostsStore.Load();
         SetupRemote();
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
