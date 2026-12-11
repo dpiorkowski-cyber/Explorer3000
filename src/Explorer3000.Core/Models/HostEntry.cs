@@ -1,0 +1,152 @@
+namespace Explorer3000.Models;
+
+/// <summary>Sposób połączenia z hostem (jeden host może mieć kilka: terminal SSH, pliki SFTP, pulpit RDP…).</summary>
+public enum HostMethodKind
+{
+    /// <summary>Terminal SSH (system: Windows Terminal / konsola z ssh.exe, terminal na Linuksie).</summary>
+    Ssh,
+
+    /// <summary>Pliki w panelu: SFTP, FTP albo FTPS (szczegóły w <see cref="HostMethod.Connection"/>).</summary>
+    Files,
+
+    /// <summary>Pulpit zdalny (Windows: mstsc, Linux: Remmina / xfreerdp).</summary>
+    Rdp,
+
+    /// <summary>VNC (Windows: TightVNC, Linux: Remmina).</summary>
+    Vnc,
+
+    /// <summary>Strona WWW, np. panel administracyjny (https://host).</summary>
+    Web,
+
+    /// <summary>Własny program z argumentami {host} {port} {user} {key} {address}.</summary>
+    Custom,
+}
+
+/// <summary>Jeden sposób połączenia z hostem. Puste pola biorą wartość z hosta (adres, użytkownik, klucz).</summary>
+public sealed class HostMethod
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public HostMethodKind Kind { get; set; }
+
+    /// <summary>Nazwa w menu; puste = nazwa rodzaju („Terminal SSH”, „Pliki (SFTP)”…).</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Port; null = domyślny dla rodzaju (22, 3389, 5900…).</summary>
+    public int? Port { get; set; }
+
+    /// <summary>Użytkownik; null = użytkownik hosta.</summary>
+    public string? User { get; set; }
+
+    /// <summary>Pliki (SFTP/FTP/FTPS): pełne połączenie używane przez panele (pula sesji, klucz serwera, hasło w magazynie).</summary>
+    public RemoteConnection? Connection { get; set; }
+
+    /// <summary>WWW: adres; puste = https://{address}.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>Własny program (Custom) albo inna przeglądarka niż domyślna z ustawień (RDP/VNC).</summary>
+    public string? Program { get; set; }
+
+    /// <summary>Argumenty własnego programu ze zmiennymi {host} {port} {user} {key} {address}.</summary>
+    public string? Arguments { get; set; }
+
+    public HostMethod Clone()
+    {
+        var m = (HostMethod)MemberwiseClone();
+        m.Connection = Connection?.Clone();
+        return m;
+    }
+
+    public static int DefaultPort(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
+    {
+        HostMethodKind.Ssh => 22,
+        HostMethodKind.Files => protocol == RemoteProtocol.Sftp ? 22 : 21,
+        HostMethodKind.Rdp => 3389,
+        HostMethodKind.Vnc => 5900,
+        HostMethodKind.Web => 443,
+        _ => 0,
+    };
+
+    public static string KindName(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
+    {
+        HostMethodKind.Ssh => "Terminal SSH",
+        HostMethodKind.Files => protocol switch
+        {
+            RemoteProtocol.Ftp => "Pliki (FTP)",
+            RemoteProtocol.Ftps => "Pliki (FTPS)",
+            _ => "Pliki (SFTP)",
+        },
+        HostMethodKind.Rdp => "Pulpit zdalny (RDP)",
+        HostMethodKind.Vnc => "VNC",
+        HostMethodKind.Web => "Strona WWW",
+        _ => "Własny program",
+    };
+
+    public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name!
+        : KindName(Kind, Connection?.Protocol ?? RemoteProtocol.Sftp);
+}
+
+/// <summary>Host w sekcji „Hosty”: adres, domyślny użytkownik i klucz, grupa oraz sposoby połączenia.</summary>
+public sealed class HostEntry
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+
+    /// <summary>Nazwa DNS albo adres IP (bez portu).</summary>
+    public string Address { get; set; } = "";
+
+    /// <summary>Grupa, np. „TrueNAS”, „Klienci/ACME” (ukośnik = podgrupa); puste = bez grupy.</summary>
+    public string Group { get; set; } = "";
+
+    public string User { get; set; } = "";
+
+    /// <summary>Klucz prywatny SSH dla terminala i SFTP (hasło do klucza w magazynie systemu).</summary>
+    public string? KeyPath { get; set; }
+
+    public string Notes { get; set; } = "";
+    public List<HostMethod> Methods { get; set; } = new();
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Address : Name;
+
+    public HostEntry Clone()
+    {
+        var h = (HostEntry)MemberwiseClone();
+        h.Methods = Methods.Select(m => m.Clone()).ToList();
+        return h;
+    }
+
+    /// <summary>Wartość dla sposobu połączenia: jego własna albo domyślna z hosta.</summary>
+    public string UserFor(HostMethod m) => !string.IsNullOrWhiteSpace(m.User) ? m.User! : User;
+
+    public int PortFor(HostMethod m) => m.Port ?? m.Connection?.Port ?? HostMethod.DefaultPort(m.Kind, m.Connection?.Protocol ?? RemoteProtocol.Sftp);
+
+    /// <summary>
+    /// Nazwa wpisu w magazynie poświadczeń dla sposobu połączenia (pliki: ta sama co w połączeniu,
+    /// inne: „Explorer3000/rdp/user@adres:port”). Hasło do klucza SSH hosta: <see cref="KeySecretTarget"/>.
+    /// </summary>
+    public string SecretTarget(HostMethod m) => m.Kind == HostMethodKind.Files && m.Connection != null
+        ? m.Connection.CredentialTarget
+        : $"Explorer3000/{m.Kind.ToString().ToLowerInvariant()}/{UserFor(m)}@{Address}:{PortFor(m)}".ToLowerInvariant();
+
+    /// <summary>Hasło do klucza prywatnego hosta (terminal SSH; SFTP z kluczem trzyma je pod celem połączenia).</summary>
+    public string? KeySecretTarget => string.IsNullOrEmpty(KeyPath) ? null : "Explorer3000/key/" + KeyPath.Replace('\\', '/').ToLowerInvariant();
+}
+
+/// <summary>Baza hostów (plik hosts.json albo zaszyfrowany hosts.e3k obok config.json).</summary>
+public sealed class HostsDatabase
+{
+    public int Version { get; set; } = 1;
+    public List<HostEntry> Hosts { get; set; } = new();
+
+    /// <summary>Kolejność grup w pasku bocznym (grupy bez hostów znikają przy zapisie).</summary>
+    public List<string> GroupOrder { get; set; } = new();
+
+    /// <summary>Zwinięte grupy w pasku bocznym.</summary>
+    public List<string> CollapsedGroups { get; set; } = new();
+
+    /// <summary>Wszystkie połączenia plikowe (SFTP/FTP/FTPS) z hostów - dla paneli i puli sesji.</summary>
+    public IEnumerable<RemoteConnection> Connections =>
+        Hosts.SelectMany(h => h.Methods).Where(m => m.Kind == HostMethodKind.Files && m.Connection != null).Select(m => m.Connection!);
+
+    public HostEntry? HostOf(RemoteConnection c) =>
+        Hosts.FirstOrDefault(h => h.Methods.Any(m => ReferenceEquals(m.Connection, c) || m.Connection?.Id == c.Id));
+}

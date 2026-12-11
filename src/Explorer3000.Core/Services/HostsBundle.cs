@@ -1,0 +1,272 @@
+using System.Text.Json;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services;
+
+/// <summary>Hasło z magazynu poświadczeń w paczce eksportu.</summary>
+public sealed record BundleSecret(string Target, string User, string Secret);
+
+/// <summary>Klucz SSH w paczce eksportu: nazwa pliku i treść (prywatny i publiczny).</summary>
+public sealed record BundleKey(string FileName, string PrivateKey, string? PublicKey);
+
+/// <summary>Zawartość paczki: baza hostów i (opcjonalnie) poświadczenia. Na dysk trafia tylko zaszyfrowana (<see cref="SecureBox"/>).</summary>
+public sealed class HostsBundleContent
+{
+    public int Version { get; set; } = 1;
+    public string App { get; set; } = "Explorer3000";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public HostsDatabase? Hosts { get; set; }
+    public List<BundleSecret> Secrets { get; set; } = new();
+    public List<BundleKey> Keys { get; set; } = new();
+}
+
+/// <summary>Co zrobić z hostem z importu, który już jest w bazie (to samo Id albo ten sam adres i nazwa).</summary>
+public enum DuplicatePolicy { Skip, Replace, KeepBoth }
+
+public sealed record MergeResult(int Added, int Replaced, int Skipped);
+
+/// <summary>
+/// Eksport, import i kopie zapasowe bazy hostów i poświadczeń.
+/// Jawny eksport (JSON) zawiera tylko hosty - bez haseł i kluczy. Poświadczenia wychodzą wyłącznie w pliku
+/// zaszyfrowanym hasłem (.e3kbak): kto go ma, a nie zna hasła, nie odczyta nic, łącznie z listą hostów.
+/// </summary>
+public static class HostsBundle
+{
+    public const string EncryptedExtension = ".e3kbak";
+    public const string BackupPrefix = "explorer3000-hosty-";
+
+    // ---------------------------------------------------------- jawny JSON (tylko hosty)
+
+    public static byte[] ExportHostsJson(HostsDatabase db) => JsonSerializer.SerializeToUtf8Bytes(db, HostsStore.Json);
+
+    public static HostsDatabase ImportHostsJson(byte[] json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<HostsDatabase>(json, HostsStore.Json) ?? throw new InvalidDataException("Pusty plik.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("To nie jest plik hostów Explorer3000: " + ex.Message);
+        }
+    }
+
+    // ---------------------------------------------------------- paczka zaszyfrowana
+
+    /// <summary>
+    /// Zbiera paczkę: kopia bazy, zapamiętane hasła wszystkich sposobów połączenia (i haseł do kluczy)
+    /// oraz pliki kluczy użytych przez hosty. Klucze z <paramref name="extraKeys"/> dochodzą (np. wybrane w oknie kluczy).
+    /// </summary>
+    public static HostsBundleContent Collect(HostsDatabase db, ISecretStore? secrets, bool includeSecrets, IEnumerable<string>? extraKeys = null)
+    {
+        var copy = JsonSerializer.Deserialize<HostsDatabase>(JsonSerializer.SerializeToUtf8Bytes(db, HostsStore.Json), HostsStore.Json)!;
+        var content = new HostsBundleContent { Hosts = copy };
+        if (!includeSecrets) return content;
+
+        var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // cel → użytkownik
+        foreach (var h in db.Hosts)
+        {
+            foreach (var m in h.Methods) targets.TryAdd(h.SecretTarget(m), h.UserFor(m));
+            if (h.KeySecretTarget is { } kt) targets.TryAdd(kt, h.User);
+        }
+        if (secrets != null)
+        {
+            foreach (var (target, user) in targets)
+            {
+                string? s = null;
+                try { s = secrets.Get(target); } catch { }
+                if (s != null) content.Secrets.Add(new BundleSecret(target, user, s));
+            }
+        }
+
+        var keyPaths = db.Hosts.Select(h => h.KeyPath)
+            .Concat(db.Connections.Select(c => c.Auth == RemoteAuth.Key ? c.KeyPath : null))
+            .Concat(extraKeys ?? Array.Empty<string>())
+            .Where(p => !string.IsNullOrEmpty(p) && File.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in keyPaths)
+        {
+            var pub = File.Exists(path + ".pub") ? File.ReadAllText(path + ".pub") : null;
+            content.Keys.Add(new BundleKey(Path.GetFileName(path!), File.ReadAllText(path!), pub));
+        }
+        return content;
+    }
+
+    public static byte[] Encrypt(HostsBundleContent content, string password) =>
+        SecureBox.Encrypt(JsonSerializer.SerializeToUtf8Bytes(content, HostsStore.Json), password);
+
+    public static byte[] Encrypt(HostsBundleContent content, SecureBox.Key key) =>
+        SecureBox.Encrypt(JsonSerializer.SerializeToUtf8Bytes(content, HostsStore.Json), key);
+
+    /// <summary>Odszyfrowuje paczkę. <see cref="WrongPasswordException"/> przy złym haśle albo uszkodzonym pliku.</summary>
+    public static HostsBundleContent Decrypt(byte[] data, string password)
+    {
+        var plain = SecureBox.Decrypt(data, password);
+        try
+        {
+            var c = JsonSerializer.Deserialize<HostsBundleContent>(plain, HostsStore.Json);
+            if (c == null || c.App != "Explorer3000") throw new InvalidDataException("To nie jest kopia hostów Explorer3000.");
+            if (c.Version > 1) throw new InvalidDataException("Kopię zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
+            return c;
+        }
+        finally
+        {
+            Array.Clear(plain);
+        }
+    }
+
+    // ---------------------------------------------------------- import
+
+    static bool SameHost(HostEntry a, HostEntry b) =>
+        a.Id == b.Id || string.Equals(a.Address, b.Address, StringComparison.OrdinalIgnoreCase)
+                     && string.Equals(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+
+    /// <summary>Hosty z importu, które już są w bazie (do pytania użytkownika przed scaleniem).</summary>
+    public static List<HostEntry> Duplicates(HostsDatabase target, HostsDatabase incoming) =>
+        incoming.Hosts.Where(i => target.Hosts.Any(t => SameHost(t, i))).ToList();
+
+    /// <summary>Dokłada hosty z importu. Przy „zachowaj oba” importowany dostaje nowe Id (także jego połączenia plikowe).</summary>
+    public static MergeResult Merge(HostsDatabase target, HostsDatabase incoming, DuplicatePolicy policy)
+    {
+        int added = 0, replaced = 0, skipped = 0;
+        foreach (var src in incoming.Hosts)
+        {
+            var h = src.Clone();
+            int existing = target.Hosts.FindIndex(t => SameHost(t, h));
+            if (existing >= 0)
+            {
+                switch (policy)
+                {
+                    case DuplicatePolicy.Skip:
+                        skipped++;
+                        continue;
+                    case DuplicatePolicy.Replace:
+                        target.Hosts[existing] = h;
+                        replaced++;
+                        continue;
+                    default:
+                        h.Id = Guid.NewGuid().ToString("N");
+                        foreach (var m in h.Methods)
+                        {
+                            m.Id = Guid.NewGuid().ToString("N");
+                            if (m.Connection != null) m.Connection.Id = Guid.NewGuid().ToString("N");
+                        }
+                        if (!h.Name.EndsWith(" (import)", StringComparison.Ordinal)) h.Name = h.DisplayName + " (import)";
+                        break;
+                }
+            }
+            // Połączenie plikowe z Id, które już jest w bazie (inny host): nowe Id, żeby pula sesji ich nie myliła.
+            foreach (var m in h.Methods)
+                if (m.Connection != null && target.Connections.Any(c => c.Id == m.Connection.Id))
+                    m.Connection.Id = Guid.NewGuid().ToString("N");
+            target.Hosts.Add(h);
+            added++;
+        }
+        foreach (var g in incoming.GroupOrder.Concat(target.Hosts.Select(x => x.Group)))
+            if (!string.IsNullOrWhiteSpace(g) && !target.GroupOrder.Contains(g)) target.GroupOrder.Add(g);
+        return new MergeResult(added, replaced, skipped);
+    }
+
+    /// <summary>Zapisuje hasła z paczki do magazynu systemu (istniejące nadpisuje). Zwraca liczbę zapisanych.</summary>
+    public static int RestoreSecrets(HostsBundleContent content, ISecretStore store)
+    {
+        int n = 0;
+        foreach (var s in content.Secrets)
+        {
+            try
+            {
+                store.Set(s.Target, s.User, s.Secret);
+                n++;
+            }
+            catch
+            {
+                // np. brak secret-tool na Linuksie - reszta importu działa, hasło zapyta przy połączeniu
+            }
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Zapisuje klucze z paczki do folderu (zwykle ~/.ssh). Istniejący plik o tej samej treści jest pomijany;
+    /// o innej treści - <paramref name="overwrite"/> decyduje, a przy „nie” klucz trafia pod nową nazwą.
+    /// Na Linuksie prawa 600 (prywatny) i 644 (publiczny); na Windows prawa ustawia aplikacja.
+    /// Zwraca pary (nazwa z paczki → zapisana ścieżka), żeby poprawić KeyPath w hostach.
+    /// </summary>
+    public static Dictionary<string, string> RestoreKeys(HostsBundleContent content, string folder, Func<string, bool> overwrite)
+    {
+        var written = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Directory.CreateDirectory(folder);
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        }
+        foreach (var k in content.Keys)
+        {
+            var name = Path.GetFileName(k.FileName); // bez ścieżek z paczki (../)
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var path = Path.Combine(folder, name);
+            if (File.Exists(path))
+            {
+                if (File.ReadAllText(path) == k.PrivateKey)
+                {
+                    written[k.FileName] = path;
+                    continue;
+                }
+                if (!overwrite(path))
+                {
+                    for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{name}-import{(i == 2 ? "" : i.ToString())}");
+                }
+            }
+            File.WriteAllText(path, k.PrivateKey);
+            if (!OperatingSystem.IsWindows())
+            {
+                try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
+            }
+            if (k.PublicKey != null) File.WriteAllText(path + ".pub", k.PublicKey);
+            written[k.FileName] = path;
+        }
+        return written;
+    }
+
+    /// <summary>Po imporcie kluczy: hosty i połączenia wskazujące klucz o tej nazwie dostają nową ścieżkę.</summary>
+    public static void RemapKeyPaths(HostsDatabase db, IReadOnlyDictionary<string, string> written)
+    {
+        string? Map(string? p) => p != null && written.TryGetValue(Path.GetFileName(p), out var n) ? n : p;
+        foreach (var h in db.Hosts)
+        {
+            h.KeyPath = Map(h.KeyPath);
+            foreach (var m in h.Methods)
+                if (m.Connection != null) m.Connection.KeyPath = Map(m.Connection.KeyPath);
+        }
+    }
+
+    // ---------------------------------------------------------- kopie zapasowe
+
+    /// <summary>
+    /// Zapisuje kopię zaszyfrowaną do folderu (nazwa z datą) i zostawia <paramref name="keep"/> najnowszych.
+    /// Folder kopii można potem synchronizować (konfigurator Synchronizacji) na NAS albo do chmury.
+    /// </summary>
+    public static string WriteBackup(string folder, HostsBundleContent content, string password, int keep = 10)
+    {
+        Directory.CreateDirectory(folder);
+        var name = BackupPrefix + DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + EncryptedExtension;
+        var path = Path.Combine(folder, name);
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, Encrypt(content, password));
+        File.Move(tmp, path, overwrite: true);
+        foreach (var old in ListBackups(folder).Skip(Math.Max(1, keep)))
+        {
+            try { File.Delete(old); } catch { }
+        }
+        return path;
+    }
+
+    /// <summary>Kopie w folderze, od najnowszej.</summary>
+    public static List<string> ListBackups(string folder)
+    {
+        if (!Directory.Exists(folder)) return new List<string>();
+        return Directory.EnumerateFiles(folder, BackupPrefix + "*" + EncryptedExtension)
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
+            .ToList();
+    }
+}
