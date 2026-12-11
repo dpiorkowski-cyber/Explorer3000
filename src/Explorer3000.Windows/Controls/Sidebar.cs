@@ -57,14 +57,22 @@ public sealed class Sidebar : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = _rows,
-            Padding = new Thickness(4, 6, 4, 6),
+            Padding = new Thickness(4, 0, 4, 6),
         };
+
+        // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
+        var placesHeader = new TextBlock { Text = "Miejsca", FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 6, 6, 4) };
+        placesHeader.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var placesBlock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(placesHeader, Dock.Top);
+        placesBlock.Children.Add(placesHeader);
+        placesBlock.Children.Add(scroll);
 
         // Dwa okienka jedno nad drugim: sekcje | belka | Przypięte (zwijane do nagłówka na dole).
         _layout.RowDefinitions.Add(_topRow);
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _layout.RowDefinitions.Add(_pinRow);
-        _layout.Children.Add(scroll);
+        _layout.Children.Add(placesBlock);
 
         _splitter = new GridSplitter
         {

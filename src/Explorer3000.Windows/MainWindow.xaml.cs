@@ -365,9 +365,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ToggleFavorites();
             e.Handled = true;
         }
-        else if (e.Key == Key.Z && !inText)
+        else if (e.Key == Key.Z && !shift && !inText)
         {
             App.Ops.Undo();
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText)
+        {
+            App.Ops.Redo();
             e.Handled = true;
         }
         else if (e.Key == Key.H && !shift && !inText)

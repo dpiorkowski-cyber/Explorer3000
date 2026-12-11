@@ -8,10 +8,10 @@ namespace Explorer3000.Services;
 /// <summary>
 /// Usuwanie z możliwością cofnięcia.
 ///
-/// Delete nie wysyła plików od razu do Kosza (z Kosza nie da się ich wiarygodnie przywrócić programowo).
-/// Zamiast tego przenosi je do ukrytego folderu ".e3000-kosz" obok (to tylko zmiana nazwy, więc działa
-/// natychmiast). Przez UndoWindow można je cofnąć. Potem, przy następnym usuwaniu albo przy zamykaniu
-/// aplikacji wracają na miejsce i trafiają do prawdziwego Kosza Windows, z poprawną "oryginalną lokalizacją".
+/// Delete nie wysyła plików od razu do Kosza, tylko przenosi je do ukrytego folderu ".e3000-kosz" obok
+/// (to tylko zmiana nazwy, więc działa natychmiast i cofa się bez śladu). Po UndoWindow, przy następnym
+/// usuwaniu albo przy zamykaniu aplikacji wracają na miejsce i trafiają do prawdziwego Kosza Windows,
+/// z poprawną "oryginalną lokalizacją". Cofnięcie po tym czasie przywraca je z Kosza (RecycleBin).
 /// </summary>
 public sealed class DeleteService
 {
@@ -20,9 +20,14 @@ public sealed class DeleteService
     public const string StagingName = ".e3000-kosz";
     public static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(60);
 
-    sealed record Staged(string OriginalPath, string StagedPath);
+    public sealed record Staged(string OriginalPath, string StagedPath);
 
     List<Staged>? _batch;
+    Task _lastCommit = Task.CompletedTask;
+
+    /// <summary>Ostatnia odłożona partia i czas usunięcia - do cofnięcia także wtedy, gdy trafi już do Kosza.</summary>
+    public IReadOnlyList<Staged>? LastBatch { get; private set; }
+    public DateTime LastBatchUtc { get; private set; }
     readonly DispatcherTimer _timer;
 
     static string PendingFile => Path.Combine(ConfigService.Dir, "pending-delete.json");
@@ -82,6 +87,8 @@ public sealed class DeleteService
         if (batch.Count > 0)
         {
             _batch = batch;
+            LastBatch = batch;
+            LastBatchUtc = DateTime.UtcNow;
             SavePending(batch);
             _timer.Stop();
             _timer.Start();
@@ -89,11 +96,38 @@ public sealed class DeleteService
         return (batch.Count, errors);
     }
 
-    public (int Ok, List<string> Errors) Undo()
+    /// <summary>
+    /// Przywraca podaną partię usuniętych. Jeśli wciąż czeka w folderze tymczasowym - stamtąd, jeśli trafiła
+    /// już do Kosza Windows - z Kosza. Restored: ścieżki, pod którymi elementy wróciły (do ponowienia Ctrl+Y).
+    /// </summary>
+    public async Task<(int Ok, List<string> Errors, List<string> Restored)> UndoAsync(IReadOnlyList<Staged> batch, DateTime deletedUtc)
+    {
+        if (!ReferenceEquals(_batch, batch))
+        {
+            try { await _lastCommit; } catch { } // przekazywanie do Kosza mogło jeszcze trwać
+            var (back, errs) = await Task.Run(() => RecycleBin.Restore(batch.Select(s => (s.OriginalPath, s.StagedPath)).ToList(), deletedUtc));
+            // Elementy, których Kosz nie przyjął (np. za duże), mogły zostać w folderze tymczasowym.
+            foreach (var s in batch.Where(s => PathUtil.Exists(s.StagedPath) && !PathUtil.Exists(s.OriginalPath)))
+            {
+                try
+                {
+                    PathUtil.Move(s.StagedPath, s.OriginalPath);
+                    back.Add(s.OriginalPath);
+                    errs.RemoveAll(e => e.StartsWith(Path.GetFileName(s.OriginalPath) + ":"));
+                }
+                catch { }
+            }
+            return (back.Count, errs, back);
+        }
+        return Undo();
+    }
+
+    (int Ok, List<string> Errors, List<string> Restored) Undo()
     {
         var batch = _batch;
         var errors = new List<string>();
-        if (batch == null) return (0, errors);
+        var restored = new List<string>();
+        if (batch == null) return (0, errors, restored);
         _batch = null;
         _timer.Stop();
         ClearPending();
@@ -107,6 +141,7 @@ public sealed class DeleteService
                     ? PathUtil.UniqueName(s.OriginalPath, Directory.Exists(s.StagedPath))
                     : s.OriginalPath;
                 PathUtil.Move(s.StagedPath, dest);
+                restored.Add(dest);
                 ok++;
             }
             catch (Exception ex)
@@ -115,7 +150,7 @@ public sealed class DeleteService
             }
         }
         CleanupStagingDirs(batch);
-        return (ok, errors);
+        return (ok, errors, restored);
     }
 
     public Task CommitAsync()
@@ -125,7 +160,7 @@ public sealed class DeleteService
         _batch = null;
         _timer.Stop();
         ClearPending();
-        return RunSta(() => CommitBatch(batch));
+        return _lastCommit = RunSta(() => CommitBatch(batch));
     }
 
     /// <summary>Wywoływane przy zamykaniu aplikacji.</summary>

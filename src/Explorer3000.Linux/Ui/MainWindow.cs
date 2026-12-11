@@ -505,7 +505,8 @@ public sealed partial class MainWindow : Window
         }
         else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
         else if (e.Key == Key.B && shift && !inText) ToggleFavorites();
-        else if (e.Key == Key.Z && !inText) App.Ops.Undo();
+        else if (e.Key == Key.Z && !shift && !inText) App.Ops.Undo();
+        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText) App.Ops.Redo();
         else if (e.Key == Key.H && !shift && !inText) ToggleHidden();
         else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
         else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)

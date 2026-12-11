@@ -67,7 +67,19 @@ public sealed class FileItem : INotifyPropertyChanged
         }
     }
 
-    bool _isCut, _isDropTarget;
+    bool _isCut, _isDropTarget, _isRenaming;
+
+    /// <summary>Trwa zmiana nazwy w miejscu - napis w wierszu jest schowany pod polem edycji.</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        set
+        {
+            if (_isRenaming == value) return;
+            _isRenaming = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRenaming)));
+        }
+    }
 
     /// <summary>Wycięty (Ctrl+X) i czeka na wklejenie - wyszarzony jak w Explorerze.</summary>
     public bool IsCut

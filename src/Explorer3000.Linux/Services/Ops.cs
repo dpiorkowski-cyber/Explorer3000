@@ -285,13 +285,72 @@ public sealed class Ops
     sealed record TrashUndo(List<Trash.Entry> Entries) : UndoEntry;
     sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
 
+    /// <summary>Cofnięta operacja do ponowienia (Ctrl+Y).</summary>
+    abstract record RedoEntry;
+    sealed record RenameRedo(List<RenameStep> Steps) : RedoEntry;
+    sealed record DeleteRedo(List<string> Paths) : RedoEntry;
+    sealed record TransferRedo(bool IsMove, List<TransferDone> Steps, string TargetName) : RedoEntry;
+
     const int MaxUndo = 20;
     readonly List<UndoEntry> _undo = new();
+    readonly List<RedoEntry> _redo = new();
+    bool _redoing;
 
+    /// <summary>Nowa operacja zamyka drogę do ponowień (jak w każdym edytorze) - chyba że sama jest ponowieniem.</summary>
     void PushUndo(UndoEntry entry)
     {
         _undo.Add(entry);
         if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+        if (!_redoing) _redo.Clear();
+    }
+
+    void PushRedo(RedoEntry entry)
+    {
+        _redo.Add(entry);
+        if (_redo.Count > MaxUndo) _redo.RemoveAt(0);
+    }
+
+    /// <summary>Ponawia ostatnio cofniętą operację: zmianę nazw, przeniesienie do kosza, przeniesienie albo kopiowanie.</summary>
+    public async void Redo()
+    {
+        if (_redo.Count == 0)
+        {
+            Status("Nie ma czego ponowić");
+            return;
+        }
+        var entry = _redo[^1];
+        _redo.RemoveAt(_redo.Count - 1);
+        _redoing = true;
+        try
+        {
+            switch (entry)
+            {
+                case RenameRedo r:
+                    Rename(r.Steps);
+                    break;
+                case DeleteRedo d:
+                    await DeleteAsync(d.Paths.Where(PathUtil.Exists).ToList(), permanent: false);
+                    break;
+                case TransferRedo t:
+                {
+                    Status(t.IsMove ? "Ponawianie przeniesienia..." : "Ponawianie kopiowania...");
+                    var result = await Task.Run(() => Transfer.Redo(t.IsMove, t.Steps));
+                    if (result.Completed.Count > 0) PushUndo(new TransferUndo(t.IsMove, result.Completed, t.TargetName));
+                    var text = (t.IsMove ? $"Ponowiono przeniesienie do „{t.TargetName}”: " : $"Ponowiono kopiowanie do „{t.TargetName}”: ")
+                               + Fmt.Count(result.Done);
+                    if (result.Skipped > 0) text += $", pominięto {result.Skipped} (cel już zajęty)";
+                    _w.ShowToast(text, "Cofnij", Undo);
+                    Status(text + " (Ctrl+Z cofa)");
+                    _w.RefreshVisiblePanes();
+                    if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się ponowić:", result.Errors);
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _redoing = false;
+        }
     }
 
     /// <summary>Cofa ostatnią operację: przeniesienie do kosza, przeniesienie albo kopiowanie.</summary>
@@ -310,11 +369,13 @@ public sealed class Ops
             case RenameUndo r:
             {
                 var result = Renamer.Undo(r.Done);
+                // Cofnięte kroki to odwrócone oryginały - ponowienie robi je jeszcze raz w pierwotną stronę.
+                if (result.Done.Count > 0) PushRedo(new RenameRedo(result.Done.Select(s => new RenameStep(s.To, s.From)).ToList()));
                 var text = r.Done.Count == 1
                     ? $"Cofnięto zmianę nazwy: „{Path.GetFileName(r.Done[0].From)}”"
                     : $"Cofnięto zmianę nazw: {Fmt.Count(result.Done.Count)}";
-                _w.ShowToast(text, null, null);
-                Status(text);
+                _w.ShowToast(text, "Ponów", Redo);
+                Status(text + " (Ctrl+Y ponawia)");
                 _w.RefreshVisiblePanes();
                 if (result.Errors.Count > 0) ShowErrors("Nie wszystkie nazwy udało się przywrócić:", result.Errors);
                 break;
@@ -322,21 +383,22 @@ public sealed class Ops
             case TrashUndo t:
             {
                 var errors = new List<string>();
-                int ok = 0;
+                var restored = new List<string>();
                 foreach (var e in t.Entries)
                 {
                     try
                     {
-                        Trash.Restore(e);
-                        ok++;
+                        restored.Add(Trash.Restore(e));
                     }
                     catch (Exception ex)
                     {
                         errors.Add($"{Path.GetFileName(e.Original)}: {ex.Message}");
                     }
                 }
-                _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", null, null);
-                Status($"Przywrócono {Fmt.Count(ok)}");
+                int ok = restored.Count;
+                if (ok > 0) PushRedo(new DeleteRedo(restored));
+                _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", ok > 0 ? "Ponów" : null, ok > 0 ? Redo : null);
+                Status($"Przywrócono {Fmt.Count(ok)} (Ctrl+Y ponawia usunięcie)");
                 _w.RefreshVisiblePanes();
                 if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
                 break;
@@ -345,11 +407,12 @@ public sealed class Ops
             {
                 Status(t.IsMove ? "Cofanie przeniesienia..." : "Cofanie kopiowania...");
                 var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
+                if (result.Completed.Count > 0) PushRedo(new TransferRedo(t.IsMove, result.Completed, t.TargetName));
                 var text = t.IsMove
                     ? $"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce"
                     : $"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii";
                 if (result.Skipped > 0) text += $", pominięto {result.Skipped} (zastąpiły istniejące pliki)";
-                _w.ShowToast(text, null, null);
+                _w.ShowToast(text, result.Completed.Count > 0 ? "Ponów" : null, result.Completed.Count > 0 ? Redo : null);
                 Status(text);
                 _w.RefreshVisiblePanes();
                 if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się cofnąć:", result.Errors);

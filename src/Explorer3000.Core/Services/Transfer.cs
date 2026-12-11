@@ -235,6 +235,7 @@ public static class Transfer
     public static TransferResult Undo(bool wasMove, IReadOnlyList<TransferDone> steps)
     {
         var errors = new List<string>();
+        var reverted = new List<TransferDone>();
         int done = 0, skipped = 0;
         foreach (var s in steps.Reverse())
         {
@@ -268,13 +269,58 @@ public static class Transfer
                     else File.Delete(s.Dest);
                 }
                 done++;
+                reverted.Add(s);
             }
             catch (Exception ex)
             {
                 errors.Add($"{name}: {ex.Message}");
             }
         }
-        return new TransferResult(done, skipped, errors);
+        reverted.Reverse();
+        return new TransferResult(done, skipped, errors) { Completed = reverted };
+    }
+
+    /// <summary>
+    /// Ponawia cofnięte przeniesienie albo kopiowanie (Ctrl+Y): te same kroki jeszcze raz. Krok, którego cel
+    /// jest już zajęty albo źródła nie ma, jest pomijany - ponowienie niczego nie zastępuje.
+    /// </summary>
+    public static TransferResult Redo(bool isMove, IReadOnlyList<TransferDone> steps)
+    {
+        var errors = new List<string>();
+        var completed = new List<TransferDone>();
+        int done = 0, skipped = 0;
+        foreach (var s in steps)
+        {
+            var name = Path.GetFileName(s.Source);
+            try
+            {
+                if (!PathUtil.Exists(s.Source))
+                {
+                    errors.Add($"{name}: już go nie ma w pierwotnym miejscu");
+                    continue;
+                }
+                if (PathUtil.Exists(s.Dest))
+                {
+                    skipped++;
+                    continue;
+                }
+                if (Path.GetDirectoryName(s.Dest) is { } parent) Directory.CreateDirectory(parent);
+                if (isMove)
+                {
+                    if (s.IsDirectory) MoveDirectory(s.Source, s.Dest, CancellationToken.None);
+                    else File.Move(s.Source, s.Dest);
+                }
+                else if (s.IsDirectory) CopyDirectory(s.Source, s.Dest, CancellationToken.None, 0);
+                else File.Copy(s.Source, s.Dest);
+                completed.Add(s with { Overwrote = false });
+                done++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{name}: {ex.Message}");
+            }
+        }
+        return new TransferResult(done, skipped, errors) { Completed = completed };
     }
 
     static void MoveDirectory(string src, string dest, CancellationToken ct)

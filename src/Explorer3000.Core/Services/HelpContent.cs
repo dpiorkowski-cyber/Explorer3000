@@ -37,7 +37,9 @@ public static class HelpContent
                 "Przeciąganie między panelami zawsze przenosi, z Ctrl kopiuje. Etykieta przy kursorze mówi, co się stanie.",
                 "Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze.",
                 $"Delete przenosi do {trash} bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).",
-                "Ctrl+Z cofa przeniesienie, kopiowanie i usunięcie (do 20 operacji wstecz).",
+                "Ctrl+Z cofa przeniesienie, kopiowanie, usunięcie i zmianę nazwy (do 20 operacji wstecz). Ctrl+Y ponawia cofniętą.",
+                "F2 przy kilku zaznaczonych otwiera zmianę nazw: wzór z numerem {n} i datą {date}, znajdź i zamień, wielkość liter, podgląd na żywo.",
+                "Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw.",
             }),
             new("Ulubione pliki", new[]
             {
@@ -91,7 +93,9 @@ public static class HelpContent
         ("Ctrl+Shift+C", "Kopiuj ścieżkę jako tekst"),
         ("Delete / Shift+Delete", "Do Kosza / trwale"),
         ("Ctrl+Z", "Cofnij ostatnią operację"),
-        ("F2", "Zmień nazwę"),
+        ("Ctrl+Y, Ctrl+Shift+Z", "Ponów cofniętą operację"),
+        ("F2", "Zmień nazwę (kilka zaznaczonych: zmiana nazw)"),
+        ("Ctrl+H", "Pokaż / schowaj pliki ukryte"),
         ("Ctrl+Shift+N", "Nowy folder"),
         ("F5", "Odśwież"),
         ("Ctrl+1…9, Ctrl+Tab", "Przełącz obszar roboczy"),

@@ -48,6 +48,17 @@ Poprawki po testach 1.2a–1.2e (wszystkie zaliczone):
 - Ręczne uruchomienie bez zmian też zapisuje status (`RecordUpToDateAsync`). Podgląd anulowany i analiza zatrzymana przez zabezpieczenie nie zapisują.
 - Panel synchronizacji ma kolumny „Ostatnio ręcznie” i „Ostatnio automatycznie” (`SyncStatus.Next`). Dla starszych statusów brakującą datę bierze z historii.
 
+Funkcje eksploratora (testy 1.2f–1.2j zaliczone):
+
+- Przycisk „Widok” (oko): pliki ukryte (Ctrl+H, przygaszone; chronione systemowe zostają schowane) i rozszerzenia nazw.
+- Zmiana nazw wielu plików (`BatchRename`, okno przy F2 na kilku zaznaczonych) i cofanie zmiany nazwy (`Renamer`).
+- Ctrl+Y / Ctrl+Shift+Z ponawia cofniętą zmianę nazwy, usunięcie, przeniesienie i kopiowanie (`Transfer.Redo`).
+- Windows: Ctrl+Z przywraca usunięte także z Kosza (`RecycleBin`, pliki `$I`/`$R`), gdy partia nie czeka już w `.e3000-kosz`.
+- Nagłówek „Miejsca” nad sekcjami paska bocznego.
+- Zmiana nazwy w miejscu: nowy folder, „Nowy → …” z menu Windows (porównanie zawartości folderu przed i po), F2. Linux ma też „Nowy dokument tekstowy”.
+
+Dalej z listy funkcji: okienko podglądu, właściwości z uprawnieniami na Linuksie, porównanie folderów, potem widok zajętości dysku z rozmiarami folderów.
+
 Następne kroki:
 
 - Krok 2: warstwa dostawców plików i SFTP:

@@ -224,8 +224,14 @@ public static class ShellContextMenu
                 string? restLabel = nativeAttached ? TopLabelContaining(native, (uint)cmd) : null;
                 uint offset = (uint)cmd - NativeFirst;
                 string verb = GetVerb(_cm, offset);
+                // „Nowy → …” (dokument tekstowy, folder): po utworzeniu od razu wpisywanie nazwy, jak w Eksploratorze.
+                var top = TopLabelContaining(menu, (uint)cmd) ?? (native != IntPtr.Zero ? TopLabelContaining(native, (uint)cmd) : null);
+                bool fromNew = !t.IsThisPc && top is not null &&
+                               (top.Equals("Nowy", StringComparison.CurrentCultureIgnoreCase) || top.Equals("New", StringComparison.OrdinalIgnoreCase));
+                var before = fromNew ? FilePane.Snapshot(t.Pane.State.CurrentPath) : null;
                 if (!MenuActions.HandleNativeVerb(verb, t))
                     InvokeNative(_cm, offset, hwnd, t, pt);
+                if (before != null) t.Pane.RenameNewItem(before);
                 if (restLabel != null) MenuActions.RecordWindowsUsage(restLabel);
             }
             else if (actions.TryGetValue(cmd, out var run))

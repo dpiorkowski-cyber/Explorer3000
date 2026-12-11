@@ -40,7 +40,14 @@ public sealed class Sidebar : UserControl
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        _layout.Children.Add(new ScrollViewer { Content = _rows });
+        // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
+        var placesHeader = Look.Text("Miejsca", 13, bold: true, muted: true);
+        placesHeader.Margin = new Thickness(12, 6, 6, 4);
+        var placesBlock = new DockPanel();
+        DockPanel.SetDock(placesHeader, Dock.Top);
+        placesBlock.Children.Add(placesHeader);
+        placesBlock.Children.Add(new ScrollViewer { Content = _rows });
+        _layout.Children.Add(placesBlock);
 
         _splitter = new GridSplitter
         {

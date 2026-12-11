@@ -61,6 +61,12 @@ public partial class FilePane : UserControl
         _refreshTimer.Tick += (_, _) =>
         {
             _refreshTimer.Stop();
+            if (_inlineItem != null)
+            {
+                // Trwa wpisywanie nazwy: odświeżenie przebudowałoby listę pod polem edycji - poczekaj.
+                _refreshTimer.Start();
+                return;
+            }
             if (!IsShown)
             {
                 _dirty = true;
@@ -74,6 +80,7 @@ public partial class FilePane : UserControl
         foreach (var col in Files.Columns) col.HeaderTemplate = headerTemplate;
         Files.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         Files.PreviewKeyDown += Files_PreviewKeyDown;
+        InitInlineRename();
         Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
         Files.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
         Files.PreviewMouseMove += Files_PreviewMouseMove;
@@ -1263,23 +1270,109 @@ public partial class FilePane : UserControl
             return;
         }
         if (selected.Count != 1) return;
-        var item = selected[0];
+        BeginInlineRename(selected[0].Name);
+    }
 
-        var dlg = new InputDialog("Zmień nazwę", "Nowa nazwa:", item.Name, selectWithoutExtension: !item.IsDirectory)
+    /// <summary>Jak w Eksploratorze: folder „Nowy folder” powstaje od razu, a jego nazwa czeka na wpisanie.</summary>
+    public async void NewFolder()
+    {
+        var path = Path.Combine(State.CurrentPath, "Nowy folder");
+        if (PathUtil.Exists(path)) path = PathUtil.UniqueName(path, isDirectory: true);
+        try
         {
-            Owner = Window.GetWindow(this),
-        };
-        if (dlg.ShowDialog() != true) return;
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+            return;
+        }
+        var name = Path.GetFileName(path);
+        await LoadAsync(selectName: name);
+        BeginInlineRename(name);
+    }
 
-        var newName = dlg.Value.Trim();
-        if (newName.Length == 0 || newName == item.Name) return;
+    // =====================================================================
+    // Zmiana nazwy w miejscu
+    // =====================================================================
+
+    FileItem? _inlineItem;
+
+    /// <summary>Nazwy w folderze przed poleceniem z menu „Nowy” Windows - do znalezienia, co powstało.</summary>
+    public static HashSet<string> Snapshot(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Po „Nowy → Dokument tekstowy” itp.: gdy w folderze pojawi się jeden nowy element, od razu wpisywanie nazwy.</summary>
+    public async void RenameNewItem(HashSet<string> before)
+    {
+        var folder = State.CurrentPath;
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Delay(150);
+            if (!PathUtil.SamePath(folder, State.CurrentPath)) return;
+            var added = Snapshot(folder).Where(n => !before.Contains(n)).ToList();
+            if (added.Count > 1) return; // np. rozpakowanie - to nie nowy pojedynczy element
+            if (added.Count == 1)
+            {
+                await LoadAsync(selectName: added[0]);
+                BeginInlineRename(added[0]);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Pole edycji nad nazwą elementu. Enter zatwierdza, Esc zostawia starą nazwę, kliknięcie obok zatwierdza.</summary>
+    void BeginInlineRename(string name)
+    {
+        if (_inlineItem != null) EndInlineRename(commit: true, refocus: false);
+        var item = _shown.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (item == null) return;
+        Files.SelectedItem = item;
+        Files.ScrollIntoView(item);
+        Files.UpdateLayout();
+        if (Files.ItemContainerGenerator.ContainerFromItem(item) is not DataGridRow row) return;
+        var nameColumn = Files.Columns[0];
+        var origin = row.TranslatePoint(new Point(0, 0), RenameCanvas);
+        double left = origin.X + 4 + 25 - 4; // padding komórki + ikona z marginesami, minus ramka pola
+        RenameBox.FontSize = Files.FontSize;
+        RenameBox.Height = row.ActualHeight;
+        RenameBox.Width = Math.Max(120, nameColumn.ActualWidth - 25);
+        Canvas.SetLeft(RenameBox, left);
+        Canvas.SetTop(RenameBox, origin.Y);
+        RenameBox.Text = item.Name;
+        _inlineItem = item;
+        item.IsRenaming = true;
+        RenameBox.Visibility = Visibility.Visible;
+        RenameBox.Focus();
+        int len = item.IsDirectory ? item.Name.Length : Path.GetFileNameWithoutExtension(item.Name).Length;
+        RenameBox.Select(0, len > 0 ? len : item.Name.Length);
+    }
+
+    void EndInlineRename(bool commit, bool refocus)
+    {
+        if (_inlineItem is not { } item) return;
+        _inlineItem = null;
+        item.IsRenaming = false;
+        RenameBox.Visibility = Visibility.Collapsed;
+        var newName = RenameBox.Text.Trim();
+        if (refocus) FocusSelection();
+        if (!commit || newName.Length == 0 || newName == item.Name) return;
         if (Renamer.Validate(newName) is string error)
         {
             App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
             return;
         }
-
-        var dest = Path.Combine(State.CurrentPath, newName);
+        var dir = Path.GetDirectoryName(item.FullPath)!;
+        var dest = Path.Combine(dir, newName);
         if (!string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase) && PathUtil.Exists(dest))
         {
             App.Ops.Warn("Element o tej nazwie już istnieje.");
@@ -1289,38 +1382,29 @@ public partial class FilePane : UserControl
             _ = LoadAsync(selectName: newName);
     }
 
-    public void NewFolder()
+    /// <summary>Fokus na zaznaczonym wierszu (strzałki działają dalej od niego), a bez zaznaczenia na liście.</summary>
+    void FocusSelection()
     {
-        var suggested = Path.GetFileName(PathUtil.Exists(Path.Combine(State.CurrentPath, "Nowy folder"))
-            ? PathUtil.UniqueName(Path.Combine(State.CurrentPath, "Nowy folder"), isDirectory: true)
-            : Path.Combine(State.CurrentPath, "Nowy folder"));
+        if (Files.SelectedItem != null && Files.ItemContainerGenerator.ContainerFromItem(Files.SelectedItem) is DataGridRow row)
+            row.Focus();
+        else
+            Files.Focus();
+    }
 
-        var dlg = new InputDialog("Nowy folder", "Nazwa folderu:", suggested) { Owner = Window.GetWindow(this) };
-        if (dlg.ShowDialog() != true) return;
-
-        var name = dlg.Value.Trim();
-        if (name.Length == 0) return;
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+    void InitInlineRename()
+    {
+        RenameBox.PreviewKeyDown += (_, e) =>
         {
-            App.Ops.Warn("Nazwa nie może zawierać znaków: \\ / : * ? \" < > |");
-            return;
-        }
-
-        var path = Path.Combine(State.CurrentPath, name);
-        if (PathUtil.Exists(path))
+            if (e.Key == Key.Enter) { EndInlineRename(commit: true, refocus: true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { EndInlineRename(commit: false, refocus: true); e.Handled = true; }
+        };
+        RenameBox.LostKeyboardFocus += (_, _) => EndInlineRename(commit: true, refocus: false);
+        // Przewinięcie listy rozjechałoby pole z wierszem - zatwierdź, jak Eksplorator.
+        Files.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
         {
-            App.Ops.Warn("Element o tej nazwie już istnieje.");
-            return;
-        }
-        try
-        {
-            Directory.CreateDirectory(path);
-            _ = LoadAsync(selectName: name);
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
-        }
+            if (_inlineItem != null && (e.VerticalChange != 0 || e.HorizontalChange != 0))
+                EndInlineRename(commit: true, refocus: false);
+        }));
     }
 
     public void CopyPathsAsText()
