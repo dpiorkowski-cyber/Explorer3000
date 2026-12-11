@@ -63,6 +63,10 @@
                     <TextBlock Text="▾" FontSize="11" VerticalAlignment="Center" />
                 </Button>
             </StackPanel>
+            <Button x:Name="DiskUsageButton" DockPanel.Dock="Right" Padding="8,5" Margin="0,0,6,0" Click="DiskUsageButton_Click"
+                    ToolTip="Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka">
+                <ui:SymbolIcon Symbol="DataPie24" />
+            </Button>
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />

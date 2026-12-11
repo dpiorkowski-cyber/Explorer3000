@@ -143,6 +143,12 @@ public static class MenuActions
                 if (other == null || PathUtil.SamePath(other, single.FullPath)) return null;
                 return new MenuAction($"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…", () => FolderCompareDialog.Open(single.FullPath, other));
             }
+            case "diskUsage":
+            {
+                // Zaznaczony folder albo dysk (także w „Ten komputer”), a na tle: bieżący folder.
+                var dir = single is { IsDirectory: true } d ? d.FullPath : t.IsBackground && !t.IsThisPc ? t.Folder : null;
+                return dir == null ? null : new MenuAction(X(id), () => DiskUsageDialog.ShowFor(dir));
+            }
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:

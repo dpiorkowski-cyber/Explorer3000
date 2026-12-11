@@ -69,6 +69,29 @@ public static class Look
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>
+    /// Klik w element bez przycisku (wiersz, kafelek): tylko wciśnięcie i puszczenie lewego przycisku na tym samym
+    /// elemencie. Samo puszczenie (np. kliknięcie, które otworzyło panel pod kursorem) niczego nie uruchamia.
+    /// </summary>
+    public static void OnClick(Control c, Action action)
+    {
+        bool pressed = false;
+        c.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
+            pressed = true;
+            e.Handled = true;
+        };
+        c.PointerExited += (_, _) => pressed = false;
+        c.PointerReleased += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            action();
+        };
+    }
+
     public static TextBlock Text(string text, double size = 14, bool bold = false, bool muted = false)
     {
         var t = new TextBlock

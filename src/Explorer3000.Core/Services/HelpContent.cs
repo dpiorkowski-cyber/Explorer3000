@@ -39,7 +39,7 @@ public static class HelpContent
                 $"Delete przenosi do {trash} bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).",
                 "Ctrl+Z cofa przeniesienie, kopiowanie, usunięcie i zmianę nazwy (do 20 operacji wstecz). Ctrl+Y ponawia cofniętą.",
                 "F2 przy kilku zaznaczonych otwiera zmianę nazw: wzór z numerem {n} i datą {date}, znajdź i zamień, wielkość liter, podgląd na żywo.",
-                "Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw i włączysz okienko podglądu (Alt+P): obraz, tekst, miniatura PDF lub filmu, liczba elementów folderu.",
+                "Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw i włączysz okienko podglądu (Alt+P): obraz, tekst, miniatura PDF lub filmu, liczba elementów folderu. „Rozmiary folderów” liczy w tle rozmiar każdego folderu na liście (F5 liczy od nowa).",
                 "Windows: gdy inny program otworzy okno wyboru pliku (np. „Prześlij plik” w przeglądarce), nad nim pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Klik przenosi okno do tego folderu. Wyłączysz go w ustawieniach (⚙).",
                 "Porównanie folderów: przycisk ⇄ na górnym pasku porównuje foldery dwóch ostatnio klikniętych paneli (▾ obok: wybór na miniaturze układu), a prawy klik → Porównaj… dwa zaznaczone foldery (albo pliki) albo element zaznaczony w jednym panelu z zaznaczonym w drugim. Lista pokazuje, co jest tylko po lewej, tylko po prawej i co się różni (rozmiar, data, na życzenie zawartość).",
             }),
@@ -72,6 +72,7 @@ public static class HelpContent
             {
                 "Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz prawym klikiem na nagłówku.",
                 "Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików.",
+                "Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików.",
             }),
             new("Menu kontekstowe i ustawienia", new[]
             {

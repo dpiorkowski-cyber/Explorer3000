@@ -627,6 +627,7 @@ public sealed class Sidebar : UserControl
         {
             cm.Items.Add(new Separator());
             Add("Otwórz terminal tutaj", () => Desktop.OpenTerminal(path), exists && gvfs == null);
+            Add("Analizuj zajętość…", () => DiskUsageWindow.ShowFor(path), exists);
         }
         if (gvfs != null)
         {

@@ -109,7 +109,38 @@ public sealed class FileItem : INotifyPropertyChanged
 
     public string ModifiedText => Modified == default ? "" : Modified.ToString("dd.MM.yyyy HH:mm");
     public string CreatedText => Created == default || IsDrive ? "" : Created.ToString("dd.MM.yyyy HH:mm");
-    public string SizeText => IsDrive ? DriveSpaceText : Size is long s ? Fmt.Size(s) : "";
+    public string SizeText => IsDrive ? DriveSpaceText
+        : Size is long s ? Fmt.Size(s)
+        : FolderSize is long f ? Fmt.Size(f)
+        : SizePending ? "…" : "";
+
+    long? _folderSize;
+    bool _sizePending;
+
+    /// <summary>Policzony rozmiar folderu (Widok → Rozmiary folderów); null, gdy nie liczony.</summary>
+    public long? FolderSize
+    {
+        get => _folderSize;
+        set
+        {
+            if (_folderSize == value) return;
+            _folderSize = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FolderSize)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
+        }
+    }
+
+    /// <summary>Rozmiar folderu czeka w kolejce albo jest liczony („…” w kolumnie).</summary>
+    public bool SizePending
+    {
+        get => _sizePending;
+        set
+        {
+            if (_sizePending == value) return;
+            _sizePending = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
+        }
+    }
 
     public string AttributesText
     {
@@ -157,7 +188,7 @@ public sealed class FileItem : INotifyPropertyChanged
             {
                 "Modified" => a.Modified.CompareTo(b.Modified),
                 "Created" => a.Created.CompareTo(b.Created),
-                "Size" => (a.Size ?? -1).CompareTo(b.Size ?? -1),
+                "Size" => (a.Size ?? a.FolderSize ?? -1).CompareTo(b.Size ?? b.FolderSize ?? -1),
                 "Type" => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
                 "Attributes" => string.CompareOrdinal(a.AttributesText, b.AttributesText),
                 "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, PathUtil.Cmp),

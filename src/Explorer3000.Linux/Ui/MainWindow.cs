@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
     readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _viewButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _compareButton = new() { Padding = new Thickness(8, 3) };
+    readonly Button _diskUsageButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _compareMenuButton = new() { Padding = new Thickness(3, 3), Margin = new Thickness(1, 0, 6, 0) };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
@@ -140,6 +141,10 @@ public sealed partial class MainWindow : Window
         _compareMenuButton.Content = new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(_compareMenuButton, "Wybierz dwa panele do porównania");
         _compareMenuButton.Click += (_, _) => { if (CurrentView is { } v) ShowComparePicker(v, null); };
+        DockPanel.SetDock(_diskUsageButton, Dock.Right);
+        _diskUsageButton.Content = new TextBlock { Text = "◔", FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_diskUsageButton, "Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka");
+        _diskUsageButton.Click += (_, _) => ShowDiskUsagePicker();
         UpdateViewButton();
         _topmostButton.Click += (_, _) =>
         {
@@ -160,6 +165,7 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_viewButton);
         topBar.Children.Add(_compareMenuButton);
         topBar.Children.Add(_compareButton);
+        topBar.Children.Add(_diskUsageButton);
         topBar.Children.Add(title);
         topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -441,7 +447,16 @@ public sealed partial class MainWindow : Window
         Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
         Toggle("Pokaż rozszerzenia nazw plików", null, Cfg.ShowExtensions, ToggleExtensions);
         Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle("Rozmiary folderów", null, Cfg.ShowFolderSizes, ToggleFolderSizes);
         cm.Open(_viewButton);
+    }
+
+    public void ToggleFolderSizes()
+    {
+        Cfg.ShowFolderSizes = !Cfg.ShowFolderSizes;
+        ScheduleSave();
+        foreach (var pane in _views.Values.SelectMany(v => v.AllPanes.Values)) pane.StartFolderSizes();
+        SetStatus(Cfg.ShowFolderSizes ? "Rozmiary folderów są liczone w tle (F5 liczy od nowa)" : "Rozmiary folderów wyłączone");
     }
 
     public void ToggleHidden()
@@ -1173,6 +1188,97 @@ public sealed partial class MainWindow : Window
             .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
     }
 
+    /// <summary>Przycisk analizy zajętości: wpisana ścieżka z podpowiedziami, foldery paneli, dyski.</summary>
+    void ShowDiskUsagePicker()
+    {
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        void Analyze(string path)
+        {
+            flyout.Hide();
+            DiskUsageWindow.ShowFor(path);
+        }
+        Control Row(string text, string? detail, string path, double? usage = null)
+        {
+            var line = new DockPanel();
+            if (detail != null)
+            {
+                var d = Look.Text(detail, 11, muted: true);
+                d.Margin = new Thickness(12, 0, 0, 0);
+                DockPanel.SetDock(d, Dock.Right);
+                line.Children.Add(d);
+            }
+            line.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 });
+            var content = new StackPanel();
+            content.Children.Add(line);
+            if (usage is double u) content.Children.Add(new ProgressBar { Value = u * 100, Height = 3, MinHeight = 3, Margin = new Thickness(0, 3, 0, 0) });
+            var b = new Border { Child = content, Padding = new Thickness(8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+            ToolTip.SetTip(b, path);
+            b.PointerEntered += (_, _) => b.Background = Look.Hover;
+            b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
+            Look.OnClick(b, () => Analyze(path));
+            return b;
+        }
+        TextBlock Header(string text)
+        {
+            var t = Look.Text(text, 12, bold: true, muted: true);
+            t.Margin = new Thickness(8, 10, 0, 3);
+            return t;
+        }
+
+        var body = new StackPanel { Width = 440 };
+        var box = new TextBox { Watermark = "/ścieżka/do/folderu" };
+        var hints = new StackPanel();
+        box.TextChanged += (_, _) =>
+        {
+            hints.Children.Clear();
+            var text = (box.Text ?? "").Trim().Trim('"');
+            if (text.Length < 2) return;
+            try
+            {
+                string? dir = text.EndsWith('/') ? text : Path.GetDirectoryName(text);
+                string prefix = text.EndsWith('/') ? "" : Path.GetFileName(text);
+                if (dir == null || !Directory.Exists(dir)) return;
+                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", new EnumerationOptions { IgnoreInaccessible = true }).Take(8))
+                    hints.Children.Add(Row(d, null, d));
+            }
+            catch { }
+        };
+        box.KeyDown += (_, ev) =>
+        {
+            if (ev.Key != Key.Enter) return;
+            ev.Handled = true;
+            var p = (box.Text ?? "").Trim().Trim('"');
+            if (Directory.Exists(p)) Analyze(p);
+            else SetStatus("Nie ma takiego folderu: " + p);
+        };
+        body.Children.Add(Header("Ścieżka (Enter analizuje)"));
+        body.Children.Add(box);
+        body.Children.Add(hints);
+
+        var view = CurrentView;
+        var panes = new List<FilePane>();
+        if (view?.Active is { } act) panes.Add(act);
+        if (view != null) panes.AddRange(view.Panes.Where(p => p != view.Active));
+        var seen = new HashSet<string>(PathUtil.Comparer);
+        var open = panes.Where(p => !p.IsThisPc && Directory.Exists(p.State.CurrentPath) && seen.Add(p.State.CurrentPath)).ToList();
+        if (open.Count > 0)
+        {
+            body.Children.Add(Header("Otwarte w panelach"));
+            foreach (var p in open.Take(9))
+                body.Children.Add(Row(PathUtil.DisplayName(p.State.CurrentPath), p == view?.Active ? "aktywny panel" : null, p.State.CurrentPath));
+        }
+        var mounts = Mounts.List().Where(m => m.Total > 0 && !m.Network && !m.Cloud).ToList();
+        if (mounts.Count > 0)
+        {
+            body.Children.Add(Header("Dyski"));
+            foreach (var m in mounts)
+                body.Children.Add(Row($"{m.Name} ({m.Root})", $"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}", m.Root, 1.0 - (double)m.Free / m.Total));
+        }
+        flyout.Content = new ScrollViewer { Content = body, MaxHeight = 640 };
+        flyout.Opened += (_, _) => box.Focus();
+        flyout.ShowAt(_diskUsageButton);
+    }
+
     static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
 
     static void ComparePanes(WorkspaceView view, FilePane a, FilePane b)
@@ -1258,9 +1364,8 @@ public sealed partial class MainWindow : Window
             Canvas.SetTop(tile, pos.Y * scale + 2);
             if (ok)
             {
-                tile.PointerReleased += (_, ev) =>
+                Look.OnClick(tile, () =>
                 {
-                    ev.Handled = true;
                     if (first == null || first == p)
                     {
                         first = first == p ? null : p;
@@ -1269,7 +1374,7 @@ public sealed partial class MainWindow : Window
                     }
                     flyout.Hide();
                     ComparePanes(view, first, p);
-                };
+                });
             }
             tiles[p] = tile;
             canvas.Children.Add(tile);

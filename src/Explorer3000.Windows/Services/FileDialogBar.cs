@@ -226,11 +226,7 @@ public sealed class FileDialogBar : IDisposable
         };
         row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-        row.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            Go(path);
-        };
+        Click.On(row, () => Go(path));
         return row;
     }
 
@@ -239,12 +235,11 @@ public sealed class FileDialogBar : IDisposable
         _columns = new Grid();
         var title = new TextBlock { Text = "Explorer3000: przejdź do folderu", FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
         var close = new Border { Child = new TextBlock { Text = "✕", FontSize = 11 }, Padding = new Thickness(6, 1, 6, 1), Cursor = Cursors.Hand, Background = Brushes.Transparent, ToolTip = "Schowaj dla tego okna" };
-        close.MouseLeftButtonUp += (_, e) =>
+        Click.On(close, () =>
         {
-            e.Handled = true;
             _dismissed = _dialog;
             Hide();
-        };
+        });
         var top = new DockPanel { Margin = new Thickness(6, 0, 0, 6) };
         DockPanel.SetDock(close, Dock.Right);
         top.Children.Add(close);

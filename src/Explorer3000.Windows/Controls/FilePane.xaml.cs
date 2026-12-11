@@ -232,6 +232,47 @@ public partial class FilePane : UserControl
         _ = LoadAsync();
     }
 
+    /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
+    void HardRefresh()
+    {
+        if (App.Config.ShowFolderSizes && !IsThisPc)
+        {
+            FolderSizes.Invalidate(State.CurrentPath);
+            foreach (var i in _folderItems) i.FolderSize = null;
+        }
+        Refresh();
+        StartFolderSizes();
+    }
+
+    CancellationTokenSource? _sizesCts;
+
+    /// <summary>Widok → Rozmiary folderów: liczy w tle rozmiary folderów bieżącej listy (po kolei, przerywane przy zmianie folderu).</summary>
+    public void StartFolderSizes()
+    {
+        _sizesCts?.Cancel();
+        _sizesCts = null;
+        if (!App.Config.ShowFolderSizes)
+        {
+            foreach (var i in _folderItems) { i.FolderSize = null; i.SizePending = false; }
+            if (State.SortBy == "Size") ResortKeepingView();
+            return;
+        }
+        if (!IsShown || IsThisPc || _resultsMode || Network.IsServerRoot(State.CurrentPath)) return;
+        var items = _folderItems;
+        if (!items.Any(FolderSizes.Measurable)) return;
+        var cts = new CancellationTokenSource();
+        _sizesCts = cts;
+        _ = Task.Run(async () =>
+        {
+            await FolderSizes.FillAsync(items, a => Dispatcher.InvokeAsync(a), cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (!cts.IsCancellationRequested && State.SortBy == "Size" && ReferenceEquals(items, _folderItems)) ResortKeepingView();
+            });
+        });
+    }
+
     // =====================================================================
     // Nawigacja
     // =====================================================================
@@ -339,7 +380,7 @@ public partial class FilePane : UserControl
     void Back_Click(object sender, RoutedEventArgs e) => GoBack();
     void Up_Click(object sender, RoutedEventArgs e) => GoUp();
     void Home_Click(object sender, RoutedEventArgs e) => GoHome();
-    void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
+    void Refresh_Click(object sender, RoutedEventArgs e) => HardRefresh();
 
     void PathBox_KeyDown(object sender, KeyEventArgs e)
     {
@@ -431,6 +472,7 @@ public partial class FilePane : UserControl
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        if (navigation) _sizesCts?.Cancel();
 
         var keep = navigation
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -503,6 +545,7 @@ public partial class FilePane : UserControl
         if (_resultsMode) return; // wyniki wyszukiwania zostają na ekranie
         _items = items;
         ApplySort(keep, offset, scrollToSelection: selectName != null);
+        StartFolderSizes();
     }
 
     static List<FileItem> Enumerate(string path, CancellationToken ct)
@@ -903,7 +946,7 @@ public partial class FilePane : UserControl
                 RenameSelected();
                 break;
             case Key.F5:
-                Refresh();
+                HardRefresh();
                 break;
             case Key.C when ctrl && !shift:
                 App.Ops.CopyToClipboard(SelectedPaths, cut: false);

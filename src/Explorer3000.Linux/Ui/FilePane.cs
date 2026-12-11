@@ -167,7 +167,7 @@ public sealed partial class FilePane : UserControl
         _analystButton = IconButton(Look.Icon(shield, Look.Muted, 15), "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
         _analystButton.BorderThickness = new Thickness(1);
         right.Children.Add(_analystButton);
-        var refreshButton = TextButton("⟳", "Odśwież (F5)", Refresh);
+        var refreshButton = TextButton("⟳", "Odśwież (F5)", HardRefresh);
         right.Children.Add(refreshButton);
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
@@ -602,6 +602,47 @@ public sealed partial class FilePane : UserControl
         _ = LoadAsync();
     }
 
+    /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
+    void HardRefresh()
+    {
+        if (App.Config.ShowFolderSizes && !IsThisPc)
+        {
+            FolderSizes.Invalidate(State.CurrentPath);
+            foreach (var i in _folderItems) i.FolderSize = null;
+        }
+        Refresh();
+        StartFolderSizes();
+    }
+
+    CancellationTokenSource? _sizesCts;
+
+    /// <summary>Widok → Rozmiary folderów: liczy w tle rozmiary folderów bieżącej listy (po kolei, przerywane przy zmianie folderu).</summary>
+    public void StartFolderSizes()
+    {
+        _sizesCts?.Cancel();
+        _sizesCts = null;
+        if (!App.Config.ShowFolderSizes)
+        {
+            foreach (var i in _folderItems) { i.FolderSize = null; i.SizePending = false; }
+            if (State.SortBy == "Size") ApplySort(SelectedPaths.ToHashSet());
+            return;
+        }
+        if (!IsShown || IsThisPc || _resultsMode) return;
+        var items = _folderItems;
+        if (!items.Any(FolderSizes.Measurable)) return;
+        var cts = new CancellationTokenSource();
+        _sizesCts = cts;
+        _ = Task.Run(async () =>
+        {
+            await FolderSizes.FillAsync(items, a => Dispatcher.UIThread.Post(a), cts.Token);
+            if (cts.IsCancellationRequested) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!cts.IsCancellationRequested && State.SortBy == "Size" && ReferenceEquals(items, _folderItems)) ApplySort(SelectedPaths.ToHashSet());
+            });
+        });
+    }
+
     public void RefreshIfThisPc()
     {
         if (IsThisPc) Refresh();
@@ -696,6 +737,7 @@ public sealed partial class FilePane : UserControl
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        if (navigation) _sizesCts?.Cancel();
         var keep = navigation ? new HashSet<string>(PathUtil.Comparer) : SelectedPaths.ToHashSet(PathUtil.Comparer);
 
         List<FileItem> items;
@@ -735,6 +777,7 @@ public sealed partial class FilePane : UserControl
         if (selectName != null) keep.Add(Path.Combine(path, selectName));
         if (selectName != null && KnownPaths.IsThisPc(path)) keep.Add(selectName);
         ApplySort(keep, scrollToSelection: selectName != null);
+        StartFolderSizes();
     }
 
     static List<FileItem> Enumerate(string path, CancellationToken ct)
@@ -1186,7 +1229,7 @@ public sealed partial class FilePane : UserControl
             case Key.Back: GoUp(); break;
             case Key.Left when alt: GoBack(); break;
             case Key.Up when alt: GoUp(); break;
-            case Key.F5: Refresh(); break;
+            case Key.F5: HardRefresh(); break;
             case Key.F9: AnalyzeSelectedNow(); break;
             case Key.F2 when files: _ = RenameSelected(); break;
             case Key.Delete when files: _ = App.Ops.DeleteAsync(SelectedPaths, permanent: shift); break;
@@ -1401,6 +1444,7 @@ public sealed partial class FilePane : UserControl
             else Add(cm, background ? "Przypnij ten folder do paska" : "Przypnij do paska", () => App.Ops.Pin(target));
             Add(cm, "Otwórz terminal tutaj", () => Desktop.OpenTerminal(target));
             if (Directory.Exists(target)) Add(cm, "Dodaj do synchronizacji…", () => App.Ops.AddToSync(target));
+            if (Directory.Exists(target)) Add(cm, "Analizuj zajętość…", () => DiskUsageWindow.ShowFor(target));
         }
 
         if (singleFile)
@@ -1438,7 +1482,7 @@ public sealed partial class FilePane : UserControl
         if (!IsThisPc && TopLevel.GetTopLevel(this) is Window owner && OperatingSystem.IsLinux())
             Add(cm, "Właściwości", () => PropertiesWindow.ShowFor(owner, background ? Array.Empty<FileItem>() : selected, State.CurrentPath), "Alt+Enter");
         Add(cm, "Pokaż w systemowym menedżerze plików", ShowInSystemFileManager);
-        Add(cm, "Odśwież", Refresh, "F5");
+        Add(cm, "Odśwież", HardRefresh, "F5");
         Add(cm, "Własne akcje…", () => App.Ops.EditCustomActions());
 
         // Usuń separatory na początku, końcu i podwójne.

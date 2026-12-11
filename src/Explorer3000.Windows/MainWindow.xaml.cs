@@ -1274,7 +1274,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
         Toggle("Pokaż rozszerzenia nazw plików", "", Cfg.ShowExtensions, ToggleExtensions);
         Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle("Rozmiary folderów", "", Cfg.ShowFolderSizes, ToggleFolderSizes);
         cm.IsOpen = true;
+    }
+
+    public void ToggleFolderSizes()
+    {
+        Cfg.ShowFolderSizes = !Cfg.ShowFolderSizes;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.StartFolderSizes();
+        SetStatus(Cfg.ShowFolderSizes ? "Rozmiary folderów są liczone w tle (F5 liczy od nowa)" : "Rozmiary folderów wyłączone");
     }
 
     public void ToggleHidden()
@@ -1345,6 +1354,120 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             .Where(p => p != pane && !p.IsThisPc && p.IsVisible)
             .Select(p => p.SingleSelected)
             .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    /// <summary>
+    /// Przycisk analizy zajętości: aktywny panel, pozostałe panele, dyski z zajętością albo wpisana ścieżka
+    /// (z podpowiedziami podfolderów w trakcie pisania).
+    /// </summary>
+    void DiskUsageButton_Click(object sender, RoutedEventArgs e)
+    {
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = DiskUsageButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+        };
+        void Analyze(string path)
+        {
+            popup.IsOpen = false;
+            DiskUsageDialog.ShowFor(path);
+        }
+        FrameworkElement Row(ImageSource? icon, string text, string? detail, string path, double? usage = null)
+        {
+            var name = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
+            var line = new DockPanel();
+            var img = new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(img, Dock.Left);
+            line.Children.Add(img);
+            if (detail != null)
+            {
+                var d = new TextBlock { Text = detail, Opacity = 0.6, FontSize = 11, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(d, Dock.Right);
+                line.Children.Add(d);
+            }
+            line.Children.Add(name);
+            var content = new StackPanel();
+            content.Children.Add(line);
+            if (usage is double u)
+            {
+                var bar = new ProgressBar { Value = u * 100, Height = 3, Margin = new Thickness(24, 3, 0, 0) };
+                content.Children.Add(bar);
+            }
+            var b = new Border { Child = content, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = path };
+            b.MouseEnter += (_, _) => b.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
+            Services.Click.On(b, () => Analyze(path));
+            return b;
+        }
+        TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12, Opacity = 0.7, Margin = new Thickness(8, 10, 0, 3) };
+
+        var body = new StackPanel { Width = 440, Margin = new Thickness(8) };
+
+        // Wpisana ścieżka z podpowiedziami.
+        var box = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 0, 0, 4) };
+        var hintsList = new StackPanel();
+        void ShowHints()
+        {
+            hintsList.Children.Clear();
+            var text = box.Text.Trim().Trim('"');
+            if (text.Length < 2) return;
+            try
+            {
+                string? dir = text.EndsWith('\\') ? text : Path.GetDirectoryName(text);
+                string prefix = text.EndsWith('\\') ? "" : Path.GetFileName(text);
+                if (dir == null || !Directory.Exists(dir)) return;
+                var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
+                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", opts).Take(8))
+                    hintsList.Children.Add(Row(ShellPathIcons.Get(d), d, null, d));
+            }
+            catch { }
+        }
+        box.TextChanged += (_, _) => ShowHints();
+        box.KeyDown += (_, ev) =>
+        {
+            if (ev.Key != Key.Enter) return;
+            ev.Handled = true;
+            var p = box.Text.Trim().Trim('"');
+            if (Directory.Exists(p)) Analyze(p);
+            else SetStatus("Nie ma takiego folderu: " + p);
+        };
+        body.Children.Add(Header("Ścieżka (Enter analizuje)"));
+        body.Children.Add(box);
+        body.Children.Add(hintsList);
+
+        // Foldery otwarte w panelach, aktywny pierwszy.
+        var view = CurrentView;
+        var panes = new List<FilePane>();
+        if (view?.Active is { } act) panes.Add(act);
+        if (view != null) panes.AddRange(view.Panes.Where(p => p != view.Active));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var open = panes.Where(p => !p.IsThisPc && Directory.Exists(p.State.CurrentPath) && seen.Add(p.State.CurrentPath)).ToList();
+        if (open.Count > 0)
+        {
+            body.Children.Add(Header("Otwarte w panelach"));
+            foreach (var p in open.Take(9))
+                body.Children.Add(Row(ShellPathIcons.Get(p.State.CurrentPath), PathUtil.DisplayName(p.State.CurrentPath),
+                    p == view?.Active ? "aktywny panel" : null, p.State.CurrentPath));
+        }
+
+        // Dyski z zajętością.
+        var drives = DriveList.Get().Where(d => !d.Locked && d.Total > 0).ToList();
+        if (drives.Count > 0)
+        {
+            body.Children.Add(Header("Dyski"));
+            foreach (var d in drives)
+                body.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, $"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}", d.Root, 1.0 - (double)d.Free / d.Total));
+        }
+
+        var border = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        border.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        popup.Child = border;
+        popup.Opened += (_, _) => box.Focus();
+        popup.IsOpen = true;
     }
 
     static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
@@ -1445,9 +1568,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Canvas.SetTop(tile, pos.Y * scale + 2);
             if (ok)
             {
-                tile.MouseLeftButtonUp += (_, ev) =>
+                Services.Click.On(tile, () =>
                 {
-                    ev.Handled = true;
                     if (first == null || first == p)
                     {
                         first = first == p ? null : p;
@@ -1457,7 +1579,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     popup.IsOpen = false;
                     var (l, r) = view.Panes.IndexOf(first) <= view.Panes.IndexOf(p) ? (first, p) : (p, first);
                     ComparePanes(l, r);
-                };
+                });
             }
             tiles[p] = tile;
             canvas.Children.Add(tile);

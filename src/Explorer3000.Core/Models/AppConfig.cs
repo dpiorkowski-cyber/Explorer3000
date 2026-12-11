@@ -44,6 +44,9 @@ public sealed class AppConfig
     public bool ShowHidden { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
+    /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
+    public bool ShowFolderSizes { get; set; }
+
     /// <summary>Okienko podglądu po prawej od paneli (menu Widok, Alt+P) i jego szerokość.</summary>
     public bool PreviewVisible { get; set; }
     public double PreviewWidth { get; set; } = 360;
