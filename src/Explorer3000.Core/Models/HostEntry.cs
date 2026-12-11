@@ -49,6 +49,12 @@ public sealed class HostMethod
     /// <summary>Argumenty własnego programu ze zmiennymi {host} {port} {user} {key} {address}.</summary>
     public string? Arguments { get; set; }
 
+    /// <summary>
+    /// Zatwierdzone polecenie (własny program albo inny program RDP/VNC): HMAC programu i argumentów kluczem tego komputera.
+    /// Inny program, inne argumenty albo baza z innego komputera = pytanie przed uruchomieniem.
+    /// </summary>
+    public string? ApprovedCommandHash { get; set; }
+
     public HostMethod Clone()
     {
         var m = (HostMethod)MemberwiseClone();

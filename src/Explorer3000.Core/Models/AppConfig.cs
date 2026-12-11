@@ -96,6 +96,9 @@ public sealed class AppConfig
 
     public bool RecommendedShown { get; set; }
 
+    /// <summary>Hosty: programy do RDP i VNC (okno „Programy połączeń”).</summary>
+    public HostViewerSettings HostViewers { get; set; } = new();
+
     /// <summary>Linux: menedżer plików ustawiony przed przejęciem przez Explorer3000 (do przywrócenia).</summary>
     public string? PreviousFileManager { get; set; }
 
@@ -199,6 +202,8 @@ public sealed class AppConfig
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
+        HostViewers ??= new();
+        HostViewers.Normalize();
     }
 }
 
