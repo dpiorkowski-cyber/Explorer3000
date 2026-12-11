@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using Konscious.Security.Cryptography;
 
 namespace Explorer3000.Services;
 
@@ -10,36 +11,46 @@ public sealed class WrongPasswordException() : Exception("Złe hasło albo plik 
 /// <summary>
 /// Szyfrowanie hasłem: plik eksportu, kopia zapasowa i (opcjonalnie) baza hostów.
 /// AES-256-GCM (szyfrowanie z uwierzytelnieniem: zmieniony plik nie odszyfruje się), klucz z hasła
-/// przez PBKDF2-HMAC-SHA256 z losową solą. Wszystko z biblioteki .NET, bez zależności.
+/// przez Argon2id (RFC 9106): wymaga dużo pamięci, więc zgadywanie hasła na kartach graficznych jest drogie.
+/// AES-256 jest uznawany za odporny na komputery kwantowe (Grover daje ~128 bitów).
 ///
 /// Format (little-endian):
-///   "E3KBOX" (6 B) | wersja (1 B) = 1 | kdf (1 B) = 1 (PBKDF2-SHA256) | iteracje (4 B) | sól (16 B)
-///   | nonce (12 B) | tag (16 B) | szyfrogram (reszta).
+///   "E3KBOX" (6 B) | wersja (1 B) = 1 | kdf (1 B) = 2 (Argon2id) | pamięć KiB (4 B) | przebiegi (4 B)
+///   | wątki (1 B) | sól (16 B) | nonce (12 B) | tag (16 B) | szyfrogram (reszta).
 /// Nagłówek (wszystko przed tagiem) jest danymi powiązanymi (AAD): jego zmiana też psuje odszyfrowanie.
+/// Numer wersji i rodzaj kdf pozwalają w przyszłości wymienić algorytm bez utraty starych plików.
 /// </summary>
 public static class SecureBox
 {
     static readonly byte[] Magic = "E3KBOX"u8.ToArray();
     const byte FormatVersion = 1;
-    const byte KdfPbkdf2Sha256 = 1;
+    const byte KdfArgon2id = 2; // 1 zarezerwowane (PBKDF2, nigdy nie wydane)
     const int SaltSize = 16, NonceSize = 12, TagSize = 16, KeySize = 32;
-    const int HeaderSize = 6 + 1 + 1 + 4 + SaltSize + NonceSize; // 40
+    const int SaltOffset = 6 + 1 + 1 + 4 + 4 + 1; // 17
+    const int NonceOffset = SaltOffset + SaltSize; // 33
+    const int HeaderSize = NonceOffset + NonceSize; // 45
 
-    /// <summary>Iteracje PBKDF2 (zalecenie OWASP 2023 dla SHA-256: 600 000). Odczyt przyjmuje to, co zapisano w pliku.</summary>
-    public const int DefaultIterations = 600_000;
+    /// <summary>Parametry Argon2id. Domyślne: druga rekomendacja RFC 9106 (64 MiB, 3 przebiegi, 4 wątki).</summary>
+    public sealed record KdfParams(int MemoryKiB, int Passes, int Lanes)
+    {
+        public static readonly KdfParams Default = new(64 * 1024, 3, 4);
 
-    /// <summary>Klucz wyliczony z hasła: trzymany w pamięci, by kolejne zapisy bazy nie liczyły PBKDF2 od nowa.</summary>
+        /// <summary>Granice przy odczycie: zmieniony nagłówek nie może kazać zająć gigabajtów pamięci.</summary>
+        internal bool Sane => MemoryKiB is >= 8 * 1024 and <= 1024 * 1024 && Passes is >= 1 and <= 64 && Lanes is >= 1 and <= 16;
+    }
+
+    /// <summary>Klucz wyliczony z hasła: trzymany w pamięci, by kolejne zapisy bazy nie liczyły Argon2 od nowa.</summary>
     public sealed class Key : IDisposable
     {
         internal readonly byte[] Bytes;
         internal readonly byte[] Salt;
-        internal readonly int Iterations;
+        internal readonly KdfParams Params;
 
-        internal Key(byte[] bytes, byte[] salt, int iterations)
+        internal Key(byte[] bytes, byte[] salt, KdfParams p)
         {
             Bytes = bytes;
             Salt = salt;
-            Iterations = iterations;
+            Params = p;
         }
 
         public void Dispose() => CryptographicOperations.ZeroMemory(Bytes);
@@ -61,19 +72,27 @@ public static class SecureBox
         }
     }
 
-    /// <summary>Nowy klucz z hasła i świeżej soli (do szyfrowania).</summary>
-    public static Key DeriveKey(string password, int iterations = DefaultIterations)
+    /// <summary>Nowy klucz z hasła i świeżej soli (do szyfrowania). Trwa ułamek sekundy - nie wołać w wątku UI.</summary>
+    public static Key DeriveKey(string password, KdfParams? p = null)
     {
+        p ??= KdfParams.Default;
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
-        return new Key(Pbkdf2(password, salt, iterations), salt, iterations);
+        return new Key(Argon2(password, salt, p), salt, p);
     }
 
-    static byte[] Pbkdf2(string password, byte[] salt, int iterations)
+    static byte[] Argon2(string password, byte[] salt, KdfParams p)
     {
         var pwd = Encoding.UTF8.GetBytes(password);
         try
         {
-            return Rfc2898DeriveBytes.Pbkdf2(pwd, salt, iterations, HashAlgorithmName.SHA256, KeySize);
+            using var a = new Argon2id(pwd)
+            {
+                Salt = salt,
+                MemorySize = p.MemoryKiB,
+                Iterations = p.Passes,
+                DegreeOfParallelism = p.Lanes,
+            };
+            return a.GetBytes(KeySize);
         }
         finally
         {
@@ -87,17 +106,19 @@ public static class SecureBox
         return Encrypt(plain, key);
     }
 
-    /// <summary>Szyfruje gotowym kluczem (sól z klucza, nowy losowy nonce przy każdym zapisie).</summary>
+    /// <summary>Szyfruje gotowym kluczem (sól i parametry z klucza, nowy losowy nonce przy każdym zapisie).</summary>
     public static byte[] Encrypt(ReadOnlySpan<byte> plain, Key key)
     {
         var output = new byte[HeaderSize + TagSize + plain.Length];
         var span = output.AsSpan();
         Magic.CopyTo(span);
         span[6] = FormatVersion;
-        span[7] = KdfPbkdf2Sha256;
-        BinaryPrimitives.WriteInt32LittleEndian(span[8..12], key.Iterations);
-        key.Salt.CopyTo(span[12..(12 + SaltSize)]);
-        var nonce = span[(12 + SaltSize)..HeaderSize];
+        span[7] = KdfArgon2id;
+        BinaryPrimitives.WriteInt32LittleEndian(span[8..12], key.Params.MemoryKiB);
+        BinaryPrimitives.WriteInt32LittleEndian(span[12..16], key.Params.Passes);
+        span[16] = (byte)key.Params.Lanes;
+        key.Salt.CopyTo(span[SaltOffset..NonceOffset]);
+        var nonce = span[NonceOffset..HeaderSize];
         RandomNumberGenerator.Fill(nonce);
         var header = span[..HeaderSize];
         var tag = span[HeaderSize..(HeaderSize + TagSize)];
@@ -107,21 +128,26 @@ public static class SecureBox
         return output;
     }
 
-    public static byte[] Decrypt(ReadOnlySpan<byte> data, string password) => Decrypt(data, password, out var key, keepKey: false);
+    static KdfParams ReadParams(ReadOnlySpan<byte> data)
+    {
+        if (!IsSecureBox(data)) throw new InvalidDataException("To nie jest zaszyfrowany plik Explorer3000.");
+        if (data[6] != FormatVersion || data[7] != KdfArgon2id)
+            throw new InvalidDataException("Plik zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
+        return new KdfParams(BinaryPrimitives.ReadInt32LittleEndian(data[8..12]),
+            BinaryPrimitives.ReadInt32LittleEndian(data[12..16]), data[16]);
+    }
+
+    public static byte[] Decrypt(ReadOnlySpan<byte> data, string password) => Decrypt(data, password, out _, keepKey: false);
 
     /// <summary>Odszyfrowuje i zwraca też klucz (z solą z pliku) do późniejszych zapisów tym samym hasłem.</summary>
     public static byte[] Decrypt(ReadOnlySpan<byte> data, string password, out Key key) => Decrypt(data, password, out key, keepKey: true);
 
     static byte[] Decrypt(ReadOnlySpan<byte> data, string password, out Key key, bool keepKey)
     {
-        if (!IsSecureBox(data)) throw new InvalidDataException("To nie jest zaszyfrowany plik Explorer3000.");
-        if (data[6] != FormatVersion || data[7] != KdfPbkdf2Sha256)
-            throw new InvalidDataException("Plik zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
-        int iterations = BinaryPrimitives.ReadInt32LittleEndian(data[8..12]);
-        if (iterations is < 10_000 or > 50_000_000) throw new WrongPasswordException(); // zmieniony nagłówek
-        var salt = data[12..(12 + SaltSize)].ToArray();
-        var derived = Pbkdf2(password, salt, iterations);
-        key = new Key(derived, salt, iterations);
+        var p = ReadParams(data);
+        if (!p.Sane) throw new WrongPasswordException(); // zmieniony nagłówek
+        var salt = data[SaltOffset..NonceOffset].ToArray();
+        key = new Key(Argon2(password, salt, p), salt, p);
         try
         {
             return Decrypt(data, key);
@@ -139,9 +165,9 @@ public static class SecureBox
 
     public static byte[] Decrypt(ReadOnlySpan<byte> data, Key key)
     {
-        if (!IsSecureBox(data)) throw new InvalidDataException("To nie jest zaszyfrowany plik Explorer3000.");
+        ReadParams(data);
         var header = data[..HeaderSize];
-        var nonce = data[(12 + SaltSize)..HeaderSize];
+        var nonce = data[NonceOffset..HeaderSize];
         var tag = data[HeaderSize..(HeaderSize + TagSize)];
         var cipher = data[(HeaderSize + TagSize)..];
         var plain = new byte[cipher.Length];
@@ -157,8 +183,16 @@ public static class SecureBox
         }
     }
 
-    /// <summary>Czy plik został zaszyfrowany tym kluczem (ta sama sól i liczba iteracji) - wtedy zapis nie wymaga hasła.</summary>
-    public static bool SameKey(ReadOnlySpan<byte> data, Key key) =>
-        IsSecureBox(data) && BinaryPrimitives.ReadInt32LittleEndian(data[8..12]) == key.Iterations
-        && data[12..(12 + SaltSize)].SequenceEqual(key.Salt);
+    /// <summary>Czy plik został zaszyfrowany tym kluczem (ta sama sól i parametry) - wtedy zapis nie wymaga hasła.</summary>
+    public static bool SameKey(ReadOnlySpan<byte> data, Key key)
+    {
+        try
+        {
+            return ReadParams(data) == key.Params && data[SaltOffset..NonceOffset].SequenceEqual(key.Salt);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
 }
