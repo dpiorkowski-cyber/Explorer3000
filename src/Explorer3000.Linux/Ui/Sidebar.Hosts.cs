@@ -219,6 +219,18 @@ public sealed partial class Sidebar
         var sftp = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
         if (sftp != null || h.Methods.Any(m => m.Kind == HostMethodKind.Ssh)) Add("Klucze SSH…", () => ShowSshKeys(sftp));
 
+        // RDP (xfreerdp): hasło zapamiętane w pęku kluczy pod celem metody. Remmina trzyma swoje hasła sama.
+        var rdps = h.Methods.Where(m => m.Kind == HostMethodKind.Rdp).ToList();
+        foreach (var m in rdps)
+        {
+            var target = h.SecretTarget(m);
+            Add("Zapomnij hasło RDP" + (rdps.Count > 1 ? $" ({m.DisplayName})" : ""), () =>
+            {
+                _ = Task.Run(() => { try { Remote.Secrets?.Delete(target); } catch { } });
+                App.Ops.Status($"Usunięto hasło RDP dla {h.DisplayName}");
+            });
+        }
+
         var files = HostEdit.FileMethods(h).ToList();
         // secret-tool może chwilę trwać - odczyt poza wątkiem UI.
         var targets = files.Select(x => x.Connection.CredentialTarget).ToList();

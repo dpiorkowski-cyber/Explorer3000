@@ -219,8 +219,17 @@ public sealed partial class Sidebar
         var sftp = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
         if (sftp != null || h.Methods.Any(m => m.Kind == HostMethodKind.Ssh)) Add("Klucze SSH…", () => ShowSshKeys(sftp));
 
-        // TODO(scalenie z gałęzią „launchery”): „Zapomnij hasło” dla sposobu RDP ma też wołać
-        // HostLaunch.ForgetRdpPassword(...) (usuwa poświadczenie TERMSRV/<host>). Tu jeszcze nie ma tej metody.
+        // RDP: hasło w magazynie programu i poświadczenie TERMSRV/<host> dla mstsc.
+        var rdps = h.Methods.Where(m => m.Kind == HostMethodKind.Rdp).ToList();
+        if (rdps.Count > 0) cm.Items.Add(new Separator());
+        foreach (var m in rdps)
+        {
+            Add("Zapomnij hasło RDP" + (rdps.Count > 1 ? $" ({m.DisplayName})" : ""), () =>
+            {
+                HostLaunch.ForgetRdpPassword(h, m);
+                App.Ops.Status($"Usunięto hasło RDP dla {h.DisplayName}");
+            });
+        }
         var files = HostEdit.FileMethods(h).ToList();
         foreach (var (m, c) in files)
         {
