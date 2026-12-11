@@ -385,6 +385,12 @@ public sealed class Sidebar : UserControl
                     row.Opacity = 0.6;
                     AttachPlace(row, uri);
                     return row;
+                })))).Concat(_cfg.RemoteConnections.Select(c => ("remote:" + c.Id, (Func<Border>)(() =>
+                {
+                    var row = MakeRow(1, c.DisplayName, Look.Icon(Look.DriveGeo, Look.Accent), null, null,
+                        $"sftp://{c.User}@{c.Host}:{c.Port}{c.StartPath}\nPołączenie SFTP");
+                    AttachRemote(row, c);
+                    return row;
                 }))));
                 AddSection("net", items);
                 var add = MakeRow(1, "Połącz z serwerem…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Udział SMB, np. smb://truenas/dane");
@@ -396,6 +402,15 @@ public sealed class Sidebar : UserControl
                     ConnectToServer(null);
                 };
                 _rows.Children.Add(add);
+                var sftp = MakeRow(1, "Połączenie SFTP…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Serwer SSH (SFTP): hasło albo klucz prywatny");
+                sftp.Opacity = 0.75;
+                sftp.PointerReleased += (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left) return;
+                    e.Handled = true;
+                    EditRemote(null);
+                };
+                _rows.Children.Add(sftp);
             }
         }
 
@@ -417,6 +432,107 @@ public sealed class Sidebar : UserControl
             text = "# Chmura na Linuksie\n\nNie udało się wczytać poradnika. Jest też w repozytorium: docs/linux-chmura.md.";
         }
         new ReportWindow("Chmura na Linuksie", text, guide: true).Show();
+    }
+
+    // ---------------------------------------------------------- połączenia SFTP
+
+    /// <summary>Nowe (null) albo edytowane połączenie; po zapisie nowe od razu się otwiera.</summary>
+    async void EditRemote(RemoteConnection? existing)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var c = await Dialogs.EditConnection(owner, existing ?? new RemoteConnection(), existing == null);
+        if (c == null) return;
+        int i = existing == null ? -1 : _cfg.RemoteConnections.IndexOf(existing);
+        if (i >= 0)
+        {
+            Remote.Disconnect(existing!);
+            _cfg.RemoteConnections[i] = c;
+        }
+        else
+        {
+            _cfg.RemoteConnections.Add(c);
+            _cfg.SidebarNetworkExpanded = true;
+        }
+        Rebuild();
+        ConfigChanged?.Invoke();
+        if (existing == null) await OpenRemote(c, newWorkspace: false);
+    }
+
+    async Task OpenRemote(RemoteConnection c, bool newWorkspace)
+    {
+        try
+        {
+            App.Ops.Status($"Łączenie z {c.Host}…");
+            var uri = await Remote.StartUriAsync(c);
+            App.Ops.Status("");
+            if (newWorkspace) OpenInNewWorkspaceRequested?.Invoke(uri);
+            else NavigateRequested?.Invoke(uri);
+        }
+        catch (OperationCanceledException)
+        {
+            App.Ops.Status("");
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Status("");
+            App.Ops.Warn($"Nie udało się połączyć z {c.DisplayName}:\n{ex.Message}");
+        }
+    }
+
+    void AttachRemote(Border row, RemoteConnection c)
+    {
+        Look.OnClick(row, () => _ = OpenRemote(c, newWorkspace: false));
+        row.PointerReleased += async (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Right) return;
+            e.Handled = true;
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var cm = new ContextMenu();
+            void Add(string header, Action action, bool enabled = true)
+            {
+                var mi = new MenuItem { Header = header, IsEnabled = enabled };
+                mi.Click += (_, _) => action();
+                cm.Items.Add(mi);
+            }
+            Add("Otwórz w aktywnym panelu", () => _ = OpenRemote(c, newWorkspace: false));
+            Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
+            cm.Items.Add(new Separator());
+            Add("Edytuj połączenie…", () => EditRemote(c));
+            Add("Rozłącz", () =>
+            {
+                Remote.Disconnect(c);
+                App.Ops.Status($"Rozłączono {c.DisplayName}");
+            }, Remote.IsConnected(c));
+            // secret-tool może chwilę trwać - odczyt poza wątkiem UI.
+            bool hasSecret = await Task.Run(() => { try { return Remote.Secrets?.Get(c.CredentialTarget) != null; } catch { return false; } });
+            Add(c.Auth == RemoteAuth.Key ? "Zapomnij hasło do klucza" : "Zapomnij hasło", () =>
+            {
+                try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
+                App.Ops.Status("Usunięto zapamiętane hasło");
+            }, hasSecret);
+            Add("Zapomnij klucz serwera…", async () =>
+            {
+                if (!await Dialogs.Confirm(owner, "Klucz serwera",
+                        $"Zapomnieć zaufany klucz serwera {c.Host}?\n{c.HostKeySha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
+                        "Rób to tylko, gdy wiesz, że serwer zmienił klucz (np. po reinstalacji).", "Zapomnij", "Anuluj")) return;
+                Remote.Disconnect(c);
+                c.HostKeyAlgorithm = null;
+                c.HostKeySha256 = null;
+                ConfigChanged?.Invoke();
+            }, c.HostKeySha256 != null);
+            cm.Items.Add(new Separator());
+            Add("Usuń połączenie", async () =>
+            {
+                if (!await Dialogs.Confirm(owner, "Usuń połączenie", $"Usunąć połączenie {c.DisplayName}?\nZapamiętane hasło też zostanie usunięte.", "Usuń", "Anuluj")) return;
+                Remote.Disconnect(c);
+                try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
+                _cfg.RemoteConnections.Remove(c);
+                Rebuild();
+                ConfigChanged?.Invoke();
+            });
+            AddOrderMenu(cm, row);
+            cm.Open(row);
+        };
     }
 
     /// <summary>Dodany adres, który nie jest podłączony: klik łączy, prawy klik pozwala usunąć z listy.</summary>

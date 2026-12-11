@@ -1,0 +1,176 @@
+using System.Security.Cryptography;
+using System.Text;
+using Avalonia.Threading;
+using Explorer3000.Linux.Ui;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Services;
+
+/// <summary>
+/// Otwieranie plików z serwera: kopia w folderze tymczasowym, otwarta zwykłym programem. Po zapisaniu zmian
+/// w kopii aplikacja pyta, czy wysłać plik z powrotem na serwer (nic nie wysyła sama).
+/// </summary>
+public static class RemoteFiles
+{
+    sealed class Session
+    {
+        public required string Uri;
+        public required string Local;
+        public required FileSystemWatcher Watcher;
+        public DateTime SyncedWrite; // czas zapisu kopii po pobraniu albo ostatnim wysłaniu
+        public long SyncedLength;
+        public (DateTime, long) Declined; // stan kopii, dla którego odpowiedziano „Nie” - nie pytaj znowu o to samo
+        public bool Asking;
+        public DispatcherTimer? Debounce;
+    }
+
+    static readonly Dictionary<string, Session> Sessions = new(StringComparer.Ordinal);
+
+    public static string TempRoot => Path.Combine(Path.GetTempPath(), "explorer3000-zdalne-" + Environment.UserName);
+
+    static string LocalFor(string uri)
+    {
+        // Osobny podfolder na każdy folder zdalny: ta sama nazwa z dwóch serwerów się nie zderzy.
+        var parent = RemotePath.Parent(uri) ?? uri;
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parent)))[..12].ToLowerInvariant();
+        return Path.Combine(TempRoot, hash, RemotePath.Name(uri));
+    }
+
+    static (DateTime, long) State(string local)
+    {
+        try
+        {
+            var fi = new FileInfo(local);
+            return fi.Exists ? (fi.LastWriteTimeUtc, fi.Length) : default;
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
+    static bool Modified(Session s)
+    {
+        var (write, length) = State(s.Local);
+        return write != default && (write != s.SyncedWrite || length != s.SyncedLength);
+    }
+
+    public static async Task OpenAsync(string uri)
+    {
+        var local = LocalFor(uri);
+        Sessions.TryGetValue(local, out var session);
+        // Kopia z niewysłanymi zmianami: otwórz ją, nie nadpisuj świeżo pobraną.
+        if (session == null || !Modified(session))
+        {
+            try
+            {
+                App.Ops.Status($"Pobieranie {RemotePath.Name(uri)}…");
+                var dir = Path.GetDirectoryName(local)!;
+                Directory.CreateDirectory(dir);
+                // Kopie z serwera tylko dla właściciela (folder tymczasowy bywa wspólny).
+                try { File.SetUnixFileMode(TempRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+                var part = local + ".e3k-part";
+                await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+                    await Remote.DownloadAsync(uri, fs, null);
+                if (session != null) session.Watcher.EnableRaisingEvents = false;
+                File.Move(part, local, overwrite: true);
+                if (session == null)
+                {
+                    session = new Session { Uri = uri, Local = local, Watcher = Watch(local) };
+                    Sessions[local] = session;
+                }
+                (session.SyncedWrite, session.SyncedLength) = State(local);
+                session.Watcher.EnableRaisingEvents = true;
+                App.Ops.Status("");
+            }
+            catch (OperationCanceledException)
+            {
+                App.Ops.Status("");
+                return;
+            }
+            catch (Exception ex)
+            {
+                App.Ops.Status("");
+                App.Ops.Warn($"Nie udało się pobrać pliku:\n{ex.Message}");
+                return;
+            }
+        }
+        if (!Desktop.Open(local)) App.Ops.Warn("Nie udało się otworzyć pliku (brak xdg-open?).");
+    }
+
+    static FileSystemWatcher Watch(string local)
+    {
+        // Edytory zapisują różnie: wprost, przez plik tymczasowy i zmianę nazwy, albo usuwając i tworząc od nowa.
+        var w = new FileSystemWatcher(Path.GetDirectoryName(local)!, Path.GetFileName(local))
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+        };
+        void Changed(object? _, FileSystemEventArgs __) => Dispatcher.UIThread.Post(() => Schedule(local));
+        w.Changed += Changed;
+        w.Created += Changed;
+        w.Renamed += (s, e) => Changed(s, e);
+        return w;
+    }
+
+    static void Schedule(string local)
+    {
+        if (!Sessions.TryGetValue(local, out var s)) return;
+        if (s.Debounce == null)
+        {
+            s.Debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+            s.Debounce.Tick += (_, _) =>
+            {
+                s.Debounce.Stop();
+                _ = AskUpload(s);
+            };
+        }
+        s.Debounce.Stop();
+        s.Debounce.Start();
+    }
+
+    /// <summary>Pytanie nad edytorem, w którym zapisano plik (aplikacja jest wtedy w tle).</summary>
+    static async Task<bool> AskOnTop(string text)
+    {
+        var w = new DialogWindow("Plik z serwera", 480) { Topmost = true, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen };
+        w.Body.Children.Add(new Avalonia.Controls.TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        bool yes = false;
+        w.AddButton("Wyślij", () => { yes = true; w.Close(true); }, primary: true);
+        w.AddButton("Nie", () => w.Close(false));
+        w.Opened += (_, _) => w.Activate();
+        await w.ShowDialog<bool>(App.Ops.Owner);
+        return yes;
+    }
+
+    static async Task AskUpload(Session s)
+    {
+        if (s.Asking || !Modified(s)) return;
+        var state = State(s.Local);
+        if (state == s.Declined) return;
+        s.Asking = true;
+        try
+        {
+            var name = Path.GetFileName(s.Local);
+            if (!await AskOnTop($"Plik {name} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{s.Uri}"))
+            {
+                s.Declined = state;
+                return;
+            }
+            App.Ops.Status($"Wysyłanie {name}…");
+            await using (var fs = new FileStream(s.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                await Remote.UploadAsync(fs, s.Uri, overwrite: true, null);
+            (s.SyncedWrite, s.SyncedLength) = state;
+            App.Ops.Status($"Wysłano {name} na serwer");
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Status("");
+            App.Ops.Warn($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}");
+        }
+        finally
+        {
+            s.Asking = false;
+        }
+        // Zmiany zapisane w trakcie pytania: zapytaj jeszcze raz.
+        if (Modified(s) && State(s.Local) != s.Declined) Schedule(s.Local);
+    }
+}

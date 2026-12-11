@@ -40,6 +40,11 @@ public sealed class Ops
     public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
         if (sources.Count == 0) return;
+        if (RemoteTransfer.Involves(sources, targetDir))
+        {
+            await TransferRemoteAsync(sources, targetDir, isMove);
+            return;
+        }
         if (!Directory.Exists(targetDir))
         {
             Warn("Folder docelowy nie istnieje.");
@@ -95,6 +100,113 @@ public sealed class Ops
         if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
     }
 
+    /// <summary>
+    /// Kopiowanie albo przenoszenie z udziałem serwera (wysyłanie, pobieranie, między serwerami).
+    /// Bez cofania Ctrl+Z: na serwerze nie ma kosza. Oryginały lokalne przy przenoszeniu idą do kosza.
+    /// </summary>
+    async Task TransferRemoteAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
+    {
+        string noun = isMove ? "Przenoszenie" : "Kopiowanie";
+        Status($"{noun}: przygotowanie...");
+        RemotePlan plan;
+        try
+        {
+            if (!RemotePath.IsRemote(targetDir) && !Directory.Exists(targetDir))
+                throw new InvalidOperationException("Folder docelowy nie istnieje.");
+            plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            Status("Anulowano");
+            return;
+        }
+        catch (Exception ex)
+        {
+            Status("Gotowe");
+            Warn(ex.Message);
+            return;
+        }
+        if (plan.Steps.Count == 0)
+        {
+            Status("Nic do zrobienia");
+            return;
+        }
+
+        bool overwrite = false;
+        if (plan.Conflicts > 0)
+        {
+            var choice = await Dialogs.Choose(_w, noun,
+                $"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}.",
+                "Zastąp", "Pomiń istniejące", "Anuluj");
+            if (choice is not (0 or 1))
+            {
+                Status("Anulowano");
+                return;
+            }
+            overwrite = choice == 0;
+        }
+
+        bool finished = false;
+        var progress = new Progress<(long Bytes, long Total, string Name)>(p =>
+        {
+            if (finished) return;
+            var pct = p.Total > 0 ? $" {p.Bytes * 100 / p.Total}%" : "";
+            Status($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})");
+        });
+        async Task DeleteLocal(IReadOnlyList<string> paths)
+        {
+            var errors = new List<string>();
+            await Task.Run(() =>
+            {
+                foreach (var p in paths)
+                {
+                    try { Trash.MoveToTrash(p); }
+                    catch (Exception ex) { errors.Add($"{Path.GetFileName(p)}: {ex.Message}"); }
+                }
+            });
+            if (errors.Count > 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowErrors("Skopiowano, ale nie udało się przenieść oryginałów do kosza:", errors));
+        }
+
+        RemoteResult result;
+        try
+        {
+            result = await RemoteTransfer.ExecuteAsync(plan, overwrite, progress, DeleteLocal, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            finished = true;
+            Status("Przerwano");
+            Warn($"{noun} przerwane:\n{ex.Message}");
+            _w.RefreshVisiblePanes();
+            return;
+        }
+        finished = true;
+        var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
+        if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
+        if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        Status(summary + " → " + PathUtil.DisplayName(targetDir));
+        _w.RefreshVisiblePanes();
+        if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+    }
+
+    /// <summary>Na serwerze nie ma kosza: zawsze trwałe usunięcie, po potwierdzeniu.</summary>
+    async Task DeleteRemoteAsync(IReadOnlyList<string> paths)
+    {
+        string what = paths.Count == 1 ? $"„{RemotePath.Name(paths[0])}”" : Fmt.Count(paths.Count);
+        if (!await Dialogs.Confirm(_w, "Usuwanie", $"Usunąć {what} z serwera?\n\nNa serwerze nie ma kosza - tego nie da się cofnąć.", "Usuń", "Anuluj"))
+            return;
+        Status("Usuwanie...");
+        var errors = new List<string>();
+        foreach (var p in paths)
+        {
+            try { await Remote.DeleteAsync(p); }
+            catch (Exception ex) { errors.Add($"{RemotePath.Name(p)}: {ex.Message}"); }
+        }
+        Status(errors.Count == 0 ? $"Usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+        _w.RefreshVisiblePanes();
+        if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+    }
+
     // ---------------------------------------------------------- schowek
 
     IClipboard? SystemClipboard => TopLevel.GetTopLevel(_w)?.Clipboard;
@@ -110,7 +222,9 @@ public sealed class Ops
         Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         try
         {
-            if (SystemClipboard is { } clip) await FileClipboard.SetAsync(clip, paths, cut, string.Join("\n", paths));
+            if (SystemClipboard is not { } clip) { }
+            else if (paths.Any(RemotePath.IsRemote)) await FileClipboard.SetRemoteAsync(clip, paths, cut);
+            else await FileClipboard.SetAsync(clip, paths, cut, string.Join("\n", paths));
         }
         catch { }
     }
@@ -171,6 +285,7 @@ public sealed class Ops
     public async void CheckClipboard() => await SyncFromSystemClipboard();
 
     public static bool ClipboardHasFiles => ClipboardPaths.Count > 0;
+    public bool CanPaste => ClipboardHasFiles;
 
     public async Task PasteAsync(string targetDir)
     {
@@ -200,6 +315,11 @@ public sealed class Ops
     public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
     {
         if (paths.Count == 0) return;
+        if (paths.Any(RemotePath.IsRemote))
+        {
+            await DeleteRemoteAsync(paths);
+            return;
+        }
         string what = paths.Count == 1 ? $"„{Path.GetFileName(paths[0])}”" : Fmt.Count(paths.Count);
 
         if (permanent)

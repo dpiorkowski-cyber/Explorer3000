@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -65,6 +66,183 @@ public static class Dialogs
         w.Footer.Children.Add(yesBtn);
         w.Footer.Children.Add(noBtn);
         return await w.ShowDialog<bool>(owner);
+    }
+
+    /// <summary>Kilka przycisków; zwraca indeks wybranego albo -1 (Esc / zamknięcie).</summary>
+    public static async Task<int> Choose(Window owner, string title, string text, params string[] options)
+    {
+        var w = new DialogWindow(title, 500);
+        AddText(w, text);
+        int chosen = -1;
+        for (int i = 0; i < options.Length; i++)
+        {
+            int index = i;
+            var b = new Button { Content = options[i], MinWidth = 90 };
+            if (i == 0) b.Classes.Add("accent");
+            b.Click += (_, _) =>
+            {
+                chosen = index;
+                w.Close(true);
+            };
+            w.Footer.Children.Add(b);
+        }
+        await w.ShowDialog<bool>(owner);
+        return chosen;
+    }
+
+    // ---------------------------------------------------------- połączenia SFTP
+
+    static Grid Form(out Action<string, Control, Control?> row)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("130,*,Auto") };
+        row = (label, control, extra) =>
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4), Opacity = 0.75 };
+            control.Margin = new Thickness(0, 3);
+            Grid.SetRow(l, r);
+            Grid.SetRow(control, r);
+            Grid.SetColumn(control, 1);
+            grid.Children.Add(l);
+            grid.Children.Add(control);
+            if (extra != null)
+            {
+                extra.Margin = new Thickness(6, 3, 0, 3);
+                Grid.SetRow(extra, r);
+                Grid.SetColumn(extra, 2);
+                grid.Children.Add(extra);
+            }
+        };
+        return grid;
+    }
+
+    /// <summary>Nowe albo edytowane połączenie SFTP; null = anulowano. Hasła tu nie ma: pyta o nie pierwsze połączenie.</summary>
+    public static async Task<RemoteConnection?> EditConnection(Window owner, RemoteConnection connection, bool isNew)
+    {
+        var c = connection.Clone();
+        var w = new DialogWindow(isNew ? "Nowe połączenie SFTP" : "Połączenie SFTP", 560);
+        var name = new TextBox { Text = c.Name };
+        var host = new TextBox { Text = c.Host };
+        var port = new TextBox { Text = c.Port.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
+        var user = new TextBox { Text = c.User };
+        var auth = new ComboBox { ItemsSource = new[] { "Hasło", "Klucz prywatny (plik)" }, SelectedIndex = c.Auth == RemoteAuth.Key ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var key = new TextBox { Text = c.KeyPath ?? "" };
+        var browse = new Button { Content = "Przeglądaj…" };
+        var start = new TextBox { Text = c.StartPath };
+        var grid = Form(out var row);
+        row("Nazwa", name, null);
+        row("Serwer", host, null);
+        row("Port", port, null);
+        row("Użytkownik", user, null);
+        row("Logowanie", auth, null);
+        row("Plik klucza", key, browse);
+        row("Folder startowy", start, null);
+        void UpdateKey() => key.IsEnabled = browse.IsEnabled = auth.SelectedIndex == 1;
+        auth.SelectionChanged += (_, _) => UpdateKey();
+        UpdateKey();
+        browse.Click += async (_, _) =>
+        {
+            var storage = w.StorageProvider;
+            var ssh = Path.Combine(KnownPaths.Profile, ".ssh");
+            var opts = new FilePickerOpenOptions { Title = "Wybierz klucz prywatny" };
+            if (Directory.Exists(ssh)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(ssh);
+            var files = await storage.OpenFilePickerAsync(opts);
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) key.Text = p;
+        };
+        w.Body.Children.Add(grid);
+        var help = new TextBlock
+        {
+            Text = "Hasło (albo hasło do klucza) podasz przy pierwszym połączeniu; możesz je zapamiętać w pęku kluczy systemu (Secret Service). " +
+                   "Plik konfiguracji nie zawiera haseł. Folder startowy pusty = katalog domowy.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        };
+        w.Body.Children.Add(help);
+        if (c.HostKeySha256 != null)
+            w.Body.Children.Add(new TextBlock { Text = $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
+        var error = new TextBlock { Foreground = Brushes.IndianRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        w.Body.Children.Add(error);
+        bool saved = false;
+        w.AddButton("Zapisz", () =>
+        {
+            string h = (host.Text ?? "").Trim(), u = (user.Text ?? "").Trim();
+            string? problem = h.Length == 0 || u.Length == 0 ? "Podaj serwer i użytkownika."
+                : !int.TryParse((port.Text ?? "").Trim(), out int p) || p is < 1 or > 65535 ? "Port musi być liczbą od 1 do 65535."
+                : auth.SelectedIndex == 1 && !File.Exists((key.Text ?? "").Trim()) ? "Wskaż istniejący plik klucza prywatnego."
+                : null;
+            if (problem != null)
+            {
+                error.Text = problem;
+                error.IsVisible = true;
+                return;
+            }
+            int portValue = int.Parse(port.Text!.Trim());
+            if (!string.Equals(h, c.Host, StringComparison.OrdinalIgnoreCase) || portValue != c.Port)
+            {
+                c.HostKeyAlgorithm = null; // inny adres: zaufany klucz dotyczył starego serwera
+                c.HostKeySha256 = null;
+            }
+            c.Name = (name.Text ?? "").Trim();
+            c.Host = h;
+            c.Port = portValue;
+            c.User = u;
+            c.Auth = auth.SelectedIndex == 1 ? RemoteAuth.Key : RemoteAuth.Password;
+            c.KeyPath = c.Auth == RemoteAuth.Key ? key.Text!.Trim() : null;
+            var s = (start.Text ?? "").Trim();
+            c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
+            saved = true;
+            w.Close(true);
+        }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        w.Opened += (_, _) => (string.IsNullOrEmpty(host.Text) ? host : name).Focus();
+        await w.ShowDialog<bool>(owner);
+        return saved ? c : null;
+    }
+
+    /// <summary>Pierwsze połączenie: odcisk klucza serwera do porównania. True = ufam.</summary>
+    public static async Task<bool> TrustHostKey(Window owner, HostKeyQuestion q)
+    {
+        var w = new DialogWindow("Nieznany serwer", 600);
+        AddText(w, $"Łączysz się pierwszy raz z {q.Connection.Host}:{q.Connection.Port}. Sprawdź, czy odcisk klucza zgadza się z kluczem serwera, zanim mu zaufasz.");
+        w.Body.Children.Add(new TextBox { Text = $"{q.Algorithm}\n{q.Sha256}", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace") });
+        w.Body.Children.Add(new TextBlock
+        {
+            Text = "Na serwerze: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (albo _rsa_, _ecdsa_). Po zaufaniu odcisk zostaje zapamiętany; " +
+                   "jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        });
+        bool trust = false;
+        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        await w.ShowDialog<bool>(owner);
+        return trust;
+    }
+
+    /// <summary>Hasło do konta albo do klucza; null = anulowano.</summary>
+    public static async Task<SecretAnswer?> AskSecret(Window owner, SecretQuestion q, bool canRemember)
+    {
+        var c = q.Connection;
+        var w = new DialogWindow(q.ForKey ? "Hasło do klucza" : "Hasło", 460);
+        AddText(w, q.ForKey ? $"Hasło do klucza {Path.GetFileName(c.KeyPath)} ({c.User}@{c.Host})" : $"Hasło dla {c.User}@{c.Host}");
+        if (q.Error != null) w.Body.Children.Add(new TextBlock { Text = q.Error, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap });
+        var box = new TextBox { PasswordChar = '•' };
+        w.Body.Children.Add(box);
+        var remember = new CheckBox
+        {
+            Content = canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
+            IsEnabled = canRemember,
+        };
+        w.Body.Children.Add(remember);
+        SecretAnswer? answer = null;
+        w.AddButton("Połącz", () =>
+        {
+            answer = new SecretAnswer(box.Text ?? "", remember.IsChecked == true);
+            w.Close(true);
+        }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        w.Opened += (_, _) => box.Focus();
+        await w.ShowDialog<bool>(owner);
+        return answer;
     }
 
     public static async Task Info(Window owner, string title, string text)

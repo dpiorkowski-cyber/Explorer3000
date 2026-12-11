@@ -74,6 +74,14 @@ public static class HelpContent
                 "Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików.",
                 "Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików.",
             }),
+            new("Serwery SFTP", new[]
+            {
+                "Pasek boczny → Sieć → " + (windows ? "Dodaj… → Połączenie SFTP…" : "Połączenie SFTP…") + ": serwer, użytkownik, hasło albo plik klucza prywatnego. Folder serwera otwiera się w panelu jak zwykły folder.",
+                "Przy pierwszym połączeniu porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+                "Hasła są w " + (windows ? "Menedżerze poświadczeń Windows" : "pęku kluczy systemu (Secret Service)") + ", nigdy w pliku konfiguracji. Prawy klik na połączeniu: zapomnij hasło, rozłącz, edytuj.",
+                "Kopiowanie i przenoszenie między dyskiem a serwerem: Ctrl+C / Ctrl+V albo przeciąganie (domyślnie kopia, z Shift przeniesienie). Usuwanie z serwera jest trwałe.",
+                "Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem.",
+            }),
             new("Menu kontekstowe i ustawienia", new[]
             {
                 windows

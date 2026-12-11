@@ -79,6 +79,7 @@ public partial class App : Application
         AnalysisWorker.Instance.Config = () => Config;
         AnalysisWorker.Instance.LowerThreadPriority = WindowsThreads.EnterBackgroundMode;
         ThemeService.Apply(Config.ThemeMode);
+        SetupRemote();
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
         DeleteService.Instance.CommitLeftoversFromPreviousRun();
@@ -93,5 +94,21 @@ public partial class App : Application
         window.StartBackgroundServices();
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
+    }
+
+    /// <summary>Połączenia SFTP: hasła w Menedżerze poświadczeń, pytania (klucz hosta, hasło) w oknach na wątku UI.</summary>
+    void SetupRemote()
+    {
+        Remote.Secrets = new CredentialStore();
+        Remote.Connections = () => Config.RemoteConnections;
+        Remote.ConnectionChanged = _ => Dispatcher.Invoke(() => ConfigService.Save(Config));
+        Window? Owner() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (MainWindow?.IsVisible == true ? MainWindow : null);
+        Remote.ConfirmHostKey = q => Dispatcher.Invoke(() =>
+            new Dialogs.HostKeyDialog(q) { Owner = Owner() }.ShowDialog() == true);
+        Remote.AskSecret = q => Dispatcher.Invoke(() =>
+        {
+            var dlg = new Dialogs.SecretDialog(q) { Owner = Owner() };
+            return dlg.ShowDialog() == true ? dlg.Answer : null;
+        });
     }
 }

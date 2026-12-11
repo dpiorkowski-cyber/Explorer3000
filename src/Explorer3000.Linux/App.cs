@@ -73,6 +73,7 @@ public sealed class App : Application
             // Zamykaniem steruje okno: w trybie pracy w tle zamknięcie je chowa, a program kończy "Zakończ" z zasobnika.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var window = new MainWindow();
+            SetupRemote(desktop, window);
             window.Closed += (_, _) => desktop.Shutdown();
             bool hidden = Program.BackgroundStart && Program.StartupPath == null && Config.RunInBackground;
             if (!hidden) desktop.MainWindow = window; // MainWindow lifetime pokazuje przy starcie
@@ -85,5 +86,21 @@ public sealed class App : Application
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => window.OpenExternal(message)));
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Połączenia SFTP: hasła w Secret Service (secret-tool), pytania (klucz hosta, hasło) w oknach na wątku UI.
+    /// Pytania przychodzą z wątku łączenia, który czeka na odpowiedź; wątek UI w tym czasie nie jest zablokowany.
+    /// </summary>
+    static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
+    {
+        Remote.Secrets = new SecretToolStore();
+        Remote.Connections = () => Config.RemoteConnections;
+        Remote.ConnectionChanged = _ => Avalonia.Threading.Dispatcher.UIThread.Post(() => ConfigService.Save(Config));
+        Window Owner() => desktop.Windows.FirstOrDefault(w => w.IsActive) ?? main;
+        Remote.ConfirmHostKey = q => Avalonia.Threading.Dispatcher.UIThread
+            .InvokeAsync(() => Dialogs.TrustHostKey(Owner(), q)).GetAwaiter().GetResult();
+        Remote.AskSecret = q => Avalonia.Threading.Dispatcher.UIThread
+            .InvokeAsync(() => Dialogs.AskSecret(Owner(), q, SecretToolStore.Available)).GetAwaiter().GetResult();
     }
 }

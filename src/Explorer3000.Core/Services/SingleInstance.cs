@@ -20,7 +20,8 @@ public static class SingleInstance
         get
         {
             var user = new string(Environment.UserName.Where(char.IsLetterOrDigit).ToArray());
-            return "Explorer3000-" + (user.Length > 0 ? user : "user");
+            // Instancja testowa (osobna konfiguracja) ma własny mutex i potok: nie przejmuje okna użytkownika.
+            return "Explorer3000-" + (user.Length > 0 ? user : "user") + (ConfigService.IsIsolated ? "-test" : "");
         }
     }
 

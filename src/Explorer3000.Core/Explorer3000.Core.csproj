@@ -9,5 +9,8 @@
     <RootNamespace>Explorer3000</RootNamespace>
     <AssemblyName>Explorer3000.Core</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
 
 </Project>

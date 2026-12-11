@@ -69,17 +69,25 @@ Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właś
 - Widok → Rozmiary folderów (`FolderSizes`, `FileItem.FolderSize`): liczone w tle po kolei, pamięć 2 min, F5 od nowa. Test 1.2r zaliczony na Windows.
 - Klik w wiersze paneli (`Click.On` / `Look.OnClick`): tylko wciśnięcie i puszczenie na tym samym elemencie.
 
-Dalej: SFTP (krok 2 poniżej). Linux: wszystkie funkcje z tej listy czekają na test na Mincie.
+- SFTP (krok 2), test 1.2v na Windows zaliczony przez właściciela (logowanie hasłem do WSL, kopiowanie w obie strony, edycja pliku z odesłaniem):
+  - Core: `RemotePath` (adresy `sftp://user@host:port/ścieżka`), `Remote` (sesja SSH.NET na połączenie, hasła przez `ISecretStore`, nieznany klucz hosta sprawdzany osobnym połączeniem bez logowania przed pytaniem o hasło - pytanie w trakcie wymiany kluczy przekraczało limit 20 s; zmieniony klucz blokuje połączenie), `RemoteTransfer` (wysyłanie, pobieranie przez `.e3k-part`, między serwerami, przeniesienie w obrębie serwera = zmiana nazwy, zachowany czas modyfikacji). Połączenia w `AppConfig.RemoteConnections` bez haseł.
+  - Hasła: Windows `CredentialStore` (Menedżer poświadczeń), Linux `SecretToolStore` (`secret-tool`, pakiet libsecret-tools).
+  - Pasek boczny → Sieć: połączenia, „Połączenie SFTP…”, menu (edytuj, rozłącz, zapomnij hasło, zapomnij klucz serwera, usuń). Panel: lista, w górę, F2, Delete (trwale), nowy folder, własne menu kontekstowe; bez analizy, rozmiarów folderów, podglądu, porównania.
+  - Schowek Windows: adresy jako tekst przez Win32 (`Operations.SetClipboardText`; `Clipboard.SetText` z WPF przegrywał z programami czytającymi schowek), lista w aplikacji ważna, dopóki schowek się nie zmienił. Linux: własny format `application/x-explorer3000-remote`.
+  - Przeciąganie z serwera albo na serwer domyślnie kopiuje (Shift przenosi). Pliki otwierane przez kopię w folderze tymczasowym; po zapisie pytanie „na wierzchu” o odesłanie.
+  - Brakuje: menu poświadczeń z importem i eksportem kluczy SSH, przerywania długich transferów (postęp tylko na pasku stanu), cofania Ctrl+Z dla serwera.
+
+Linux: wszystkie funkcje z tej listy (z SFTP włącznie) czekają na test na Mincie.
+
+**Przed wydaniem 1.2.0 (prośba właściciela):** zaktualizować README o nowe funkcje fazy 1.2 (podgląd, pasek przy oknach otwierania/zapisu, porównanie ⇄, analiza zajętości, rozmiary folderów, SFTP, …).
+
+Testy z osobną konfiguracją: zmienna `EXPLORER3000_CONFIG_DIR` (folder z config.json). Taka instancja ma też własną nazwę pojedynczej instancji, więc nie łączy się z działającą aplikacją. Uwaga: `APPDATA` nic nie daje, bo .NET pyta Windows o folder AppData bezpośrednio.
 
 W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
 
 Następne kroki:
 
-- Krok 2: warstwa dostawców plików i SFTP:
-  - zapisane połączenia;
-  - menu poświadczeń z importem i eksportem kluczy SSH;
-  - potwierdzanie klucza hosta;
-  - otwieranie pliku zdalnego przez kopię tymczasową z pytaniem o odesłanie.
+- Krok 2 (reszta): menu poświadczeń z importem i eksportem kluczy SSH; przerywanie transferów.
 - Krok 3: FTP i FTPS.
 - Krok 4: synchronizacja z lokalizacjami zdalnymi.
 

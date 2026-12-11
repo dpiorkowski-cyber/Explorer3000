@@ -32,6 +32,11 @@ public sealed class Operations
     public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
         if (sources.Count == 0) return;
+        if (RemoteTransfer.Involves(sources, targetDir))
+        {
+            await TransferRemoteAsync(sources, targetDir, isMove);
+            return;
+        }
         if (!Directory.Exists(targetDir))
         {
             Warn("Folder docelowy nie istnieje.");
@@ -96,11 +101,183 @@ public sealed class Operations
             ShowErrors($"{noun} zakończone z błędami:", result.Errors);
     }
 
+    /// <summary>
+    /// Kopiowanie albo przenoszenie z udziałem serwera (wysyłanie, pobieranie, między serwerami).
+    /// Bez cofania Ctrl+Z: na serwerze nie ma Kosza. Oryginały lokalne przy przenoszeniu idą do Kosza.
+    /// </summary>
+    async Task TransferRemoteAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
+    {
+        string noun = isMove ? "Przenoszenie" : "Kopiowanie";
+        Status($"{noun}: przygotowanie...");
+        RemotePlan plan;
+        try
+        {
+            if (!RemotePath.IsRemote(targetDir) && !Directory.Exists(targetDir))
+                throw new InvalidOperationException("Folder docelowy nie istnieje.");
+            plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            Status("Anulowano");
+            return;
+        }
+        catch (Exception ex)
+        {
+            Status("Gotowe");
+            Warn(ex.Message);
+            return;
+        }
+        if (plan.Steps.Count == 0)
+        {
+            Status("Nic do zrobienia");
+            return;
+        }
+
+        bool overwrite = false;
+        if (plan.Conflicts > 0)
+        {
+            var answer = MessageBox.Show(_w,
+                $"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}.\n\n" +
+                "Tak - zastąp je\nNie - pomiń je, skopiuj resztę\nAnuluj - nic nie rób",
+                noun, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (answer == MessageBoxResult.Cancel)
+            {
+                Status("Anulowano");
+                return;
+            }
+            overwrite = answer == MessageBoxResult.Yes;
+        }
+
+        bool finished = false;
+        var progress = new Progress<(long Bytes, long Total, string Name)>(p =>
+        {
+            if (finished) return;
+            var pct = p.Total > 0 ? $" {p.Bytes * 100 / p.Total}%" : "";
+            Status($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})");
+        });
+        Task DeleteLocal(IReadOnlyList<string> paths) => _w.Dispatcher.InvokeAsync(() =>
+        {
+            var (_, errs) = DeleteService.Instance.Stage(paths);
+            if (errs.Count > 0) ShowErrors("Skopiowano, ale nie udało się usunąć oryginałów:", errs);
+        }).Task;
+
+        RemoteResult result;
+        try
+        {
+            result = await RemoteTransfer.ExecuteAsync(plan, overwrite, progress, DeleteLocal, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            finished = true;
+            Status("Przerwano");
+            Warn($"{noun} przerwane:\n{ex.Message}");
+            _w.RefreshVisiblePanes();
+            return;
+        }
+        finished = true;
+        string past = isMove ? "Przeniesiono" : "Skopiowano";
+        var summary = $"{past} {Fmt.Count(result.Done)}";
+        if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
+        if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        Status(summary + " → " + PathUtil.DisplayName(targetDir));
+        _w.RefreshVisiblePanes();
+        if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+    }
+
     // ---------------------------------------------------------- schowek
+
+    /// <summary>
+    /// Pliki z serwera w schowku: lista w aplikacji, a w schowku systemowym ich adresy jako tekst
+    /// (Eksplorator nie umie wkleić sftp://). Ważna, dopóki nikt inny nie zmienił schowka
+    /// (numer kolejny schowka Windows się nie zmienił).
+    /// </summary>
+    (List<string> Paths, bool Cut, uint Sequence, string Text)? _remoteClip;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
+    /// <summary>Ważne, dopóki nikt nie zmienił schowka albo wciąż są w nim nasze adresy (menedżery schowka potrafią go przepisać).</summary>
+    bool RemoteClipValid()
+    {
+        if (_remoteClip is not { } rc) return false;
+        if (GetClipboardSequenceNumber() == rc.Sequence) return true;
+        try { return Clipboard.ContainsText() && Clipboard.GetText() == rc.Text; }
+        catch { return false; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    static extern bool OpenClipboard(IntPtr owner);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool CloseClipboard();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EmptyClipboard();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SetClipboardData(uint format, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GlobalLock(IntPtr mem);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool GlobalUnlock(IntPtr mem);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GlobalFree(IntPtr mem);
+
+    /// <summary>
+    /// Tekst do schowka wprost przez Win32 (bez OleFlushClipboard z WPF, który przegrywa z programami
+    /// czytającymi schowek zaraz po zmianie). Kilka prób, gdy schowek jest chwilowo otwarty gdzie indziej.
+    /// </summary>
+    public bool SetClipboardText(string text)
+    {
+        var owner = new System.Windows.Interop.WindowInteropHelper(_w).EnsureHandle();
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            if (!OpenClipboard(owner))
+            {
+                Thread.Sleep(50);
+                continue;
+            }
+            try
+            {
+                EmptyClipboard();
+                var bytes = (text.Length + 1) * 2;
+                var mem = GlobalAlloc(0x0002 /* GMEM_MOVEABLE */, (UIntPtr)bytes);
+                if (mem == IntPtr.Zero) return false;
+                var ptr = GlobalLock(mem);
+                var chars = (text + "\0").ToCharArray();
+                System.Runtime.InteropServices.Marshal.Copy(chars, 0, ptr, chars.Length);
+                GlobalUnlock(mem);
+                if (SetClipboardData(13 /* CF_UNICODETEXT */, mem) == IntPtr.Zero)
+                {
+                    GlobalFree(mem);
+                    return false;
+                }
+                return true;
+            }
+            finally
+            {
+                CloseClipboard();
+            }
+        }
+        return false;
+    }
+
+    public bool CanPaste => RemoteClipValid() || ClipboardHasFiles();
 
     public void CopyToClipboard(IReadOnlyList<string> paths, bool cut)
     {
         if (paths.Count == 0) return;
+        _remoteClip = null;
+        if (paths.Any(RemotePath.IsRemote))
+        {
+            // Adresy jako tekst w schowku systemowym (do wklejenia np. w terminalu). Schowek bywa chwilowo
+            // zajęty przez inny program - kilka prób, a gdy się nie uda, kopiowanie i tak działa w aplikacji.
+            var text = string.Join(Environment.NewLine, paths);
+            SetClipboardText(text);
+            _remoteClip = (paths.ToList(), cut, GetClipboardSequenceNumber(), text);
+            SetCut(cut ? paths : null, null);
+            Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
+            return;
+        }
         try
         {
             var files = new StringCollection();
@@ -109,7 +286,19 @@ public sealed class Operations
             data.SetFileDropList(files);
             // Ten sam format co Explorer: 2 = wytnij, 5 = kopiuj. Dzięki temu działa też wklejanie w Explorerze.
             data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)));
-            Clipboard.SetDataObject(data, true);
+            // Schowek bywa na chwilę otwarty przez inny program (historia schowka, menedżery schowka): kilka prób.
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetDataObject(data, true);
+                    break;
+                }
+                catch (System.Runtime.InteropServices.COMException) when (attempt < 5)
+                {
+                    Thread.Sleep(60);
+                }
+            }
             SetCut(cut ? paths : null, cut ? data : null);
             Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
         }
@@ -129,6 +318,17 @@ public sealed class Operations
     {
         List<string> files;
         bool move = false;
+        if (RemoteClipValid() && _remoteClip is { } rc)
+        {
+            await TransferAsync(rc.Paths, targetDir, rc.Cut);
+            if (rc.Cut)
+            {
+                _remoteClip = null;
+                try { Clipboard.Clear(); } catch { }
+                SetCut(null, null);
+            }
+            return;
+        }
         try
         {
             if (!Clipboard.ContainsFileDropList()) return;
@@ -178,6 +378,15 @@ public sealed class Operations
     public void CheckClipboard()
     {
         if (_cut.Count == 0) return;
+        if (_remoteClip != null)
+        {
+            if (!RemoteClipValid())
+            {
+                _remoteClip = null;
+                SetCut(null, null);
+            }
+            return;
+        }
         bool still;
         try
         {
@@ -204,6 +413,11 @@ public sealed class Operations
     public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
     {
         if (paths.Count == 0) return;
+        if (paths.Any(RemotePath.IsRemote))
+        {
+            await DeleteRemoteAsync(paths);
+            return;
+        }
         string what = paths.Count == 1 ? $"„{Path.GetFileName(paths[0])}”" : Fmt.Count(paths.Count);
         bool hasBin = DeleteService.HasRecycleBin(paths[0]);
 
@@ -235,6 +449,31 @@ public sealed class Operations
         }
         _w.RefreshVisiblePanes();
         if (errs.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errs);
+    }
+
+    /// <summary>Na serwerze nie ma Kosza: zawsze trwałe usunięcie, po potwierdzeniu.</summary>
+    async Task DeleteRemoteAsync(IReadOnlyList<string> paths)
+    {
+        string what = paths.Count == 1 ? $"„{RemotePath.Name(paths[0])}”" : Fmt.Count(paths.Count);
+        if (MessageBox.Show(_w, $"Usunąć {what} z serwera?\n\nNa serwerze nie ma Kosza - tego nie da się cofnąć.", "Usuwanie",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        Status("Usuwanie...");
+        var errors = new List<string>();
+        foreach (var p in paths)
+        {
+            try
+            {
+                await Remote.DeleteAsync(p);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{RemotePath.Name(p)}: {ex.Message}");
+            }
+        }
+        Status(errors.Count == 0 ? $"Usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+        _w.RefreshVisiblePanes();
+        if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
     }
 
     // ---------------------------------------------------------- zmiana nazw

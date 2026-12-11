@@ -44,6 +44,9 @@ public sealed class AppConfig
     public bool ShowHidden { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
+    /// <summary>Zapisane połączenia SFTP / FTP (bez haseł - te są w systemowym magazynie poświadczeń).</summary>
+    public List<RemoteConnection> RemoteConnections { get; set; } = new();
+
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
     public bool ShowFolderSizes { get; set; }
 

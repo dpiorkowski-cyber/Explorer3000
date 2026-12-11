@@ -8,8 +8,16 @@ namespace Explorer3000.Services;
 /// <summary>Konfiguracja w %APPDATA%\Explorer3000\config.json (czytelny JSON, łatwy do backupu).</summary>
 public static class ConfigService
 {
+    /// <summary>Zmienna dla testów: osobny folder konfiguracji (prawdziwa zostaje nietknięta).</summary>
+    public const string OverrideVariable = "EXPLORER3000_CONFIG_DIR";
+
     public static string Dir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Explorer3000");
+        Environment.GetEnvironmentVariable(OverrideVariable) is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Explorer3000");
+
+    /// <summary>Instancja testowa z osobną konfiguracją: nie łączy się z działającą aplikacją użytkownika.</summary>
+    public static bool IsIsolated => Environment.GetEnvironmentVariable(OverrideVariable) is { Length: > 0 };
 
     static string FilePath => Path.Combine(Dir, "config.json");
 

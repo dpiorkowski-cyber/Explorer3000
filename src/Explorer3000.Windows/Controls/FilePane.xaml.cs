@@ -145,7 +145,7 @@ public partial class FilePane : UserControl
 
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
             // Ścieżki sieciowej nie sprawdzamy przy starcie (wyłączony serwer zatrzymałby okno) - panel pokaże błąd.
-            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && (IsUnc(p) || Directory.Exists(p))))
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && (IsUnc(p) || RemotePath.IsRemote(p) || Directory.Exists(p))))
             ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
@@ -173,6 +173,9 @@ public partial class FilePane : UserControl
     public void FocusList() => Files.Focus();
 
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
+
+    /// <summary>Panel pokazuje folder na serwerze (sftp://…): bez obserwatora, analizy, rozmiarów folderów i menu powłoki.</summary>
+    public bool IsRemote => RemotePath.IsRemote(State.CurrentPath);
 
     void Post(Action action) => Dispatcher.InvokeAsync(action);
 
@@ -257,7 +260,7 @@ public partial class FilePane : UserControl
             if (State.SortBy == "Size") ResortKeepingView();
             return;
         }
-        if (!IsShown || IsThisPc || _resultsMode || Network.IsServerRoot(State.CurrentPath)) return;
+        if (!IsShown || IsThisPc || IsRemote || _resultsMode || Network.IsServerRoot(State.CurrentPath)) return;
         var items = _folderItems;
         if (!items.Any(FolderSizes.Measurable)) return;
         var cts = new CancellationTokenSource();
@@ -284,6 +287,12 @@ public partial class FilePane : UserControl
         if (KnownPaths.IsThisPc(trimmed) || trimmed.Equals("Ten komputer", StringComparison.CurrentCultureIgnoreCase))
         {
             full = KnownPaths.ThisPc;
+        }
+        else if (RemotePath.IsRemote(trimmed))
+        {
+            // Serwer: sprawdzi LoadAsync (w tle, z pytaniem o hasło albo klucz hosta).
+            if (RemotePath.Canonical(trimmed) is not { } canonical) return false;
+            full = canonical;
         }
         else
         {
@@ -319,7 +328,7 @@ public partial class FilePane : UserControl
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(App.Config, full);
         PathBox.Text = DisplayPath;
-        if (IsThisPc || IsUnc(full))
+        if (IsThisPc || IsUnc(full) || IsRemote)
         {
             // Sieć: obserwator powstaje dopiero po udanym wczytaniu (jego konstruktor sprawdza folder).
             _watcher?.Dispose();
@@ -353,6 +362,12 @@ public partial class FilePane : UserControl
     public void GoUp()
     {
         if (IsThisPc) return;
+        if (IsRemote)
+        {
+            if (RemotePath.Parent(State.CurrentPath) is { } up)
+                NavigateTo(up, selectName: RemotePath.Name(State.CurrentPath));
+            return;
+        }
         // \\serwer\udział → \\serwer (lista udziałów), \\serwer → Ten komputer.
         if (Network.IsServerRoot(State.CurrentPath))
         {
@@ -483,10 +498,18 @@ public partial class FilePane : UserControl
         List<FileItem> items;
         try
         {
-            items = await Task.Run(() =>
-                KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token)
-                : Network.IsServerRoot(path) ? EnumerateServer(path)
-                : Enumerate(path, cts.Token), cts.Token);
+            items = RemotePath.IsRemote(path)
+                ? await EnumerateRemote(path, cts.Token)
+                : await Task.Run(() =>
+                    KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token)
+                    : Network.IsServerRoot(path) ? EnumerateServer(path)
+                    : Enumerate(path, cts.Token), cts.Token);
+        }
+        catch (RemoteCancelledException)
+        {
+            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
+                ShowError($"Nie połączono z serwerem.\n{path}\n\nOdśwież (F5), żeby spróbować jeszcze raz.");
+            return;
         }
         catch (OperationCanceledException)
         {
@@ -536,7 +559,7 @@ public partial class FilePane : UserControl
             item.TypeName = type;
         }
 
-        ApplyCachedAnalysis(items);
+        if (!RemotePath.IsRemote(path)) ApplyCachedAnalysis(items);
         if (App.Ops.HasCut)
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
         ErrorText.Visibility = Visibility.Collapsed;
@@ -580,6 +603,31 @@ public partial class FilePane : UserControl
             {
                 // plik zniknął w trakcie listowania
             }
+        }
+        return list;
+    }
+
+    /// <summary>Folder na serwerze SFTP. Pliki z kropką na początku są ukryte, jak na Linuksie.</summary>
+    static async Task<List<FileItem>> EnumerateRemote(string uri, CancellationToken ct)
+    {
+        var entries = await Remote.ListAsync(uri, ct);
+        bool showHidden = App.Config?.ShowHidden == true;
+        var list = new List<FileItem>(entries.Count);
+        foreach (var e in entries)
+        {
+            bool hidden = e.Name.StartsWith('.');
+            if (hidden && !showHidden) continue;
+            var attrs = e.IsDirectory ? FileAttributes.Directory : FileAttributes.Normal;
+            if (hidden) attrs |= FileAttributes.Hidden;
+            list.Add(new FileItem
+            {
+                Name = e.Name,
+                FullPath = RemotePath.Combine(uri, e.Name),
+                IsDirectory = e.IsDirectory,
+                Modified = e.Modified,
+                Attributes = attrs,
+                Size = e.IsDirectory ? null : e.Length,
+            });
         }
         return list;
     }
@@ -963,7 +1011,7 @@ public partial class FilePane : UserControl
             case Key.C when ctrl && shift:
                 CopyPathsAsText();
                 break;
-            case Key.D when ctrl && !shift && !IsThisPc:
+            case Key.D when ctrl && !shift && !IsThisPc && !IsRemote:
                 var favPaths = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
                 if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
                 break;
@@ -1091,7 +1139,8 @@ public partial class FilePane : UserControl
         var paths = SelectedPaths;
         if (paths.Count == 0 || IsThisPc) return;
 
-        var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
+        // Pliki z serwera: własny format (Eksplorator nie zna sftp://) - działa między panelami aplikacji.
+        var data = IsRemote ? new DataObject(RemoteDragFormat, paths.ToArray()) : new DataObject(DataFormats.FileDrop, paths.ToArray());
         try
         {
             DragDrop.DoDragDrop(Files, data, DragDropEffects.Copy | DragDropEffects.Move);
@@ -1105,6 +1154,12 @@ public partial class FilePane : UserControl
     // =====================================================================
     // Upuszczanie
     // =====================================================================
+
+    const string RemoteDragFormat = "Explorer3000.RemotePaths";
+
+    static string[]? DraggedPaths(DragEventArgs e) =>
+        e.Data.GetDataPresent(RemoteDragFormat) ? e.Data.GetData(RemoteDragFormat) as string[]
+        : e.Data.GetData(DataFormats.FileDrop) as string[];
 
     (string Target, string Name) ResolveDropTarget(DragEventArgs e, string[] paths)
     {
@@ -1123,6 +1178,9 @@ public partial class FilePane : UserControl
     {
         if (string.IsNullOrEmpty(target)) return DragDropEffects.None;
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
+        // Z serwera albo na serwer domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
+        if (RemotePath.IsRemote(target) || paths.Any(RemotePath.IsRemote))
+            copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
 
         if ((e.AllowedEffects & effect) == 0)
@@ -1133,8 +1191,9 @@ public partial class FilePane : UserControl
         }
 
         // Przeniesienie do folderu, w którym pliki już są, nic nie robi.
+        static string? ParentOf(string p) => RemotePath.IsRemote(p) ? RemotePath.Parent(p) : Path.GetDirectoryName(p.TrimEnd('\\'));
         if (effect == DragDropEffects.Move &&
-            paths.All(p => PathUtil.SamePath(Path.GetDirectoryName(p.TrimEnd('\\')), target)))
+            paths.All(p => PathUtil.SamePath(ParentOf(p), target)))
             effect = DragDropEffects.None;
 
         return effect;
@@ -1143,7 +1202,7 @@ public partial class FilePane : UserControl
     void Pane_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths)
+        if (DraggedPaths(e) is not { Length: > 0 } paths)
         {
             e.Effects = DragDropEffects.None;
             HideDragLabel();
@@ -1174,7 +1233,7 @@ public partial class FilePane : UserControl
     {
         e.Handled = true;
         HideDragLabel();
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
+        if (DraggedPaths(e) is not { Length: > 0 } paths) return;
 
         var (target, _) = ResolveDropTarget(e, paths);
         var effect = ComputeEffect(e, paths, target);
@@ -1250,6 +1309,11 @@ public partial class FilePane : UserControl
     {
         var window = Window.GetWindow(this);
         if (window == null) return;
+        if (IsRemote)
+        {
+            ShowRemoteContextMenu();
+            return;
+        }
         var target = new MenuTarget
         {
             Pane = this,
@@ -1286,6 +1350,11 @@ public partial class FilePane : UserControl
             if (!NavigateTo(item.FullPath)) Refresh();
             return;
         }
+        if (RemotePath.IsRemote(item.FullPath))
+        {
+            _ = RemoteFiles.OpenAsync(item.FullPath);
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(item.FullPath)
@@ -1308,6 +1377,11 @@ public partial class FilePane : UserControl
     {
         if (IsThisPc) return;
         var selected = Files.SelectedItems.OfType<FileItem>().Where(i => !i.IsDrive).ToList();
+        if (selected.Count > 1 && IsRemote)
+        {
+            App.Ops.Warn("Zmiana nazwy wielu plików naraz działa tylko na dysku lokalnym.");
+            return;
+        }
         if (selected.Count > 1)
         {
             // Kolejność numeracji = kolejność na liście.
@@ -1323,6 +1397,27 @@ public partial class FilePane : UserControl
     /// <summary>Jak w Eksploratorze: folder „Nowy folder” powstaje od razu, a jego nazwa czeka na wpisanie.</summary>
     public async void NewFolder()
     {
+        if (IsThisPc) return;
+        if (IsRemote)
+        {
+            var folder = State.CurrentPath;
+            var taken = _folderItems.Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
+            var newName = "Nowy folder";
+            for (int n = 2; taken.Contains(newName); n++) newName = $"Nowy folder ({n})";
+            try
+            {
+                await Remote.CreateDirectoryAsync(RemotePath.Combine(folder, newName));
+            }
+            catch (Exception ex)
+            {
+                App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+                return;
+            }
+            if (!PathUtil.SamePath(folder, State.CurrentPath)) return;
+            await LoadAsync(selectName: newName);
+            BeginInlineRename(newName);
+            return;
+        }
         var path = Path.Combine(State.CurrentPath, "Nowy folder");
         if (PathUtil.Exists(path)) path = PathUtil.UniqueName(path, isDirectory: true);
         try
@@ -1418,6 +1513,11 @@ public partial class FilePane : UserControl
             App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
             return;
         }
+        if (RemotePath.IsRemote(item.FullPath))
+        {
+            _ = RenameRemote(item, newName);
+            return;
+        }
         var dir = Path.GetDirectoryName(item.FullPath)!;
         var dest = Path.Combine(dir, newName);
         if (!string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase) && PathUtil.Exists(dest))
@@ -1454,16 +1554,67 @@ public partial class FilePane : UserControl
         }));
     }
 
+    async Task RenameRemote(FileItem item, string newName)
+    {
+        var dest = RemotePath.Combine(RemotePath.Parent(item.FullPath) ?? State.CurrentPath, newName);
+        if (_folderItems.Any(i => i.Name == newName))
+        {
+            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            return;
+        }
+        try
+        {
+            await Remote.RenameAsync(item.FullPath, dest);
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
+            return;
+        }
+        await LoadAsync(selectName: newName);
+    }
+
+    /// <summary>Menu dla plików na serwerze (menu powłoki Windows nie zna adresów sftp://).</summary>
+    void ShowRemoteContextMenu()
+    {
+        var selected = Files.SelectedItems.Cast<FileItem>().ToList();
+        var cm = new ContextMenu { PlacementTarget = Files, Placement = PlacementMode.MousePoint };
+        void Add(string header, Action action, bool enabled = true, string? gesture = null)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = gesture ?? "" };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        bool any = selected.Count > 0;
+        if (any)
+        {
+            Add("Otwórz", OpenSelected, gesture: "Enter");
+            cm.Items.Add(new Separator());
+            Add("Kopiuj", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: "Ctrl+C");
+            Add("Wytnij", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), gesture: "Ctrl+X");
+        }
+        Add("Wklej", () => _ = App.Ops.PasteAsync(State.CurrentPath), App.Ops.CanPaste, "Ctrl+V");
+        cm.Items.Add(new Separator());
+        if (any)
+        {
+            Add("Zmień nazwę", RenameSelected, selected.Count == 1, "F2");
+            Add("Usuń z serwera…", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), gesture: "Del");
+            cm.Items.Add(new Separator());
+        }
+        Add("Nowy folder", NewFolder, gesture: "Ctrl+Shift+N");
+        Add("Kopiuj ścieżkę", CopyPathsAsText, gesture: "Ctrl+Shift+C");
+        Add("Odśwież", HardRefresh, gesture: "F5");
+        cm.IsOpen = true;
+    }
+
     public void CopyPathsAsText()
     {
         var paths = SelectedPaths;
         if (paths.Count == 0) paths = new[] { State.CurrentPath };
-        try
-        {
-            Clipboard.SetText(string.Join(Environment.NewLine, paths));
+        if (App.Ops.SetClipboardText(string.Join(Environment.NewLine, paths)))
             App.Ops.Status(paths.Count == 1 ? "Skopiowano ścieżkę" : $"Skopiowano {paths.Count} ścieżek");
-        }
-        catch { }
+        else
+            App.Ops.Status("Schowek jest zajęty przez inny program - spróbuj jeszcze raz");
     }
 
     public void SetCurrentAsHome()
@@ -1493,7 +1644,7 @@ public partial class FilePane : UserControl
     // Widok analityka
     // =====================================================================
 
-    bool NeedsAnalysis => !IsThisPc && Files.Visibility == Visibility.Visible &&
+    bool NeedsAnalysis => !IsThisPc && !IsRemote && Files.Visibility == Visibility.Visible &&
                           State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     static void ApplyCachedAnalysis(IEnumerable<FileItem> items)
@@ -1523,7 +1674,7 @@ public partial class FilePane : UserControl
     /// <summary>Sortowanie po kolumnie analizy: dolicz brakujące wartości dla całego folderu.</summary>
     void RequestFullAnalysis()
     {
-        if (IsThisPc) return;
+        if (IsThisPc || IsRemote) return;
         _deepCts?.Cancel();
         var cts = new CancellationTokenSource();
         _deepCts = cts;
@@ -1534,7 +1685,7 @@ public partial class FilePane : UserControl
     void AnalyzeSelectedNow()
     {
         var files = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).ToList();
-        if (files.Count == 0) return;
+        if (files.Count == 0 || IsRemote) return;
         foreach (var f in files)
             AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
         App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");

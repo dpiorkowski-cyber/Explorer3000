@@ -1090,7 +1090,9 @@ public sealed partial class MainWindow : Window
     {
         if (_preview == null || !Cfg.PreviewVisible) return;
         var pane = CurrentView?.Active;
-        _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
+        // Plików z serwera nie pobieramy dla samego podglądu.
+        if (pane?.IsRemote == true) _preview.Show(null, 0);
+        else _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
     }
 
     public void TogglePreview()
@@ -1183,7 +1185,7 @@ public sealed partial class MainWindow : Window
             || mw.ViewOf(pane) is not { } view)
             return null;
         return view.Panes
-            .Where(p => p != pane && !p.IsThisPc && p.IsVisible)
+            .Where(p => p != pane && !p.IsThisPc && !p.IsRemote && p.IsVisible)
             .Select(p => p.SingleSelected)
             .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
     }

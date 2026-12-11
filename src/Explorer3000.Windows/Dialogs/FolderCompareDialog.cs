@@ -37,7 +37,15 @@ public sealed class FolderCompareDialog : DialogBase
     CancellationTokenSource? _cts;
 
     /// <summary>Otwiera okno porównania i od razu porównuje.</summary>
-    public static void Open(string left, string right) => new FolderCompareDialog(left, right).Show();
+    public static void Open(string left, string right)
+    {
+        if (RemotePath.IsRemote(left) || RemotePath.IsRemote(right))
+        {
+            App.Ops.Warn("Porównywanie działa na razie tylko dla folderów na dysku lub w sieci Windows, nie na serwerach SFTP.");
+            return;
+        }
+        new FolderCompareDialog(left, right).Show();
+    }
 
     FolderCompareDialog(string left, string right) : base(File.Exists(left) ? "Porównaj pliki" : "Porównaj foldery", 1120)
     {
