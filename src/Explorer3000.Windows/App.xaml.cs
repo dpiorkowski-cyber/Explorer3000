@@ -103,7 +103,7 @@ public partial class App : Application
     /// <summary>Połączenia SFTP/FTP/FTPS: hasła w Menedżerze poświadczeń, pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.</summary>
     void SetupRemote()
     {
-        Remote.Secrets = new CredentialStore();
+        Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
         Remote.Connections = () => Config.RemoteConnections;
         Remote.ConnectionChanged = _ => Dispatcher.Invoke(() => ConfigService.Save(Config));
         Window? Owner() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (MainWindow?.IsVisible == true ? MainWindow : null);

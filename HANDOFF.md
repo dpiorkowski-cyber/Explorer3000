@@ -128,6 +128,73 @@ Następne kroki:
   - „Nowy klucz…” raz narysował się bez etykiet i paska tytułu; nie powtórzyło się (właściciel), w testowym programie zawsze poprawne. Obserwować.
 - Backlog testów ręcznych (Windows, odłożone przez właściciela): C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z listy testów 1.2w, plus Mint dla wszystkiego.
 
+## Hosty: sejf (hasło główne, eksport/import, kopie, ochrona), gałąź agenta na bazie `feat/v1.2`
+
+Zbudowane na obu systemach (0 błędów), testy Core zaliczone. Okien nie uruchamiano - czeka na test ręczny.
+
+- Core:
+  - `VaultSecretStore : ISecretStore` (`Services/HostsVault.cs`) to teraz `Remote.Secrets` w obu aplikacjach (`HostsVaultUi.Install(systemowy magazyn)` w `SetupRemote`). Bez hasła głównego przepuszcza do magazynu systemu. Z hasłem głównym hasła są w `hosts.e3k`, a nie w Menedżerze poświadczeń / Secret Service.
+  - Zablokowana baza: `UnlockHook` pyta o hasło główne z wątku łączenia. Z wątku UI nie pyta: `Get` zwraca null, a `Set` rzuca wyjątek (nic nie wycieka do magazynu systemu). Kilka wątków naraz pokazuje jedno okno, a po anulowaniu przez 3 s już nie pyta.
+  - `HostsStore`: hasła w osobnym słowniku (`HostsDatabase.Secrets` tylko w pliku; `Database.Secrets` zawsze null). Każde hasło jest dodatkowo zaszyfrowane osobno kluczem z hasła głównego, więc w pamięci są tylko szyfrogramy, a jawne hasło powstaje na czas jednego `GetSecret`.
+  - Nowe w `HostsStore`: `SetSecret(s)`, `DeleteSecret`, `CheckPassword`, `Update(Action<HostsDatabase>)`, `SetAsideEncrypted` („nie pamiętam hasła”: plik odłożony jako `hosts.e3k.odlozona-data`, pusta jawna baza), zdarzenie `Locking` (przed wyczyszczeniem) i `EventContext`. Gdy `EventContext` jest ustawiony, `Changed` przychodzi zawsze w wątku UI, z innego wątku przez Post.
+  - `SetPassword` przeszyfrowuje hasła nowym kluczem.
+  - Przeniesienie haseł: `EnablePassword` przenosi z magazynu systemu do bazy i dopiero po udanym zapisie usuwa w systemie. Cele: hosty, `Remote.Connections` i hasło kopii. `DisablePassword` przenosi z powrotem; gdy coś się nie zapisze (np. brak secret-tool), wszystko jest cofane i aplikacja pyta.
+  - `HostsBundle`:
+    - jawny JSON i paczka zawsze bez pola `Secrets`;
+    - `RestoreSecrets` zapisuje tylko cele należące do hostów z paczki (`TargetsOf`), więc obca paczka nie nadpisze innych wpisów ani hasła kopii;
+    - przy „pomiń” i „zachowaj oba” istniejące hasła zostają;
+    - `RemapSecretTargets` - hasło do klucza idzie za nową ścieżką klucza;
+    - `KeyConflicts`;
+    - klucze po imporcie dostają uprawnienia tylko dla właściciela (`SshKeys.RestrictPermissions`, Windows ACL).
+  - `HostsVault.Apply`: klucze → ścieżki → scalenie → hasła.
+  - `HostsBackupScheduler`:
+    - kopia przy starcie (przy haśle głównym po pierwszym odblokowaniu) i/lub co dobę;
+    - zablokowana albo pusta baza nie robi kopii, więc pusta kopia nie wypycha dobrych;
+    - brak hasła kopii jest zgłaszany raz na uruchomienie.
+  - `AutoLock`: blokada po bezczynności; trwające kopiowanie (`Remote.AnyTransferRunning`, `Remote.IsBusy(c)`) ją odsuwa.
+  - Ustawienia w `AppConfig.HostsVault` (`HostsVaultSettings`). Hasło kopii jest w `Remote.Secrets` pod `Explorer3000/hosts-backup`, przy haśle głównym w bazie.
+- Aplikacje: `Services/HostsVaultUi.cs` (`EnsureUnlockedAsync`, Windows `Show` / Linux `ShowAsync`, `LockNow`, `ForgotPassword`). Okna: Windows `Dialogs/HostsVaultDialogs.cs`, Linux `Ui/HostsVaultWindow.cs`. Okno „Baza hostów” jest niemodalne i zawiera:
+  - stan bazy;
+  - hasło główne: ustaw, zmień, usuń, zablokuj, odblokuj, nie pamiętam;
+  - „Blokuj po bezczynności”;
+  - eksport JSON i .e3kbak (opcja „wszystkie klucze z .ssh”);
+  - import z podglądem;
+  - kopie zapasowe: folder, przy starcie, co dobę, ile zostawić, hasło kopii, „Zrób kopię teraz”, lista z „Przywróć”, „Synchronizuj folder kopii…”.
+
+  „Synchronizuj folder kopii…” woła istniejące `App.Ops.AddToSync(folder)`, więc nowy hak nie był potrzebny. Okno pytania o hasło serwera pokazuje „Zapamiętaj w bazie hostów”, gdy jest hasło główne.
+- Blokada: zerowany klucz, czyszczona baza i hasła. Wyzwalacze:
+  - Windows: `SessionSwitch` (SessionLock / rozłączenie) i `PowerModeChanged` (Suspend);
+  - Linux (Tmds.DBus.Protocol, jak portal): `ActiveChanged(true)` z org.cinnamon / org.freedesktop / org.gnome / org.mate .ScreenSaver, `login1.Session.Lock` i `PrepareForSleep(true)`;
+  - bezczynność: klawiatura i mysz w oknach programu albo użycie hasła z bazy, sprawdzane co 30 s.
+
+  Decyzja: połączenia, które w tej sesji wzięły hasło z bazy, są rozłączane (SSH.NET i pula FTP trzymają hasło w pamięci), oprócz tych z trwającym kopiowaniem.
+- Pamięć: ograniczenie .NET - zwrócone hasło (string) jest niezmienne i nie da się go pewnie wyzerować, zostaje do sprzątnięcia przez GC. SSH.NET i FluentFTP i tak biorą string. Bufory bajtów są zerowane.
+- Linux `prctl(PR_SET_DUMPABLE, 0)` (`ProcessHardening`):
+  - **Włączane tylko przy haśle głównym** (przy starcie i po ustawieniu hasła). Bez niego hasła są w Secret Service, który każdy proces użytkownika może zapytać wprost, więc ochrona nic by nie dała.
+  - Powód: xdg-desktop-portal otwiera `/proc/<pid>/root` wołającego i dla procesu niezrzucalnego dostaje EACCES, więc odrzuca okna wyboru plików.
+  - W oknie „Baza hostów” wybór plików idzie przez `ProcessHardening.AllowPortalAsync` (na czas okna proces jest zwykły). Inne okna wyboru w programie (synchronizacja, klucze SSH, plik klucza) nie są owinięte. Jeśli test na Mincie pokaże, że nie działają przy haśle głównym, trzeba je owinąć tak samo.
+- Testy Core (konsola poza repo, foldery tymczasowe, testowy magazyn haseł): 118/118. Obejmują:
+  - tryb jawny i zaszyfrowany;
+  - przeniesienie w obie strony (z błędami i cofaniem);
+  - pytanie z wątku w tle / UI / wielu wątków / anulowanie;
+  - 12 wątków z blokowaniem co 30 ms;
+  - zmianę hasła;
+  - eksport i import ze wszystkimi politykami, konfliktami kluczy i obcą paczką;
+  - kopie i przycinanie;
+  - automatyczną blokadę na sztucznym zegarze;
+  - odłożenie bazy i `Changed` przez kontekst UI.
+- Do sprawdzenia ręcznie (Windows i Mint):
+  1. Bez hasła głównego: zapamiętać hasło SFTP, otworzyć „Baza hostów” (stan, liczba hostów, ścieżka).
+  2. „Ustaw hasło główne…”: krótkie hasło daje pomarańczowe ostrzeżenie, różne hasła dają błąd. Po ustawieniu: komunikat o przeniesionych hasłach, wpis `explorer3000/...` znika z Menedżera poświadczeń (Mint: `secret-tool search explorer3000-target ...` / Seahorse), w folderze konfiguracji jest `hosts.e3k`, a `hosts.json` nie ma.
+  3. Restart: hosty zablokowane. Pierwsze użycie pyta o hasło; złe hasło pokazuje komunikat i pozwala spróbować znowu; „Nie pamiętam hasła…” daje wyjaśnienie i odłożenie pliku (sprawdzić na kopii konfiguracji).
+  4. Połączenie SFTP z zablokowaną bazą pyta o hasło główne, potem łączy bez pytania o hasło serwera.
+  5. Win+L / blokada ekranu w Cinnamon / uśpienie: baza zablokowana, połączenie rozłączone (kropka w pasku), w pasku stanu komunikat. Trwające kopiowanie dużego pliku nie jest przerywane.
+  6. „Blokuj po bezczynności” 5 min: bez ruchu w programie baza się blokuje, a z ruchem nie.
+  7. Zmiana hasła głównego (złe obecne = błąd); usunięcie (hasła wracają do Menedżera / pęku kluczy, `hosts.json` bez haseł). Mint bez libsecret-tools: pytanie „usunąć mimo to”.
+  8. Eksport JSON (otworzyć w edytorze: brak haseł). Eksport .e3kbak z innym hasłem, import na drugim komputerze albo w czystej konfiguracji (`EXPLORER3000_CONFIG_DIR`): podgląd, duplikaty, konflikt klucza (nadpisz / nowa nazwa), podsumowanie, klucze w `.ssh` z uprawnieniami 600 / ACL.
+  9. Kopie: folder, hasło kopii, „Zrób kopię teraz”, lista, „Przywróć zaznaczoną…” (bez pytania o hasło, gdy pasuje zapamiętane), ograniczenie do N kopii, „Synchronizuj folder kopii…” otwiera kreator z folderem po lewej.
+  10. Mint: przy haśle głównym `cat /proc/$(pgrep -f Explorer3000)/environ` i `gdb -p` odmawiają dostępu, a bez hasła głównego działają. Okna wyboru plików w „Baza hostów” działają; **sprawdzić też okna wyboru w synchronizacji i w „Klucze SSH”** (zob. wyżej).
+
 ## Linux: okno otwierania i zapisu (portal) i pasek folderów
 
 Cel właściciela: gdy program na Linuksie otwiera okno wyboru pliku (np. „Prześlij plik” w przeglądarce), ma się pokazać Explorer3000. Gdy się nie da, wystarczy szybki dostęp do folderów Explorer3000. Dwie części, obie opcjonalne (domyślnie wyłączone).

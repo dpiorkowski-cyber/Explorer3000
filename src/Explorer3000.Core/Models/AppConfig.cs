@@ -47,6 +47,9 @@ public sealed class AppConfig
     /// <summary>Zapisane połączenia SFTP / FTP (bez haseł - te są w systemowym magazynie poświadczeń).</summary>
     public List<RemoteConnection> RemoteConnections { get; set; } = new();
 
+    /// <summary>Okno „Baza hostów”: automatyczna blokada i kopie zapasowe bazy hostów.</summary>
+    public HostsVaultSettings HostsVault { get; set; } = new();
+
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
     public bool ShowFolderSizes { get; set; }
 
@@ -199,6 +202,7 @@ public sealed class AppConfig
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
+        (HostsVault ??= new()).Normalize();
     }
 }
 

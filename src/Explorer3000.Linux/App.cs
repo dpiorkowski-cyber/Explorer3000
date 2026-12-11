@@ -107,7 +107,7 @@ public sealed class App : Application
     /// </summary>
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
-        Remote.Secrets = new SecretToolStore();
+        Remote.Secrets = HostsVaultUi.Install(new SecretToolStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
         Remote.Connections = () => Config.RemoteConnections;
         Remote.ConnectionChanged = _ => Avalonia.Threading.Dispatcher.UIThread.Post(() => ConfigService.Save(Config));
         Window Owner() => desktop.Windows.FirstOrDefault(w => w.IsActive) ?? main;

@@ -335,10 +335,12 @@ public static class Dialogs
         if (q.Error != null) w.Body.Children.Add(new TextBlock { Text = q.Error, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap });
         var box = new TextBox { PasswordChar = '•' };
         w.Body.Children.Add(box);
+        bool vault = App.Hosts?.IsEncrypted == true; // przy haśle głównym hasło idzie do zaszyfrowanej bazy, secret-tool niepotrzebny
         var remember = new CheckBox
         {
-            Content = canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
-            IsEnabled = canRemember,
+            Content = vault ? "Zapamiętaj w bazie hostów (zaszyfrowanej hasłem głównym)"
+                : canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
+            IsEnabled = canRemember || vault,
         };
         w.Body.Children.Add(remember);
         if (q.ForKey)

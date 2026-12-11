@@ -131,6 +131,13 @@ public sealed class HostEntry
     public string? KeySecretTarget => string.IsNullOrEmpty(KeyPath) ? null : "Explorer3000/key/" + KeyPath.Replace('\\', '/').ToLowerInvariant();
 }
 
+/// <summary>Hasło w zaszyfrowanej bazie: użytkownik i sekret zaszyfrowany kluczem z hasła głównego (base64 SecureBox).</summary>
+public sealed class StoredSecret
+{
+    public string User { get; set; } = "";
+    public string Data { get; set; } = "";
+}
+
 /// <summary>Baza hostów (plik hosts.json albo zaszyfrowany hosts.e3k obok config.json).</summary>
 public sealed class HostsDatabase
 {
@@ -142,6 +149,12 @@ public sealed class HostsDatabase
 
     /// <summary>Zwinięte grupy w pasku bocznym.</summary>
     public List<string> CollapsedGroups { get; set; } = new();
+
+    /// <summary>
+    /// Tylko w zaszyfrowanym hosts.e3k: hasła serwerów i kluczy (cel → wpis), każde dodatkowo zaszyfrowane kluczem
+    /// z hasła głównego. W pamięci trzyma je <c>HostsStore</c> - <c>HostsStore.Database</c> ma tu zawsze null.
+    /// </summary>
+    public Dictionary<string, StoredSecret>? Secrets { get; set; }
 
     /// <summary>Wszystkie połączenia plikowe (SFTP/FTP/FTPS) z hostów - dla paneli i puli sesji.</summary>
     public IEnumerable<RemoteConnection> Connections =>
