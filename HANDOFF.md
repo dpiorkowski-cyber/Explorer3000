@@ -156,7 +156,8 @@ Następne kroki:
   - 1.2z (do sprawdzenia): karta postępu przy kopiowaniu dużego pliku z serwera pokazuje postęp na bieżąco (w 1.2y było tylko „Przygotowywanie” - błąd w `ThrottledProgress`, poprawiony i pokryty testem).
   - Testy A (klucze SSH), B (przerywanie) i poprawki 1.2y: zaliczone przez właściciela.
 - Zatwierdzone przez właściciela: użytkownik RDP może mieć spacje w środku (`HostCommand.CheckUser(allowSpaces)` tylko dla RDP), zmienna `{name}` = nazwa hosta z listy (`{host}`/`{address}` = adres).
-- Agenci „Hostów”: launchery scalone (`caf4c1f`, merge `3e57c5e`); sekcja w pasku bocznym i sejf jeszcze w toku na swoich gałęziach.
+- Agenci „Hostów”: wszystkie trzy gałęzie scalone (launchery `3e57c5e`, sekcja `7de4fd5` + „Zapomnij hasło RDP” `e971461`, sejf `24e52b6`). Przy scalaniu sejfu: zdublowane `HostsStore.Update` - została wersja sejfu (czyści też `Secrets`); w App obu systemów `Remote.Secrets = HostsVaultUi.Install(...)` + połączenia z bazy hostów. Wersja testowa Windows: `e3k-1.2-hosty` (scratchpad), żadne okno nowych funkcji nie było jeszcze otwarte - pełne listy testów w sekcjach agentów niżej.
+  - Ryzyko (Mint): przy haśle głównym proces jest „non-dumpable” (`prctl`), a portal może wtedy odmówić okien wyboru plików poza oknem sejfu (synchronizacja, klucze SSH). Jeśli wyjdzie w teście - owinąć te okna jak w sejfie.
 
 ## Hosty: sejf (hasło główne, eksport/import, kopie, ochrona), gałąź agenta na bazie `feat/v1.2`
 
