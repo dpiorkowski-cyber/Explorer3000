@@ -98,7 +98,7 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// Połączenia SFTP: hasła w Secret Service (secret-tool), pytania (klucz hosta, hasło) w oknach na wątku UI.
+    /// Połączenia SFTP/FTP/FTPS: hasła w Secret Service (secret-tool), pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.
     /// Pytania przychodzą z wątku łączenia, który czeka na odpowiedź; wątek UI w tym czasie nie jest zablokowany.
     /// </summary>
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
@@ -109,6 +109,8 @@ public sealed class App : Application
         Window Owner() => desktop.Windows.FirstOrDefault(w => w.IsActive) ?? main;
         Remote.ConfirmHostKey = q => Avalonia.Threading.Dispatcher.UIThread
             .InvokeAsync(() => Dialogs.TrustHostKey(Owner(), q)).GetAwaiter().GetResult();
+        Remote.ConfirmCertificate = q => Avalonia.Threading.Dispatcher.UIThread
+            .InvokeAsync(() => Dialogs.TrustCertificate(Owner(), q)).GetAwaiter().GetResult();
         Remote.AskSecret = q => Avalonia.Threading.Dispatcher.UIThread
             .InvokeAsync(() => Dialogs.AskSecret(Owner(), q, SecretToolStore.Available)).GetAwaiter().GetResult();
     }

@@ -74,10 +74,12 @@ public static class HelpContent
                 "Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików.",
                 "Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików.",
             }),
-            new("Serwery SFTP", new[]
+            new("Serwery SFTP i FTP", new[]
             {
-                "Pasek boczny → Sieć → " + (windows ? "Dodaj… → Połączenie SFTP…" : "Połączenie SFTP…") + ": serwer, użytkownik, hasło albo plik klucza prywatnego. Folder serwera otwiera się w panelu jak zwykły folder.",
-                "Przy pierwszym połączeniu porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+                "Pasek boczny → Sieć → " + (windows ? "Dodaj… → Połączenie SFTP / FTP…" : "Połączenie SFTP / FTP…") + ": protokół, serwer, użytkownik, hasło albo plik klucza prywatnego (tylko SFTP). Folder serwera otwiera się w panelu jak zwykły folder.",
+                "SFTP (SSH) i FTPS są szyfrowane. Zwykły FTP przesyła hasło i pliki jawnym tekstem - tylko w zaufanej sieci domowej. FTP i FTPS pozwalają też logować się anonimowo.",
+                "Przy pierwszym połączeniu SFTP porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+                "FTPS: certyfikat zaufany przez system przechodzi bez pytań. Samopodpisany (np. na NAS-ie) - porównaj odcisk SHA256 z serwerem; po zaufaniu zostaje zapamiętany, a inny certyfikat zablokuje połączenie.",
                 "Hasła są w " + (windows ? "Menedżerze poświadczeń Windows" : "pęku kluczy systemu (Secret Service)") + ", nigdy w pliku konfiguracji. Prawy klik na połączeniu: zapomnij hasło, rozłącz, edytuj.",
                 "Kopiowanie i przenoszenie między dyskiem a serwerem: Ctrl+C / Ctrl+V albo przeciąganie (domyślnie kopia, z Shift przeniesienie). Usuwanie z serwera jest trwałe.",
                 "Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem.",

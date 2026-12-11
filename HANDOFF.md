@@ -77,6 +77,23 @@ Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właś
   - Przeciąganie z serwera albo na serwer domyślnie kopiuje (Shift przenosi). Pliki otwierane przez kopię w folderze tymczasowym; po zapisie pytanie „na wierzchu” o odesłanie.
   - Brakuje: menu poświadczeń z importem i eksportem kluczy SSH, przerywania długich transferów (postęp tylko na pasku stanu), cofania Ctrl+Z dla serwera.
 
+- FTP i FTPS (krok 3), gałąź agenta na bazie `feat/v1.2`, czeka na test ręczny (Windows i Mint, także z TrueNAS):
+  - Core: `Remote` to teraz fasada nad warstwą protokołów (`IRemoteProvider`, wybór po `RemoteConnection.Protocol`). Publiczne API bez zmian, reszta aplikacji nic nie wie o protokole. `SftpProvider` (`RemoteSftp.cs`) to dawny kod SSH.NET 1:1. `FtpProvider` (`RemoteFtp.cs`) na FluentFTP 55.1.0 (MIT).
+  - FTP: MLSD, gdy serwer ma MLST w FEAT, inaczej `LIST -a` (a gdy serwer nie zna `-a`, zwykłe `LIST`). Tryb pasywny (EPSV/PASV), nazwy w UTF-8, data modyfikacji przez MFMT (bez MFMT - po cichu bez daty), usuwanie rekurencyjne, przeniesienie w obrębie serwera = RNFR/RNTO. `AsyncFtpClient` nie znosi równoległych operacji, więc pula ma do 2 sesji na połączenie (druga pozwala przeglądać w trakcie kopiowania); działające hasło pula trzyma w pamięci do rozłączenia, żeby druga sesja nie pytała. Sesja bezczynna ponad 30 s jest sprawdzana NOOP-em i w razie potrzeby łączona od nowa.
+  - FTPS jawne (AUTH TLS, port 21) i opcjonalnie niejawne (port 990, pole `FtpsImplicit`). Certyfikat zaufany przez system przechodzi bez pytań i nie jest zapamiętywany (odnawia się). Inny: pytanie `Remote.ConfirmCertificate` (odcisk SHA256 jak z `openssl x509 -fingerprint -sha256`, podmiot, wystawca, ważność, powód), po zgodzie odcisk w `RemoteConnection.CertificateSha256`; zmieniony certyfikat = `CertificateChangedException`, połączenie zablokowane. Pytanie nigdy w wywołaniu zwrotnym TLS: nowy serwer najpierw sonda (samo uzgadnianie TLS, certyfikat odrzucony, bez logowania), więc pytanie o certyfikat jest przed pytaniem o hasło, a hasło nie idzie do niesprawdzonego serwera.
+  - Okno połączenia (oba systemy): protokół SFTP / FTPS / FTP (domyślnie SFTP), port idzie za protokołem (22 / 21 / 990), dopóki użytkownik nie wpisał własnego. Klucz prywatny tylko dla SFTP, „Anonimowo” tylko dla FTP/FTPS (użytkownik `anonymous`, nic nie pytamy i nic nie zapisujemy). Przy FTP pomarańczowe ostrzeżenie o jawnym tekście. Zmiana protokołu, serwera albo portu kasuje zaufany klucz i certyfikat. Pasek boczny: podpowiedź z adresem i rodzajem połączenia, „Zapomnij certyfikat serwera…” dla FTPS, „Zapomnij klucz serwera…” tylko dla SFTP.
+  - Testy agenta (konsola poza repo, bez UI): pyftpdlib na localhost (FTP z MLSD, FTP bez MLSD/MLST/MFMT z limitem bezczynności 8 s, FTPS z samopodpisanym certyfikatem) - lista, wysyłanie i pobieranie z porównaniem treści i daty, nazwy z polskimi znakami, konflikty w `RemoteTransfer` (pomiń / zastąp), przeniesienie, kopia serwer → serwer, usuwanie rekurencyjne, lista w trakcie wysyłania, ponowne połączenie po zamknięciu sesji przez serwer, anonimowo, złe hasło (zapamiętane usunięte, pytanie z błędem), FTPS: odmowa → nic nie zapisane, zgoda → odcisk zapamiętany, inny certyfikat → blokada bez pytań, FTPS na serwer bez TLS → czytelny błąd. Regresja SFTP na WSL: wszystko jak wyżej plus klucz hosta (odmowa, kolejność klucz → hasło, zmieniony klucz → blokada). Wszystko zaliczone.
+  - Nie testowane: certyfikat zaufany przez system (bez pytania), FTPS niejawne (pyftpdlib go nie ma), prawdziwe serwery (vsftpd, ProFTPD w TrueNAS), okna w obu aplikacjach.
+  - Do sprawdzenia ręcznie (Windows i Mint):
+    1. Nowe połączenie: protokół zmienia port 22 → 21 → 990 (FTPS niejawne); własny port zostaje. Przy FTP widać ostrzeżenie; „Klucz prywatny” wyłączony dla FTP/FTPS, „Anonimowo” wyłączone dla SFTP.
+    2. TrueNAS: włączyć usługę FTP (Services → FTP), z TLS (certyfikat domyślny jest samopodpisany). Połączyć FTPS: najpierw okno certyfikatu (porównać odcisk z TrueNAS: Credentials → Certificates), potem hasło. Lista, kopiowanie w obie strony (data modyfikacji), zmiana nazwy, przeniesienie, usunięcie folderu z zawartością, przeglądanie w trakcie kopiowania dużego pliku.
+    3. TrueNAS bez TLS (zwykły FTP) i anonimowo, jeśli włączone.
+    4. Złe hasło z „Zapamiętaj”: pytanie wraca z błędem; po dobrym haśle połączenie działa i pamięta hasło.
+    5. Zostawić połączenie na kilka minut bez ruchu (serwer zamyka sesję), potem odświeżyć panel: ma się połączyć sam.
+    6. Zmienić certyfikat w TrueNAS: połączenie zablokowane z ostrzeżeniem; „Zapomnij certyfikat serwera…” i ponowne zaufanie.
+    7. SFTP bez zmian: połączenie, pytanie o klucz hosta, kopiowanie.
+  - Ryzyka: niektóre serwery (vsftpd z `require_ssl_reuse=YES`, ProFTPD bez `NoSessionReuseRequired`) wymagają wznowienia sesji TLS w kanale danych; .NET robi to na Windows, na Linuksie zależy od OpenSSL. Objaw: logowanie działa, lista nie („522”/błąd TLS kanału danych). Wtedy w TrueNAS zaznaczyć opcję „TLS No Session Reuse Required” albo dodać pakiet FluentFTP.GnuTLS. Daty z `LIST` (serwery bez MLSD) są w czasie serwera, bez strefy.
+
 Linux: wszystkie funkcje z tej listy (z SFTP włącznie) czekają na test na Mincie.
 
 **Przed wydaniem 1.2.0 (prośba właściciela):** zaktualizować README o nowe funkcje fazy 1.2 (podgląd, pasek przy oknach otwierania/zapisu, porównanie ⇄, analiza zajętości, rozmiary folderów, SFTP, …).
@@ -88,7 +105,7 @@ W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i 
 Następne kroki:
 
 - Krok 2 (reszta): menu poświadczeń z importem i eksportem kluczy SSH; przerywanie transferów.
-- Krok 3: FTP i FTPS.
+- Krok 3: FTP i FTPS - zrobione (wyżej), czeka na test ręczny.
 - Krok 4: synchronizacja z lokalizacjami zdalnymi.
 
 ## Linux: okno otwierania i zapisu (portal) i pasek folderów

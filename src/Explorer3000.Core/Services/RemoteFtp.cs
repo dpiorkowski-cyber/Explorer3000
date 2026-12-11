@@ -1,0 +1,515 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Explorer3000.Models;
+using FluentFTP;
+using FluentFTP.Exceptions;
+
+namespace Explorer3000.Services;
+
+/// <summary>
+/// FTP i FTPS (FluentFTP). <see cref="AsyncFtpClient"/> nie znosi równoległych operacji, więc każde połączenie ma małą
+/// pulę sesji (do <see cref="MaxSessions"/>): operacja wypożycza wolną sesję na swój czas. Dzięki drugiej sesji
+/// przeglądanie folderów działa w trakcie długiego kopiowania. Hasło, które zadziałało, pula trzyma w pamięci do
+/// rozłączenia - kolejna sesja nie pyta drugi raz.
+/// <para>
+/// FTPS: certyfikat zaufany przez system przechodzi bez pytań. Inny (samopodpisany, na inną nazwę) - pytanie z odciskiem
+/// i zapamiętanie odcisku w połączeniu; zmieniony zapamiętany certyfikat blokuje połączenie. Pytanie nigdy nie pada
+/// wewnątrz wywołania zwrotnego TLS (serwer może przerwać czekające uzgadnianie): certyfikat odrzucamy, pytamy bez
+/// pośpiechu i łączymy od nowa. Nowy serwer jest najpierw sprawdzany sondą (sam TLS, bez logowania), żeby hasło
+/// nie poszło do serwera z niesprawdzonym certyfikatem i żeby pytanie o certyfikat było przed pytaniem o hasło.
+/// </para>
+/// </summary>
+internal sealed class FtpProvider : IRemoteProvider
+{
+    public static readonly FtpProvider Instance = new();
+
+    /// <summary>Sesji na połączenie: jedna do kopiowania, druga do przeglądania. Wiele serwerów (np. TrueNAS) ogranicza połączenia z jednego adresu.</summary>
+    const int MaxSessions = 2;
+
+    /// <summary>Sesja nieużywana dłużej niż tyle: przed użyciem NOOP, bo serwer mógł ją zamknąć.</summary>
+    static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(30);
+
+    sealed class Session(AsyncFtpClient client)
+    {
+        public readonly AsyncFtpClient Client = client;
+        public DateTime LastUsed = DateTime.UtcNow;
+    }
+
+    sealed class Pool
+    {
+        public readonly SemaphoreSlim Slots = new(MaxSessions, MaxSessions);
+        public readonly SemaphoreSlim ConnectGate = new(1, 1);
+        public readonly ConcurrentQueue<Session> Idle = new();
+        public int Open; // sesje istniejące (wolne i wypożyczone)
+        public string? Secret; // hasło, które zadziałało (tylko w pamięci)
+        public bool ChainTrusted; // certyfikat zaufany przez system - bez sondy przy kolejnych sesjach
+        public bool Closed;
+    }
+
+    readonly ConcurrentDictionary<string, Pool> _pools = new();
+
+    /// <summary>Serwer odmówił (plik albo folder już jest) - sesja jest w porządku i wraca do puli.</summary>
+    sealed class RefusedException(string message) : IOException(message);
+
+    /// <summary>Wypożyczona sesja; Dispose oddaje ją do puli (albo zamyka, gdy operacja się nie udała).</summary>
+    sealed class Lease(FtpProvider owner, Pool pool, Session session) : IAsyncDisposable
+    {
+        public AsyncFtpClient Client => session.Client;
+        public bool Broken;
+
+        public async ValueTask DisposeAsync()
+        {
+            session.LastUsed = DateTime.UtcNow;
+            if (pool.Closed || Broken || !session.Client.IsConnected)
+            {
+                Interlocked.Decrement(ref pool.Open);
+                await owner.Close(session).ConfigureAwait(false);
+            }
+            else
+            {
+                pool.Idle.Enqueue(session);
+            }
+            pool.Slots.Release();
+        }
+    }
+
+    async Task<Lease> AcquireAsync(RemoteConnection c, CancellationToken ct)
+    {
+        var pool = _pools.GetOrAdd(c.Id, _ => new Pool());
+        await pool.Slots.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            while (pool.Idle.TryDequeue(out var s))
+            {
+                if (s.Client.IsConnected && (DateTime.UtcNow - s.LastUsed < IdleCheck || await StillConnected(s.Client, ct).ConfigureAwait(false)))
+                    return new Lease(this, pool, s);
+                // Serwer zamknął bezczynną sesję: łączymy od nowa (niżej).
+                Interlocked.Decrement(ref pool.Open);
+                await Close(s).ConfigureAwait(false);
+            }
+            await pool.ConnectGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var client = await Task.Run(() => Connect(c, pool, ct), ct).ConfigureAwait(false);
+                Interlocked.Increment(ref pool.Open);
+                return new Lease(this, pool, new Session(client));
+            }
+            finally
+            {
+                pool.ConnectGate.Release();
+            }
+        }
+        catch
+        {
+            pool.Slots.Release();
+            throw;
+        }
+    }
+
+    static async Task<bool> StillConnected(AsyncFtpClient client, CancellationToken ct)
+    {
+        try { return await client.IsStillConnected(5000, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw; }
+        catch { return false; }
+    }
+
+    async Task Close(Session s)
+    {
+        try { await s.Client.Disconnect().ConfigureAwait(false); } catch { }
+        try { await s.Client.DisposeAsync().ConfigureAwait(false); } catch { }
+    }
+
+    /// <summary>Operacja na wypożyczonej sesji. Zerwane połączenie (nie błąd serwera typu „brak pliku”) zamyka sesję.</summary>
+    async Task<T> Run<T>(RemoteConnection c, Func<AsyncFtpClient, Task<T>> op, CancellationToken ct)
+    {
+        var lease = await AcquireAsync(c, ct).ConfigureAwait(false);
+        await using (lease.ConfigureAwait(false))
+        {
+            try
+            {
+                return await op(lease.Client).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not (FtpCommandException or RefusedException or FileNotFoundException))
+            {
+                lease.Broken = true; // przerwany transfer albo zerwana sesja: nie oddawaj jej do puli
+                throw;
+            }
+        }
+    }
+
+    Task Run(RemoteConnection c, Func<AsyncFtpClient, Task> op, CancellationToken ct) =>
+        Run(c, async cl => { await op(cl).ConfigureAwait(false); return true; }, ct);
+
+    public async Task ConnectAsync(RemoteConnection c, CancellationToken ct)
+    {
+        await using var lease = await AcquireAsync(c, ct).ConfigureAwait(false);
+    }
+
+    public void Disconnect(RemoteConnection c)
+    {
+        if (!_pools.TryRemove(c.Id, out var pool)) return;
+        pool.Closed = true;
+        pool.Secret = null;
+        while (pool.Idle.TryDequeue(out var s))
+        {
+            Interlocked.Decrement(ref pool.Open);
+            _ = Close(s);
+        }
+    }
+
+    public bool IsConnected(RemoteConnection c) => _pools.TryGetValue(c.Id, out var p) && Volatile.Read(ref p.Open) > 0;
+
+    // =====================================================================
+    // Łączenie
+    // =====================================================================
+
+    /// <summary>Wynik sprawdzenia certyfikatu w wywołaniu zwrotnym TLS (bez pytań - te dopiero po przerwaniu).</summary>
+    sealed class CertCheck
+    {
+        public CertificateQuestion? Unknown;
+        public string? Changed;
+        public bool Trusted;
+    }
+
+    AsyncFtpClient Create(RemoteConnection c, string user, string password, CertCheck check, bool probe)
+    {
+        var config = new FtpConfig
+        {
+            EncryptionMode = c.Protocol != RemoteProtocol.Ftps ? FtpEncryptionMode.None
+                : c.FtpsImplicit ? FtpEncryptionMode.Implicit : FtpEncryptionMode.Explicit,
+            DataConnectionType = FtpDataConnectionType.AutoPassive,
+            DataConnectionEncryption = true,
+            ValidateAnyCertificate = false,
+            ConnectTimeout = 20000,
+            ReadTimeout = 60000,
+            DataConnectionConnectTimeout = 20000,
+            DataConnectionReadTimeout = 60000,
+            // Daty: MLSD podaje UTC; ServerTimeZone = UTC (domyślnie), więc bez przeliczania. MFMT też w UTC.
+            TimeConversion = FtpDate.UTC,
+            RetryAttempts = 1,
+            // Sesje łączy pula (z pytaniami o hasło i certyfikat); FluentFTP po cichu łączy tylko po zerwaniu.
+            SelfConnectMode = FtpSelfConnectMode.OnConnectionLost,
+        };
+        var client = new AsyncFtpClient(c.Host, new NetworkCredential(user, password), c.Port, config)
+        {
+            Encoding = Encoding.UTF8, // nazwy plików w UTF-8 (FluentFTP i tak wyśle OPTS UTF8 ON, jeśli serwer to zgłasza)
+        };
+        client.ValidateCertificate += (_, e) =>
+        {
+            using var cert = new X509Certificate2(e.Certificate);
+            var fp = Fingerprint(cert);
+            if (c.CertificateSha256 != null)
+            {
+                bool same = string.Equals(c.CertificateSha256, fp, StringComparison.OrdinalIgnoreCase);
+                if (!same) check.Changed = fp;
+                e.Accept = same && !probe;
+                return;
+            }
+            if (e.PolicyErrors == SslPolicyErrors.None)
+            {
+                check.Trusted = true;
+                e.Accept = !probe;
+                return;
+            }
+            check.Unknown = new CertificateQuestion(c, fp, cert.Subject, cert.Issuer, cert.NotBefore, cert.NotAfter, Problem(e.PolicyErrors, e.Chain));
+            e.Accept = false;
+        };
+        return client;
+    }
+
+    /// <summary>Odcisk SHA256 jak z openssl: wielkie litery szesnastkowe rozdzielone dwukropkami.</summary>
+    internal static string Fingerprint(X509Certificate2 cert) =>
+        string.Join(':', cert.GetCertHash(System.Security.Cryptography.HashAlgorithmName.SHA256).Select(b => b.ToString("X2")));
+
+    static string Problem(SslPolicyErrors errors, X509Chain? chain)
+    {
+        var parts = new List<string>();
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add("certyfikat wystawiono na inną nazwę serwera");
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors))
+        {
+            var status = chain?.ChainStatus ?? [];
+            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))) parts.Add("certyfikat wygasł albo jeszcze nie obowiązuje");
+            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.UntrustedRoot) || s.Status.HasFlag(X509ChainStatusFlags.PartialChain)))
+                parts.Add("system nie ufa wystawcy (np. certyfikat samopodpisany)");
+            if (parts.Count == 0 || errors == SslPolicyErrors.RemoteCertificateChainErrors && parts.All(p => p.StartsWith("certyfikat wystawiono")))
+                parts.Add("system nie ufa certyfikatowi");
+        }
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) parts.Add("serwer nie przedstawił certyfikatu");
+        return string.Join("; ", parts.Distinct());
+    }
+
+    /// <summary>Tylko TLS, bez logowania (połączenie przerywane w uzgadnianiu): jaki certyfikat ma serwer. Null, gdy się nie udało.</summary>
+    async Task<CertCheck?> ProbeCertificate(RemoteConnection c, CancellationToken ct)
+    {
+        var check = new CertCheck();
+        await using var client = Create(c, "anonymous", "", check, probe: true);
+        try { await client.Connect(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { }
+        return check.Unknown != null || check.Changed != null || check.Trusted ? check : null;
+    }
+
+    bool AskCertificate(RemoteConnection c, CertificateQuestion q)
+    {
+        if (Remote.ConfirmCertificate?.Invoke(q) != true) throw new RemoteCancelledException();
+        c.CertificateSha256 = q.Sha256;
+        Remote.ConnectionChanged?.Invoke(c);
+        return true;
+    }
+
+    /// <summary>Nowa zalogowana sesja (na wątku tła: pytania czekają na wątek UI).</summary>
+    async Task<AsyncFtpClient> Connect(RemoteConnection c, Pool pool, CancellationToken ct)
+    {
+        if (c.Protocol == RemoteProtocol.Ftps && c.CertificateSha256 == null && !pool.ChainTrusted)
+        {
+            var probed = await ProbeCertificate(c, ct).ConfigureAwait(false);
+            if (probed?.Trusted == true) pool.ChainTrusted = true;
+            else if (probed?.Unknown is { } q) AskCertificate(c, q);
+            // Sonda się nie udała (np. serwer bez TLS): błąd pokaże właściwe połączenie niżej.
+        }
+
+        bool anonymous = c.Auth == RemoteAuth.Anonymous;
+        var secrets = Remote.Secrets;
+        string? error = null;
+        bool fromStore = true;
+        SecretAnswer? carried = null;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string user = anonymous ? "anonymous" : c.User;
+            string? secret;
+            bool remember = false;
+            if (anonymous)
+            {
+                secret = "anonymous@"; // zwyczajowo adres e-mail; nic nie pytamy i nic nie zapisujemy
+            }
+            else
+            {
+                // Hasło: z pamięci puli (inna sesja już się nim zalogowała), z magazynu, a po odrzuceniu - pytanie.
+                secret = carried?.Secret ?? pool.Secret ?? (fromStore ? secrets?.Get(c.CredentialTarget) : null);
+                remember = carried?.Remember ?? false;
+                carried = null;
+                if (secret == null)
+                {
+                    var answer = Remote.AskSecret?.Invoke(new SecretQuestion(c, false, error));
+                    if (answer == null) throw new RemoteCancelledException();
+                    secret = answer.Secret;
+                    remember = answer.Remember;
+                }
+            }
+
+            var check = new CertCheck();
+            var client = Create(c, user, secret, check, probe: false);
+            try
+            {
+                await client.Connect(ct).ConfigureAwait(false);
+                if (remember)
+                {
+                    try { secrets?.Set(c.CredentialTarget, c.User, secret); } catch { }
+                }
+                if (check.Trusted) pool.ChainTrusted = true;
+                if (!anonymous) pool.Secret = secret;
+                return client;
+            }
+            catch (FtpAuthenticationException ex)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                if (anonymous) throw new InvalidOperationException("Serwer nie pozwala logować się anonimowo: " + ex.Message, ex);
+                // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
+                if (pool.Secret == secret) pool.Secret = null;
+                else if (fromStore && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
+                fromStore = false;
+                error = "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+            }
+            catch (Exception) when (check.Changed != null)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw new CertificateChangedException(c, c.CertificateSha256!, check.Changed);
+            }
+            catch (Exception) when (check.Unknown is { } q)
+            {
+                // Np. sonda pominięta (certyfikat był zaufany), a serwer pokazał teraz inny: zapytaj bez pośpiechu i połącz od nowa.
+                await client.DisposeAsync().ConfigureAwait(false);
+                pool.ChainTrusted = false;
+                AskCertificate(c, q);
+                if (!anonymous) carried = new SecretAnswer(secret, remember);
+            }
+            catch (Exception ex) when (c.Protocol == RemoteProtocol.Ftps && ex is FtpSecurityNotAvailableException)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw new InvalidOperationException("Serwer nie obsługuje FTPS (szyfrowania TLS). " +
+                    (c.FtpsImplicit ? "Spróbuj jawnego FTPS na porcie 21." : "Sprawdź ustawienia serwera albo port."), ex);
+            }
+            catch
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+    }
+
+    // =====================================================================
+    // Operacje na plikach
+    // =====================================================================
+
+    public Task<string> HomePathAsync(RemoteConnection c, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            var wd = await cl.GetWorkingDirectory(ct).ConfigureAwait(false);
+            return string.IsNullOrEmpty(wd) ? "/" : RemotePath.Normalize(wd);
+        }, ct);
+
+    static DateTime Local(DateTime utc) =>
+        utc == DateTime.MinValue ? DateTime.MinValue : DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
+
+    /// <summary>Chmod FluentFTP to cyfry ósemkowe zapisane dziesiętnie (np. 755).</summary>
+    static int ModeOf(FtpListItem f) =>
+        f.Chmod <= 0 ? 0 : ((f.Chmod / 100 % 10) << 6) | ((f.Chmod / 10 % 10) << 3) | (f.Chmod % 10);
+
+    static string Join(string dir, string name) => RemotePath.Normalize(dir.TrimEnd('/') + "/" + name);
+
+    /// <summary>Serwery (połączenia), które nie znają „LIST -a” - odpowiadają błędem, który FluentFTP zamienia w pustą listę.</summary>
+    static readonly ConcurrentDictionary<string, bool> NoListAll = new();
+
+    /// <summary>
+    /// MLSD, gdy serwer go ma (dokładne daty w UTC, wszystkie pliki), inaczej LIST -a (z plikami ukrytymi).
+    /// Pusta lista z LIST -a: sprawdzamy jeszcze zwykłe LIST, bo niektóre serwery nie znają opcji -a.
+    /// </summary>
+    static async Task<FtpListItem[]> Listing(AsyncFtpClient cl, string path, CancellationToken ct)
+    {
+        // Serwer z MLST (w FEAT) ma też MLSD - FluentFTP go wtedy używa.
+        if (cl.HasFeature(FtpCapability.MLST)) return await cl.GetListing(path, FtpListOption.Auto, ct).ConfigureAwait(false);
+        var key = $"{cl.Host}:{cl.Port}";
+        if (NoListAll.ContainsKey(key)) return await cl.GetListing(path, FtpListOption.Auto, ct).ConfigureAwait(false);
+        var items = await cl.GetListing(path, FtpListOption.AllFiles, ct).ConfigureAwait(false);
+        if (items.Length > 0) return items;
+        var plain = await cl.GetListing(path, FtpListOption.Auto, ct).ConfigureAwait(false);
+        if (plain.Length > 0) NoListAll[key] = true;
+        return plain;
+    }
+
+    async Task<List<RemoteEntry>> List(AsyncFtpClient cl, string path, CancellationToken ct)
+    {
+        var items = await Listing(cl, path, ct).ConfigureAwait(false);
+        var list = new List<RemoteEntry>();
+        foreach (var f in items)
+        {
+            if (f.Name is "." or ".." or "") continue;
+            bool link = f.Type == FtpObjectType.Link;
+            bool dir = f.Type == FtpObjectType.Directory;
+            if (link)
+            {
+                // Dowiązanie: rodzaj wg celu (folder czy plik); zerwane - jak plik.
+                if (f.LinkObject != null) dir = f.LinkObject.Type == FtpObjectType.Directory;
+                else
+                {
+                    try { dir = await cl.DirectoryExists(Join(path, f.Name), ct).ConfigureAwait(false); } catch (FtpCommandException) { }
+                }
+            }
+            list.Add(new RemoteEntry(f.Name, Join(path, f.Name), dir, link, dir ? 0 : Math.Max(0, f.Size), Local(f.Modified), ModeOf(f)));
+        }
+        return list;
+    }
+
+    public Task<List<RemoteEntry>> ListAsync(RemoteConnection c, string path, CancellationToken ct) =>
+        Run(c, cl => List(cl, path, ct), ct);
+
+    async Task<RemoteEntry?> Stat(AsyncFtpClient cl, string path, CancellationToken ct)
+    {
+        path = RemotePath.Normalize(path);
+        if (path == "/") return new RemoteEntry("/", "/", true, false, 0, DateTime.MinValue, 0);
+        int i = path.LastIndexOf('/');
+        var parent = i <= 0 ? "/" : path[..i];
+        var name = path[(i + 1)..];
+        if (cl.HasFeature(FtpCapability.MLST))
+        {
+            var f = await cl.GetObjectInfo(path, false, ct).ConfigureAwait(false);
+            if (f == null) return null;
+            if (f.Type != FtpObjectType.Link)
+            {
+                bool dir = f.Type == FtpObjectType.Directory;
+                return new RemoteEntry(name, path, dir, false, dir ? 0 : Math.Max(0, f.Size), Local(f.Modified), ModeOf(f));
+            }
+        }
+        // Bez MLST (albo dowiązanie): wpis z listy folderu nadrzędnego.
+        try
+        {
+            return (await List(cl, parent, ct).ConfigureAwait(false)).FirstOrDefault(e => e.Name == name);
+        }
+        catch (FtpCommandException)
+        {
+            return null; // nie ma folderu nadrzędnego
+        }
+    }
+
+    public Task<RemoteEntry?> StatAsync(RemoteConnection c, string path, CancellationToken ct) =>
+        Run(c, cl => Stat(cl, path, ct), ct);
+
+    public Task<bool> ExistsAsync(RemoteConnection c, string path, CancellationToken ct) =>
+        Run(c, async cl => await Stat(cl, path, ct).ConfigureAwait(false) != null, ct);
+
+    public Task CreateDirectoryAsync(RemoteConnection c, string path, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            if (!await cl.CreateDirectory(path, false, ct).ConfigureAwait(false))
+                throw new RefusedException("Folder już istnieje: " + path);
+        }, ct);
+
+    public Task RenameAsync(RemoteConnection c, string from, string to, CancellationToken ct) =>
+        Run(c, cl => cl.Rename(from, to, ct), ct);
+
+    public Task DeleteAsync(RemoteConnection c, string path, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            var e = await Stat(cl, path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("Nie ma na serwerze: " + path);
+            await DeleteTree(cl, RemotePath.Normalize(path), e.IsDirectory && !e.IsLink, ct).ConfigureAwait(false);
+        }, ct);
+
+    static async Task DeleteTree(AsyncFtpClient cl, string path, bool isDir, CancellationToken ct)
+    {
+        if (!isDir)
+        {
+            await cl.DeleteFile(path, ct).ConfigureAwait(false);
+            return;
+        }
+        var items = await Listing(cl, path, ct).ConfigureAwait(false);
+        foreach (var f in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (f.Name is "." or ".." or "") continue;
+            await DeleteTree(cl, Join(path, f.Name), f.Type == FtpObjectType.Directory, ct).ConfigureAwait(false);
+        }
+        // Folder jest już pusty: samo RMD (DeleteDirectory z FluentFTP listowałby go jeszcze raz).
+        var reply = await cl.Execute("RMD " + path, ct).ConfigureAwait(false);
+        if (!reply.Success) throw new FtpCommandException(reply);
+    }
+
+    public Task DownloadAsync(RemoteConnection c, string path, Stream output, IProgress<ulong>? progress, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
+            if (!await cl.DownloadStream(output, path, 0, p, ct).ConfigureAwait(false))
+                throw new IOException("Nie udało się pobrać " + path);
+        }, ct);
+
+    public Task UploadAsync(RemoteConnection c, Stream input, string path, bool overwrite, IProgress<ulong>? progress, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
+            var status = await cl.UploadStream(input, path, overwrite ? FtpRemoteExists.Overwrite : FtpRemoteExists.Skip, false, p, ct).ConfigureAwait(false);
+            if (status == FtpStatus.Skipped) throw new RefusedException("Plik już istnieje: " + path);
+            if (status == FtpStatus.Failed) throw new IOException("Nie udało się wysłać " + path);
+        }, ct);
+
+    public Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct) =>
+        Run(c, async cl =>
+        {
+            // Tylko MFMT; serwer bez niego zostawia datę wysłania (bez błędu).
+            if (!cl.HasFeature(FtpCapability.MFMT)) return;
+            await cl.SetModifiedTime(path, modifiedUtc.ToUniversalTime(), ct).ConfigureAwait(false);
+        }, ct);
+}

@@ -90,7 +90,7 @@ public static class Dialogs
         return chosen;
     }
 
-    // ---------------------------------------------------------- połączenia SFTP
+    // ---------------------------------------------------------- połączenia SFTP / FTP / FTPS
 
     static Grid Form(out Action<string, Control, Control?> row)
     {
@@ -117,29 +117,88 @@ public static class Dialogs
         return grid;
     }
 
-    /// <summary>Nowe albo edytowane połączenie SFTP; null = anulowano. Hasła tu nie ma: pyta o nie pierwsze połączenie.</summary>
+    /// <summary>Nowe albo edytowane połączenie (SFTP, FTPS, FTP); null = anulowano. Hasła tu nie ma: pyta o nie pierwsze połączenie.</summary>
     public static async Task<RemoteConnection?> EditConnection(Window owner, RemoteConnection connection, bool isNew)
     {
         var c = connection.Clone();
-        var w = new DialogWindow(isNew ? "Nowe połączenie SFTP" : "Połączenie SFTP", 560);
+        var w = new DialogWindow(isNew ? "Nowe połączenie z serwerem" : "Połączenie z serwerem", 560);
+        RemoteProtocol[] protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
         var name = new TextBox { Text = c.Name };
+        var protocol = new ComboBox
+        {
+            ItemsSource = new[] { "SFTP (SSH)", "FTPS (FTP z szyfrowaniem TLS)", "FTP (bez szyfrowania)" },
+            SelectedIndex = Array.IndexOf(protocols, c.Protocol), HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var implicitTls = new CheckBox { Content = "FTPS niejawne (TLS od razu, zwykle port 990)", IsChecked = c.FtpsImplicit, Margin = new Thickness(0, 4, 0, 0) };
         var host = new TextBox { Text = c.Host };
         var port = new TextBox { Text = c.Port.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         var user = new TextBox { Text = c.User };
-        var auth = new ComboBox { ItemsSource = new[] { "Hasło", "Klucz prywatny (plik)" }, SelectedIndex = c.Auth == RemoteAuth.Key ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // Pozycje w kolejności RemoteAuth: hasło, klucz (tylko SFTP), anonimowo (tylko FTP/FTPS).
+        var authItems = new[] { new ComboBoxItem { Content = "Hasło" }, new ComboBoxItem { Content = "Klucz prywatny (plik)" }, new ComboBoxItem { Content = "Anonimowo (bez hasła)" } };
+        var auth = new ComboBox { ItemsSource = authItems, SelectedIndex = (int)c.Auth, HorizontalAlignment = HorizontalAlignment.Stretch };
         var key = new TextBox { Text = c.KeyPath ?? "" };
         var browse = new Button { Content = "Przeglądaj…" };
         var start = new TextBox { Text = c.StartPath };
         var grid = Form(out var row);
         row("Nazwa", name, null);
+        row("Protokół", new StackPanel { Children = { protocol, implicitTls } }, null);
         row("Serwer", host, null);
         row("Port", port, null);
         row("Użytkownik", user, null);
         row("Logowanie", auth, null);
         row("Plik klucza", key, browse);
         row("Folder startowy", start, null);
-        void UpdateKey() => key.IsEnabled = browse.IsEnabled = auth.SelectedIndex == 1;
+        var ftpWarning = new TextBlock
+        {
+            Text = "FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. " +
+                   "Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange,
+        };
+        RemoteProtocol Protocol() => protocols[Math.Max(0, protocol.SelectedIndex)];
+
+        // Port idzie za protokołem, dopóki użytkownik nie wpisał własnego.
+        var portFor = (c.Protocol, c.FtpsImplicit);
+        void FollowPort()
+        {
+            var now = (Protocol(), Protocol() == RemoteProtocol.Ftps && implicitTls.IsChecked == true);
+            if ((port.Text ?? "").Trim() == RemoteConnection.DefaultPort(portFor.Item1, portFor.Item2).ToString())
+                port.Text = RemoteConnection.DefaultPort(now.Item1, now.Item2).ToString();
+            portFor = now;
+        }
+        string userBeforeAnonymous = c.Auth == RemoteAuth.Anonymous ? "" : c.User;
+        void UpdateKey()
+        {
+            key.IsEnabled = browse.IsEnabled = auth.SelectedIndex == 1;
+            // Anonimowo: użytkownik „anonymous”, bez hasła.
+            bool anonymous = auth.SelectedIndex == 2;
+            if (anonymous && user.IsEnabled)
+            {
+                if (user.Text != "anonymous") userBeforeAnonymous = user.Text ?? "";
+                user.Text = "anonymous";
+            }
+            else if (!anonymous && !user.IsEnabled)
+            {
+                user.Text = userBeforeAnonymous;
+            }
+            user.IsEnabled = !anonymous;
+        }
+        void UpdateProtocol()
+        {
+            bool sftp = Protocol() == RemoteProtocol.Sftp;
+            authItems[1].IsEnabled = sftp;
+            authItems[2].IsEnabled = !sftp;
+            if (auth.SelectedIndex < 0 || !authItems[auth.SelectedIndex].IsEnabled) auth.SelectedIndex = 0;
+            implicitTls.IsVisible = Protocol() == RemoteProtocol.Ftps;
+            ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
+        }
+        protocol.SelectionChanged += (_, _) =>
+        {
+            UpdateProtocol();
+            FollowPort();
+        };
+        implicitTls.IsCheckedChanged += (_, _) => FollowPort();
         auth.SelectionChanged += (_, _) => UpdateKey();
+        UpdateProtocol();
         UpdateKey();
         browse.Click += async (_, _) =>
         {
@@ -151,6 +210,7 @@ public static class Dialogs
             if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) key.Text = p;
         };
         w.Body.Children.Add(grid);
+        w.Body.Children.Add(ftpWarning);
         var help = new TextBlock
         {
             Text = "Hasło (albo hasło do klucza) podasz przy pierwszym połączeniu; możesz je zapamiętać w pęku kluczy systemu (Secret Service). " +
@@ -158,8 +218,10 @@ public static class Dialogs
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
         };
         w.Body.Children.Add(help);
-        if (c.HostKeySha256 != null)
-            w.Body.Children.Add(new TextBlock { Text = $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
+        string? trusted = c.HostKeySha256 != null ? $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}"
+            : c.CertificateSha256 != null ? $"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}" : null;
+        if (trusted != null)
+            w.Body.Children.Add(new TextBlock { Text = trusted, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
         var error = new TextBlock { Foreground = Brushes.IndianRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
         w.Body.Children.Add(error);
         bool saved = false;
@@ -177,16 +239,21 @@ public static class Dialogs
                 return;
             }
             int portValue = int.Parse(port.Text!.Trim());
-            if (!string.Equals(h, c.Host, StringComparison.OrdinalIgnoreCase) || portValue != c.Port)
+            var proto = Protocol();
+            bool implicitValue = proto == RemoteProtocol.Ftps && implicitTls.IsChecked == true;
+            if (!string.Equals(h, c.Host, StringComparison.OrdinalIgnoreCase) || portValue != c.Port || proto != c.Protocol || implicitValue != c.FtpsImplicit)
             {
-                c.HostKeyAlgorithm = null; // inny adres: zaufany klucz dotyczył starego serwera
+                c.HostKeyAlgorithm = null; // inny adres albo protokół: zaufany klucz (certyfikat) dotyczył starego serwera
                 c.HostKeySha256 = null;
+                c.CertificateSha256 = null;
             }
             c.Name = (name.Text ?? "").Trim();
+            c.Protocol = proto;
+            c.FtpsImplicit = implicitValue;
             c.Host = h;
             c.Port = portValue;
             c.User = u;
-            c.Auth = auth.SelectedIndex == 1 ? RemoteAuth.Key : RemoteAuth.Password;
+            c.Auth = (RemoteAuth)Math.Max(0, auth.SelectedIndex);
             c.KeyPath = c.Auth == RemoteAuth.Key ? key.Text!.Trim() : null;
             var s = (start.Text ?? "").Trim();
             c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
@@ -209,6 +276,30 @@ public static class Dialogs
         {
             Text = "Na serwerze: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (albo _rsa_, _ecdsa_). Po zaufaniu odcisk zostaje zapamiętany; " +
                    "jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        });
+        bool trust = false;
+        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        await w.ShowDialog<bool>(owner);
+        return trust;
+    }
+
+    /// <summary>FTPS: certyfikat, któremu system nie ufa (np. samopodpisany na NAS-ie). True = ufam.</summary>
+    public static async Task<bool> TrustCertificate(Window owner, CertificateQuestion q)
+    {
+        var w = new DialogWindow("Niezaufany certyfikat", 640);
+        AddText(w, $"Certyfikat serwera {q.Connection.Host}:{q.Connection.Port}: {q.Problem}. " +
+                   "Sprawdź, czy odcisk zgadza się z certyfikatem na serwerze, zanim mu zaufasz.");
+        w.Body.Children.Add(new TextBox
+        {
+            Text = $"SHA256: {q.Sha256}\nPodmiot: {q.Subject}\nWystawca: {q.Issuer}\nWażny: {q.NotBefore:d} – {q.NotAfter:d}",
+            IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace"),
+        });
+        w.Body.Children.Add(new TextBlock
+        {
+            Text = "Na serwerze: openssl x509 -noout -fingerprint -sha256 -in certyfikat.pem (w TrueNAS: Credentials → Certificates). " +
+                   "Po zaufaniu odcisk zostaje zapamiętany; jeśli serwer kiedyś pokaże inny certyfikat, połączenie zostanie zablokowane.",
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
         });
         bool trust = false;
