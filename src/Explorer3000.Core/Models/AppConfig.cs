@@ -53,6 +53,9 @@ public sealed class AppConfig
     /// </summary>
     public List<RemoteConnection> RemoteConnections { get; set; } = new();
 
+    /// <summary>Okno „Baza hostów”: automatyczna blokada i kopie zapasowe bazy hostów.</summary>
+    public HostsVaultSettings HostsVault { get; set; } = new();
+
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
     public bool ShowFolderSizes { get; set; }
 
@@ -210,6 +213,7 @@ public sealed class AppConfig
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
         HostViewers ??= new();
         HostViewers.Normalize();
+        (HostsVault ??= new()).Normalize();
     }
 }
 

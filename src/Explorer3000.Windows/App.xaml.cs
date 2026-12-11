@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -120,7 +120,7 @@ public partial class App : Application
     /// <summary>Połączenia SFTP/FTP/FTPS: hasła w Menedżerze poświadczeń, pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.</summary>
     void SetupRemote()
     {
-        Remote.Secrets = new CredentialStore();
+        Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

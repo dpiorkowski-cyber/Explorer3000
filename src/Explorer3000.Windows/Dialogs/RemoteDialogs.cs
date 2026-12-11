@@ -321,6 +321,7 @@ public sealed class SecretDialog : DialogBase
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var c = q.Connection;
+        if (App.Hosts?.IsEncrypted == true) _remember.Content = "Zapamiętaj w bazie hostów (zaszyfrowanej hasłem głównym)";
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(Label(q.ForKey
             ? $"Hasło do klucza {Path.GetFileName(c.KeyPath)} ({c.User}@{c.Host})"

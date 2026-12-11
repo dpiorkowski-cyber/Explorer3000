@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Explorer3000.Models;
 
 namespace Explorer3000.Services;
@@ -37,13 +38,21 @@ public static class HostsBundle
 
     // ---------------------------------------------------------- jawny JSON (tylko hosty)
 
-    public static byte[] ExportHostsJson(HostsDatabase db) => JsonSerializer.SerializeToUtf8Bytes(db, HostsStore.Json);
+    /// <summary>Jawny JSON z samymi hostami. Pole z hasłami jest zawsze wycinane (nawet gdyby ktoś je podał).</summary>
+    public static byte[] ExportHostsJson(HostsDatabase db)
+    {
+        var node = JsonSerializer.SerializeToNode(db, HostsStore.Json)!.AsObject();
+        node.Remove(nameof(HostsDatabase.Secrets));
+        return System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(HostsStore.Json));
+    }
 
     public static HostsDatabase ImportHostsJson(byte[] json)
     {
         try
         {
-            return JsonSerializer.Deserialize<HostsDatabase>(json, HostsStore.Json) ?? throw new InvalidDataException("Pusty plik.");
+            var db = JsonSerializer.Deserialize<HostsDatabase>(json, HostsStore.Json) ?? throw new InvalidDataException("Pusty plik.");
+            db.Secrets = null;
+            return db;
         }
         catch (JsonException ex)
         {
@@ -59,7 +68,7 @@ public static class HostsBundle
     /// </summary>
     public static HostsBundleContent Collect(HostsDatabase db, ISecretStore? secrets, bool includeSecrets, IEnumerable<string>? extraKeys = null)
     {
-        var copy = JsonSerializer.Deserialize<HostsDatabase>(JsonSerializer.SerializeToUtf8Bytes(db, HostsStore.Json), HostsStore.Json)!;
+        var copy = JsonSerializer.Deserialize<HostsDatabase>(ExportHostsJson(db), HostsStore.Json)!;
         var content = new HostsBundleContent { Hosts = copy };
         if (!includeSecrets) return content;
 
@@ -107,6 +116,9 @@ public static class HostsBundle
             var c = JsonSerializer.Deserialize<HostsBundleContent>(plain, HostsStore.Json);
             if (c == null || c.App != "Explorer3000") throw new InvalidDataException("To nie jest kopia hostów Explorer3000.");
             if (c.Version > 1) throw new InvalidDataException("Kopię zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
+            if (c.Hosts != null) c.Hosts.Secrets = null;
+            c.Secrets ??= new();
+            c.Keys ??= new();
             return c;
         }
         finally
@@ -168,13 +180,42 @@ public static class HostsBundle
     }
 
     /// <summary>Zapisuje hasła z paczki do magazynu systemu (istniejące nadpisuje). Zwraca liczbę zapisanych.</summary>
-    public static int RestoreSecrets(HostsBundleContent content, ISecretStore store)
+    public static int RestoreSecrets(HostsBundleContent content, ISecretStore store) => RestoreSecrets(content, store, overwrite: true);
+
+    /// <summary>
+    /// Cele haseł, które należą do hostów z paczki (sposoby połączenia, połączenia plikowe, hasło do klucza).
+    /// Tylko te wolno odtworzyć: obca paczka nie może nadpisać innych wpisów magazynu (np. hasła kopii albo cudzych połączeń).
+    /// </summary>
+    public static HashSet<string> TargetsOf(HostsDatabase? db)
     {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in db?.Hosts ?? new List<HostEntry>())
+        {
+            foreach (var m in h.Methods)
+            {
+                set.Add(h.SecretTarget(m));
+                if (m.Connection != null) set.Add(m.Connection.CredentialTarget);
+            }
+            if (h.KeySecretTarget is { } kt) set.Add(kt);
+        }
+        return set;
+    }
+
+    /// <summary>
+    /// Zapisuje hasła z paczki do magazynu (przy haśle głównym: do zaszyfrowanej bazy przez <see cref="VaultSecretStore"/>).
+    /// <paramref name="overwrite"/> = false: hasło, które już jest w magazynie, zostaje (import „pomiń” / „zachowaj oba”).
+    /// </summary>
+    /// <param name="allowedTargets">Cele, które wolno zapisać; null = <see cref="TargetsOf"/> hostów z paczki. Reszta jest pomijana.</param>
+    public static int RestoreSecrets(HostsBundleContent content, ISecretStore store, bool overwrite, IReadOnlySet<string>? allowedTargets = null)
+    {
+        var allowed = allowedTargets ?? TargetsOf(content.Hosts);
         int n = 0;
         foreach (var s in content.Secrets)
         {
+            if (string.IsNullOrEmpty(s.Target) || !allowed.Contains(s.Target)) continue;
             try
             {
+                if (!overwrite && store.Get(s.Target) != null) continue;
                 store.Set(s.Target, s.User, s.Secret);
                 n++;
             }
@@ -192,6 +233,27 @@ public static class HostsBundle
     /// Na Linuksie prawa 600 (prywatny) i 644 (publiczny); na Windows prawa ustawia aplikacja.
     /// Zwraca pary (nazwa z paczki → zapisana ścieżka), żeby poprawić KeyPath w hostach.
     /// </summary>
+    /// <summary>Klucze z paczki, które nadpisałyby inny plik w folderze (ta sama nazwa, inna treść) - do pytania przed importem.</summary>
+    public static List<string> KeyConflicts(HostsBundleContent content, string folder)
+    {
+        var list = new List<string>();
+        foreach (var k in content.Keys)
+        {
+            var name = Path.GetFileName(k.FileName);
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var path = Path.Combine(folder, name);
+            try
+            {
+                if (File.Exists(path) && File.ReadAllText(path) != k.PrivateKey) list.Add(path);
+            }
+            catch
+            {
+                list.Add(path);
+            }
+        }
+        return list;
+    }
+
     public static Dictionary<string, string> RestoreKeys(HostsBundleContent content, string folder, Func<string, bool> overwrite)
     {
         var written = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -218,14 +280,32 @@ public static class HostsBundle
                 }
             }
             File.WriteAllText(path, k.PrivateKey);
-            if (!OperatingSystem.IsWindows())
-            {
-                try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
-            }
+            // Tylko dla właściciela: Linux 600, Windows ACL bez dziedziczenia (tego wymaga OpenSSH dla Windows).
+            try { SshKeys.RestrictPermissions(path); } catch { }
             if (k.PublicKey != null) File.WriteAllText(path + ".pub", k.PublicKey);
             written[k.FileName] = path;
         }
         return written;
+    }
+
+    /// <summary>
+    /// Po imporcie kluczy: hasła do kluczy (cel „Explorer3000/key/ścieżka”) idą za nową ścieżką klucza,
+    /// np. kopia z Windows przywracana na Linuksie. Wołać przed <see cref="RestoreSecrets(HostsBundleContent, ISecretStore, bool)"/>.
+    /// </summary>
+    public static void RemapSecretTargets(HostsBundleContent content, IReadOnlyDictionary<string, string> written)
+    {
+        const string prefix = "explorer3000/key/";
+        for (int i = 0; i < content.Secrets.Count; i++)
+        {
+            var s = content.Secrets[i];
+            if (!s.Target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var oldPath = s.Target[prefix.Length..];
+            var name = oldPath[(oldPath.LastIndexOf('/') + 1)..];
+            var match = written.FirstOrDefault(kv => string.Equals(Path.GetFileName(kv.Key), name, StringComparison.OrdinalIgnoreCase));
+            if (match.Value == null) continue;
+            var target = new HostEntry { KeyPath = match.Value }.KeySecretTarget!;
+            content.Secrets[i] = s with { Target = target };
+        }
     }
 
     /// <summary>Po imporcie kluczy: hosty i połączenia wskazujące klucz o tej nazwie dostają nową ścieżkę.</summary>

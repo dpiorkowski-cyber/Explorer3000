@@ -211,6 +211,7 @@ public static class Remote
     {
         var c = Require(uri);
         var p = ThrottledProgress.Wrap(progress);
+        using var busy = Busy(c);
         await For(c).DownloadAsync(c, RemotePath.ServerPath(uri), output, p, ct).ConfigureAwait(false);
         p?.Flush();
     }
@@ -219,8 +220,45 @@ public static class Remote
     {
         var c = Require(uri);
         var p = ThrottledProgress.Wrap(progress);
+        using var busy = Busy(c);
         await For(c).UploadAsync(c, input, RemotePath.ServerPath(uri), overwrite, p, ct).ConfigureAwait(false);
         p?.Flush();
+    }
+
+    // Trwające przesyłanie plików (na połączenie): automatyczna blokada bazy hostów nie przerywa kopiowania.
+    static readonly Dictionary<string, int> _busy = new();
+
+    /// <summary>Czy trwa jakiekolwiek pobieranie albo wysyłanie.</summary>
+    public static bool AnyTransferRunning
+    {
+        get { lock (_busy) return _busy.Count > 0; }
+    }
+
+    /// <summary>Czy przez to połączenie idzie teraz pobieranie albo wysyłanie.</summary>
+    public static bool IsBusy(RemoteConnection c)
+    {
+        lock (_busy) return _busy.ContainsKey(c.Id);
+    }
+
+    static IDisposable Busy(RemoteConnection c)
+    {
+        lock (_busy) _busy[c.Id] = _busy.GetValueOrDefault(c.Id) + 1;
+        return new BusyMark(c.Id);
+    }
+
+    sealed class BusyMark(string id) : IDisposable
+    {
+        int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 1) return;
+            lock (_busy)
+            {
+                if (_busy.GetValueOrDefault(id) <= 1) _busy.Remove(id);
+                else _busy[id]--;
+            }
+        }
     }
 
     /// <summary>

@@ -119,6 +119,20 @@ public static class HelpContent
                 "⚙ → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz.",
                 "Pasek folderów (tylko X11): obok okien „Otwórz / Zapisz” innych programów pojawia się lista folderów Explorer3000. W oknach GTK klik przełącza folder, w innych kopiuje ścieżkę do schowka.",
             }));
+        list.Add(new("Baza hostów: hasło główne, eksport i kopie", new[]
+        {
+            "Okno „Baza hostów…” (menu sekcji Hosty): stan bazy, hasło główne, automatyczna blokada, eksport, import i kopie zapasowe.",
+            "Hasło główne szyfruje bazę hostów (AES-256, klucz z hasła przez Argon2id). Zapamiętane hasła serwerów i kluczy przechodzą wtedy z " +
+            (windows ? "Menedżera poświadczeń Windows" : "pęku kluczy systemu") + " do zaszyfrowanej bazy, więc inne programy nie mogą ich stamtąd wyciągnąć." +
+            (windows ? "" : " Przy haśle głównym inne programy użytkownika nie mogą też czytać pamięci Explorer3000."),
+            "Po starcie baza jest zablokowana; program pyta o hasło przy pierwszym użyciu hostów. Blokuje się sama po bezczynności (domyślnie 15 minut), " +
+            "przy blokadzie ekranu i przed uśpieniem, a połączenia, które wzięły hasło z bazy, są wtedy rozłączane (trwające kopiowanie dobiega końca).",
+            "Hasła głównego nie da się odzyskać ani zresetować. Jeśli je zapomnisz, zostaje przywrócenie hostów z kopii zapasowej - dlatego włącz kopie.",
+            "Eksport: lista hostów jako JSON (bez haseł) albo pełna kopia .e3kbak z hasłami i kluczami SSH, zaszyfrowana osobnym hasłem. " +
+            "Import pokazuje, co jest w pliku, i pyta, co zrobić z hostami, które już są (pomiń / zastąp / zachowaj oba), i z kluczami o zajętych nazwach.",
+            "Kopie zapasowe: przy starcie i/lub raz na dobę do wybranego folderu, zostaje 10 najnowszych (do zmiany). „Synchronizuj folder kopii…” " +
+            "tworzy zadanie synchronizacji, np. na NAS albo do chmury.",
+        }));
         return list;
     }
 
