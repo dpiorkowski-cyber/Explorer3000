@@ -65,7 +65,11 @@ Backlog testów na Linuksie (tylko zbudowane): okienko podglądu, okno „Właś
 - Porównanie folderów (`FolderCompare` w Core, Windows `FolderCompareDialog`, Linux `FolderCompareWindow`): rozmiar i data (tolerancja 2 s), na życzenie zawartość, filtry i sortowanie. Wejścia: dwa zaznaczone w jednym panelu, element zaznaczony tu z zaznaczonym w drugim panelu, przycisk ⇄ na górnym pasku (dwa panele od razu, więcej: aktywny z poprzednio aktywnym; ▾ obok: miniatura układu, klik w dwa kafelki). Test 1.2p zaliczony na Windows.
 - Windows: panel przy systemowych oknach otwierania i zapisu (`Services/FileDialogBar.cs`). Hak WinEvent poza procesem (bez wstrzykiwania), rozpoznanie okna `#32770` z widokiem folderu i polem nazwy (id 1148 / 1001 / 1152; ponawiane przez 5 s, bo kontrolki powstają po fokusie). Kolumny: sekcje paska bocznego (`Sidebar.PlaceGroups`), Przypięte, „Otwarte w Explorer3000”; odświeżane po powrocie do okna i co sekundę. Klik: ścieżka w pole nazwy + IDOK, potem przywrócona wpisana nazwa. Okno bez aktywacji (`WS_EX_NOACTIVATE`). Wyłączane w ⚙ (`FileDialogBar`). Test 1.2p zaliczony.
 
-Dalej z listy funkcji: widok zajętości dysku (gałąź agenta), potem kolumna rozmiaru folderów.
+- Analiza zajętości (Core `DiskUsage` / `DiskUsageView`, Windows `DiskUsageDialog`, Linux `DiskUsageWindow`): skan wielowątkowy (2-6 wątków, `FileSystemEnumerable` bez otwierania plików), drzewo od największego, procent folderu nadrzędnego na pasku, największe pliki i typy, ścieżka od dysku (ponad folder startu: nowa analiza, też Backspace). Pomija dowiązania, punkty montowania i foldery chmury (OneDrive - decyzja właściciela). Przycisk na górnym pasku (ścieżka z podpowiedziami, panele, dyski).
+- Widok → Rozmiary folderów (`FolderSizes`, `FileItem.FolderSize`): liczone w tle po kolei, pamięć 2 min, F5 od nowa. Test 1.2r zaliczony na Windows.
+- Klik w wiersze paneli (`Click.On` / `Look.OnClick`): tylko wciśnięcie i puszczenie na tym samym elemencie.
+
+Dalej: SFTP (krok 2 poniżej). Linux: wszystkie funkcje z tej listy czekają na test na Mincie.
 
 W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
 
