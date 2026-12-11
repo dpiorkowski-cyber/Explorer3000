@@ -78,7 +78,11 @@ public sealed class SyncPlan
     public bool CanOverride => Pairs.Any(p => p.Fatal != null) && Pairs.Where(p => p.Fatal != null).All(p => p.Overridable);
 }
 
-public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current);
+public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current, string Target = "")
+{
+    /// <summary>Opis pod tytułem okna: przy kopii skąd i dokąd (dwie linie), przy innych czynnościach sama ścieżka.</summary>
+    public string Describe() => Target.Length > 0 ? $"Z:   {Current}\nDo: {Target}" : Current;
+}
 
 /// <summary>Postęp analizy: para <see cref="Pair"/> z <see cref="Pairs"/>, ile plików i bajtów policzono po każdej stronie.</summary>
 public sealed record SyncScanProgress(int Pair, int Pairs, long LeftFiles, long LeftBytes, long RightFiles, long RightBytes, string Current)
@@ -583,14 +587,14 @@ public static class SyncEngine
         int itemsTotal = all.Count;
         long bytesDone = 0;
         int itemsDone = 0;
-        string current = "";
+        string current = "", target = "";
         var lastReport = Stopwatch.StartNew();
 
         void Report(bool force = false)
         {
             if (progress == null || !force && lastReport.ElapsedMilliseconds < 100) return;
             lastReport.Restart();
-            progress.Report(new SyncProgress(bytesDone, bytesTotal, itemsDone, itemsTotal, current));
+            progress.Report(new SyncProgress(bytesDone, bytesTotal, itemsDone, itemsTotal, current, target));
         }
 
         void Log(string action, string path, long bytes = 0) => result.Log.Add(new SyncLogItem(DateTime.Now, action, path, bytes));
@@ -625,6 +629,7 @@ public static class SyncEngine
                     ct.ThrowIfCancellationRequested();
                     var paths = chunk.Select(a => PathOf(a, true)).ToList();
                     current = paths[0];
+                    target = "";
                     Report(true);
                     var errs = trash.Recycle(paths);
                     foreach (var (a, p) in chunk.Zip(paths))
@@ -701,6 +706,7 @@ public static class SyncEngine
                         var dst = PathOf(a, true);
                         var tmp = dst + TempSuffix;
                         current = src;
+                        target = dst;
                         Report(true);
                         long before = bytesDone;
                         try
@@ -743,28 +749,50 @@ public static class SyncEngine
             Log("Przerwano", "");
         }
 
-        current = "";
+        current = target = "";
         Report(true);
         result.Duration = sw.Elapsed;
         return result;
     }
 
+    /// <summary>Od tej wielkości plik na Windows idzie bez pamięci podręcznej systemu (<see cref="UnbufferedCopy"/>).</summary>
+    public const long UnbufferedThreshold = 64L * 1024 * 1024;
+    /// <summary>Co ile bajtów zwykłe kopiowanie wymusza zapis na dysk (ogranicza dane czekające w pamięci).</summary>
+    const long FlushEvery = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// Kopia pliku. Duże pliki na Windows: <c>CopyFileEx</c> bez buforowania (jak Eksplorator i <c>robocopy /J</c>).
+    /// Zwykły zapis przez pamięć podręczną przy szybkim źródle i wolnym celu (np. dysk USB) zapełnia pamięć
+    /// danymi czekającymi na zapis: system co chwilę wstrzymuje kopiowanie (prędkość „falami”), a wypychane
+    /// z pamięci programy trafiają do pliku stronicowania i przycina się cały komputer.
+    /// </summary>
     static void CopyFile(string src, string dst, Action<long> onBytes, CancellationToken ct)
     {
         var info = new FileInfo(src);
+        if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold)
+        {
+            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return; // czasy i atrybuty kopiuje sam system
+            TryDelete(dst); // np. plik otwarty przez inny program albo cel bez obsługi - zwykła kopia niżej
+        }
         // FileShare.ReadWrite: da się skopiować plik otwarty przez inny program (np. w AppData), jeśli ten na to pozwala.
         using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
         using (var output = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
         {
             if (info.Length > 0) output.SetLength(info.Length);
             var buffer = new byte[1 << 20];
-            long total = 0;
+            long total = 0, flushed = 0;
             int n;
             while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
             {
                 ct.ThrowIfCancellationRequested();
                 output.Write(buffer, 0, n);
                 total += n;
+                // Duży plik: zapis na dysk co 64 MB, żeby w pamięci nie rosła kolejka danych do zapisu.
+                if (total - flushed >= FlushEvery)
+                {
+                    output.Flush(flushToDisk: true);
+                    flushed = total;
+                }
                 onBytes(total);
             }
             if (output.Length != total) output.SetLength(total);

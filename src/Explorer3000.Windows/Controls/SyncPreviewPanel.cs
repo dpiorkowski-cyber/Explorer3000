@@ -25,6 +25,7 @@ public sealed class SyncPreviewPanel : StackPanel
     readonly StackPanel _summary = new() { Margin = new Thickness(0, 10, 0, 0) };
     readonly WrapPanel _filters = new() { Margin = new Thickness(0, 12, 0, 0) };
     readonly DataGrid _grid;
+    readonly DataGridColumn _modifiedCol;
     ICollectionView? _view;
     SyncChange? _filter;
 
@@ -78,7 +79,7 @@ public sealed class SyncPreviewPanel : StackPanel
         _grid.Columns.Add(Col("Nazwa", nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
         _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
         _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(90), right));
-        _grid.Columns.Add(Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(130), plain));
+        _grid.Columns.Add(_modifiedCol = Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(130), plain));
         // Nagłówek sortowanej kolumny jak w liście plików: kolor akcentu, pogrubienie, strzałka ▲/▼.
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
@@ -123,12 +124,11 @@ public sealed class SyncPreviewPanel : StackPanel
         _view.Filter = o => _filter == null || ((SyncPreviewRow)o).Change == _filter;
         _grid.ItemsSource = _view;
         // Sortowanie po podpięciu: DataGrid czyści je przy zmianie źródła.
+        // Domyślnie według daty modyfikacji, od najnowszych.
         _view.SortDescriptions.Clear();
-        _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Order), ListSortDirection.Ascending));
-        _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Folder), ListSortDirection.Ascending));
-        _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Name), ListSortDirection.Ascending));
+        _view.SortDescriptions.Add(new SortDescription(nameof(SyncPreviewRow.Modified), ListSortDirection.Descending));
         foreach (var col in _grid.Columns) col.SortDirection = null;
-        _grid.Columns[0].SortDirection = ListSortDirection.Ascending; // domyślnie według akcji
+        _modifiedCol.SortDirection = ListSortDirection.Descending;
         _grid.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         _filter = null;

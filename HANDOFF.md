@@ -76,6 +76,14 @@ Testy ręczne punktów 2, 3, 4 i 6 na Windows (właściciel, 2026-12-11): zalicz
    - Historia zaczyna się od 1.1. Wcześniejsze uruchomienia są tylko w logach zadań.
    - Sprawdzone: test Core 17/17 (raport bez dziennika, log z dwoma uruchomieniami i starym logiem, odmiana, nazwy plików, `Record` → historia i raport, uszkodzony wiersz, przycinanie po liczbie i rozmiarze). Build Windows i Linux.
 
+Punkty 7 i 8 przetestowane przez właściciela na Windows (2026-12-11): zaliczone.
+
+9. **Druga runda uwag** (zrobione, czeka na test ręczny):
+   - Podgląd: domyślnie sortowany po dacie modyfikacji, od najnowszych (Windows i Linux).
+   - W trakcie kopiowania dwie linie: „Z: źródło” i „Do: cel” (`SyncProgress.Target`, `Describe()`).
+   - Kopiowanie „falami” i przycinanie systemu (100% dysku systemowego) przy kopii dużych plików na dysk USB. Przyczyna: zwykły zapis przez pamięć podręczną systemu przy szybkim źródle i wolnym celu. Dane czekające na zapis zapełniają pamięć, system wstrzymuje zapis (okresy 0 B/s), a inne programy trafiają do pliku stronicowania. Poprawka: pliki od 64 MB na Windows idą przez `CopyFileEx` z `COPY_FILE_NO_BUFFERING` (`UnbufferedCopy`, jak Eksplorator i `robocopy /J`). Gdy system odmówi (np. plik otwarty do zapisu przez inny program), zostaje zwykła kopia. Zwykła kopia (Linux i zapasowa ścieżka) robi `Flush(true)` co 64 MB.
+   - Sprawdzone: test na prawdziwych plikach 13/13 (200 MB przez `CopyFileEx`, 202 kroki postępu, te same bajty, czas modyfikacji i atrybut ukryty zachowane, przerwanie bez plików tymczasowych, plik otwarty do zapisu kopiowany zwykłą drogą, dwie linie opisu). Na dysku USB do sprawdzenia przez właściciela: równa prędkość i brak przycięć.
+
 Test ręczny punktów 7 i 8:
 
 1. ▶ przy dużym zadaniu, w trakcie analizy i kopiowania klikaj w programie: działa normalnie, okno synchronizacji jest na pasku zadań. Drugie ▶ przy tym samym zadaniu pokazuje to samo okno.

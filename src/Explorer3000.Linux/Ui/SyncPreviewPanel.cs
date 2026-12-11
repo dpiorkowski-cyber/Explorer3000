@@ -36,6 +36,7 @@ public sealed class SyncPreviewPanel : StackPanel
     readonly DataGrid _grid;
     readonly GridSort _sort;
     readonly DataGridColumn _actionCol;
+    readonly DataGridColumn _modifiedCol;
     DataGridCollectionView? _view;
     SyncChange? _filter;
 
@@ -77,7 +78,7 @@ public sealed class SyncPreviewPanel : StackPanel
         _grid.Columns.Add(Col("Nazwa", nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star)));
         _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star)));
         _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(95)));
-        _grid.Columns.Add(Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(140)));
+        _grid.Columns.Add(_modifiedCol = Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(140)));
         _grid.LoadingRow += (_, e) => ToolTip.SetTip(e.Row, (e.Row.DataContext as SyncPreviewRow)?.Tooltip);
         _grid.DoubleTapped += (_, _) =>
         {
@@ -101,12 +102,12 @@ public sealed class SyncPreviewPanel : StackPanel
         }
 
         var rows = SyncPreview.Rows(plan)
-            .OrderBy(r => r.Order).ThenBy(r => r.Folder, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderByDescending(r => r.Modified)
             .ToList();
         _filter = null;
         _view = new DataGridCollectionView(rows) { Filter = o => _filter == null || ((SyncPreviewRow)o).Change == _filter };
         _grid.ItemsSource = _view;
-        _sort.Set(_actionCol, descending: false, markOnly: true); // wiersze już ułożone: akcja, folder, nazwa
+        _sort.Set(_modifiedCol, descending: true, markOnly: true); // wiersze już ułożone: od najnowszych
         _grid.IsVisible = rows.Count > 0;
 
         _filters.Children.Clear();

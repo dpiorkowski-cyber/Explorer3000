@@ -566,7 +566,7 @@ public sealed class SyncRunWindow : DialogWindow
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
             _title.Text = $"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}";
             _progress.Report(p);
-            _info.Text = p.Current;
+            _info.Text = p.Describe(); // skąd i dokąd
         });
 
         SyncResult result;
