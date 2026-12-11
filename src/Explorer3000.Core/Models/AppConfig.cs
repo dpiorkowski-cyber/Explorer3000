@@ -108,6 +108,9 @@ public sealed class AppConfig
     /// <summary>Windows: pasek z folderami Explorer3000 przy systemowych oknach otwierania i zapisu plików.</summary>
     public bool FileDialogBar { get; set; } = true;
 
+    /// <summary>Linux X11: pasek z folderami Explorer3000 obok okien „Otwórz / Zapisz” innych programów (domyślnie wyłączony: wysyła klawisze do cudzego okna).</summary>
+    public bool FolderBarEnabled { get; set; }
+
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
     public bool CheckUpdatesOnStartup { get; set; } = true;
     public DateTime? LastUpdateCheck { get; set; }

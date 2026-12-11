@@ -91,6 +91,170 @@ Następne kroki:
 - Krok 3: FTP i FTPS.
 - Krok 4: synchronizacja z lokalizacjami zdalnymi.
 
+## Linux: okno otwierania i zapisu (portal) i pasek folderów
+
+Cel właściciela: gdy program na Linuksie otwiera okno wyboru pliku (np. „Prześlij plik” w przeglądarce), ma się pokazać Explorer3000. Gdy się nie da, wystarczy szybki dostęp do folderów Explorer3000. Dwie części, obie opcjonalne (domyślnie wyłączone).
+
+### Plan
+
+**Część 1: backend `xdg-desktop-portal` FileChooser.** Programy korzystające z portalu wywołują `org.freedesktop.portal.FileChooser`. `xdg-desktop-portal` (dalej xdp) przekazuje wywołanie do backendu `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`, `SaveFiles`, sygnatura `osssa{sv}` → `ua{sv}`), wybranego w `portals.conf`.
+
+Fakty sprawdzone w źródłach xdp (1.14.4, 1.18.4, 1.20.0, 1.20.1, main) i w pakietach:
+
+- Mint 21 (Ubuntu 22.04) ma xdp 1.14.4: bez `portals.conf`. Backend wybiera klucz `UseIn` w pliku `.portal`. Plik `.portal` bez `UseIn` 1.14 odrzuca (ostrzeżenie w logu, nic się nie dzieje).
+- Mint 22.x ma w repozytorium „backport” xdp 1.20.0 (Ubuntu 24.04 sam ma 1.18.4). Mint Cinnamon: `/usr/share/xdg-desktop-portal/x-cinnamon-portals.conf` = `default=xapp;gtk;`. `xapp` nie ma FileChoosera, więc dziś okna rysuje `gtk`.
+- Pliki `.portal` w katalogu użytkownika (`~/.local/share/xdg-desktop-portal/portals`) xdp czyta dopiero od 1.20.1. Wcześniej tylko z `/usr/share/xdg-desktop-portal/portals`, więc na Mincie 22 potrzebny jest plik systemowy: instaluje go `.deb` i AUR, a przy tar.gz program proponuje `pkexec`.
+- `portals.conf` (od 1.17): pierwszy znaleziony plik zastępuje całą resztę (do 1.20.x). Kolejność: `~/.config/xdg-desktop-portal/`, `XDG_CONFIG_DIRS`, `/etc`, `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `/usr/share`. W każdym katalogu najpierw `<pulpit małymi literami>-portals.conf`, potem `portals.conf`.
+- Wybór backendu dzieje się raz, przy starcie xdp, tylko na podstawie plików `.portal`. Nie ma zapasowego backendu w trakcie pracy: gdy wybrany padnie, program dostaje odpowiedź 2 (Chrome wtedy pokazuje swoje okno GTK). Zmiana działa dopiero po restarcie xdp (`systemctl --user restart xdg-desktop-portal`) albo ponownym zalogowaniu.
+- Lista `explorer3000;gtk` jest niebezpieczna w 1.18: xdp 1.18 ignoruje kolejność i sortuje backendy (najpierw pasujący `UseIn`, potem nazwa). W GNOME `gtk` ma `UseIn=gnome` i wygrałby z nami. Dlatego zapisujemy samo `org.freedesktop.impl.portal.FileChooser=explorer3000`. Gdy naszego pliku `.portal` nie ma (odinstalowany pakiet), xdp sam schodzi do `default=…`, potem do `UseIn`, a na końcu do `gtk`. Tak jest w 1.18 i w 1.20.
+- xdp tworzy pośrednika do backendu bez flagi `DO_NOT_AUTO_START` i z wczytaniem właściwości (`GetAll`) synchronicznie przy swoim starcie. Backend musi więc szybko zająć nazwę i odpowiedzieć na `Properties`, zanim wystartuje interfejs.
+
+Decyzje:
+
+- **Model procesu:** osobny proces `explorer3000 --portal`, uruchamiany przez D-Bus (plik `.service`, nazwa `org.freedesktop.impl.portal.desktop.explorer3000`). Działa bez uruchomionego Explorer3000. Awaria okna wyboru nie zabiera otwartego eksploratora (i odwrotnie). Najpierw zajmuje nazwę na szynie i odpowiada na `Properties` / `Introspect`, dopiero potem startuje Avalonię. Po 10 minutach bez okna sam się kończy, a następne wywołanie uruchamia go ponownie.
+  - Okno w zasobnikowej instancji odrzucone: musiałaby działać zawsze, a jej awaria zostawiałaby bez okna wyboru.
+- **Biblioteka D-Bus:** `Tmds.DBus.Protocol` 0.94.1. Avalonia (`Avalonia.FreeDesktop`) już ją dociąga, więc nie ma nowej zależności. Niski poziom (`IPathMethodHandler`, `MessageWriter`, `Reader`) wystarcza.
+- **Logika bez D-Bus w Core** (`Services/Portal`, testowalna na Windows):
+  - parsowanie i walidacja opcji (`FileChooserRequest`);
+  - filtry glob i MIME (`FileFilterMatcher`, `MimeGlobs` z `/usr/share/mime/globs2`);
+  - adresy `file://` (`FileUri`);
+  - edycja `portals.conf` (`PortalsConf`);
+  - wersja xdp i co ona umie (`XdpVersion`);
+  - rozpoznawanie okien wyboru pliku dla paska (`FileDialogDetector`);
+  - mapowanie znaków na keysymy X11 (`X11Keys`).
+- **Okno wyboru** (`Ui/FileChooserWindow.cs`):
+  - lista plików w stylu panelu: kolumny Nazwa / Data modyfikacji / Typ / Rozmiar, sortowanie jak w Explorer3000 (`SortPrefs`), pliki ukryte jak w ustawieniach, Ctrl+H, pole szukania;
+  - pole ścieżki, ← ↑, filtr typu pliku z `filters`, pole „Nazwa” przy zapisie, tryby „wiele plików” i „folder”, `choices` jako pola wyboru i listy, etykieta przycisku z `accept_label`, potwierdzenie nadpisania, Anuluj;
+  - po lewej miejsca: „Otwarte w Explorer3000” (foldery paneli z `config.json`, bieżący obszar najpierw), „Przypięte”, „Ulubione” (pliki, tylko przy otwieraniu), folder domowy z podfolderami XDG, dyski i udziały.
+  - Własny pasek zamiast klasy `Sidebar`: `Sidebar` i `FilePane` są związane z głównym oknem (`App.Ops`, przenoszenie plików, zapis konfiguracji). Proces portalu nie może zapisywać `config.json`, żeby nie ścigać się z działającym eksploratorem. Swoje dane (ostatni folder ogólnie i dla programu, rozmiar okna) trzyma w `~/.config/Explorer3000/portal.json`.
+  - Start w `current_folder` / folderze `current_file`, potem w ostatnim folderze tego programu, potem ostatnim w ogóle, potem w Pobranych.
+  - Okno jest ustawiane jako podrzędne (`WM_TRANSIENT_FOR`) wobec okna programu z `parent_window` = `x11:<XID>` i wyśrodkowane nad nim. Przy `wayland:` tylko wyśrodkowane.
+- **Zapasowe okno systemowe:** przycisk „Okno systemowe” w oknie wyboru przekazuje to samo wywołanie do `org.freedesktop.impl.portal.desktop.gtk` (o ile jest zainstalowany) i oddaje jego odpowiedź, także `Close`. Tak samo dzieje się automatycznie, gdy:
+  - nie da się otworzyć okna (brak ekranu, błąd Avalonii);
+  - dwa poprzednie okna skończyły się awarią procesu (znacznik w `portal.json`).
+- **Przełącznik** (⚙ → „Okna otwierania i zapisu” → okno z opisem i stanem): „Używaj Explorer3000 jako okna otwierania i zapisu plików”.
+  - Włączenie:
+    - plik `.service` w `~/.local/share/dbus-1/services`, gdy nie ma systemowego z pakietu albo wskazuje inny program;
+    - plik `.portal` użytkownika przy xdp ≥ 1.20.1 i braku systemowego, inaczej przycisk „Zainstaluj plik portalu (pkexec)” z poleceniem do skopiowania;
+    - wpis w `portals.conf`.
+  - Wpis w `portals.conf`: gdy obowiązujący plik jest w `~/.config/xdg-desktop-portal`, edytujemy go: najpierw kopia `.explorer3000-kopia`, poprzednia wartość klucza zapisana w komentarzu. Gdy obowiązuje plik systemowy, tworzymy `~/.config/xdg-desktop-portal/<pulpit>-portals.conf` jako kopię systemowego z naszą linią (bez kopii zostałaby utracona reszta ustawień, np. `default=xapp;gtk;` i `Secret`).
+  - Wyłączenie: plik utworzony przez nas jest usuwany, w edytowanym wraca poprzednia wartość. Usuwamy też nasze pliki `.service` i `.portal` użytkownika (rozpoznawane po komentarzu `# Explorer3000`). Pliki z pakietu zostają, ale bez wpisu w `portals.conf` nic nie robią.
+  - Po zmianie: przycisk „Uruchom ponownie usługę portalu” (`systemctl --user restart xdg-desktop-portal.service`, stałe argumenty).
+  - xdp < 1.17 (Mint 21): `portals.conf` nie działa. Włączenie instaluje przez `pkexec` osobny plik `/usr/share/xdg-desktop-portal/portals/explorer3000-mint21.portal` z `UseIn=<pulpit>`, a wyłączenie go usuwa.
+  - Awaryjnie z terminala: `explorer3000 --portal-wylacz`, a w ostateczności usunięcie jednej linii z pliku `portals.conf` (ścieżkę pokazuje okno ustawień i `--diag`).
+- **Pakiety:**
+  - `.deb` instaluje `/usr/share/xdg-desktop-portal/portals/explorer3000.portal` (bez `UseIn`, więc 1.14 go pomija, a 1.17+ używa tylko na życzenie z `portals.conf`) i `/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service`;
+  - AUR instaluje to samo z archiwum (`explorer3000/portal/`);
+  - tar.gz ma te pliki w `portal/`, a okno ustawień wyjaśnia, co zrobić.
+- **Bezpieczeństwo:**
+  - każda opcja jest sprawdzana co do typu i rozmiaru (limity na liczbę filtrów, wzorców, wyborów i długość napisów, ścieżki tylko bezwzględne i istniejące, nazwy bez `/`);
+  - nieznane i błędne klucze są pomijane;
+  - wynik zawiera tylko to, co użytkownik wybrał, jako `file://`;
+  - żaden napis od programu wołającego nie trafia do powłoki ani do `Process`.
+
+**Część 2: pasek folderów przy oknach rysowanych przez programy (tylko X11).** Starsze programy GTK3/Qt bez portalu rysują własne okno, którego nie da się podmienić.
+
+- Gdzie działa: w procesie zasobnikowym / głównym (zna foldery otwartych paneli na żywo), tylko gdy włączone „Pasek folderów przy oknach otwierania i zapisu (X11)”. W sesji Wayland (`XDG_SESSION_TYPE=wayland` albo `WAYLAND_DISPLAY`) pozycja jest nieaktywna z wyjaśnieniem.
+- Obserwacja: osobne połączenie libX11 (P/Invoke, bez xdotool) w osobnym wątku. `PropertyNotify` `_NET_ACTIVE_WINDOW` na oknie głównym ekranu, dla aktywnego okna:
+  - typ `_NET_WM_WINDOW_TYPE`;
+  - `WM_WINDOW_ROLE`;
+  - `WM_CLASS`;
+  - tytuł;
+  - `WM_TRANSIENT_FOR`;
+  - położenie.
+  Własne okna (PID) są pomijane.
+- Rozpoznanie (ostrożne, `FileDialogDetector`):
+  - pewne: GTK3 `WM_WINDOW_ROLE=GtkFileChooserDialog`;
+  - z heurystyki: okno typu DIALOG (albo z `WM_TRANSIENT_FOR`) z tytułem z listy („Otwórz”, „Zapisz”, „Zapisz jako”, „Wybierz plik”, „Prześlij plik”, „Open”, „Save”, „Save As”, „File Upload”, „Open File”, „Select File”…), z dopasowaniem całego tytułu albo jego początku, a nie dowolnego słowa;
+  - nigdy własne okna.
+- Pasek: małe okno bez ramki obok okna dialogowego (z prawej, a gdy brak miejsca, z lewej), zawsze na wierzchu, bez zabierania fokusu przy pokazaniu. Zawiera foldery otwarte w panelach (bieżący obszar najpierw) i przypięte, do 12 pozycji, oraz ✕ (ukryj dla tego okna). Znika, gdy okno dialogowe zniknie albo aktywne stanie się inne okno (poza samym paskiem).
+- Klik:
+  - GTK (rozpoznane po roli): sprawdzamy, że okno dalej istnieje i ma tę samą rolę i tytuł. Aktywujemy je (`_NET_ACTIVE_WINDOW`, źródło 2) i czekamy, aż naprawdę będzie aktywne (do 0,6 s). Potem XTest: Ctrl+L, Ctrl+A, ścieżka z `/` na końcu, Enter. Znaki spoza układu klawiatury (np. polskie litery bez AltGr) idą przez chwilowe przypisanie wolnego klawisza, jak w xdotool.
+  - Przed każdą porcją znaków sprawdzamy, czy aktywne okno to dalej ten dialog. Jeśli nie, przerywamy.
+  - Okna rozpoznane tylko z tytułu (Qt/KDE i inne): bez wysyłania klawiszy (nie wiadomo, które pole ma fokus, a Enter na liście mógłby wybrać plik). Klik kopiuje ścieżkę do schowka z podpowiedzią „wklej w polu nazwy”.
+  - Klawisze idą tylko po kliknięciu w pasek i tylko do tego samego okna.
+
+Kroki: 1) Core i program testowy, 2) serwer D-Bus i test na prawdziwej szynie w WSL, 3) okno wyboru, 4) przełącznik i pakiety, 5) pasek X11, 6) pomoc i HANDOFF.
+
+### Zrobione (gałąź agenta, na bazie `feat/v1.2`), czeka na test ręczny na Mincie
+
+Pliki:
+
+- Core `Services/Portal`: `FileChooserRequest` (z `PosixPath`), `FileUri`, `FileFilterMatcher` (z `Glob`, `MimeGlobs`), `PortalsConf` (z `XdpVersion`, `PortalFiles`), `FileDialogDetector` (z `X11Keys`, `OpenFolders`), `PortalState` (`portal.json`: ostatni folder ogólnie i dla programu, rozmiar okna, licznik awarii). `AppConfig.FolderBarEnabled`.
+- Linux `Services/Portal`:
+  - `PortalService`: serwer D-Bus na `Tmds.DBus.Protocol`, obiekty Request, przekazywanie do gtk;
+  - `DbusValues`: odczyt i zapis wartości D-Bus według sygnatury, bez `VariantValue`;
+  - `PortalHost`: proces `--portal`, dziennik `~/.cache/Explorer3000/portal.log`, koniec po 10 min bezczynności, tryb bezpieczny po 2 awariach w ciągu doby;
+  - `PortalSetup`: stan, włączanie i wyłączanie, `pkexec install`, restart xdp.
+- Linux `Services/X11`: `Xlib` (P/Invoke libX11 i libXtst), `FolderBarWatcher` (wątek z własnym połączeniem X, pisanie przez XTest w bieżącej grupie XKB, znaki spoza układu przez chwilowe przypisanie wolnego klawisza).
+- Linux `Ui`: `FileChooserWindow`, `FileDialogsWindow` (⚙ → „Okna otwierania i zapisu…”), `FolderBarWindow`, `MainWindow.FileDialogs.cs`.
+- W plikach wspólnych tylko dopiski:
+  - `Program.cs`: `--portal`, `--portal-wylacz`, stan portalu w `--diag`;
+  - `App.cs`: gałąź trybu portalu;
+  - `MainWindow.cs`: jedna pozycja menu;
+  - `MainWindow.Background.cs`: start paska;
+  - `HelpContent.cs`: temat Linux „Okna otwierania i zapisu”.
+- Pakiety: `packaging/linux/portal/` (`explorer3000.portal`, plik `.service` z `/usr/bin/explorer3000 --portal`, `README.txt` dla tar.gz). `build-linux.sh` kopiuje je do archiwum i instaluje w `.deb` (`/usr/share/xdg-desktop-portal/portals`, `/usr/share/dbus-1/services`), PKGBUILD tak samo. `.deb` poleca `libxtst6`, AUR ma `libxtst` w optdepends.
+
+Ważne przy dalszej pracy:
+
+- Wyjątek z `IPathMethodHandler.HandleMethodAsync` zrywa całe połączenie z szyną (Tmds), dlatego każda obsługa jest w try/catch.
+- `gdbus call` przed wywołaniem pyta o Introspect: bez odpowiedzi połączenie padało.
+- `gdbus` z glib w Ubuntu 26.04 wysyła śmieci dla literału `b'…'` dłuższego niż kilka bajtów (widać w `dbus-monitor`). W testach ścieżki idą jako `[byte 0x…]`.
+
+Jak sprawdzone (wszystko poza repo, w `scratchpad/portaltest`):
+
+- Logika Core: 101/101 (parser opcji z limitami i złymi typami, `file://`, glob i MIME na prawdziwym `globs2` z WSL, `portals.conf` w obie strony, wersje xdp, rozpoznawanie okien, `PortalState`).
+- Prawdziwa szyna D-Bus w WSL (`dbus-run-session`, aktywacja przez plik `.service`, `gdbus`), 20/20:
+  - Introspect, GetAll, Ping;
+  - OpenFile z filtrami, wyborami i folderem; SaveFile; SaveFiles;
+  - anulowanie, `Request.Close` w trakcie okna, usunięcie obiektu Request po odpowiedzi;
+  - przekazanie do udawanego backendu gtk (przycisk i wyjątek okna), razem z `ay` i wyborami;
+  - złe opcje pominięte, zła sygnatura daje błąd.
+- `PortalSetup` na fałszywym katalogu domowym w WSL (zmienne XDG, `X-Cinnamon`), 26/26:
+  - nowy `~/.config/xdg-desktop-portal/x-cinnamon-portals.conf` jako kopia systemowego, z zachowanymi `default=xapp;gtk;` i `Secret`;
+  - edycja własnego `portals.conf` z kopią i przywróceniem bajt w bajt;
+  - plik z pustym `[preferred]` zastąpiony i przywrócony z kopii;
+  - usługa z pakietu nie jest dublowana, a przy zepsutej powstaje własna.
+- Brak ekranu (`XOpenDisplay failed`): usługa działa dalej i odpowiada 2, bez awarii procesu.
+- Prawdziwy Explorer3000 (`--portal`, publikacja linux-x64) w Xvfb w WSL, aktywowany przez D-Bus, sterowany xdotool, 15/15:
+  - OpenFile z filtrem PNG, wyborem i nieistniejącym rodzicem `x11:` (BadWindow nie przerywa): dwuklik zwraca plik, wybory i bieżący filtr;
+  - wiele plików (Ctrl+A, „Otwórz”);
+  - SaveFile: pytanie „Plik już istnieje”, anulowanie; nowa nazwa w podanym folderze;
+  - wybór folderu, SaveFiles, `Request.Close` zamyka okno;
+  - `portal.json` zapisany, a `config.json` nietknięty.
+  - Xvfb i xdotool rozpakowane z `apt-get download` do `/tmp`, bez instalacji w systemie. `xkbcomp` podany przez prywatną przestrzeń montowania (`unshare`).
+  - Wpisywanie tekstu przez XTest nie dociera do pól Avalonii w gołym Xvfb bez menedżera okien i lokalizacji; skróty (Ctrl+L, Ctrl+A, Enter, Escape) działają. Pisanie w polach sprawdzić ręcznie.
+- Znaleziony błąd: bez `~/.config` `GetFolderPath(ApplicationData)` zwraca pusty napis i ścieżka była względna (proces z D-Bus pisał w katalogu roboczym). `PortalState` używa `DoNotVerify`. `ConfigService.Dir` ma ten sam problem (poza zakresem tej zmiany, na prawdziwym pulpicie `~/.config` istnieje).
+- Build Linux i Windows: 0 błędów.
+
+Do sprawdzenia ręcznie na Mincie 22 (xdp 1.20.0, Cinnamon, X11), najlepiej z `.deb`:
+
+1. ⚙ → „Okna otwierania i zapisu…”: stan pokazuje wersję xdp i plik `/usr/share/xdg-desktop-portal/x-cinnamon-portals.conf`. Włącz, zgódź się na restart usługi. Powstaje `~/.config/xdg-desktop-portal/x-cinnamon-portals.conf` z `default=xapp;gtk;` i naszą linią.
+2. Chrome / Chromium: „Prześlij plik” na dowolnej stronie. Pokazuje się okno Explorer3000 nad przeglądarką, z folderami paneli, przypiętymi i ulubionymi po lewej. Sprawdź wybór pliku, kilku plików (Ctrl / Shift), filtr typu, Ctrl+H, Ctrl+L, wpisanie ścieżki, wstecz / w górę.
+3. Chrome: „Zapisz stronę jako”: nazwa zaznaczona bez rozszerzenia, pytanie o zastąpienie, zapis w wybranym folderze.
+4. Firefox z `widget.use-xdg-desktop-portal.file-picker = 1`: to samo, a do tego pole wyboru albo lista z `choices`, jeśli się pojawi.
+5. „Okno systemowe” w oknie Explorer3000 otwiera zwykłe okno GTK, a jego wynik trafia do programu.
+6. Zamknij okno ✕ i Escape: program dostaje anulowanie. Drugie okno otwiera się w ostatnim folderze tego programu.
+7. `explorer3000 --portal-wylacz` w terminalu przywraca okna GTK (po restarcie usługi, który robi samo polecenie).
+8. Wyłączenie w ustawieniach: plik w `~/.config/xdg-desktop-portal` znika, okna znowu są systemowe.
+9. Wersja tar.gz: przycisk „Zainstaluj plik portalu (pkexec)” (Mint 22 ma xdp < 1.20.1).
+10. Pasek folderów (⚙ → to samo okno, druga opcja), X11:
+    - okno GTK3 „Otwórz” (np. gedit / xed → Otwórz, LibreOffice z oknami GTK): pasek z prawej strony okna, klik przełącza folder;
+    - sprawdź ścieżkę z polskimi literami oraz układ PL i drugi układ (np. US);
+    - przy zapisie przełączenie folderu czyści pole nazwy (tak działa GTK po Enter na ścieżce);
+    - okno Qt / KDE: pasek kopiuje ścieżkę do schowka;
+    - pasek nie zabiera fokusu przy pokazaniu i znika po zamknięciu okna;
+    - ✕ chowa go dla tego okna;
+    - Caps Lock: zamiast pisania kopiuje ścieżkę.
+11. Mint 21 (xdp 1.14, jeśli ktoś ma): włączenie instaluje przez pkexec `explorer3000-mint21.portal` z `UseIn`; sprawdzić, czy xdp go wybiera.
+
+Ryzyka i ograniczenia:
+
+- Wybór backendu w xdp 1.14 przy kilku plikach z pasującym `UseIn` (Mint 21) nie jest sprawdzony.
+- Firefox domyślnie nie używa portalu poza Flatpakiem. Okna GTK3 bez `GTK_USE_PORTAL=1` też nie, dla nich jest pasek.
+- XTest w GTK zależy od skrótu Ctrl+L. Jeśli okno ma fokus w polu wyszukiwania, Ctrl+L i tak otwiera pole ścieżki, ale nie jest to sprawdzone na wszystkich wersjach GTK3.
+
 ## Stan
 
 - **v1.1.0** (2026-12-11, gałąź `feat/v1.1`): punkty 1-9 z sekcji „v1.1” niżej. Wszystkie testy ręczne na Windows zaliczone przez właściciela. Wersja podbita w `.csproj`, `app.manifest`, `build-linux.sh`, `build.yml` i README. Linux tylko zbudowany, test na Mincie przy okazji.

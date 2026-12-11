@@ -1,0 +1,4 @@
+# Explorer3000: okno otwierania i zapisu plików
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.explorer3000
+Exec=/usr/bin/explorer3000 --portal
