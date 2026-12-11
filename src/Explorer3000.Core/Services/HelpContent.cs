@@ -76,15 +76,18 @@ public static class HelpContent
             }),
             new("Serwery SFTP i FTP", new[]
             {
-                "Pasek boczny → Sieć → " + (windows ? "Dodaj… → Połączenie SFTP / FTP…" : "Połączenie SFTP / FTP…") + ": protokół, serwer, użytkownik, hasło albo plik klucza prywatnego (tylko SFTP). Folder serwera otwiera się w panelu jak zwykły folder.",
+                "Pasek boczny → Hosty → Nowy host…: adres, użytkownik, plik klucza i sposoby połączenia - pliki (SFTP, FTPS, FTP), terminal SSH, pulpit zdalny (RDP), VNC, strona WWW, własny program. Folder serwera otwiera się w panelu jak zwykły folder.",
+                "Hosty: grupy z ukośnikiem w nazwie (np. Klienci/ACME) zwijają się kliknięciem, pole „Szukaj hosta…” filtruje po nazwie, adresie, użytkowniku, grupie i notatkach. Kliknięcie hosta otwiera pliki, a bez nich terminal SSH; prawy klik pokazuje wszystkie sposoby, edycję, duplikat i usuwanie. Zielona kropka = połączono.",
+                "Terminal SSH otwiera " + (windows ? "nową kartę Windows Terminal (bez niego konsolę z ssh.exe)" : "terminal systemu (gnome-terminal, konsole, xfce4-terminal…)") + ". O hasło pyta ssh w terminalu, zna serwery z własnego known_hosts. W panelu serwera SFTP prawy klik → „Terminal SSH tutaj” otwiera ssh od razu w tym folderze.",
+                "Import hostów: prawy klik na „Hosty” → z ~/.ssh/config" + (windows ? " albo z PuTTY (klucze .ppk trzeba wyeksportować w PuTTYgen)" : " albo z Remminy") + ". Podgląd z polami wyboru; hosty trafiają do grupy „Import”, hasła nie są importowane. Połączenia zapisane przed wersją z sekcją Hosty przenoszą się do niej same.",
                 "SFTP (SSH) i FTPS są szyfrowane. Zwykły FTP przesyła hasło i pliki jawnym tekstem - tylko w zaufanej sieci domowej. FTP i FTPS pozwalają też logować się anonimowo.",
                 "Przy pierwszym połączeniu SFTP porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
                 "FTPS: certyfikat zaufany przez system przechodzi bez pytań. Samopodpisany (np. na NAS-ie) - porównaj odcisk SHA256 z serwerem; po zaufaniu zostaje zapamiętany, a inny certyfikat zablokuje połączenie.",
-                "Hasła są w " + (windows ? "Menedżerze poświadczeń Windows" : "pęku kluczy systemu (Secret Service)") + ", nigdy w pliku konfiguracji. Prawy klik na połączeniu: zapomnij hasło, rozłącz, edytuj.",
+                "Hasła są w " + (windows ? "Menedżerze poświadczeń Windows" : "pęku kluczy systemu (Secret Service)") + ", nigdy w pliku konfiguracji. Prawy klik na hoście: zapomnij hasło, rozłącz, edytuj.",
                 "Kopiowanie i przenoszenie między dyskiem a serwerem: Ctrl+C / Ctrl+V albo przeciąganie (domyślnie kopia, z Shift przeniesienie). Usuwanie z serwera jest trwałe.",
                 "Długie kopiowanie, usuwanie i pobieranie pliku pokazują kartę postępu w prawym dolnym rogu. „Przerwij” zatrzymuje operację bez połówek plików; jeśli przerwano zastępowanie istniejącego pliku, program o tym powie. Przerwane przenoszenie zostawia oryginały na miejscu.",
                 "Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem.",
-                "Klucze SSH: " + (windows ? "Dodaj… → Klucze SSH…" : "Sieć → Klucze SSH…") + ", prawy klik na połączeniu albo „Klucze…” w oknie połączenia. Lista kluczy z folderu .ssh (rodzaj, odcisk, czy jest hasło), nowy klucz ed25519 (systemowy ssh-keygen), import pliku klucza z uprawnieniami tylko dla Ciebie (PuTTY .ppk trzeba najpierw wyeksportować w PuTTYgen), kopiowanie i zapis klucza publicznego.",
+                "Klucze SSH: prawy klik na „Hosty” albo na hoście → Klucze SSH…, albo „Klucze…” w oknie hosta. Lista kluczy z folderu .ssh (rodzaj, odcisk, czy jest hasło), nowy klucz ed25519 (systemowy ssh-keygen), import pliku klucza z uprawnieniami tylko dla Ciebie (PuTTY .ppk trzeba najpierw wyeksportować w PuTTYgen), kopiowanie i zapis klucza publicznego.",
                 "„Zainstaluj na serwerze…” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id), logując się obecnym sposobem; potem możesz przełączyć połączenie na logowanie kluczem. Hasła do kluczy program nie zapisuje na dysku.",
             }),
             new("Menu kontekstowe i ustawienia", new[]

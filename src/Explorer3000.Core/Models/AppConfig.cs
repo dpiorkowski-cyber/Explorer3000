@@ -44,7 +44,13 @@ public sealed class AppConfig
     public bool ShowHidden { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
-    /// <summary>Zapisane połączenia SFTP / FTP (bez haseł - te są w systemowym magazynie poświadczeń).</summary>
+    /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
+    public bool SidebarHostsExpanded { get; set; } = true;
+
+    /// <summary>
+    /// Zapisane połączenia SFTP / FTP sprzed sekcji „Hosty” (bez haseł). Przy starcie (albo po odblokowaniu bazy)
+    /// przenoszone do bazy hostów i czyszczone - nowe połączenia są tylko w bazie hostów.
+    /// </summary>
     public List<RemoteConnection> RemoteConnections { get; set; } = new();
 
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>

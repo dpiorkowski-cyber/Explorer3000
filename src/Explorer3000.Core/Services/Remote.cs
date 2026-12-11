@@ -34,7 +34,7 @@ public sealed record SecretAnswer(string Secret, bool Remember);
 public sealed class HostKeyChangedException(RemoteConnection c, string expected, string actual)
     : Exception($"Klucz serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n" +
                 "To może oznaczać podsłuch połączenia albo przeinstalowany serwer. Połączenie zablokowane. " +
-                "Jeśli wiesz, że serwer zmienił klucz, usuń zapamiętany klucz w ustawieniach połączenia.")
+                "Jeśli wiesz, że serwer zmienił klucz, użyj „Zapomnij klucz serwera…” w menu hosta (pasek boczny, sekcja „Hosty”).")
 {
     public string Expected { get; } = expected;
     public string Actual { get; } = actual;
@@ -44,7 +44,7 @@ public sealed class HostKeyChangedException(RemoteConnection c, string expected,
 public sealed class CertificateChangedException(RemoteConnection c, string expected, string actual)
     : Exception($"Certyfikat serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n" +
                 "To może oznaczać podsłuch połączenia albo nowy certyfikat na serwerze. Połączenie zablokowane. " +
-                "Jeśli wiesz, że serwer dostał nowy certyfikat, zapomnij zapamiętany certyfikat (menu połączenia w pasku bocznym).")
+                "Jeśli wiesz, że serwer dostał nowy certyfikat, zapomnij zapamiętany certyfikat (menu hosta w sekcji „Hosty”).")
 {
     public string Expected { get; } = expected;
     public string Actual { get; } = actual;

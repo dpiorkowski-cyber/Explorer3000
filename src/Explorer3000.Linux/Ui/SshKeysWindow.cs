@@ -28,7 +28,7 @@ public sealed class SshKeysWindow : DialogWindow
     /// <summary>Wybrany klucz (tryb wyboru z okna połączenia).</summary>
     public string? SelectedKeyPath { get; private set; }
 
-    static List<RemoteConnection> Connections => App.Config.RemoteConnections.Where(c => c.Protocol == RemoteProtocol.Sftp).ToList();
+    static List<RemoteConnection> Connections => App.Hosts.Connections.Where(c => c.Protocol == RemoteProtocol.Sftp).ToList();
 
     /// <param name="connection">Połączenie wybrane na starcie (instalacja klucza, „Użyj dla połączenia”).</param>
     /// <param name="pick">Otwarte z okna połączenia: przycisk „Użyj tego klucza” zwraca wybrany plik.</param>
@@ -125,7 +125,7 @@ public sealed class SshKeysWindow : DialogWindow
         var target = c.CredentialTarget;
         _ = Task.Run(() => { try { Remote.Secrets?.Delete(target); } catch { } });
         c.Auth = RemoteAuth.Password;
-        App.Ops.Save();
+        HostActions.Save();
         App.Ops.Status($"Połączenie {c.DisplayName} loguje się teraz hasłem konta");
         Reload(Selected?.Path);
     }
@@ -457,7 +457,7 @@ public sealed class SshKeysWindow : DialogWindow
             var target = c.CredentialTarget;
             _ = Task.Run(() => { try { Remote.Secrets?.Delete(target); } catch { } });
         }
-        App.Ops.Save();
+        HostActions.Save(db => HostEdit.KeyChanged(db, c));
         App.Ops.Status($"Połączenie {c.DisplayName} loguje się teraz kluczem {k.Name}");
         Reload(k.Path);
     }

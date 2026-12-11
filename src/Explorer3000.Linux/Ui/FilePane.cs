@@ -1457,6 +1457,12 @@ public sealed partial class FilePane : UserControl
         }
         Add("Nowy folder", () => _ = NewFolder(), "Ctrl+Shift+N");
         Add(selected.Count > 1 ? "Kopiuj ścieżki" : "Kopiuj ścieżkę", CopyPathsAsText, "Ctrl+Shift+C");
+        // Tylko SFTP: ssh w terminalu od razu w tym folderze serwera.
+        if (Remote.ConnectionFor(State.CurrentPath) is { Protocol: RemoteProtocol.Sftp } conn)
+        {
+            var here = RemotePath.ServerPath(State.CurrentPath);
+            Add("Terminal SSH tutaj", () => HostActions.OpenSshHere(conn, here));
+        }
         Add("Odśwież", HardRefresh, "F5");
         cm.Open(_grid);
     }

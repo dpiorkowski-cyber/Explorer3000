@@ -19,7 +19,7 @@ namespace Explorer3000.Controls;
 /// WSL i kontenery. Na dole, zawsze widoczne i oddzielone belką: Przypięte (zwijane, jak „Synchronizacja”
 /// w prawym panelu). Kliknięcie otwiera folder w aktywnym panelu. Na każdy folder można upuszczać pliki.
 /// </summary>
-public sealed class Sidebar : UserControl
+public sealed partial class Sidebar : UserControl
 {
     const string PinFormat = "Explorer3000.PinnedIndex";
 
@@ -141,6 +141,7 @@ public sealed class Sidebar : UserControl
 
         DragLeave += (_, _) => HideLabel();
         FilePane.AnyDragFinished += HideLabel;
+        InitHosts();
 
         Rebuild();
         RefreshDrives();
@@ -368,15 +369,6 @@ public sealed class Sidebar : UserControl
                     AttachNavigation(row, place, pinnable: !Network.IsServerRoot(place), networkPlace: place);
                     if (!Network.IsServerRoot(place)) AttachFileDrop(row, place, name, pinIndex: null);
                     return row;
-                })))).Concat(_cfg.RemoteConnections.Select(c => ("remote:" + c.Id, (Func<Border>)(() =>
-                {
-                    var row = MakeRow(1, c.DisplayName, null, SymbolRegular.Server24, null, null,
-                        tooltip: c.Describe());
-                    AddStatusDot(row, c);
-                    // Podpowiedź na bieżąco: stan sesji i (po połączeniu) rodzaj wymiany kluczy.
-                    row.MouseEnter += (_, _) => row.ToolTip = c.Describe() + "\n" + (Remote.IsConnected(c) ? "Połączono" : "Nie połączono");
-                    AttachRemote(row, c);
-                    return row;
                 }))));
                 AddSection("net", items);
                 var add = MakeRow(1, "Dodaj…", null, SymbolRegular.Add24, null, null,
@@ -390,6 +382,9 @@ public sealed class Sidebar : UserControl
                 _rows.Children.Add(add);
             }
         }
+
+        // --- Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
+        AddHostsSection();
 
         // --- WSL i kontenery
         if (_wsl.Count > 0)
@@ -685,140 +680,9 @@ public sealed class Sidebar : UserControl
         };
         var place = new MenuItem { Header = "Dodaj lokalizację sieciową…" };
         place.Click += (_, _) => AddNetworkPlace();
-        var sftp = new MenuItem { Header = "Połączenie SFTP / FTP…" };
-        sftp.Click += (_, _) => EditRemote(null);
-        var keys = new MenuItem { Header = "Klucze SSH…" };
-        keys.Click += (_, _) => ShowSshKeys(null);
         cm.Items.Add(map);
         cm.Items.Add(place);
-        cm.Items.Add(sftp);
-        cm.Items.Add(keys);
-        cm.IsOpen = true;
-    }
-
-    /// <summary>Okno kluczy SSH; z menu połączenia to połączenie jest wybrane do instalacji klucza.</summary>
-    void ShowSshKeys(RemoteConnection? c)
-    {
-        new SshKeysDialog(c, pick: false) { Owner = Window.GetWindow(this) }.ShowDialog();
-        ConfigChanged?.Invoke();
-    }
-
-    // =====================================================================
-    // Połączenia SFTP / FTP / FTPS
-    // =====================================================================
-
-    /// <summary>Nowe (null) albo edytowane połączenie; po zapisie nowe od razu się otwiera.</summary>
-    void EditRemote(RemoteConnection? existing)
-    {
-        var dlg = new RemoteConnectionDialog(existing ?? new RemoteConnection(), existing == null) { Owner = Window.GetWindow(this) };
-        if (dlg.ShowDialog() != true) return;
-        var c = dlg.Result;
-        int i = existing == null ? -1 : _cfg.RemoteConnections.IndexOf(existing);
-        if (i >= 0)
-        {
-            Remote.Disconnect(existing!);
-            _cfg.RemoteConnections[i] = c;
-        }
-        else
-        {
-            _cfg.RemoteConnections.Add(c);
-            _cfg.SidebarNetworkExpanded = true;
-        }
-        Rebuild();
-        ConfigChanged?.Invoke();
-        if (existing == null) _ = OpenRemote(c, newWorkspace: false);
-    }
-
-    async Task OpenRemote(RemoteConnection c, bool newWorkspace)
-    {
-        try
-        {
-            App.Ops.Status($"Łączenie z {c.Host}…");
-            var uri = await Remote.StartUriAsync(c);
-            App.Ops.Status("");
-            if (newWorkspace) OpenInNewWorkspaceRequested?.Invoke(uri);
-            else NavigateRequested?.Invoke(uri);
-        }
-        catch (OperationCanceledException)
-        {
-            App.Ops.Status("");
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Status("");
-            App.Ops.Warn($"Nie udało się połączyć z {c.DisplayName}:\n{ex.Message}");
-        }
-    }
-
-    void AttachRemote(Border row, RemoteConnection c)
-    {
-        row.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            _ = OpenRemote(c, newWorkspace: false);
-        };
-        row.MouseRightButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            var cm = new ContextMenu { PlacementTarget = row, Placement = PlacementMode.MousePoint };
-            void Add(string header, Action action, bool enabled = true)
-            {
-                var mi = new MenuItem { Header = header, IsEnabled = enabled };
-                mi.Click += (_, _) => action();
-                cm.Items.Add(mi);
-            }
-            Add("Otwórz w aktywnym panelu", () => _ = OpenRemote(c, newWorkspace: false));
-            Add("Otwórz w nowym obszarze", () => _ = OpenRemote(c, newWorkspace: true));
-            cm.Items.Add(new Separator());
-            Add("Edytuj połączenie…", () => EditRemote(c));
-            if (c.Protocol == RemoteProtocol.Sftp) Add("Klucze SSH…", () => ShowSshKeys(c));
-            Add("Rozłącz", () =>
-            {
-                Remote.Disconnect(c);
-                App.Ops.Status($"Rozłączono {c.DisplayName}");
-            }, Remote.IsConnected(c));
-            bool hasSecret = Remote.Secrets?.Get(c.CredentialTarget) != null;
-            Add(c.Auth == RemoteAuth.Key ? "Zapomnij hasło do klucza" : "Zapomnij hasło", () =>
-            {
-                Remote.Secrets?.Delete(c.CredentialTarget);
-                App.Ops.Status("Usunięto hasło z Menedżera poświadczeń");
-            }, hasSecret);
-            if (c.Protocol == RemoteProtocol.Sftp) Add("Zapomnij klucz serwera…", () =>
-            {
-                if (MessageBox.Show(Window.GetWindow(this),
-                        $"Zapomnieć zaufany klucz serwera {c.Host}?\n{c.HostKeySha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
-                        "Rób to tylko, gdy wiesz, że serwer zmienił klucz (np. po reinstalacji).",
-                        "Klucz serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                Remote.Disconnect(c);
-                c.HostKeyAlgorithm = null;
-                c.HostKeySha256 = null;
-                ConfigChanged?.Invoke();
-            }, c.HostKeySha256 != null);
-            if (c.Protocol == RemoteProtocol.Ftps)
-                Add("Zapomnij certyfikat serwera…", () =>
-                {
-                    if (MessageBox.Show(Window.GetWindow(this),
-                            $"Zapomnieć zaufany certyfikat serwera {c.Host}?\n{c.CertificateSha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
-                            "Rób to tylko, gdy wiesz, że serwer dostał nowy certyfikat.",
-                            "Certyfikat serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                    Remote.Disconnect(c);
-                    c.CertificateSha256 = null;
-                    ConfigChanged?.Invoke();
-                }, c.CertificateSha256 != null);
-            cm.Items.Add(new Separator());
-            Add("Usuń połączenie", () =>
-            {
-                if (MessageBox.Show(Window.GetWindow(this), $"Usunąć połączenie {c.DisplayName}?\nZapamiętane hasło też zostanie usunięte.",
-                        "Usuń połączenie", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                Remote.Disconnect(c);
-                Remote.Secrets?.Delete(c.CredentialTarget);
-                _cfg.RemoteConnections.Remove(c);
-                Rebuild();
-                ConfigChanged?.Invoke();
-            });
-            AddOrderMenu(cm, row);
-            cm.IsOpen = true;
-        };
+        cm.IsOpen = true; // serwery SFTP/FTP i klucze SSH są w sekcji „Hosty”
     }
 
     /// <summary>

@@ -84,6 +84,8 @@ public partial class App : Application
         ThemeService.Apply(Config.ThemeMode);
         Hosts = HostsStore.Load();
         SetupRemote();
+        MigrateConnections();
+        Hosts.Changed += () => Dispatcher.InvokeAsync(MigrateConnections); // zablokowana baza: po odblokowaniu
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
         DeleteService.Instance.CommitLeftoversFromPreviousRun();
@@ -100,12 +102,41 @@ public partial class App : Application
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }
 
+    static bool _migrating;
+
+    /// <summary>
+    /// Połączenia z config.json (sprzed sekcji „Hosty”) do bazy hostów. Config jest czyszczony dopiero po udanym
+    /// zapisie bazy; przy błędzie połączenia zostają w config.json i działają dalej (następna próba przy starcie).
+    /// </summary>
+    static void MigrateConnections()
+    {
+        if (_migrating || Hosts.IsLocked || Config.RemoteConnections.Count == 0) return;
+        _migrating = true;
+        try { HostsMigration.Run(Hosts, Config, () => ConfigService.Save(Config)); }
+        catch { }
+        finally { _migrating = false; }
+    }
+
     /// <summary>Połączenia SFTP/FTP/FTPS: hasła w Menedżerze poświadczeń, pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.</summary>
     void SetupRemote()
     {
         Remote.Secrets = new CredentialStore();
-        Remote.Connections = () => Config.RemoteConnections;
-        Remote.ConnectionChanged = _ => Dispatcher.Invoke(() => ConfigService.Save(Config));
+        // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
+        Remote.Connections = () =>
+        {
+            var hosts = Hosts.Connections;
+            var old = Config.RemoteConnections;
+            return old.Count == 0 ? hosts : hosts.Concat(old.ToArray()).ToList();
+        };
+        Remote.ConnectionChanged = c => Dispatcher.Invoke(() =>
+        {
+            if (Config.RemoteConnections.Contains(c)) ConfigService.Save(Config);
+            else if (!Hosts.IsLocked)
+            {
+                try { Hosts.Save(); }
+                catch { } // klucz serwera zostaje w pamięci; zapisze go następna zmiana bazy
+            }
+        });
         Window? Owner() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (MainWindow?.IsVisible == true ? MainWindow : null);
         Remote.ConfirmHostKey = q => Dispatcher.Invoke(() =>
             new Dialogs.HostKeyDialog(q) { Owner = Owner() }.ShowDialog() == true);

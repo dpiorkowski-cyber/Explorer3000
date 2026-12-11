@@ -337,7 +337,7 @@ public sealed class SecretDialog : DialogBase
         body.Children.Add(_remember);
         if (q.ForKey)
         {
-            var hint = Label("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na połączeniu → „Klucze SSH…” → „Przełącz na hasło konta…”.",
+            var hint = Label("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”.",
                 secondary: true, size: 12);
             hint.Margin = new Thickness(0, 8, 0, 0);
             body.Children.Add(hint);
