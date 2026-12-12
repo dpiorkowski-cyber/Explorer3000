@@ -95,13 +95,16 @@ public sealed class RemoteConnection
         } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "")
         + (KeyExchangeSummary is { } kex ? "\n" + kex : "");
 
+    [JsonIgnore] // pola wyliczane - nie do hosts.json, config.json ani eksportu
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"{User}@{Host}" : Name;
 
     /// <summary>Nazwa wpisu w magazynie poświadczeń (hasło albo hasło do klucza).</summary>
+    [JsonIgnore]
     public string CredentialTarget =>
         $"Explorer3000/{Protocol.ToString().ToLowerInvariant()}/{User}@{Host}:{Port}".ToLowerInvariant();
 
     /// <summary>Adres korzenia połączenia, np. sftp://user@host:22/</summary>
+    [JsonIgnore]
     public string RootUri => Services.RemotePath.Format(this, "/");
 
     public RemoteConnection Clone() => (RemoteConnection)MemberwiseClone();

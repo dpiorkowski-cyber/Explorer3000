@@ -127,6 +127,7 @@ public sealed class HostMethod
     /// Nazwa w menu: własna, a bez niej nazwa rodzaju. Własny rodzaj: jego nazwa (z ustawień tego komputera, a gdy go
     /// tu nie ma - zapamiętana); RDP/VNC z programem z rodzaju: „VNC (TightVNC)”.
     /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore] // wyliczana - nie do hosts.json ani eksportu
     public string DisplayName
     {
         get
@@ -164,6 +165,7 @@ public sealed class HostEntry
     public string Notes { get; set; } = "";
     public List<HostMethod> Methods { get; set; } = new();
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Address : Name;
 
     public HostEntry Clone()
@@ -190,6 +192,7 @@ public sealed class HostEntry
         : $"Explorer3000/{m.Kind.ToString().ToLowerInvariant()}/{UserFor(m)}@{Address}:{PortFor(m)}".ToLowerInvariant();
 
     /// <summary>Hasło do klucza prywatnego hosta (terminal SSH; SFTP z kluczem trzyma je pod celem połączenia).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] // nazwa wpisu w magazynie (nie hasło), wyliczana z KeyPath
     public string? KeySecretTarget => string.IsNullOrEmpty(KeyPath) ? null : "Explorer3000/key/" + KeyPath.Replace('\\', '/').ToLowerInvariant();
 }
 
