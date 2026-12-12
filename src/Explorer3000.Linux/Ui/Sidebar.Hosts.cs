@@ -42,6 +42,11 @@ public sealed partial class Sidebar
             if (App.Hosts.IsLocked != _hostsShownLocked) Rebuild();
             else RebuildHostList();
         });
+        // Nowe / zmienione / usunięte własne rodzaje: nazwy sposobów i „brak programu” w podpowiedziach.
+        HostLaunch.SettingsChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            if (_cfg.SidebarHostsExpanded) RebuildHostList();
+        });
     }
 
     Window? OwnerWindow => TopLevel.GetTopLevel(this) as Window;
@@ -363,8 +368,10 @@ public sealed partial class Sidebar
         var def = HostEdit.DefaultMethod(h);
         foreach (var m in h.Methods)
         {
-            bool can = m.Kind is HostMethodKind.Files or HostMethodKind.Ssh || HostLaunch.CanLaunch(m.Kind);
-            Add(m.DisplayName, () => OpenHost(h, m, newWorkspace: false), can);
+            // Brak programu (np. rodzaj z innego komputera): pozycja z dopiskiem, kliknięcie wyjaśnia i proponuje „Programy połączeń”.
+            var missing = HostLaunch.MissingNote(m);
+            Add(m.DisplayName + (missing != null ? $"  ({missing})" : ""), () => OpenHost(h, m, newWorkspace: false));
+            if (missing != null) ((MenuItem)cm.Items[^1]!).Opacity = 0.6;
             if (ReferenceEquals(m, def)) ((MenuItem)cm.Items[^1]!).FontWeight = Avalonia.Media.FontWeight.SemiBold;
             if (m.Kind == HostMethodKind.Files && m.Connection != null)
                 Add("     … w nowym obszarze", () => OpenHost(h, m, newWorkspace: true));
@@ -528,7 +535,7 @@ public sealed partial class Sidebar
         cm.Items.Add(new Separator());
         Add("Klucze SSH…", () => ShowSshKeys(null));
         Add("Baza hostów…", () => _ = HostsVaultUi.ShowAsync(OwnerWindow));
-        Add("Programy RDP/VNC…", () => _ = HostLaunch.ShowSettingsAsync(OwnerWindow));
+        Add("Programy połączeń…", () => _ = HostLaunch.ShowSettingsAsync(OwnerWindow));
         cm.Open(anchor);
     }
 

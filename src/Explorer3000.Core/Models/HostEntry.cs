@@ -56,6 +56,23 @@ public sealed class HostMethod
     public string? ApprovedCommandHash { get; set; }
 
     /// <summary>
+    /// Własny rodzaj połączenia z „Programy połączeń” (ustawienie komputera, nie bazy hostów): przy <see cref="HostMethodKind.Custom"/>
+    /// to cały sposób (np. „TightVNC”, „PuTTY”), przy RDP/VNC - program zamiast domyślnego z ustawień. Null = bez rodzaju.
+    /// </summary>
+    public string? LauncherId { get; set; }
+
+    /// <summary>
+    /// Nazwa rodzaju z chwili wyboru: podpowiedź, gdy rodzaju o tym Id tu nie ma (baza z innego komputera) - wtedy
+    /// pasuje rodzaj o tej samej nazwie na tym komputerze, a bez niego sposób pokazuje „brak programu”.
+    /// </summary>
+    public string? LauncherName { get; set; }
+
+    /// <summary>Sposób wskazuje własny rodzaj połączenia (dotyczy RDP, VNC i własnego programu).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesLauncher => Kind is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc
+                                && (!string.IsNullOrEmpty(LauncherId) || !string.IsNullOrWhiteSpace(LauncherName));
+
+    /// <summary>
     /// Sposób otwierany kliknięciem hosta w pasku (najwyżej jeden na host). Żaden = automatycznie:
     /// pliki, bez nich terminal SSH, bez niego pierwszy (<c>HostEdit.DefaultMethod</c>).
     /// Znacznik w sposobie, a nie identyfikator w hoście, bo duplikat i import nadają sposobom nowe Id.
@@ -95,8 +112,25 @@ public sealed class HostMethod
         _ => "Własny program",
     };
 
-    public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name!
-        : KindName(Kind, Connection?.Protocol ?? RemoteProtocol.Sftp);
+    /// <summary>
+    /// Nazwa w menu: własna, a bez niej nazwa rodzaju. Własny rodzaj: jego nazwa (z ustawień tego komputera, a gdy go
+    /// tu nie ma - zapamiętana); RDP/VNC z programem z rodzaju: „VNC (TightVNC)”.
+    /// </summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(Name)) return Name!;
+            if (UsesLauncher)
+            {
+                var launcher = Services.HostLaunchers.Find(Services.HostLaunchers.Current, this)?.Name
+                               ?? (string.IsNullOrWhiteSpace(LauncherName) ? null : LauncherName!.Trim());
+                if (Kind == HostMethodKind.Custom) return launcher ?? "Własny rodzaj";
+                return launcher != null ? $"{KindName(Kind)} ({launcher})" : KindName(Kind);
+            }
+            return KindName(Kind, Connection?.Protocol ?? RemoteProtocol.Sftp);
+        }
+    }
 }
 
 /// <summary>Host w sekcji „Hosty”: adres, domyślny użytkownik i klucz, grupa oraz sposoby połączenia.</summary>
@@ -131,7 +165,10 @@ public sealed class HostEntry
     /// <summary>Wartość dla sposobu połączenia: jego własna albo domyślna z hosta.</summary>
     public string UserFor(HostMethod m) => !string.IsNullOrWhiteSpace(m.User) ? m.User! : User;
 
-    public int PortFor(HostMethod m) => m.Port ?? m.Connection?.Port ?? HostMethod.DefaultPort(m.Kind, m.Connection?.Protocol ?? RemoteProtocol.Sftp);
+    /// <summary>Port sposobu: własny, połączenia plikowego, domyślny własnego rodzaju (sposób „Własny rodzaj”) albo rodzaju.</summary>
+    public int PortFor(HostMethod m) => m.Port ?? m.Connection?.Port
+        ?? (m.Kind == HostMethodKind.Custom && m.UsesLauncher && Services.HostLaunchers.Find(Services.HostLaunchers.Current, m) is { } l ? l.DefaultPort : (int?)null)
+        ?? HostMethod.DefaultPort(m.Kind, m.Connection?.Protocol ?? RemoteProtocol.Sftp);
 
     /// <summary>
     /// Nazwa wpisu w magazynie poświadczeń dla sposobu połączenia (pliki: ta sama co w połączeniu,

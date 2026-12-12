@@ -325,6 +325,13 @@ public static class HostEdit
             if (!string.IsNullOrEmpty(c.StartPath)) parts.Add(c.StartPath);
         }
         else if (m.Kind == HostMethodKind.Web) parts.Add(string.IsNullOrWhiteSpace(m.Url) ? "https://" + h.Address : m.Url!);
+        else if (m.UsesLauncher)
+        {
+            // Własny rodzaj z ustawień tego komputera (albo „brak programu”, gdy go tu nie ma).
+            var s = HostLaunchers.Current;
+            if (port > 0 && !HostLaunchers.IsMissing(s, m)) parts.Add(":" + port);
+            parts.Add(HostLaunchers.Describe(s, m) ?? "");
+        }
         else if (m.Kind == HostMethodKind.Custom) parts.Add(m.Program ?? "");
         else if (port > 0) parts.Add(":" + port);
         if (!string.IsNullOrWhiteSpace(m.User)) parts.Add("użytkownik " + m.User);
@@ -369,6 +376,9 @@ public static class HostEdit
         {
             if (string.IsNullOrWhiteSpace(m.Name)) m.Name = null;
             if (string.IsNullOrWhiteSpace(m.User)) m.User = null;
+            if (string.IsNullOrEmpty(m.LauncherId)) m.LauncherId = null;
+            if (string.IsNullOrWhiteSpace(m.LauncherName)) m.LauncherName = null;
+            if (m.Kind is not (HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc)) m.LauncherId = m.LauncherName = null;
             if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
             defaultSeen |= m.IsDefault;
         }
@@ -434,7 +444,7 @@ public static class HostEdit
                     break;
                 case HostMethodKind.Files:
                     return $"{m.DisplayName}: brak ustawień połączenia.";
-                case HostMethodKind.Custom when string.IsNullOrWhiteSpace(m.Program):
+                case HostMethodKind.Custom when string.IsNullOrWhiteSpace(m.Program) && !m.UsesLauncher:
                     return $"{m.DisplayName}: podaj program.";
             }
         }
