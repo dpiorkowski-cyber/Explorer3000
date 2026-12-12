@@ -199,9 +199,10 @@ public static class HostDialogs
         };
         keysButton.Click += async (_, _) =>
         {
-            var sftp = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
+            // Zapisany host jest od razu zaznaczony w oknie instalacji klucza.
+            bool saved = !App.Hosts.IsLocked && App.Hosts.Database.Hosts.Any(x => x.Id == h.Id);
             var current = (key.Text ?? "").Trim();
-            var keys = new SshKeysWindow(sftp, pick: true, selectPath: current.Length > 0 ? current : null);
+            var keys = new SshKeysWindow(saved ? h.Id : null, pick: true, selectPath: current.Length > 0 ? current : null);
             await keys.ShowDialog<bool>(w);
             if (keys.SelectedKeyPath == null) return;
             key.Text = keys.SelectedKeyPath;

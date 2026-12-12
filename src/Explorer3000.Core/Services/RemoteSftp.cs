@@ -53,11 +53,14 @@ internal sealed class SftpProvider : IRemoteProvider
 
     public bool IsConnected(RemoteConnection c) => _clients.TryGetValue(c.Id, out var cl) && cl.IsConnected;
 
-    static SftpClient Connect(RemoteConnection c, CancellationToken ct)
+    /// <param name="ask">Pytanie o hasło; null = <see cref="Remote.AskSecret"/>.</param>
+    internal static SftpClient Connect(RemoteConnection c, CancellationToken ct, Func<SecretQuestion, SecretAnswer?>? ask = null)
     {
+        ask ??= Remote.AskSecret;
         // Nowy serwer: najpierw jego klucz (bez logowania), dopiero potem hasło - nie wysyłamy hasła niesprawdzonemu serwerowi.
         if (c.HostKeySha256 == null && ProbeHostKey(c) is { } probed)
         {
+            ct.ThrowIfCancellationRequested(); // przerwane w trakcie sondy: bez pytania o klucz
             if (Remote.ConfirmHostKey?.Invoke(new HostKeyQuestion(c, probed.Algorithm, probed.Sha256)) != true)
                 throw new RemoteCancelledException();
             c.HostKeyAlgorithm = probed.Algorithm;
@@ -79,7 +82,7 @@ internal sealed class SftpProvider : IRemoteProvider
             bool needSecret = c.Auth == RemoteAuth.Password || Remote.KeyNeedsPassphrase(c.KeyPath);
             if (needSecret && secret == null)
             {
-                var answer = Remote.AskSecret?.Invoke(new SecretQuestion(c, c.Auth == RemoteAuth.Key, error));
+                var answer = ask?.Invoke(new SecretQuestion(c, c.Auth == RemoteAuth.Key, error));
                 if (answer == null) throw new RemoteCancelledException();
                 secret = answer.Secret;
                 remember = answer.Remember;
@@ -146,6 +149,7 @@ internal sealed class SftpProvider : IRemoteProvider
             catch (SshConnectionException) when (unknown is { } key)
             {
                 client.Dispose();
+                ct.ThrowIfCancellationRequested();
                 if (Remote.ConfirmHostKey?.Invoke(new HostKeyQuestion(c, key.Algorithm, key.Sha256)) != true)
                     throw new RemoteCancelledException();
                 c.HostKeyAlgorithm = key.Algorithm;

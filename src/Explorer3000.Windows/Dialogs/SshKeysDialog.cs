@@ -7,7 +7,6 @@ using Explorer3000.Models;
 using Explorer3000.Services;
 using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
-using ComboBox = System.Windows.Controls.ComboBox;
 using ListBox = System.Windows.Controls.ListBox;
 using MessageBox = System.Windows.MessageBox;
 using PasswordBox = System.Windows.Controls.PasswordBox;
@@ -18,17 +17,16 @@ namespace Explorer3000.Dialogs;
 
 /// <summary>
 /// Klucze SSH: lista kluczy z %USERPROFILE%\.ssh, nowy klucz (ssh-keygen), import pliku, eksport klucza publicznego,
-/// instalacja klucza na serwerze (authorized_keys przez SFTP) i przypisanie klucza do połączenia.
-/// Hasła do kluczy program tylko przekazuje dalej - nie zapisuje ich na dysku.
+/// instalacja klucza na wielu hostach (authorized_keys przez SFTP, okno <see cref="SshKeyInstallDialog"/>) i przełączenie
+/// hostów na klucz. Hasła do kluczy program tylko przekazuje dalej - nie zapisuje ich na dysku.
 /// </summary>
 public sealed class SshKeysDialog : DialogBase
 {
     readonly ListBox _list = new() { Height = 250 };
-    readonly ComboBox _connections = new() { MinWidth = 220 };
     readonly TextBlock _empty;
     readonly List<Button> _needKey = new();
-    readonly List<Button> _needConnection = new();
     readonly bool _pick;
+    readonly string? _hostId;
     List<SshKeyInfo> _keys = new();
 
     /// <summary>Wybrany klucz (tryb wyboru z okna połączenia).</summary>
@@ -36,12 +34,16 @@ public sealed class SshKeysDialog : DialogBase
 
     static List<RemoteConnection> Connections => App.Hosts.Connections.Where(c => c.Protocol == RemoteProtocol.Sftp).ToList();
 
-    /// <param name="connection">Połączenie wybrane na starcie (instalacja klucza, „Użyj dla połączenia”).</param>
-    /// <param name="pick">Otwarte z okna połączenia: przycisk „Użyj tego klucza” zwraca wybrany plik.</param>
+    /// <summary>Host, z którego otwarto okno (menu hosta, okno hosta); null = brak albo już go nie ma.</summary>
+    HostEntry? ContextHost => _hostId == null || App.Hosts.IsLocked ? null : App.Hosts.Database.Hosts.FirstOrDefault(h => h.Id == _hostId);
+
+    /// <param name="hostId">Host zaznaczony na starcie w oknie instalacji (menu hosta, okno hosta).</param>
+    /// <param name="pick">Otwarte z okna hosta / połączenia: przycisk „Użyj tego klucza” zwraca wybrany plik.</param>
     /// <param name="selectPath">Klucz zaznaczony na starcie (np. ten z okna połączenia).</param>
-    public SshKeysDialog(RemoteConnection? connection, bool pick, string? selectPath = null) : base("Klucze SSH", 720)
+    public SshKeysDialog(string? hostId, bool pick, string? selectPath = null) : base("Klucze SSH", 720)
     {
         _pick = pick;
+        _hostId = hostId;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
 
@@ -74,25 +76,18 @@ public sealed class SshKeysDialog : DialogBase
         serverTitle.Margin = new Thickness(0, 14, 0, 4);
         body.Children.Add(serverTitle);
         var serverRow = new WrapPanel();
-        var connLabel = Label("Połączenie:", secondary: true, size: 13);
-        connLabel.VerticalAlignment = VerticalAlignment.Center;
-        connLabel.Margin = new Thickness(0, 0, 8, 6);
-        serverRow.Children.Add(connLabel);
-        _connections.Margin = new Thickness(0, 0, 8, 6);
-        foreach (var c in Connections) _connections.Items.Add(new ComboBoxItem { Content = c.DisplayName, Tag = c });
-        _connections.SelectedIndex = Math.Max(0, Connections.FindIndex(c => c.Id == connection?.Id));
-        _connections.SelectionChanged += (_, _) => UpdateButtons();
-        serverRow.Children.Add(_connections);
-        serverRow.Children.Add(Small("Zainstaluj na serwerze…", () => _ = InstallAsync(), needKey: true, needConnection: true));
-        if (!pick) serverRow.Children.Add(Small("Użyj dla połączenia", UseForConnection, needKey: true, needConnection: true));
-        if (!pick)
+        var install = Small("Zainstaluj na serwerach…", () => _ = InstallAsync(), needKey: true);
+        install.ToolTip = "Wybór hostów (z szukaniem i grupami), instalacja po kolei, potem przełączenie udanych na logowanie tym kluczem";
+        serverRow.Children.Add(install);
+        if (!pick && ContextHost is { } host)
         {
-            _toPassword = Small("Przełącz na hasło konta…", SwitchToPassword);
-            _toPassword.ToolTip = "Np. gdy nie pamiętasz hasła do klucza: połączenie przestaje używać klucza i loguje się hasłem konta.";
+            _toPassword = Small($"Przełącz „{host.DisplayName}” na hasło konta…", SwitchToPassword);
+            _toPassword.ToolTip = "Np. gdy nie pamiętasz hasła do klucza: pliki SFTP hosta przestają używać klucza i logują się hasłem konta.";
             serverRow.Children.Add(_toPassword);
         }
         body.Children.Add(serverRow);
-        body.Children.Add(Label("„Zainstaluj na serwerze” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id), logując się obecnym sposobem połączenia.",
+        body.Children.Add(Label("„Zainstaluj na serwerach” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id) na wybranych hostach, " +
+                                "logując się obecnym sposobem. Tam też jest „Tylko przełącz zaznaczone na ten klucz” (bez instalacji).",
             secondary: true, size: 12));
 
         if (pick) body.Children.Add(RemoteUi.Footer("Użyj tego klucza", PickSelected));
@@ -102,42 +97,49 @@ public sealed class SshKeysDialog : DialogBase
             body.Children.Add(close);
         }
         SetBody(body);
-        Reload(selectPath ?? connection?.KeyPath);
+        Reload(selectPath ?? ContextHost?.KeyPath);
     }
 
-    Button Small(string text, Action action, bool needKey = false, bool needConnection = false)
+    Button Small(string text, Action action, bool needKey = false)
     {
         var b = new Button { Content = text, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4) };
         b.Click += (_, _) => action();
         if (needKey) _needKey.Add(b);
-        if (needConnection) _needConnection.Add(b);
         return b;
     }
 
     SshKeyInfo? Selected => (_list.SelectedItem as FrameworkElement)?.Tag as SshKeyInfo;
-    RemoteConnection? SelectedConnection => (_connections.SelectedItem as ComboBoxItem)?.Tag as RemoteConnection;
+
+    /// <summary>Pliki SFTP hosta z okna, które logują się kluczem (dla „Przełącz na hasło konta”).</summary>
+    List<RemoteConnection> ContextKeyConnections() => ContextHost is { } h
+        ? HostEdit.FileMethods(h).Select(x => x.Connection).Where(c => c.Protocol == RemoteProtocol.Sftp && c.Auth == RemoteAuth.Key).ToList()
+        : new();
 
     void UpdateButtons()
     {
         foreach (var b in _needKey) b.IsEnabled = Selected != null;
-        foreach (var b in _needConnection) b.IsEnabled = Selected != null && SelectedConnection != null;
-        if (_toPassword != null) _toPassword.IsEnabled = SelectedConnection?.Auth == RemoteAuth.Key;
+        if (_toPassword != null) _toPassword.IsEnabled = ContextKeyConnections().Count > 0;
     }
 
     Button? _toPassword;
 
-    /// <summary>Połączenie loguje się dalej hasłem konta zamiast kluczem (np. zapomniane hasło do klucza).</summary>
-    void SwitchToPassword()
+    /// <summary>Pliki SFTP hosta logują się dalej hasłem konta zamiast kluczem (np. zapomniane hasło do klucza).</summary>
+    async void SwitchToPassword()
     {
-        if (SelectedConnection is not { Auth: RemoteAuth.Key } c) return;
-        if (!Ask($"Połączenie „{c.DisplayName}” przestanie używać klucza {Path.GetFileName(c.KeyPath)} i będzie logować się hasłem konta {c.User}@{c.Host}.\n\n" +
-                 "Zapamiętane hasło do klucza zostanie usunięte z Menedżera poświadczeń. Sam plik klucza zostaje.\n" +
+        if (ContextHost is not { } h || ContextKeyConnections() is not { Count: > 0 } conns) return;
+        var c = conns[0];
+        if (!Ask($"Host „{h.DisplayName}” (pliki SFTP) przestanie używać klucza {Path.GetFileName(c.KeyPath)} i będzie logować się hasłem konta {c.User}@{c.Host}.\n\n" +
+                 "Zapamiętane hasło do klucza zostanie usunięte z Menedżera poświadczeń. Sam plik klucza zostaje (terminal SSH dalej go używa).\n" +
                  "O hasło konta program zapyta przy następnym połączeniu (serwer musi pozwalać na logowanie hasłem).")) return;
-        Remote.Disconnect(c);
-        try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
-        c.Auth = RemoteAuth.Password;
-        HostActions.Save();
-        App.Ops.Status($"Połączenie {c.DisplayName} loguje się teraz hasłem konta");
+        if (App.Hosts.IsLocked && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
+        SshKeySwitchResult? r = null;
+        if (!HostActions.Save(db => r = SshKeyBatch.SwitchToPassword(db, h.Id)) || r == null) return;
+        foreach (var x in r.Changed) Remote.Disconnect(x);
+        foreach (var t in r.SecretTargets)
+        {
+            try { Remote.Secrets?.Delete(t); } catch { }
+        }
+        App.Ops.Status($"Host {h.DisplayName} loguje się teraz hasłem konta");
         Reload(Selected?.Path);
     }
 
@@ -298,13 +300,15 @@ public sealed class SshKeysDialog : DialogBase
 
     // ---------------------------------------------------------- klucz publiczny
 
-    /// <summary>Klucz publiczny wybranego klucza; pyta o hasło, gdy bez niego nie da się go odczytać. Null = anulowano / błąd.</summary>
-    SshKeys.PublicKey? PublicKeyOf(SshKeyInfo k)
+    SshKeys.PublicKey? PublicKeyOf(SshKeyInfo k) => ReadPublicKey(this, k);
+
+    /// <summary>Klucz publiczny klucza; pyta o hasło, gdy bez niego nie da się go odczytać. Null = anulowano / błąd.</summary>
+    public static SshKeys.PublicKey? ReadPublicKey(Window owner, SshKeyInfo k)
     {
         string? pass = null;
         if (SshKeys.PublicKeyNeedsPassphrase(k.Path))
         {
-            var dlg = new KeyPassphraseDialog(k.Name) { Owner = this };
+            var dlg = new KeyPassphraseDialog(k.Name) { Owner = owner };
             if (dlg.ShowDialog() != true) return null;
             pass = dlg.Passphrase;
         }
@@ -314,7 +318,7 @@ public sealed class SshKeysDialog : DialogBase
         }
         catch (Exception ex)
         {
-            Warn("Nie udało się odczytać klucza publicznego:\n" + ex.Message);
+            MessageBox.Show(owner, "Nie udało się odczytać klucza publicznego:\n" + ex.Message, "Klucze SSH", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
         }
     }
@@ -344,82 +348,19 @@ public sealed class SshKeysDialog : DialogBase
 
     // ---------------------------------------------------------- serwer
 
+    /// <summary>Okno wyboru hostów i instalacji; z okna hosta wraca wybór klucza, gdy edytowany host przełączono na klucz.</summary>
     async Task InstallAsync()
     {
-        if (Selected is not { } k || SelectedConnection is not { } c || PublicKeyOf(k) is not { } pk) return;
-        if (!Ask($"Dopisać klucz publiczny „{k.Name}” ({k.Fingerprint}) do ~/.ssh/authorized_keys na {c.User}@{c.Host}?\n\n" +
-                 "Połączenie zaloguje się obecnym sposobem (" + (c.Auth == RemoteAuth.Key ? $"klucz {Path.GetFileName(c.KeyPath)}" : "hasło") + ").")) return;
-        IsEnabled = false;
-        SshKeyInstallResult result;
-        try
+        if (Selected is not { } k) return;
+        if (App.Hosts.IsLocked && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
+        var editedHost = _pick ? _hostId : null;
+        var dlg = new SshKeyInstallDialog(k, _hostId, editedHost) { Owner = this };
+        dlg.ShowDialog();
+        if (_pick && dlg.EditedHostSwitched)
         {
-            App.Ops.Status($"Instalowanie klucza na {c.Host}…");
-            result = await SshKeys.InstallAsync(c, pk);
-            App.Ops.Status("");
-        }
-        catch (OperationCanceledException)
-        {
-            App.Ops.Status("");
+            PickSelected();
             return;
         }
-        catch (Exception ex)
-        {
-            App.Ops.Status("");
-            Warn($"Nie udało się zainstalować klucza na {c.DisplayName}:\n{ex.Message}");
-            return;
-        }
-        finally
-        {
-            IsEnabled = true;
-        }
-        var text = result == SshKeyInstallResult.Added
-            ? $"Klucz „{k.Name}” dopisany do ~/.ssh/authorized_keys na {c.Host}."
-            : $"Ten klucz już jest w ~/.ssh/authorized_keys na {c.Host} - nic nie dopisano.";
-        if (c.Auth == RemoteAuth.Key && SamePath(c.KeyPath, k.Path))
-        {
-            Info(text);
-            return;
-        }
-        // Otwarte z okna połączenia: wybór wraca do tego okna (zapisze go „Zapisz”).
-        if (_pick)
-        {
-            if (Ask(text + "\n\nUżyć tego klucza w edytowanym połączeniu?")) PickSelected();
-            return;
-        }
-        if (Ask(text + $"\n\nPrzełączyć połączenie „{c.DisplayName}” na logowanie tym kluczem?" + SwitchNote(c, k))) Use(c, k);
-    }
-
-    static string SwitchNote(RemoteConnection c, SshKeyInfo k) =>
-        (k.Encrypted ? "\nO hasło do klucza program zapyta przy połączeniu." : "") +
-        (c.Auth == RemoteAuth.Password ? "\nZapamiętane hasło do konta zostanie usunięte z Menedżera poświadczeń." : "");
-
-    void UseForConnection()
-    {
-        if (Selected is not { } k || SelectedConnection is not { } c) return;
-        if (c.Auth == RemoteAuth.Key && SamePath(c.KeyPath, k.Path))
-        {
-            Info($"Połączenie „{c.DisplayName}” już używa tego klucza.");
-            return;
-        }
-        if (!Ask($"Połączenie „{c.DisplayName}” będzie logować się kluczem „{k.Name}”." + SwitchNote(c, k) +
-                 "\n\nKlucz publiczny musi być na serwerze (przycisk „Zainstaluj na serwerze…”).")) return;
-        Use(c, k);
-    }
-
-    void Use(RemoteConnection c, SshKeyInfo k)
-    {
-        bool hadPassword = c.Auth == RemoteAuth.Password;
-        bool otherKey = c.Auth == RemoteAuth.Key && !SamePath(c.KeyPath, k.Path);
-        Remote.Disconnect(c);
-        c.Auth = RemoteAuth.Key;
-        c.KeyPath = k.Path;
-        // Hasło konta (albo hasło do poprzedniego klucza) w tym samym wpisie nie pasuje do nowego klucza.
-        if (hadPassword || otherKey)
-        {
-            try { Remote.Secrets?.Delete(c.CredentialTarget); } catch { }
-        }
-        HostActions.Save(db => HostEdit.KeyChanged(db, c));
-        App.Ops.Status($"Połączenie {c.DisplayName} loguje się teraz kluczem {k.Name}");
         Reload(k.Path);
     }
 }

@@ -63,6 +63,17 @@ public sealed class HostMethod
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsDefault { get; set; }
 
+    /// <summary>
+    /// Terminal SSH: klucz serwera potwierdzony przy jednorazowym połączeniu SFTP na porcie SSH (instalacja klucza
+    /// na wielu hostach). Sam terminal używa known_hosts systemowego ssh - te pola służą tylko połączeniom programu.
+    /// Zmiana adresu albo portu je kasuje (<c>HostEdit.Prepare</c>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? HostKeyAlgorithm { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? HostKeySha256 { get; set; }
+
     public HostMethod Clone()
     {
         var m = (HostMethod)MemberwiseClone();

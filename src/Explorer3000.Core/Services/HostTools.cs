@@ -371,6 +371,14 @@ public static class HostEdit
             if (string.IsNullOrWhiteSpace(m.User)) m.User = null;
             if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
             defaultSeen |= m.IsDefault;
+            // Terminal SSH: klucz serwera z instalacji klucza dotyczył starego adresu albo portu.
+            if (m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null && before != null
+                && before.Methods.FirstOrDefault(x => x.Id == m.Id) is { } oldSsh
+                && (!string.Equals(before.Address.Trim(), h.Address, StringComparison.OrdinalIgnoreCase) || before.PortFor(oldSsh) != h.PortFor(m)))
+            {
+                m.HostKeyAlgorithm = null;
+                m.HostKeySha256 = null;
+            }
         }
         var files = FileMethods(h).ToList();
         foreach (var (m, c) in files)
@@ -457,15 +465,6 @@ public static class HostEdit
             }
         }
         return copy;
-    }
-
-    /// <summary>Połączenie przełączone na klucz (okno „Klucze SSH”): host dostaje ten klucz, inne jego połączenia kluczem też.</summary>
-    public static void KeyChanged(HostsDatabase db, RemoteConnection c)
-    {
-        if (c.Auth != RemoteAuth.Key || string.IsNullOrEmpty(c.KeyPath) || db.HostOf(c) is not { } h) return;
-        h.KeyPath = c.KeyPath;
-        foreach (var (_, other) in FileMethods(h))
-            if (other.Auth == RemoteAuth.Key) other.KeyPath = c.KeyPath;
     }
 }
 

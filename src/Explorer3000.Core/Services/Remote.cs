@@ -24,11 +24,18 @@ public sealed record HostKeyQuestion(RemoteConnection Connection, string Algorit
 public sealed record CertificateQuestion(RemoteConnection Connection, string Sha256, string Subject, string Issuer,
     DateTime NotBefore, DateTime NotAfter, string Problem);
 
-/// <summary>Pytanie o hasło (do konta albo do klucza prywatnego).</summary>
-public sealed record SecretQuestion(RemoteConnection Connection, bool ForKey, string? Error);
+/// <summary>
+/// Pytanie o hasło (do konta albo do klucza prywatnego). <paramref name="CanRemember"/> = false: okno bez „Zapamiętaj”
+/// (np. jednorazowe połączenie bez wpisu w bazie). <paramref name="OfferBatch"/>: instalacja klucza na wielu hostach -
+/// okno pokazuje „Użyj tego samego hasła dla pozostałych hostów w tej partii”.
+/// </summary>
+public sealed record SecretQuestion(RemoteConnection Connection, bool ForKey, string? Error, bool CanRemember = true, bool OfferBatch = false);
 
-/// <summary>Odpowiedź: sekret i czy zapamiętać go w magazynie poświadczeń. Null = anulowano.</summary>
-public sealed record SecretAnswer(string Secret, bool Remember);
+/// <summary>
+/// Odpowiedź: sekret i czy zapamiętać go w magazynie poświadczeń. Null = anulowano.
+/// <paramref name="ForBatch"/>: to samo hasło dla pozostałych hostów partii (tylko w pamięci, do końca partii).
+/// </summary>
+public sealed record SecretAnswer(string Secret, bool Remember, bool ForBatch = false);
 
 /// <summary>Klucz hosta różni się od potwierdzonego: możliwy atak (MITM) albo przeinstalowany serwer. Połączenie zablokowane.</summary>
 public sealed class HostKeyChangedException(RemoteConnection c, string expected, string actual)
@@ -118,6 +125,16 @@ public static class Remote
     {
         if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException("To nie jest połączenie SFTP: " + c.DisplayName);
         return SftpProvider.Instance.ClientAsync(c, ct);
+    }
+
+    /// <summary>
+    /// Osobna sesja SFTP poza pulą (np. instalacja klucza na wielu hostach): ten sam sprawdzony klucz serwera i magazyn
+    /// haseł, ale własne pytanie o hasło (<paramref name="ask"/>; null = <see cref="AskSecret"/>). Zamyka ją wołający.
+    /// </summary>
+    public static Task<SftpClient> ConnectOnceAsync(RemoteConnection c, Func<SecretQuestion, SecretAnswer?>? ask, CancellationToken ct = default)
+    {
+        if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException("To nie jest połączenie SFTP: " + c.DisplayName);
+        return Task.Run(() => SftpProvider.Connect(c, ct, ask), ct);
     }
 
     /// <summary>Łączy (albo sprawdza istniejące połączenie) bez żadnej operacji na plikach.</summary>

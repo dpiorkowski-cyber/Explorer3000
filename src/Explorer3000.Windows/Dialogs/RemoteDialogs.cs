@@ -132,7 +132,7 @@ public sealed class RemoteConnectionDialog : DialogBase
         // Wybór klucza z listy (albo nowy / zaimportowany): ustawia logowanie kluczem i plik.
         keysButton.Click += (_, _) =>
         {
-            var dlg = new SshKeysDialog(_c, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
+            var dlg = new SshKeysDialog(App.Hosts.IsLocked ? null : App.Hosts.Database.HostOf(_c)?.Id, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
             if (dlg.ShowDialog() != true || dlg.SelectedKeyPath == null) return;
             _auth.SelectedIndex = 1;
             _key.Text = dlg.SelectedKeyPath;
@@ -313,6 +313,7 @@ public sealed class SecretDialog : DialogBase
 {
     readonly PasswordBox _box = new();
     readonly CheckBox _remember = new() { Content = "Zapamiętaj w Menedżerze poświadczeń Windows", Margin = new Thickness(0, 10, 0, 0) };
+    readonly CheckBox _batch = new() { Margin = new Thickness(0, 6, 0, 0) };
 
     public SecretAnswer? Answer { get; private set; }
 
@@ -335,7 +336,15 @@ public sealed class SecretDialog : DialogBase
         }
         _box.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(_box);
-        body.Children.Add(_remember);
+        if (q.CanRemember) body.Children.Add(_remember);
+        if (q.OfferBatch)
+        {
+            // Instalacja klucza na wielu hostach: hasło tylko w pamięci, do końca tej partii.
+            _batch.Content = q.ForKey ? "Użyj tego samego hasła do klucza dla pozostałych hostów w tej partii"
+                : "Użyj tego samego hasła dla pozostałych hostów w tej partii";
+            _batch.ToolTip = "Hasło zostaje tylko w pamięci do końca instalacji i nie jest nigdzie zapisywane. Gdy nie pasuje, program zapyta o hasło dla tego hosta.";
+            body.Children.Add(_batch);
+        }
         if (q.ForKey)
         {
             var hint = Label("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”.",
@@ -345,7 +354,7 @@ public sealed class SecretDialog : DialogBase
         }
         body.Children.Add(RemoteUi.Footer("Połącz", () =>
         {
-            Answer = new SecretAnswer(_box.Password, _remember.IsChecked == true);
+            Answer = new SecretAnswer(_box.Password, q.CanRemember && _remember.IsChecked == true, q.OfferBatch && _batch.IsChecked == true);
             DialogResult = true;
         }));
         SetBody(body);

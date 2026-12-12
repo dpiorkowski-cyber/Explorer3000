@@ -72,8 +72,9 @@ public sealed class HostDialog : DialogBase
         };
         keys.Click += (_, _) =>
         {
-            var sftp = HostEdit.FileMethods(_h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
-            var dlg = new SshKeysDialog(sftp, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
+            // Zapisany host jest od razu zaznaczony w oknie instalacji klucza.
+            bool saved = !App.Hosts.IsLocked && App.Hosts.Database.Hosts.Any(x => x.Id == _h.Id);
+            var dlg = new SshKeysDialog(saved ? _h.Id : null, pick: true, selectPath: _key.Text.Trim().Length > 0 ? _key.Text.Trim() : null) { Owner = this };
             if (dlg.ShowDialog() != true || dlg.SelectedKeyPath == null) return;
             _key.Text = dlg.SelectedKeyPath;
             // Jak w oknie połączenia: wybrany klucz = logowanie kluczem dla plików SFTP.
