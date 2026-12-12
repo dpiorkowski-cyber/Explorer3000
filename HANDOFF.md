@@ -181,6 +181,10 @@ Następne kroki:
 
 - Wyniki testów właściciela (Windows): K1, K8, K11, K12, C6, RDP ze spacją w użytkowniku, R1-R4, R6, R7, H1, H5, klucze serwerów 1-4 - zaliczone. **Backlog:** H4, K6, B5, A9.
 - Linux: testy zrobią testerzy na wydaniu `v1.2.0-experimental.1` (decyzja właściciela).
+- Wydane `v1.2.0-experimental.1` (prerelease, CI zielone). Zaliczone przez właściciela na Windows: G1-G7 (grupy ulubionych), ikony zwiń / rozwiń w „Miejscach”, instalacja wersji testowej na 1.1.0 (konfiguracja zostaje) i „Wróć na oficjalne wydanie…” (ostrzeżenie, kopia konfiguracji, instalacja 1.1.0).
+- Użytkownicy 1.1.0 nie widzą przycisku „Pobierz wersję testową…” (jest dopiero w 1.2), a 1.1.0 pyta tylko o `/releases/latest`, więc wersji testowej nie dostaną przypadkiem. Testerzy instalują ją raz ręcznie ze strony wydania, potem dostają kolejne testowe same.
+- Zaliczone też: 1.2z (postęp przy kopiowaniu dużego pliku z serwera), R5, R8-R10, H2, H3, H6, H7.
+- Zostało na Windows (backlog właściciela): H4, K6, B5, A9 oraz C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z 1.2w.
 - Klucze serwerów: z menu hosta do „Edytuj…” → „Klucze serwerów…” (Core `HostEdit.TrustedServerKeys`, `TrustedServerKey`). Dwie sekcje: klucze Explorer3000 (zapomnienie przy „Zapisz”) i „Terminal SSH (known_hosts systemu)” przez `ssh-keygen -l -F` / `-R` (`SshCommand.KnownHostKeys`, `ForgetKnownHost`, nazwa `[host]:port` poza portem 22; usuwanie od razu).
 - „Zapisane hasła” to osobne okno (Windows `Dialogs/SavedPasswordsDialog.cs`, Linux `Ui/SavedPasswordsWindow.cs`), otwierane przyciskiem w „Baza hostów”: grupowanie po hoście z liczbą haseł (`SavedPasswords.ByHost`, `CountText`, `AddressOf`), adres z portem, „Żaden host nie ma zapisanego hasła”, hasło kopii w sekcji „Kopie zapasowe bazy hostów”.
 - Terminal SSH: pole „Logowanie” (klucz / hasło) w sposobie (`HostMethod.PasswordLogin` → `-o PubkeyAuthentication=no`, bez `-i`). Hasło wpisuje się w terminalu, program go nie zna ani nie zapisuje.
