@@ -123,6 +123,7 @@ public sealed class App : Application
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
         Remote.Secrets = HostsVaultUi.Install(new SecretToolStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
+        HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

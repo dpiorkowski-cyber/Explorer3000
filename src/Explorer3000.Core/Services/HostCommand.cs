@@ -111,19 +111,20 @@ public static class HostCommand
     }
 
     /// <summary>Host, port, użytkownik i klucz dla metody, po sprawdzeniu. <see cref="HostCommandException"/> przy złych danych.</summary>
-    public static HostTarget Target(HostEntry host, HostMethod method, bool userRequired = false)
+    /// <param name="port">Port ustalony wcześniej (np. domyślny własnego rodzaju, <see cref="HostLaunchers.Resolve"/>); null = <see cref="HostEntry.PortFor"/>.</param>
+    public static HostTarget Target(HostEntry host, HostMethod method, bool userRequired = false, int? port = null)
     {
         var address = (host.Address ?? "").Trim();
         Throw(CheckHost(address));
         if (address.StartsWith('[')) address = address[1..^1];
-        int port = host.PortFor(method);
-        Throw(CheckPort(port));
+        int p = port ?? host.PortFor(method);
+        Throw(CheckPort(p));
         var user = (host.UserFor(method) ?? "").Trim();
         Throw(CheckUser(user, userRequired, allowSpaces: method.Kind == HostMethodKind.Rdp));
         var key = string.IsNullOrWhiteSpace(host.KeyPath) ? null : host.KeyPath.Trim();
         Throw(CheckKeyPath(key));
         var name = new string(host.DisplayName.Where(c => !char.IsControl(c)).ToArray()).Trim();
-        return new HostTarget(address, port, user, key, name);
+        return new HostTarget(address, p, user, key, name);
     }
 
     // ---------------------------------------------------------- szablon argumentów

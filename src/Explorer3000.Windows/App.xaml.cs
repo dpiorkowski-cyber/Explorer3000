@@ -121,6 +121,7 @@ public partial class App : Application
     void SetupRemote()
     {
         Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
+        HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

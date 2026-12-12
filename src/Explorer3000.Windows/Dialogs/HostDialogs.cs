@@ -187,6 +187,29 @@ public sealed class HostDialog : DialogBase
             };
             cm.Items.Add(mi);
         }
+        // Własne rodzaje połączeń z „Programy połączeń” (ustawienia tego komputera): sposób trzyma tylko odwołanie.
+        var launchers = HostLaunchers.Current?.Launchers ?? new List<HostLauncher>();
+        cm.Items.Add(new Separator());
+        foreach (var l in launchers)
+        {
+            var mi = new MenuItem { Header = l.Name, ToolTip = $"{HostLauncher.BaseKindName(l.BaseKind)} · {l.Program} {l.Arguments}" };
+            mi.Click += (_, _) =>
+            {
+                var m = new HostMethod { Kind = HostMethodKind.Custom };
+                HostLaunchers.Assign(m, l);
+                var dlg = new HostMethodDialog(m, CurrentHostForMethods(), isNew: true) { Owner = this };
+                if (dlg.ShowDialog() != true) return;
+                _h.Methods.Add(dlg.Result);
+                RefreshMethods(_h.Methods.Count - 1);
+            };
+            cm.Items.Add(mi);
+        }
+        var manage = new MenuItem { Header = launchers.Count == 0 ? "Własne rodzaje (TightVNC, PuTTY…)…" : "Programy połączeń…" };
+        manage.Click += (_, _) =>
+        {
+            if (HostLaunch.ShowSettings(this)) RefreshMethods(_methods.SelectedIndex);
+        };
+        cm.Items.Add(manage);
         cm.IsOpen = true;
     }
 
@@ -266,6 +289,11 @@ public sealed class HostMethodDialog : DialogBase
     readonly TextBox _url = new();
     readonly TextBox _program = new();
     readonly TextBox _args = new();
+    // RDP / VNC / własny: program z „Programy połączeń” (rodzaj), domyślny z ustawień albo wpisany w sposobie
+    readonly ComboBox _launch = new();
+    readonly FrameworkElement _launchRow;
+    readonly HostMethod _original;
+    const string MissingTag = "missing", LegacyTag = "legacy";
     readonly TextBlock _ftpWarning = new()
     {
         Text = "FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. " +
@@ -282,10 +310,17 @@ public sealed class HostMethodDialog : DialogBase
     HostMethodKind Kind => Kinds[Math.Max(0, _kind.SelectedIndex)];
     RemoteProtocol Protocol => Protocols[Math.Max(0, _protocol.SelectedIndex)];
     bool Implicit => Protocol == RemoteProtocol.Ftps && _implicit.IsChecked == true;
-    int DefaultPort => Kind == HostMethodKind.Files ? RemoteConnection.DefaultPort(Protocol, Implicit) : HostMethod.DefaultPort(Kind);
+    int DefaultPort => Kind == HostMethodKind.Files ? RemoteConnection.DefaultPort(Protocol, Implicit)
+        : Kind == HostMethodKind.Custom && SelectedLauncher is { } l ? l.DefaultPort
+        : HostMethod.DefaultPort(Kind);
+
+    object? LaunchTag => (_launch.SelectedItem as ComboBoxItem)?.Tag;
+    HostLauncher? SelectedLauncher => LaunchTag as HostLauncher;
+    bool ShowsLaunch => Kind is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
 
     public HostMethodDialog(HostMethod method, HostEntry host, bool isNew) : base(isNew ? "Nowy sposób połączenia" : "Sposób połączenia", 560)
     {
+        _original = method.Clone();
         _m = method.Clone();
         _host = host;
         SizeToContent = SizeToContent.Height;
@@ -313,11 +348,16 @@ public sealed class HostMethodDialog : DialogBase
         _url.Text = _m.Url ?? "";
         _program.Text = _m.Program ?? "";
         _args.Text = _m.Arguments ?? "";
-        int port = _m.Kind == HostMethodKind.Files ? c.Port : _m.Port ?? HostMethod.DefaultPort(_m.Kind);
+        int port = _m.Kind == HostMethodKind.Files ? c.Port : host.PortFor(_m);
         _port.Text = port > 0 ? port.ToString() : "";
 
         var common = RemoteUi.Form(out var row);
         row("Rodzaj", _kind, null);
+        var launchGrid = RemoteUi.Form(out var lrow);
+        var manage = new Button { Content = "Programy…", ToolTip = "Programy połączeń: własne rodzaje (TightVNC, RealVNC, PuTTY…) na tym komputerze" };
+        lrow("Program", _launch, manage);
+        _launchRow = launchGrid;
+        var commonRest = RemoteUi.Form(out row);
         row("Nazwa (opcjonalna)", _name, null);
         var portLine = new StackPanel { Orientation = Orientation.Horizontal };
         portLine.Children.Add(_port);
@@ -353,9 +393,31 @@ public sealed class HostMethodDialog : DialogBase
         crow("Argumenty", _args, null);
         var customBox = new StackPanel();
         customBox.Children.Add(custom);
-        customBox.Children.Add(Label("Zmienne w argumentach: {host} (nazwa), {address}, {port}, {user}, {key} (plik klucza).", secondary: true, size: 12));
+        customBox.Children.Add(Label("Zmienne w argumentach: {host} i {address} (adres), {name} (nazwa hosta), {port}, {user}, {key} (plik klucza).", secondary: true, size: 12));
 
-        _kind.SelectionChanged += (_, _) => UpdateKind(filesBox, web, customBox);
+        _launch.ToolTip = "Własne rodzaje połączeń z „Programy połączeń” (ustawienia tego komputera). Program i argumenty bierze z rodzaju.";
+        FillLaunch(Initial());
+        _launch.SelectionChanged += (_, _) =>
+        {
+            if (_fillingLaunch) return;
+            FollowDefaultPort();
+            UpdateVisibility(filesBox, web, customBox);
+        };
+        manage.Click += (_, _) =>
+        {
+            var keep = LaunchTag;
+            if (!HostLaunch.ShowSettings(this)) return;
+            // Rodzaj po zapisie to nowy obiekt: wybór po Id.
+            FillLaunch(keep is HostLauncher l ? HostLaunchers.Current?.FindLauncher(l.Id) : keep);
+            FollowDefaultPort();
+            UpdateVisibility(filesBox, web, customBox);
+        };
+
+        _kind.SelectionChanged += (_, _) =>
+        {
+            FillLaunch(LaunchTag);
+            UpdateKind(filesBox, web, customBox);
+        };
         var portFor = (c.Protocol, c.FtpsImplicit);
         void FollowPort()
         {
@@ -365,6 +427,7 @@ public sealed class HostMethodDialog : DialogBase
             if (t.Length == 0 || t == RemoteConnection.DefaultPort(portFor.Item1, portFor.Item2).ToString())
                 _port.Text = RemoteConnection.DefaultPort(now.Item1, now.Item2).ToString();
             portFor = now;
+            _shownDefault = DefaultPort;
             UpdateHints();
         }
         _protocol.SelectionChanged += (_, _) =>
@@ -378,28 +441,85 @@ public sealed class HostMethodDialog : DialogBase
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(common);
+        body.Children.Add(launchGrid);
+        body.Children.Add(commonRest);
         body.Children.Add(filesBox);
         body.Children.Add(web);
         body.Children.Add(customBox);
         body.Children.Add(RemoteUi.Footer(isNew ? "Dodaj" : "Zapisz", Save));
         SetBody(body);
-        _shownKind = _m.Kind;
+        _shownDefault = DefaultPort;
         UpdateKind(filesBox, web, customBox);
         UpdateProtocol();
     }
 
-    HostMethodKind _shownKind;
+    /// <summary>Port domyślny pokazany ostatnio (zmiana rodzaju, protokołu albo programu podmienia go, dopóki użytkownik nie wpisał własnego).</summary>
+    int _shownDefault;
+    bool _fillingLaunch;
+
+    void FollowDefaultPort()
+    {
+        var t = _port.Text.Trim();
+        if (t.Length == 0 || t == _shownDefault.ToString())
+            _port.Text = DefaultPort > 0 ? DefaultPort.ToString() : "";
+        _shownDefault = DefaultPort;
+        UpdateHints();
+    }
+
+    /// <summary>Wybór programu przy otwarciu okna: rodzaj, brakujący rodzaj, program wpisany w sposobie RDP/VNC albo domyślny / wpisany.</summary>
+    object? Initial()
+    {
+        if (_original.UsesLauncher)
+            return HostLaunchers.Find(HostLaunchers.Current, _original) is { } l ? l : MissingTag;
+        if (_original.Kind is HostMethodKind.Rdp or HostMethodKind.Vnc && !string.IsNullOrWhiteSpace(_original.Program)) return LegacyTag;
+        return null;
+    }
+
+    /// <summary>
+    /// Lista „Program”: przy własnym programie pierwsza pozycja to „wpisany niżej”, przy RDP/VNC „domyślny z ustawień”;
+    /// dalej własne rodzaje (pasujące rodzajem bazowym najpierw), a gdy trzeba - rodzaj, którego tu nie ma, i program zapisany w sposobie.
+    /// </summary>
+    void FillLaunch(object? select)
+    {
+        _fillingLaunch = true;
+        _launch.Items.Clear();
+        var s = HostLaunchers.Current;
+        if (Kind == HostMethodKind.Custom) _launch.Items.Add(new ComboBoxItem { Content = "Własny program (wpisany niżej)" });
+        else
+        {
+            var def = Kind == HostMethodKind.Vnc && s?.VncMode == HostViewerSettings.Launcher && s.FindLauncher(s.VncLauncherId) is { } dl ? dl.Name
+                : Kind == HostMethodKind.Vnc ? "TightVNC" : "Pulpit zdalny (mstsc)";
+            _launch.Items.Add(new ComboBoxItem { Content = $"Domyślny z ustawień ({def})" });
+        }
+        foreach (var l in HostLaunchers.ForKind(s, Kind))
+            _launch.Items.Add(new ComboBoxItem { Content = $"{l.Name}  ({HostLauncher.BaseKindName(l.BaseKind)})", Tag = l });
+        if (_original.UsesLauncher && HostLaunchers.Find(s, _original) == null)
+            _launch.Items.Add(new ComboBoxItem { Content = $"„{_original.LauncherName ?? "?"}” - brak programu na tym komputerze", Tag = MissingTag });
+        if (Kind is HostMethodKind.Rdp or HostMethodKind.Vnc && !string.IsNullOrWhiteSpace(_original.Program))
+            _launch.Items.Add(new ComboBoxItem { Content = $"Zapisany w hoście: {_original.Program}", Tag = LegacyTag });
+        int index = 0;
+        for (int i = 1; i < _launch.Items.Count; i++)
+        {
+            var tag = ((ComboBoxItem)_launch.Items[i]).Tag;
+            if (Equals(tag, select) || (tag is HostLauncher a && select is HostLauncher b && a.Id == b.Id)) index = i;
+        }
+        _launch.SelectedIndex = index;
+        _fillingLaunch = false;
+    }
 
     void UpdateKind(FrameworkElement files, FrameworkElement web, FrameworkElement custom)
     {
         // Zmiana rodzaju: port domyślny poprzedniego rodzaju przechodzi na domyślny nowego.
-        int oldDefault = _shownKind == HostMethodKind.Files ? RemoteConnection.DefaultPort(Protocol, Implicit) : HostMethod.DefaultPort(_shownKind);
-        if (_port.Text.Trim() == oldDefault.ToString() || _port.Text.Trim().Length == 0)
-            _port.Text = DefaultPort > 0 ? DefaultPort.ToString() : "";
-        _shownKind = Kind;
+        FollowDefaultPort();
+        UpdateVisibility(files, web, custom);
+    }
+
+    void UpdateVisibility(FrameworkElement files, FrameworkElement web, FrameworkElement custom)
+    {
         files.Visibility = Kind == HostMethodKind.Files ? Visibility.Visible : Visibility.Collapsed;
         web.Visibility = Kind == HostMethodKind.Web ? Visibility.Visible : Visibility.Collapsed;
-        custom.Visibility = Kind == HostMethodKind.Custom ? Visibility.Visible : Visibility.Collapsed;
+        _launchRow.Visibility = ShowsLaunch ? Visibility.Visible : Visibility.Collapsed;
+        custom.Visibility = Kind == HostMethodKind.Custom && LaunchTag == null ? Visibility.Visible : Visibility.Collapsed;
         UpdateHints();
     }
 
@@ -434,9 +554,9 @@ public sealed class HostMethodDialog : DialogBase
             }
             port = p;
         }
-        if (Kind == HostMethodKind.Custom && _program.Text.Trim().Length == 0)
+        if (Kind == HostMethodKind.Custom && LaunchTag == null && _program.Text.Trim().Length == 0)
         {
-            MessageBox.Show(this, "Podaj program.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Podaj program albo wybierz rodzaj z listy „Program”.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var user = _user.Text.Trim();
@@ -449,8 +569,30 @@ public sealed class HostMethodDialog : DialogBase
         _m.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : null;
         _m.User = user.Length > 0 ? user : null;
         _m.Url = Kind == HostMethodKind.Web && _url.Text.Trim().Length > 0 ? _url.Text.Trim() : null;
-        _m.Program = Kind == HostMethodKind.Custom ? _program.Text.Trim() : null;
-        _m.Arguments = Kind == HostMethodKind.Custom && _args.Text.Trim().Length > 0 ? _args.Text.Trim() : null;
+        _m.Program = _m.Arguments = null;
+        _m.LauncherId = _m.LauncherName = null;
+        switch (ShowsLaunch ? LaunchTag : null)
+        {
+            case HostLauncher l:
+                HostLaunchers.Assign(_m, l);
+                break;
+            case MissingTag:
+                // Rodzaju tu nie ma: odwołanie zostaje (zadziała na komputerze, który go ma, albo po dodaniu rodzaju o tej nazwie).
+                _m.LauncherId = _original.LauncherId;
+                _m.LauncherName = _original.LauncherName;
+                break;
+            case LegacyTag:
+                _m.Program = _original.Program;
+                _m.Arguments = _original.Arguments;
+                break;
+            default:
+                if (Kind == HostMethodKind.Custom)
+                {
+                    _m.Program = _program.Text.Trim();
+                    _m.Arguments = _args.Text.Trim().Length > 0 ? _args.Text.Trim() : null;
+                }
+                break;
+        }
         if (Kind == HostMethodKind.Files)
         {
             var c = _m.Connection ?? new RemoteConnection();

@@ -16,7 +16,36 @@ namespace Explorer3000.Linux.Services;
 /// </summary>
 public static class HostLaunch
 {
-    static HostViewerSettings Settings => App.Config.HostViewers;
+    static bool _migrated;
+
+    /// <summary>Ustawienia tego komputera; za pierwszym razem dawne „inny program VNC” przechodzi do własnego rodzaju (z zachowaną zgodą).</summary>
+    static HostViewerSettings Settings
+    {
+        get
+        {
+            var s = App.Config.HostViewers;
+            if (!_migrated)
+            {
+                _migrated = true;
+                if (HostLaunchers.MigrateLegacyVnc(s, ApprovalKey))
+                {
+                    try { ConfigService.Save(App.Config); }
+                    catch { }
+                }
+            }
+            return s;
+        }
+    }
+
+    /// <summary>Przy starcie: Core czyta własne rodzaje z ustawień (nazwy sposobów, porty), dawne ustawienie VNC przeniesione.</summary>
+    public static void Install()
+    {
+        HostLaunchers.Source = () => App.Config.HostViewers;
+        _ = Settings;
+    }
+
+    /// <summary>Zapisano „Programy połączeń” (pasek przebudowuje listę hostów: nazwy sposobów, „brak programu”).</summary>
+    public static event Action? SettingsChanged;
 
     /// <summary>Czy ta metoda jest obsługiwana (np. jest program do RDP/VNC).</summary>
     public static bool CanLaunch(HostMethodKind kind) => kind switch
@@ -28,16 +57,42 @@ public static class HostLaunch
         _ => false,
     };
 
+    /// <summary>
+    /// Stan sposobu w menu hosta: null = da się uruchomić; inaczej krótki dopisek („brak programu”).
+    /// Sposób z dopiskiem zostaje klikalny - kliknięcie wyjaśnia i proponuje „Programy połączeń”.
+    /// </summary>
+    public static string? MissingNote(HostMethod m)
+    {
+        if (m.Kind is HostMethodKind.Files or HostMethodKind.Ssh or HostMethodKind.Web) return null;
+        var r = HostLaunchers.Resolve(Settings, new HostEntry(), m);
+        return r.Source switch
+        {
+            LaunchSource.MissingLauncher => "brak programu",
+            LaunchSource.Launcher or LaunchSource.SettingsProgram when ResolveProgram(r.Program) == null => "brak programu",
+            LaunchSource.Builtin when !CanLaunch(m.Kind) => "brak programu",
+            _ => null,
+        };
+    }
+
+    /// <summary>Gotowe szablony własnych rodzajów dla programów w PATH (Remmina, vncviewer, gvncviewer).</summary>
+    public static List<LauncherTemplate> DetectTemplates() => HostLaunchers.Detect(SystemProgramProbe.Instance, windows: false);
+
     /// <summary>Uruchamia metodę (Rdp, Vnc, Web, Custom). Błędy pokazuje sama.</summary>
     public static async Task LaunchAsync(Window? owner, HostEntry host, HostMethod method)
     {
         var w = owner ?? App.Ops.Owner;
         try
         {
-            if (HostCommand.NeedsApproval(method))
+            var r = HostLaunchers.Resolve(Settings, host, method);
+            switch (r.Source)
             {
-                await LaunchApprovedAsync(w, host, method);
-                return;
+                case LaunchSource.MissingLauncher:
+                    await OfferSettings(w, HostLaunchers.MissingMessage(method));
+                    return;
+                case LaunchSource.Launcher:
+                case LaunchSource.MethodProgram:
+                    await LaunchApprovedAsync(w, host, method, r);
+                    return;
             }
             switch (method.Kind)
             {
@@ -68,12 +123,14 @@ public static class HostLaunch
     }
 
     /// <summary>Ustawienia programów do RDP / VNC (ścieżki, wybór przeglądarki VNC).</summary>
-    public static async Task ShowSettingsAsync(Window? owner)
+    public static async Task<bool> ShowSettingsAsync(Window? owner)
     {
         var result = await HostLaunchDialogs.ViewerSettings(owner ?? App.Ops.Owner, Settings);
-        if (result == null) return;
+        if (result == null) return false;
         App.Config.HostViewers = result;
         ConfigService.Save(App.Config);
+        SettingsChanged?.Invoke();
+        return true;
     }
 
     // ---------------------------------------------------------- wykrywanie programów
@@ -108,9 +165,12 @@ public static class HostLaunch
         return null;
     }
 
-    static string? VncProgram() => Settings.VncMode == HostViewerSettings.Custom
-        ? Settings.VncProgram is { } p ? ResolveProgram(p) : null
-        : Remmina("vnc") ?? Desktop.Which("vncviewer") ?? Desktop.Which("gvncviewer");
+    static string? VncProgram() => Settings.VncMode switch
+    {
+        HostViewerSettings.Launcher => Settings.FindLauncher(Settings.VncLauncherId) is { } l ? ResolveProgram(l.Program) : null,
+        HostViewerSettings.Custom => Settings.VncProgram is { } p ? ResolveProgram(p) : null,
+        _ => Remmina("vnc") ?? Desktop.Which("vncviewer") ?? Desktop.Which("gvncviewer"),
+    };
 
     /// <summary>Główna wersja FreeRDP: xfreerdp3 = 3, xfreerdp - z „/version” (domyślnie 2).</summary>
     static async Task<int> FreeRdpMajorAsync(string path)
@@ -238,19 +298,41 @@ public static class HostLaunch
         _approvalKey = null;
     }
 
-    static async Task LaunchApprovedAsync(Window owner, HostEntry host, HostMethod method)
+    /// <summary>
+    /// Program spoza wbudowanych: własny rodzaj (zgoda w rodzaju, ustawienia tego komputera) albo program zapisany
+    /// w sposobie (zgoda w sposobie). Pierwsze uruchomienie i każda zmiana programu albo argumentów pytają.
+    /// </summary>
+    static async Task LaunchApprovedAsync(Window owner, HostEntry host, HostMethod method, LaunchResolution r)
     {
-        var t = HostCommand.Target(host, method);
-        var (program, template) = HostCommand.MethodCommand(method);
-        HostCommand.Custom(program, template, t); // walidacja nazwy z bazy, zanim jej szukamy
-        var resolved = ResolveProgram(program) ?? throw new HostCommandException($"Nie znaleziono programu „{program}”.");
-        var cmd = HostCommand.Custom(resolved, template, t);
-        if (!LaunchApproval.Matches(ApprovalKey, method.ApprovedCommandHash, method.Kind, program, template))
+        var t = HostLaunchers.Target(host, method, r);
+        HostLaunchers.Command(r, t, r.Program); // walidacja nazwy i wartości, zanim szukamy programu
+        var resolved = ResolveProgram(r.Program);
+        if (resolved == null)
         {
-            if (!await HostLaunchDialogs.ApproveCommand(owner, host, method, cmd, template)) return;
-            SaveApproval(host, method, LaunchApproval.Hash(ApprovalKey, method.Kind, program, template));
+            if (r.Launcher != null)
+            {
+                await OfferSettings(owner, $"Nie znaleziono programu „{r.Program}” (rodzaj połączenia „{r.Launcher.Name}”).");
+                return;
+            }
+            throw new HostCommandException($"Nie znaleziono programu „{r.Program}”.");
+        }
+        var cmd = HostLaunchers.Command(r, t, resolved);
+        if (!HostLaunchers.IsApproved(ApprovalKey, r, method))
+        {
+            if (!await HostLaunchDialogs.ApproveCommand(owner, host, method, cmd, r.Template, r.Launcher?.Name)) return;
+            var hash = HostLaunchers.ApprovalHash(ApprovalKey, r, method);
+            if (r.Launcher != null) SaveLauncherApproval(r.Launcher, hash);
+            else SaveApproval(host, method, hash);
         }
         Start(cmd, null);
+    }
+
+    /// <summary>Zgoda dla własnego rodzaju: w ustawieniach tego komputera (config.json), nie w bazie hostów.</summary>
+    static void SaveLauncherApproval(HostLauncher launcher, string hash)
+    {
+        launcher.ApprovedCommandHash = hash;
+        try { ConfigService.Save(App.Config); }
+        catch { } // zgoda działa do końca sesji
     }
 
     static void SaveApproval(HostEntry host, HostMethod method, string hash)
