@@ -106,6 +106,12 @@ public static class HostDialogs
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                 line.Children.Add(Look.Text(m.DisplayName, 13, bold: true));
                 line.Children.Add(Look.Text(HostEdit.Describe(h, m), 12, muted: true));
+                if (HostEdit.DefaultBadge(h, m) is { } badge)
+                {
+                    var star = Look.Text(badge, 12, muted: !m.IsDefault);
+                    if (m.IsDefault) star.Foreground = Look.Accent;
+                    line.Children.Add(star);
+                }
                 return line;
             }).ToList();
             if (h.Methods.Count > 0) list.SelectedIndex = Math.Clamp(select, 0, h.Methods.Count - 1);
@@ -177,6 +183,15 @@ public static class HostDialogs
         }
         Btn(Look.Button("W górę", () => Move(-1)));
         Btn(Look.Button("W dół", () => Move(1)));
+        var setDefault = Look.Button("Domyślny", () =>
+        {
+            int i = list.SelectedIndex;
+            if (i < 0 || i >= h.Methods.Count) return;
+            HostEdit.SetDefault(h, h.Methods[i]);
+            Refresh(i);
+        });
+        ToolTip.SetTip(setDefault, "Kliknięcie hosta w pasku otworzy zaznaczony sposób. Ponowne kliknięcie przy domyślnym wraca do wyboru automatycznego.");
+        Btn(setDefault);
 
         browse.Click += async (_, _) =>
         {
@@ -200,7 +215,8 @@ public static class HostDialogs
         w.Body.Children.Add(Look.Text("Sposoby połączenia", 13, bold: true));
         w.Body.Children.Add(list);
         w.Body.Children.Add(buttons);
-        w.Body.Children.Add(Look.Text("Kliknięcie hosta w pasku otwiera pliki, a bez nich terminal SSH. Hasła podasz przy połączeniu " +
+        w.Body.Children.Add(Look.Text("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, " +
+                                      "a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu " +
                                       "(zapamiętane trafiają do pęku kluczy systemu, nigdy do pliku hostów).", 12, muted: true));
         var error = Error();
         w.Body.Children.Add(error);

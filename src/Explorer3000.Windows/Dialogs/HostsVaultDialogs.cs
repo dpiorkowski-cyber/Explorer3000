@@ -289,7 +289,8 @@ public sealed class HostsVaultDialog : DialogBase
     readonly CheckBox _bDaily = new() { Content = "raz na dobę", Margin = new Thickness(0, 0, 16, 0) };
     readonly CheckBox _bAllKeys = new() { Content = "z wszystkimi kluczami z .ssh" };
     readonly TextBox _bFolder = new() { IsReadOnly = true };
-    readonly TextBox _bKeep = new() { Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
+    // Bez HorizontalAlignment.Left (szablon WPF-UI kurczyłby obramowanie do tekstu); do lewej trzyma StackPanel.
+    readonly TextBox _bKeep = new() { Width = 70 };
     readonly TextBlock _bPwState = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     readonly TextBlock _bLast = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
     readonly ListBox _bList = new() { Height = 120, Margin = new Thickness(0, 6, 0, 0) };
@@ -359,7 +360,7 @@ public sealed class HostsVaultDialog : DialogBase
         pick.Click += (_, _) => PickFolder();
         row("Folder kopii", _bFolder, pick);
         _bKeep.LostFocus += (_, _) => SaveBackupSettings();
-        row("Zostaw najnowszych", _bKeep, null);
+        row("Zostaw najnowszych", new StackPanel { Orientation = Orientation.Horizontal, Children = { _bKeep } }, null);
         _body.Children.Add(grid);
         var pwRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         pwRow.Children.Add(_bPwState);

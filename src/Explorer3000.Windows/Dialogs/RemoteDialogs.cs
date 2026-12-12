@@ -70,7 +70,7 @@ public sealed class RemoteConnectionDialog : DialogBase
     readonly ComboBox _protocol = new();
     readonly CheckBox _implicit = new() { Content = "FTPS niejawne (TLS od razu, zwykle port 990)" };
     readonly TextBox _host = new();
-    readonly TextBox _port = new() { Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBox _port = new() { Width = 80 }; // bez .Left - zob. HostMethodDialog._port
     readonly TextBox _user = new();
     readonly ComboBox _auth = new();
     readonly TextBox _key = new();
@@ -119,7 +119,7 @@ public sealed class RemoteConnectionDialog : DialogBase
         _implicit.Margin = new Thickness(0, 6, 0, 0);
         row("Protokół", new StackPanel { Children = { _protocol, _implicit } }, null);
         row("Serwer", _host, null);
-        row("Port", _port, null);
+        row("Port", new StackPanel { Orientation = Orientation.Horizontal, Children = { _port } }, null);
         row("Użytkownik", _user, null);
         row("Logowanie", _auth, null);
         var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };

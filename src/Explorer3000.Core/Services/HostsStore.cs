@@ -403,13 +403,19 @@ public sealed class HostsStore
         return moved;
     }
 
-    /// <summary>Kolejność grup: istniejące grupy hostów w zapisanej kolejności, nowe na końcu.</summary>
+    /// <summary>
+    /// Grupy: zapisane (także puste - pusta grupa nie znika, usuwa ją „Usuń grupę”) w swojej kolejności,
+    /// potem nowe grupy hostów. Zwinięte tylko te, które istnieją (także nadrzędne, np. „Klienci” przy „Klienci/ACME”).
+    /// </summary>
     static void CleanGroups(HostsDatabase db)
     {
-        var used = db.Hosts.Select(h => h.Group ?? "").Where(g => g.Length > 0).Distinct(StringComparer.CurrentCulture).ToList();
-        db.GroupOrder = db.GroupOrder.Where(used.Contains).Concat(used.Where(g => !db.GroupOrder.Contains(g))).ToList();
-        // Zwinięta może być też grupa nadrzędna („Klienci” przy hostach w „Klienci/ACME”).
-        db.CollapsedGroups = db.CollapsedGroups.Where(g => used.Any(u => u == g || u.StartsWith(g + "/", StringComparison.Ordinal))).Distinct().ToList();
+        var cmp = StringComparer.CurrentCultureIgnoreCase;
+        var used = db.Hosts.Select(h => HostsTree.NormalizeGroup(h.Group)).Where(g => g.Length > 0);
+        db.GroupOrder = db.GroupOrder.Select(HostsTree.NormalizeGroup).Where(g => g.Length > 0)
+            .Concat(used).Distinct(cmp).ToList();
+        var all = db.GroupOrder;
+        db.CollapsedGroups = db.CollapsedGroups.Where(g => all.Any(u => cmp.Equals(u, g) || u.StartsWith(g + "/", StringComparison.CurrentCultureIgnoreCase)))
+            .Distinct().ToList();
     }
 
     void WriteAtomic(string path, byte[] data)

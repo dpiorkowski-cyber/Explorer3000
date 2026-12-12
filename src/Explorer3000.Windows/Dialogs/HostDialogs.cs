@@ -94,8 +94,17 @@ public sealed class HostDialog : DialogBase
         buttons.Children.Add(Small("Usuń", RemoveMethod));
         buttons.Children.Add(Small("W górę", () => MoveMethod(-1)));
         buttons.Children.Add(Small("W dół", () => MoveMethod(1)));
+        var setDefault = Small("Domyślny", () =>
+        {
+            if (Selected is not { } m) return;
+            HostEdit.SetDefault(_h, m);
+            RefreshMethods(_methods.SelectedIndex);
+        });
+        setDefault.ToolTip = "Kliknięcie hosta w pasku otworzy zaznaczony sposób. Ponowne kliknięcie przy domyślnym wraca do wyboru automatycznego.";
+        buttons.Children.Add(setDefault);
 
-        var help = Label("Kliknięcie hosta w pasku otwiera pliki, a bez nich terminal SSH. Hasła podasz przy połączeniu " +
+        var help = Label("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, " +
+                         "a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu " +
                          "(zapamiętane trafiają do Menedżera poświadczeń Windows, nigdy do pliku hostów).", secondary: true, size: 12);
         help.Margin = new Thickness(0, 8, 0, 0);
 
@@ -130,6 +139,12 @@ public sealed class HostDialog : DialogBase
             var line = new StackPanel { Orientation = Orientation.Horizontal, Tag = m, Margin = new Thickness(2, 2, 2, 2) };
             line.Children.Add(name);
             line.Children.Add(info);
+            if (HostEdit.DefaultBadge(_h, m) is { } badge)
+            {
+                var star = new TextBlock { Text = badge, FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                star.SetResourceReference(TextBlock.ForegroundProperty, m.IsDefault ? "AccentTextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush");
+                line.Children.Add(star);
+            }
             _methods.Items.Add(line);
         }
         if (_h.Methods.Count > 0) _methods.SelectedIndex = Math.Clamp(select, 0, _h.Methods.Count - 1);
@@ -236,7 +251,9 @@ public sealed class HostMethodDialog : DialogBase
     readonly HostEntry _host;
     readonly ComboBox _kind = new();
     readonly TextBox _name = new();
-    readonly TextBox _port = new() { Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
+    // Bez HorizontalAlignment.Left: szablon WPF-UI przenosi je na obramowanie, które kurczy się do tekstu
+    // (reszta pola nie łapie kliknięć). Do lewej trzyma je poziomy StackPanel niżej.
+    readonly TextBox _port = new() { Width = 80 };
     readonly TextBlock _portHint = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     readonly TextBox _user = new();
     // pliki

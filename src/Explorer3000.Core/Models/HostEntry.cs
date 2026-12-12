@@ -55,6 +55,14 @@ public sealed class HostMethod
     /// </summary>
     public string? ApprovedCommandHash { get; set; }
 
+    /// <summary>
+    /// Sposób otwierany kliknięciem hosta w pasku (najwyżej jeden na host). Żaden = automatycznie:
+    /// pliki, bez nich terminal SSH, bez niego pierwszy (<c>HostEdit.DefaultMethod</c>).
+    /// Znacznik w sposobie, a nie identyfikator w hoście, bo duplikat i import nadają sposobom nowe Id.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsDefault { get; set; }
+
     public HostMethod Clone()
     {
         var m = (HostMethod)MemberwiseClone();

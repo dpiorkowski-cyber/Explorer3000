@@ -138,7 +138,7 @@ Linux: wszystkie funkcje z tej listy (z SFTP włącznie) czekają na test na Min
 
 Testy z osobną konfiguracją: zmienna `EXPLORER3000_CONFIG_DIR` (folder z config.json). Taka instancja ma też własną nazwę pojedynczej instancji, więc nie łączy się z działającą aplikacją. Uwaga: `APPDATA` nic nie daje, bo .NET pyta Windows o folder AppData bezpośrednio.
 
-W toku na osobnej gałęzi (agent): Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
+Scalone do `feat/v1.2` (`3756c91`), czeka na test na Mincie: Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
 
 Następne kroki:
 
@@ -157,6 +157,15 @@ Następne kroki:
   - Testy A (klucze SSH), B (przerywanie) i poprawki 1.2y: zaliczone przez właściciela.
 - Zatwierdzone przez właściciela: użytkownik RDP może mieć spacje w środku (`HostCommand.CheckUser(allowSpaces)` tylko dla RDP), zmienna `{name}` = nazwa hosta z listy (`{host}`/`{address}` = adres).
 - Agenci „Hostów”: wszystkie trzy gałęzie scalone (launchery `3e57c5e`, sekcja `7de4fd5` + „Zapomnij hasło RDP” `e971461`, sejf `24e52b6`). Przy scalaniu sejfu: zdublowane `HostsStore.Update` - została wersja sejfu (czyści też `Secrets`); w App obu systemów `Remote.Secrets = HostsVaultUi.Install(...)` + połączenia z bazy hostów. Wersja testowa Windows: `e3k-1.2-hosty` (scratchpad), żadne okno nowych funkcji nie było jeszcze otwarte - pełne listy testów w sekcjach agentów niżej.
+  - Testy Hostów na Windows (2026-12-12, wersja testowa z osobną konfiguracją; migracja starego połączenia z config.json sprawdzona przy starcie): A1-A8, A10 zaliczone. A9 (import ~/.ssh/config i PuTTY) - backlog, właściciel nie sprawdzał.
+  - Poprawki po testach A (zaliczone przez właściciela):
+    - Pola tekstowe z `Width` i `HorizontalAlignment.Left` (port w oknie sposobu, „Zostaw najnowszych” w kopiach, port w starym oknie połączenia): szablon WPF-UI przenosi wyrównanie na obramowanie, które kurczyło się do tekstu (41 z 80 px), a reszta pola nie łapała kliknięć. Teraz bez `.Left`, do lewej trzyma poziomy StackPanel.
+    - Domyślny sposób połączenia: `HostMethod.IsDefault` (znacznik w sposobie, bo duplikat i import nadają nowe Id), `HostEdit.DefaultMethod` najpierw go bierze, potem dawna reguła (pliki → terminal → pierwszy). Okno hosta: „★ domyślny” / „★ domyślny (automatycznie)” i przycisk „Domyślny” (ponownie = automatycznie). Menu hosta: domyślny pogrubiony, podmenu „Kliknięcie otwiera” (od 2 sposobów). Podpowiedź: ★ i „(kliknięcie)”.
+    - Nazwy połączeń plikowych przy kilku w jednym hoście (`HostEdit.FileConnectionName`): „host - sposób”, przy tych samych dopisany port, przy tym samym porcie numer (wcześniej dwa identyczne „test” w oknie „Klucze SSH”).
+    - Przeciąganie w sekcji „Hosty” (oba systemy): host na grupę / host = do tej grupy (zwinięta się rozwija), na nagłówek = bez grupy; grupa na grupę: górne 30% przed, dolne 30% za, środek = do środka (podgrupa), także pod innego rodzica (z podgrupami i hostami; ta sama nazwa = scalenie), na nagłówek = najwyższy poziom. Core: `HostsTree.MoveHost`, `PlaceGroup`, `PlaceGroupInto`, `MoveGroupToTop`, `CanPlaceGroup(Into)`. Windows: etykieta przy kursorze, Linux: sama ramka / kreska. Puszczenie po przeciągnięciu nie klika.
+    - Puste grupy zostają (decyzja właściciela): `GroupOrder` jest źródłem istnienia grup (`HostsStore.CleanGroups` już ich nie przycina, `HostsTree.Build` tworzy węzły z `GroupOrder` bez filtra). Menu: „Nowa grupa…” (nagłówek), „Nowa podgrupa…”, „Usuń grupę…” (zawartość poziom wyżej, `HostsTree.DeleteGroup`). Zmiana grupy w oknie hosta zostawia starą grupę pustą.
+    - Zębatka po prawej w nagłówku „Hosty” = to samo menu co prawy klik.
+  - Następne (zatwierdzone przez właściciela): instalacja klucza na wielu hostach naraz - okno wyboru z szukaniem i drzewem grup z polami wyboru (też hosty z samym terminalem SSH, przez jednorazowe SFTP na porcie SSH), instalacja po kolei z wynikiem przy każdym hoście i przerwaniem, hasło osobno albo „to samo dla pozostałych w tej partii” (tylko w pamięci), na końcu „Przełącz udane na logowanie tym kluczem”; z menu hosta okno z tym hostem zaznaczonym. Zastępuje listę rozwijaną połączeń w oknie „Klucze SSH”.
   - Ryzyko (Mint): przy haśle głównym proces jest „non-dumpable” (`prctl`), a portal może wtedy odmówić okien wyboru plików poza oknem sejfu (synchronizacja, klucze SSH). Jeśli wyjdzie w teście - owinąć te okna jak w sejfie.
 
 ## Hosty: sejf (hasło główne, eksport/import, kopie, ochrona), gałąź agenta na bazie `feat/v1.2`

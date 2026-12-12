@@ -53,6 +53,8 @@ public sealed partial class Sidebar
             e.Handled = true;
             ShowHostsMenu(header);
         };
+        AddHeaderGear(header, () => ShowHostsMenu(header));
+        if (!App.Hosts.IsLocked) HostDropTarget(header, kind: HostDrop.Header, path: "");
         _rows.Children.Add(header);
         if (!open) return;
 
@@ -94,7 +96,7 @@ public sealed partial class Sidebar
         var filter = _hostSearch.Text.Trim();
         bool filtering = filter.Length > 0;
         var tree = HostsTree.Build(db, filter);
-        if (tree.Total == 0)
+        if (tree.Total == 0 && tree.Groups.Count == 0)
         {
             if (!filtering && db.Hosts.Count > 0) return;
             var hint = new TextBlock
@@ -124,6 +126,8 @@ public sealed partial class Sidebar
                     e.Handled = true;
                     ShowGroupMenu(row, g.Path);
                 };
+                HostDragSource(row, "g:" + g.Path);
+                HostDropTarget(row, HostDrop.Group, g.Path);
                 _hostList.Children.Add(row);
                 if (!collapsed) AddNode(g, level + 1);
             }
@@ -142,7 +146,9 @@ public sealed partial class Sidebar
     static string HostTooltip(HostEntry h)
     {
         var lines = new List<string> { (h.User.Length > 0 ? h.User + "@" : "") + h.Address };
-        foreach (var m in h.Methods) lines.Add("• " + m.DisplayName + " - " + HostEdit.Describe(h, m));
+        var def = HostEdit.DefaultMethod(h);
+        foreach (var m in h.Methods)
+            lines.Add((ReferenceEquals(m, def) ? "★ " : "• ") + m.DisplayName + " - " + HostEdit.Describe(h, m) + (ReferenceEquals(m, def) ? " (kliknięcie)" : ""));
         foreach (var (_, c) in HostEdit.FileMethods(h))
         {
             if (c.KeyExchangeSummary is { } kex) lines.Add(kex);
@@ -171,7 +177,154 @@ public sealed partial class Sidebar
             e.Handled = true;
             ShowHostMenu(row, h);
         };
+        HostDragSource(row, "h:" + h.Id);
+        HostDropTarget(row, HostDrop.Host, HostsTree.NormalizeGroup(h.Group));
         return row;
+    }
+
+    /// <summary>
+    /// Zębatka po prawej stronie nagłówka sekcji: to samo menu co prawy klik (nowy host, grupa, import, baza…),
+    /// żeby było widać, że nagłówek ma opcje. Klik w zębatkę nie zwija sekcji.
+    /// </summary>
+    static void AddHeaderGear(Border header, Action open)
+    {
+        var gear = new Wpf.Ui.Controls.SymbolIcon
+        {
+            Symbol = SymbolRegular.Settings24, FontSize = 14, Margin = new Thickness(6, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand,
+            ToolTip = "Opcje: nowy host, nowa grupa, import, klucze SSH, baza hostów…",
+        };
+        gear.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
+        gear.MouseEnter += (_, _) => gear.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        gear.MouseLeave += (_, _) => gear.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
+        gear.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        gear.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            open();
+        };
+        var dock = (DockPanel)header.Child;
+        DockPanel.SetDock(gear, Dock.Right);
+        dock.Children.Insert(dock.Children.Count - 1, gear); // ostatnie dziecko (nazwa) wypełnia resztę
+    }
+
+    // ---- Przeciąganie: host do grupy, grupa przed / za inną grupą (też pod innego rodzica), na nagłówek = najwyższy poziom ----
+
+    const string HostDragFormat = "Explorer3000.HostDrag";
+    Point _hostPress;
+    Border? _hostPressRow;
+
+    enum HostDrop { Header, Group, Host }
+
+    /// <summary>Wiersz hosta („h:id”) albo grupy („g:ścieżka”) da się przeciągnąć.</summary>
+    void HostDragSource(Border row, string payload)
+    {
+        row.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _hostPress = e.GetPosition(this);
+            _hostPressRow = row;
+        };
+        row.MouseMove += (_, e) =>
+        {
+            if (_hostPressRow != row || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(this);
+            if (Math.Abs(p.X - _hostPress.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(p.Y - _hostPress.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            _hostPressRow = null;
+            try { DragDrop.DoDragDrop(row, new DataObject(HostDragFormat, payload), DragDropEffects.Move); }
+            finally { HideLabel(); }
+        };
+        row.PreviewMouseLeftButtonUp += (_, _) => _hostPressRow = null;
+    }
+
+    /// <summary>
+    /// Cel upuszczenia. Host: na grupę = do niej, na host = do jego grupy, na nagłówek = bez grupy (ramka wokół wiersza).
+    /// Grupa: na grupę = przed nią albo za nią (kreska; górna / dolna połowa wiersza), na nagłówek = najwyższy poziom.
+    /// </summary>
+    void HostDropTarget(Border row, HostDrop kind, string path)
+    {
+        row.AllowDrop = true;
+        var basePadding = row.Padding;
+
+        void Mark(int mode) // 0 nic, 1 kreska nad, 2 kreska pod, 3 ramka
+        {
+            if (mode == 0)
+            {
+                row.BorderThickness = new Thickness(0);
+                row.Padding = basePadding;
+                return;
+            }
+            row.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+            var t = mode switch { 1 => new Thickness(0, 2, 0, 0), 2 => new Thickness(0, 0, 0, 2), _ => new Thickness(1) };
+            row.BorderThickness = t;
+            row.Padding = new Thickness(Math.Max(0, basePadding.Left - t.Left), Math.Max(0, basePadding.Top - t.Top),
+                                        Math.Max(0, basePadding.Right - t.Right), Math.Max(0, basePadding.Bottom - t.Bottom));
+        }
+
+        // Co zrobi upuszczenie: opis do etykiety i zmiana bazy; null = tu nie wolno.
+        (string Label, int Mark, Action<HostsDatabase> Apply)? Plan(DragEventArgs e)
+        {
+            if (e.Data.GetData(HostDragFormat) is not string s || s.Length < 3) return null;
+            var value = s[2..];
+            if (s.StartsWith("h:"))
+            {
+                var host = App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == value);
+                if (host == null || HostsTree.NormalizeGroup(host.Group).Equals(path, StringComparison.CurrentCultureIgnoreCase)) return null;
+                var dest = path;
+                return (dest.Length == 0 ? "Bez grupy" : "Do grupy " + dest, 3, db =>
+                {
+                    if (!HostsTree.MoveHost(db, value, dest)) return;
+                    db.CollapsedGroups.RemoveAll(g => dest == g || dest.StartsWith(g + "/", StringComparison.Ordinal)); // widać, gdzie trafił
+                });
+            }
+            if (!s.StartsWith("g:")) return null;
+            if (kind == HostDrop.Header)
+            {
+                if (!value.Contains('/') && HostsTree.SiblingPosition(App.Hosts.Database, value) is var (i, n) && i == n - 1) return null;
+                return ("Na najwyższy poziom", 3, db => HostsTree.MoveGroupToTop(db, value));
+            }
+            if (kind != HostDrop.Group || !HostsTree.CanPlaceGroup(value, path)) return null;
+            // Górne 30% wiersza = przed, dolne 30% = za, środek = do środka (podgrupa).
+            double y = e.GetPosition(row).Y, height = Math.Max(1, row.ActualHeight);
+            if (y > height * 0.3 && y < height * 0.7)
+                return HostsTree.CanPlaceGroupInto(value, path)
+                    ? ("Do grupy " + path, 3, db => HostsTree.PlaceGroupInto(db, value, path))
+                    : null;
+            bool after = y >= height * 0.7;
+            var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+            var valueParent = value.Contains('/') ? value[..value.LastIndexOf('/')] : "";
+            var label = (after ? "Za " : "Przed ") + path[(path.LastIndexOf('/') + 1)..]
+                        + (parent.Equals(valueParent, StringComparison.CurrentCultureIgnoreCase) ? "" : parent.Length == 0 ? " (najwyższy poziom)" : $" (w grupie {parent})");
+            return (label, after ? 2 : 1, db => HostsTree.PlaceGroup(db, value, path, after));
+        }
+
+        void Over(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(HostDragFormat)) return;
+            e.Handled = true;
+            if (Plan(e) is not { } plan)
+            {
+                e.Effects = DragDropEffects.None;
+                Mark(0);
+                HideLabel();
+                return;
+            }
+            e.Effects = DragDropEffects.Move;
+            Mark(plan.Mark);
+            ShowLabel(e, plan.Label);
+        }
+        row.DragEnter += Over;
+        row.DragOver += Over;
+        row.DragLeave += (_, _) => Mark(0);
+        row.Drop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(HostDragFormat)) return;
+            e.Handled = true;
+            Mark(0);
+            HideLabel();
+            if (Plan(e) is { } plan) Dispatcher.InvokeAsync(() => HostActions.Save(plan.Apply));
+        };
     }
 
     void OpenHost(HostEntry h, HostMethod? m, bool newWorkspace)
@@ -204,14 +357,32 @@ public sealed partial class Sidebar
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
+        var def = HostEdit.DefaultMethod(h);
         foreach (var m in h.Methods)
         {
             bool can = m.Kind is HostMethodKind.Files or HostMethodKind.Ssh || HostLaunch.CanLaunch(m.Kind);
             Add(m.DisplayName, () => OpenHost(h, m, newWorkspace: false), can);
+            if (ReferenceEquals(m, def)) ((MenuItem)cm.Items[^1]).FontWeight = FontWeights.SemiBold;
             if (m.Kind == HostMethodKind.Files && m.Connection != null)
                 Add("     … w nowym obszarze", () => OpenHost(h, m, newWorkspace: true));
         }
         if (h.Methods.Count == 0) Add("(brak sposobów połączenia)", () => { }, false);
+        if (h.Methods.Count > 1)
+        {
+            // Kliknięcie hosta: wybór bez otwierania okna edycji.
+            var sub = new MenuItem { Header = "Kliknięcie otwiera" };
+            var auto = new MenuItem { Header = "Automatycznie (pliki, potem terminal SSH)", IsCheckable = true, IsChecked = !h.Methods.Any(x => x.IsDefault) };
+            auto.Click += (_, _) => SetDefaultMethod(h, null);
+            sub.Items.Add(auto);
+            sub.Items.Add(new Separator());
+            foreach (var m in h.Methods)
+            {
+                var mi = new MenuItem { Header = m.DisplayName, IsCheckable = true, IsChecked = m.IsDefault };
+                mi.Click += (_, _) => SetDefaultMethod(h, m);
+                sub.Items.Add(mi);
+            }
+            cm.Items.Add(sub);
+        }
         cm.Items.Add(new Separator());
         Add("Edytuj…", () => EditHost(h));
         Add("Duplikuj", () => DuplicateHost(h));
@@ -285,6 +456,7 @@ public sealed partial class Sidebar
             cm.Items.Add(mi);
         }
         Add("Nowy host w tej grupie…", () => NewHost(path));
+        Add("Nowa podgrupa…", () => NewGroup(path));
         Add("Zmień nazwę grupy…", () =>
         {
             var dlg = new InputDialog("Grupa", "Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):", path) { Owner = OwnerWindow };
@@ -300,7 +472,38 @@ public sealed partial class Sidebar
             Add("Przesuń wyżej", () => HostActions.Save(db => HostsTree.MoveGroup(db, path, -1)), i > 0);
             Add("Przesuń niżej", () => HostActions.Save(db => HostsTree.MoveGroup(db, path, 1)), i < n - 1);
         }
+        cm.Items.Add(new Separator());
+        Add("Usuń grupę…", () =>
+        {
+            int hosts = HostsTree.HostCount(App.Hosts.Database, path);
+            var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+            var where = parent.Length == 0 ? "poza grupy" : $"do grupy {parent}";
+            var text = hosts == 0
+                ? $"Usunąć pustą grupę {path}?"
+                : $"Usunąć grupę {path}?\n{hosts} {(hosts == 1 ? "host przejdzie" : "hostów przejdzie")} (razem z podgrupami) {where}. Hosty nie zostaną usunięte.";
+            if (MessageBox.Show(OwnerWindow!, text, "Usuń grupę", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            HostActions.Save(db => HostsTree.DeleteGroup(db, path));
+        });
         cm.IsOpen = true;
+    }
+
+    /// <summary>Nowa pusta grupa (albo podgrupa <paramref name="parent"/>); hosty trafiają do niej przeciąganiem albo w oknie hosta.</summary>
+    async void NewGroup(string? parent)
+    {
+        if (!await Unlocked()) return;
+        var dlg = new InputDialog(parent == null ? "Nowa grupa" : "Nowa podgrupa",
+            parent == null ? "Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):" : $"Nazwa podgrupy w {parent}:", "") { Owner = OwnerWindow };
+        if (dlg.ShowDialog() != true) return;
+        var name = HostsTree.NormalizeGroup(dlg.Value);
+        if (name.Length == 0) return;
+        var path = parent == null ? name : parent + "/" + name;
+        bool added = false;
+        HostActions.Save(db =>
+        {
+            added = HostsTree.AddGroup(db, path);
+            if (added) db.CollapsedGroups.RemoveAll(g => path.StartsWith(g + "/", StringComparison.Ordinal));
+        });
+        if (!added) MessageBox.Show(OwnerWindow!, $"Grupa {path} już istnieje.", "Nowa grupa", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     void ShowHostsMenu(FrameworkElement anchor)
@@ -313,6 +516,7 @@ public sealed partial class Sidebar
             cm.Items.Add(mi);
         }
         Add("Nowy host…", () => NewHost(null));
+        Add("Nowa grupa…", () => NewGroup(null));
         cm.Items.Add(new Separator());
         Add("Importuj z ~/.ssh/config…", () => ImportHosts("~/.ssh/config", () => HostImport.FromSshConfig()));
         Add("Importuj z PuTTY…", () => ImportHosts("PuTTY", () => HostImport.FromPuttySessions(HostActions.PuttySessions())));
@@ -359,6 +563,13 @@ public sealed partial class Sidebar
             else db.Hosts.Add(result);
         });
     }
+
+    /// <summary>Menu hosta → „Kliknięcie otwiera”: null = automatycznie; zaznaczony ponownie = też automatycznie.</summary>
+    static void SetDefaultMethod(HostEntry h, HostMethod? m) => HostActions.Save(db =>
+    {
+        if (db.Hosts.FirstOrDefault(x => x.Id == h.Id) is not { } host) return;
+        HostEdit.SetDefault(host, m == null ? null : host.Methods.FirstOrDefault(x => x.Id == m.Id));
+    });
 
     void DuplicateHost(HostEntry h)
     {

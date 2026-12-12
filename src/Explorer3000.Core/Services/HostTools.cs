@@ -54,10 +54,10 @@ public static class HostsTree
     public static HostGroupNode Build(HostsDatabase db, string? filter)
     {
         var root = new HostGroupNode();
-        foreach (var h in db.Hosts.Where(h => Matches(h, filter)))
+        HostGroupNode NodeFor(string group)
         {
             var node = root;
-            var parts = NormalizeGroup(h.Group).Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var parts = NormalizeGroup(group).Split('/', StringSplitOptions.RemoveEmptyEntries);
             for (int i = 0; i < parts.Length; i++)
             {
                 var path = string.Join("/", parts.Take(i + 1));
@@ -69,10 +69,45 @@ public static class HostsTree
                 }
                 node = next;
             }
-            node.Hosts.Add(h);
+            return node;
         }
+        // Grupy z GroupOrder istnieją też bez hostów (pusta grupa nie znika); przy szukaniu tylko te z wynikami.
+        if (string.IsNullOrWhiteSpace(filter))
+            foreach (var g in db.GroupOrder) NodeFor(g);
+        foreach (var h in db.Hosts.Where(h => Matches(h, filter))) NodeFor(h.Group).Hosts.Add(h);
         Sort(root, db.GroupOrder);
         return root;
+    }
+
+    /// <summary>Nowa (pusta) grupa albo podgrupa. False = pusta nazwa albo już jest.</summary>
+    public static bool AddGroup(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0 || AllGroups(db).Any(g => SameGroup(g, path))) return false;
+        db.GroupOrder.Add(path);
+        return true;
+    }
+
+    /// <summary>
+    /// Usuwa grupę: jej hosty i podgrupy przechodzą poziom wyżej (do grupy nadrzędnej albo bez grupy).
+    /// Zwraca liczbę przeniesionych hostów.
+    /// </summary>
+    public static int DeleteGroup(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0) return 0;
+        var parent = ParentOf(path);
+        int n = RenameGroup(db, path, parent);
+        db.GroupOrder = db.GroupOrder.Where(g => NormalizeGroup(g).Length > 0).ToList();
+        if (parent.Length == 0) db.CollapsedGroups.RemoveAll(g => g.Length == 0);
+        return n;
+    }
+
+    /// <summary>Liczba hostów w grupie razem z podgrupami (pytanie przed usunięciem).</summary>
+    public static int HostCount(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        return db.Hosts.Count(h => NormalizeGroup(h.Group) is var g && (SameGroup(g, path) || g.StartsWith(path + "/", StringComparison.CurrentCultureIgnoreCase)));
     }
 
     static int Rank(string path, List<string> order)
@@ -121,6 +156,13 @@ public static class HostsTree
         int j = i + delta;
         if (i < 0 || j < 0 || j >= parent.Groups.Count) return false;
         (parent.Groups[i], parent.Groups[j]) = (parent.Groups[j], parent.Groups[i]);
+        WriteOrder(db, root);
+        return true;
+    }
+
+    /// <summary>GroupOrder = pełna kolejność wyświetlania drzewa (po przesunięciu w nim grup).</summary>
+    static void WriteOrder(HostsDatabase db, HostGroupNode root)
+    {
         var order = new List<string>();
         void Walk(HostGroupNode n)
         {
@@ -132,7 +174,109 @@ public static class HostsTree
         }
         Walk(root);
         db.GroupOrder = order;
+    }
+
+    static bool SameGroup(string a, string b) => a.Equals(b, StringComparison.CurrentCultureIgnoreCase);
+
+    static string ParentOf(string path) => path.LastIndexOf('/') is int i and >= 0 ? path[..i] : "";
+
+    static string LeafOf(string path) => path.LastIndexOf('/') is int i and >= 0 ? path[(i + 1)..] : path;
+
+    /// <summary>Przeciąganie: host do grupy (pusta = bez grupy). False = już tam jest albo nie ma hosta.</summary>
+    public static bool MoveHost(HostsDatabase db, string hostId, string group)
+    {
+        group = NormalizeGroup(group);
+        if (db.Hosts.FirstOrDefault(h => h.Id == hostId) is not { } host || SameGroup(NormalizeGroup(host.Group), group)) return false;
+        host.Group = group;
         return true;
+    }
+
+    /// <summary>Czy grupę <paramref name="path"/> można upuścić obok <paramref name="target"/> (nie na siebie i nie do własnej podgrupy).</summary>
+    public static bool CanPlaceGroup(string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        return path.Length > 0 && target.Length > 0 && !SameGroup(path, target)
+               && !target.StartsWith(path + "/", StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    /// <summary>
+    /// Przeciąganie grupy: staje przed albo za <paramref name="target"/>, wśród jego rodzeństwa. Gdy target ma innego
+    /// rodzica, grupa (z podgrupami i hostami) przechodzi pod tego rodzica - jak zmiana nazwy; grupa o tej samej
+    /// nazwie już tam będąca zostaje scalona. Zwraca nową ścieżkę grupy albo null, gdy nic się nie zmieniło.
+    /// </summary>
+    public static string? PlaceGroup(HostsDatabase db, string path, string target, bool after)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        if (!CanPlaceGroup(path, target)) return null;
+        var parent = ParentOf(target);
+        var newPath = parent.Length == 0 ? LeafOf(path) : parent + "/" + LeafOf(path);
+        if (!SameGroup(newPath, path))
+        {
+            RenameGroup(db, path, newPath);
+            if (SameGroup(newPath, target)) return newPath; // scalona z grupą docelową - nie ma czego ustawiać
+        }
+        var root = Build(db, null);
+        var node = FindParent(root, newPath);
+        if (node == null) return newPath;
+        int from = node.Groups.FindIndex(g => SameGroup(g.Path, newPath));
+        if (from < 0) return newPath;
+        var moved = node.Groups[from];
+        node.Groups.RemoveAt(from);
+        int to = node.Groups.FindIndex(g => SameGroup(g.Path, target));
+        if (to < 0) to = node.Groups.Count - 1;
+        node.Groups.Insert(after ? to + 1 : to, moved);
+        WriteOrder(db, root);
+        return newPath;
+    }
+
+    /// <summary>Czy grupę można upuścić do środka <paramref name="target"/> (nie do siebie, nie do własnej podgrupy, nie tam, gdzie już jest).</summary>
+    public static bool CanPlaceGroupInto(string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        return CanPlaceGroup(path, target) && !SameGroup(ParentOf(path), target);
+    }
+
+    /// <summary>Przeciąganie grupy do środka innej: staje się jej ostatnią podgrupą. Null = nic się nie zmieniło.</summary>
+    public static string? PlaceGroupInto(HostsDatabase db, string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        if (!CanPlaceGroupInto(path, target)) return null;
+        var newPath = target + "/" + LeafOf(path);
+        RenameGroup(db, path, newPath);
+        var root = Build(db, null);
+        var node = FindParent(root, newPath);
+        int from = node?.Groups.FindIndex(g => SameGroup(g.Path, newPath)) ?? -1;
+        if (node != null && from >= 0)
+        {
+            var moved = node.Groups[from];
+            node.Groups.RemoveAt(from);
+            node.Groups.Add(moved);
+            WriteOrder(db, root);
+        }
+        return newPath;
+    }
+
+    /// <summary>Przeciąganie grupy na nagłówek „Hosty”: na najwyższy poziom, na koniec. Null = nic się nie zmieniło.</summary>
+    public static string? MoveGroupToTop(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0) return null;
+        var newPath = LeafOf(path);
+        bool renamed = !SameGroup(newPath, path);
+        if (renamed) RenameGroup(db, path, newPath);
+        var root = Build(db, null);
+        int from = root.Groups.FindIndex(g => SameGroup(g.Path, newPath));
+        if (from < 0) return renamed ? newPath : null;
+        if (from == root.Groups.Count - 1 && !renamed) return null;
+        var moved = root.Groups[from];
+        root.Groups.RemoveAt(from);
+        root.Groups.Add(moved);
+        WriteOrder(db, root);
+        return newPath;
     }
 
     /// <summary>Zmienia nazwę grupy (z podgrupami) we wszystkich hostach, w kolejności i w zwiniętych.</summary>
@@ -187,11 +331,26 @@ public static class HostEdit
         return string.Join(" · ", parts.Where(p => p.Length > 0));
     }
 
-    /// <summary>Metoda otwierana kliknięciem: pliki, inaczej terminal SSH, inaczej pierwsza.</summary>
+    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, inaczej terminal SSH, inaczej pierwsza.</summary>
     public static HostMethod? DefaultMethod(HostEntry h) =>
-        h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Files && m.Connection != null)
+        h.Methods.FirstOrDefault(m => m.IsDefault)
+        ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Files && m.Connection != null)
         ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Ssh)
         ?? h.Methods.FirstOrDefault();
+
+    /// <summary>
+    /// Ustawia <paramref name="m"/> jako sposób otwierany kliknięciem (pozostałe tracą znacznik);
+    /// null albo sposób już domyślny = z powrotem automatycznie.
+    /// </summary>
+    public static void SetDefault(HostEntry h, HostMethod? m)
+    {
+        bool clear = m == null || m.IsDefault;
+        foreach (var x in h.Methods) x.IsDefault = !clear && ReferenceEquals(x, m);
+    }
+
+    /// <summary>Opis domyślnego sposobu do listy w oknie hosta: „domyślny” albo „domyślny (automatycznie)”; null = nie ten.</summary>
+    public static string? DefaultBadge(HostEntry h, HostMethod m) =>
+        !ReferenceEquals(DefaultMethod(h), m) ? null : m.IsDefault ? "★ domyślny" : "★ domyślny (automatycznie)";
 
     /// <summary>
     /// Przed zapisem: grupa znormalizowana, połączenia plikowe dostają adres, użytkownika, klucz i nazwę z hosta.
@@ -205,10 +364,13 @@ public static class HostEdit
         h.User = h.User.Trim();
         h.Group = HostsTree.NormalizeGroup(h.Group);
         h.KeyPath = string.IsNullOrWhiteSpace(h.KeyPath) ? null : h.KeyPath.Trim();
+        bool defaultSeen = false;
         foreach (var m in h.Methods)
         {
             if (string.IsNullOrWhiteSpace(m.Name)) m.Name = null;
             if (string.IsNullOrWhiteSpace(m.User)) m.User = null;
+            if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
+            defaultSeen |= m.IsDefault;
         }
         var files = FileMethods(h).ToList();
         foreach (var (m, c) in files)
@@ -221,7 +383,7 @@ public static class HostEdit
             c.Host = h.Address;
             c.User = c.Auth == RemoteAuth.Anonymous ? "anonymous" : h.UserFor(m);
             c.KeyPath = c.Auth == RemoteAuth.Key ? h.KeyPath : null;
-            c.Name = files.Count > 1 && m.Name != null ? $"{h.DisplayName} - {m.Name}" : h.DisplayName;
+            c.Name = FileConnectionName(h, m, c, files);
             var old = before == null ? null : FileMethods(before).Select(x => x.Connection).FirstOrDefault(x => x.Id == c.Id);
             if (old != null && (!string.Equals(old.Host, c.Host, StringComparison.OrdinalIgnoreCase) || old.Port != c.Port
                                 || old.Protocol != c.Protocol || old.FtpsImplicit != c.FtpsImplicit))
@@ -232,6 +394,26 @@ public static class HostEdit
                 c.KeyExchange = null;
             }
         }
+    }
+
+    /// <summary>
+    /// Nazwa połączenia plikowego (listy połączeń, karta panelu, okno „Klucze SSH”). Jedno połączenie w hoście = nazwa hosta.
+    /// Kilka = „host - sposób” (nazwa własna albo rodzaj), przy takich samych dopisany port, a przy tym samym porcie numer,
+    /// żeby na listach nie było dwóch identycznych pozycji.
+    /// </summary>
+    static string FileConnectionName(HostEntry h, HostMethod m, RemoteConnection c, List<(HostMethod Method, RemoteConnection Connection)> files)
+    {
+        if (files.Count == 1) return h.DisplayName;
+        static string Label((HostMethod Method, RemoteConnection Connection) x) => x.Method.Name ?? x.Method.DisplayName;
+        var label = Label((m, c));
+        var same = files.Where(x => Label(x) == label).ToList();
+        if (same.Count > 1)
+        {
+            var samePort = same.Where(x => x.Connection.Port == c.Port).ToList();
+            label += $" :{c.Port}";
+            if (samePort.Count > 1) label += $" ({samePort.FindIndex(x => ReferenceEquals(x.Connection, c)) + 1})";
+        }
+        return $"{h.DisplayName} - {label}";
     }
 
     /// <summary>Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>.</summary>
