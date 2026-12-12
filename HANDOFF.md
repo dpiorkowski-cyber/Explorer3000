@@ -1,4 +1,4 @@
-# HANDOFF: dalsze prace (stan na 2026-12-11, faza 1.2 w toku)
+# HANDOFF: dalsze prace (stan na 2026-12-12, faza 1.2 w toku, wersja 1.2.0 gotowa do wydania testowego)
 
 ## W toku: faza 1.2 (gałąź `feat/v1.2`, jedno wydanie 1.2.0 na końcu)
 
@@ -176,6 +176,25 @@ Następne kroki:
     - R (rodzaje): R1 config z dawnym „inny program VNC” → rodzaj, domyślny VNC, bez pytania o zgodę; R2 „Dodaj ▾” w „Programy połączeń”: wykryte „(znaleziono)”, edycja, kolejność, duplikat nazwy = błąd; R3 rodzaj bazowy zmienia port, szablony; R4 „Dodaj ▾” w oknie hosta, rodzaj jako ★, okno zgody (Enter = Anuluj), drugi host bez pytania; R5 VNC host A TightVNC, host B RealVNC; R6 zmiana argumentów rodzaju i „Cofnij wszystkie zgody…” = ponowna zgoda; R7 usunięcie używanego rodzaju: ostrzeżenie, „(brak programu)”, komunikat; R8 eksport/import na czystą konfigurację: „brak programu”, po dodaniu rodzaju o tej nazwie działa; R9 stary „Własny program” działa; R10 wiersz polecenia bez haseł. Mint: Remmina VNC/RDP, vncviewer, `ps -ef`.
     - H (hasła): H1 hasło SFTP i RDP widoczne z miejscem; H2 zmiana portu → wpis w „Bez hosta”; H3 „Zapomnij zaznaczone” znika z Menedżera (RDP też `TERMSRV/host`); H4 zapomnienie rozłącza (kopiowanie - komunikat); H5 hasło główne: miejsce „baza hostów”, zablokowana = informacja + „Odblokuj…”; H6 hasło kopii w sekcji „Baza hostów”; H7 wygląd, przewijanie, motywy. Mint: pęk kluczy przez D-Bus (brak tekstu „nie podał listy”), zablokowany pęk w Seahorse bez okna odblokowania, bez libsecret-tools informacja.
   - Ryzyko (Mint): przy haśle głównym proces jest „non-dumpable” (`prctl`), a portal może wtedy odmówić okien wyboru plików poza oknem sejfu (synchronizacja, klucze SSH). Jeśli wyjdzie w teście - owinąć te okna jak w sejfie.
+
+## 2026-12-12: poprawki po testach, kanał testowy, grupy ulubionych (Windows przetestowane, Linux tylko zbudowany)
+
+- Wyniki testów właściciela (Windows): K1, K8, K11, K12, C6, RDP ze spacją w użytkowniku, R1-R4, R6, R7, H1, H5, klucze serwerów 1-4 - zaliczone. **Backlog:** H4, K6, B5, A9.
+- Linux: testy zrobią testerzy na wydaniu `v1.2.0-experimental.1` (decyzja właściciela).
+- Klucze serwerów: z menu hosta do „Edytuj…” → „Klucze serwerów…” (Core `HostEdit.TrustedServerKeys`, `TrustedServerKey`). Dwie sekcje: klucze Explorer3000 (zapomnienie przy „Zapisz”) i „Terminal SSH (known_hosts systemu)” przez `ssh-keygen -l -F` / `-R` (`SshCommand.KnownHostKeys`, `ForgetKnownHost`, nazwa `[host]:port` poza portem 22; usuwanie od razu).
+- „Zapisane hasła” to osobne okno (Windows `Dialogs/SavedPasswordsDialog.cs`, Linux `Ui/SavedPasswordsWindow.cs`), otwierane przyciskiem w „Baza hostów”: grupowanie po hoście z liczbą haseł (`SavedPasswords.ByHost`, `CountText`, `AddressOf`), adres z portem, „Żaden host nie ma zapisanego hasła”, hasło kopii w sekcji „Kopie zapasowe bazy hostów”.
+- Terminal SSH: pole „Logowanie” (klucz / hasło) w sposobie (`HostMethod.PasswordLogin` → `-o PubkeyAuthentication=no`, bez `-i`). Hasło wpisuje się w terminalu, program go nie zna ani nie zapisuje.
+- Menu hosta: „Zapomnij hasło do klucza prywatnego (SFTP)”. „Baza hostów: hasło główne, kopie zapasowe…” pogrubiona na górze menu „Hosty” i „Ustawienia” (`HostsVaultUi.MenuHeader`).
+- K1 (okno instalacji klucza): hosty nie są zwijane, linia z adresem docelowym zawsze widoczna; zwijają się tylko grupy.
+- Nagłówek „Miejsca”: ikony „rozwiń / zwiń wszystkie sekcje” po prawej (`Sidebar.SetAllSections`).
+- **Kanał testowy** (decyzje: tag `v1.2.0-experimental.N`, prerelease; powrót = obniżenie wersji z kopią konfiguracji i ostrzeżeniem):
+  - Core `Updates`: lista wydań (`/releases`), `CurrentExperimental` z InformationalVersion, `UseExperimental(cfg)` = `cfg.ExperimentalUpdates ?? (bieżąca jest testowa)`, `PickStable` proponuje powrót z wersji testowej, `PickExperimental`, `BackupConfigBeforeDowngrade` (folder `<config>-kopia-przed-<wersja>-<data>`, bez `Ulubione`).
+  - Ustawienia → Aktualizacje: „Pobierz wersję testową…” i „Wróć na oficjalne wydanie…”. Windows: instalator przy obniżaniu bez `/SUPPRESSMSGBOXES`; Linux: `apt --allow-downgrades`.
+  - `release.yml`: tag `vX.Y.Z` albo `vX.Y.Z-experimental.N`, wersja przed `-` musi się zgadzać z `<Version>` w csproj, wydanie testowe = prerelease o nazwie „Explorer3000 experimental_vX.Y.Z #N”. `build-linux.sh`: wersja deb `1.2.0~experimental.1` (niższa niż 1.2.0, wyższa niż 1.1.0 - sprawdzone dpkg), AUR pomijany dla wersji z `-`.
+  - `<Version>` w obu csproj = 1.2.0.
+- **Grupy w „Ulubionych”** (oba systemy; Core `Services/FavoritesTree.cs`, `AppConfig.FavoriteGroups` / `FavoriteGroupsCollapsed`, `FavoriteFile.Group` ze „/” dla podgrup). Puste grupy zostają. Nagłówek: nowa grupa, zwiń / rozwiń wszystkie (prawy klik też „Nowa grupa…”). Przeciąganie: plik na grupę = do grupy, na plik = przed / za nim, na nagłówek = na początek bez grupy, pod listę = na koniec bez grupy; grupa na grupę: górne 30% przed, dolne 30% za, środek = podgrupa; pod listę = najwyższy poziom. Plik z panelu upuszczony na grupę trafia do niej. Menu grupy: zwiń, nowa podgrupa, zmień nazwę (ta sama nazwa = pytanie o scalenie), usuń (zawartość poziom wyżej). Menu pliku: „Przesuń wyżej / niżej” w obrębie grupy, „Przenieś do grupy ▸”. Testy Core 33/33.
+- Testy Core w scratchpadzie (poza repo) po wszystkich zmianach: 35/35, 60/60, 118/118, 61/61 (klucze serwerów, known_hosts z prawdziwym `ssh-keygen`, kanał testowy, kopia przed obniżeniem), 33/33 (grupy ulubionych).
+- Następny krok właściciela: tag `v1.2.0-experimental.1` na `feat/v1.2`. Przed wydaniem 1.2.0: README.
 
 ## Hosty: sejf (hasło główne, eksport/import, kopie, ochrona), gałąź agenta na bazie `feat/v1.2`
 
