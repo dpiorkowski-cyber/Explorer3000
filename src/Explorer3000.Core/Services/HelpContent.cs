@@ -88,7 +88,7 @@ public static class HelpContent
                 "Długie kopiowanie, usuwanie i pobieranie pliku pokazują kartę postępu w prawym dolnym rogu. „Przerwij” zatrzymuje operację bez połówek plików; jeśli przerwano zastępowanie istniejącego pliku, program o tym powie. Przerwane przenoszenie zostawia oryginały na miejscu.",
                 "Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem.",
                 "Klucze SSH: prawy klik na „Hosty” albo na hoście → Klucze SSH…, albo „Klucze…” w oknie hosta. Lista kluczy z folderu .ssh (rodzaj, odcisk, czy jest hasło), nowy klucz ed25519 (systemowy ssh-keygen), import pliku klucza z uprawnieniami tylko dla Ciebie (PuTTY .ppk trzeba najpierw wyeksportować w PuTTYgen), kopiowanie i zapis klucza publicznego.",
-                "„Zainstaluj na serwerze…” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id), logując się obecnym sposobem; potem możesz przełączyć połączenie na logowanie kluczem. Hasła do kluczy program nie zapisuje na dysku.",
+                "„Zainstaluj na serwerach…” otwiera listę hostów (szukanie, grupy z polami wyboru) i dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id) po kolei na zaznaczonych, logując się obecnym sposobem; hosty z samym terminalem SSH przez jednorazowe połączenie SFTP. Przy każdym hoście widać wynik, „Przerwij” kończy bieżący host i zatrzymuje resztę. O hasło program pyta dla każdego hosta osobno, z opcją „to samo dla pozostałych” (tylko w pamięci do końca instalacji). Potem „Przełącz udane na logowanie tym kluczem”. Hasła do kluczy program nie zapisuje na dysku.",
             }),
             new("Menu kontekstowe i ustawienia", new[]
             {

@@ -219,7 +219,7 @@ public static class Dialogs
         keysButton.Click += async (_, _) =>
         {
             var current = (key.Text ?? "").Trim();
-            var keys = new SshKeysWindow(c, pick: true, selectPath: current.Length > 0 ? current : null);
+            var keys = new SshKeysWindow(App.Hosts.IsLocked ? null : App.Hosts.Database.HostOf(c)?.Id, pick: true, selectPath: current.Length > 0 ? current : null);
             await keys.ShowDialog<bool>(w);
             if (keys.SelectedKeyPath == null) return;
             auth.SelectedIndex = 1;
@@ -342,13 +342,21 @@ public static class Dialogs
                 : canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
             IsEnabled = canRemember || vault,
         };
-        w.Body.Children.Add(remember);
+        if (q.CanRemember) w.Body.Children.Add(remember);
+        // Instalacja klucza na wielu hostach: hasło tylko w pamięci, do końca tej partii.
+        var batch = new CheckBox
+        {
+            Content = q.ForKey ? "Użyj tego samego hasła do klucza dla pozostałych hostów w tej partii"
+                : "Użyj tego samego hasła dla pozostałych hostów w tej partii",
+        };
+        ToolTip.SetTip(batch, "Hasło zostaje tylko w pamięci do końca instalacji i nie jest nigdzie zapisywane. Gdy nie pasuje, program zapyta o hasło dla tego hosta.");
+        if (q.OfferBatch) w.Body.Children.Add(batch);
         if (q.ForKey)
             w.Body.Children.Add(Look.Text("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”.", 12, muted: true));
         SecretAnswer? answer = null;
         w.AddButton("Połącz", () =>
         {
-            answer = new SecretAnswer(box.Text ?? "", remember.IsChecked == true);
+            answer = new SecretAnswer(box.Text ?? "", q.CanRemember && remember.IsChecked == true, q.OfferBatch && batch.IsChecked == true);
             w.Close(true);
         }, primary: true);
         w.AddButton("Anuluj", () => w.Close(false));

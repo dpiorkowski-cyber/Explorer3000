@@ -391,8 +391,21 @@ public sealed partial class Sidebar
         Add("Edytuj…", () => EditHost(h));
         Add("Duplikuj", () => DuplicateHost(h));
         Add("Usuń…", () => DeleteHost(h));
-        var sftp = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault(c => c.Protocol == RemoteProtocol.Sftp);
-        if (sftp != null || h.Methods.Any(m => m.Kind == HostMethodKind.Ssh)) Add("Klucze SSH…", () => ShowSshKeys(sftp));
+        if (SshKeyTarget.For(h) != null) Add("Klucze SSH…", () => ShowSshKeys(h.Id));
+        // Terminal SSH: klucz serwera zapamiętany przy instalacji klucza (jednorazowe SFTP na porcie SSH).
+        foreach (var m in h.Methods.Where(m => m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null))
+            Add("Zapomnij klucz serwera (terminal SSH)…", async () =>
+            {
+                if (!await Dialogs.Confirm(owner, "Klucz serwera",
+                        $"Zapomnieć klucz serwera {h.Address}:{h.PortFor(m)} zapamiętany przy instalacji klucza SSH?\n{m.HostKeySha256}\n\n" +
+                        "Przy następnej instalacji trzeba będzie ponownie sprawdzić odcisk. Systemowy known_hosts (terminal) się nie zmienia.", "Zapomnij", "Anuluj")) return;
+                HostActions.Save(db =>
+                {
+                    if (db.Hosts.FirstOrDefault(x => x.Id == h.Id)?.Methods.FirstOrDefault(x => x.Id == m.Id) is not { } sm) return;
+                    sm.HostKeyAlgorithm = null;
+                    sm.HostKeySha256 = null;
+                });
+            });
 
         // RDP (xfreerdp): hasło zapamiętane w pęku kluczy pod celem metody. Remmina trzyma swoje hasła sama.
         var rdps = h.Methods.Where(m => m.Kind == HostMethodKind.Rdp).ToList();
@@ -641,10 +654,11 @@ public sealed partial class Sidebar
     // ---------------------------------------------------------- pliki (SFTP / FTP / FTPS) i klucze
 
     /// <summary>Okno kluczy SSH; z menu hosta jego połączenie SFTP jest wybrane do instalacji klucza.</summary>
-    async void ShowSshKeys(RemoteConnection? c)
+    /// <summary>Okno kluczy SSH; z menu hosta ten host jest od razu zaznaczony w oknie instalacji klucza.</summary>
+    async void ShowSshKeys(string? hostId)
     {
         if (OwnerWindow is not { } owner) return;
-        await new SshKeysWindow(c, pick: false).ShowDialog<bool>(owner);
+        await new SshKeysWindow(hostId, pick: false).ShowDialog<bool>(owner);
     }
 
     async Task OpenRemote(RemoteConnection c, bool newWorkspace)

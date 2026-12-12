@@ -535,7 +535,13 @@ public static class SshKeys
     public static async Task<SshKeyInstallResult> InstallAsync(RemoteConnection c, PublicKey key, CancellationToken ct = default, string? sshFolder = null)
     {
         var client = await Remote.ClientAsync(c, ct).ConfigureAwait(false);
-        return await Task.Run(() =>
+        return await InstallAsync(client, key, ct, sshFolder).ConfigureAwait(false);
+    }
+
+    /// <summary>Jak wyżej, przez gotową sesję SFTP (np. jednorazową z <see cref="Remote.ConnectOnceAsync"/>).</summary>
+    public static Task<SshKeyInstallResult> InstallAsync(SftpClient client, PublicKey key, CancellationToken ct = default, string? sshFolder = null)
+    {
+        return Task.Run(() =>
         {
             var home = client.WorkingDirectory is { Length: > 0 } w ? w.TrimEnd('/') : "";
             var dir = sshFolder ?? (home.Length == 0 ? ".ssh" : home + "/.ssh");
@@ -553,6 +559,6 @@ public static class SshKeys
             client.AppendAllText(file, add);
             if (!exists) client.ChangePermissions(file, 600);
             return SshKeyInstallResult.Added;
-        }, ct).ConfigureAwait(false);
+        }, ct);
     }
 }
