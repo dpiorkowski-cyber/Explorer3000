@@ -316,6 +316,12 @@ public sealed class HostsStore
         get { lock (_gate) return _secrets.Count; }
     }
 
+    /// <summary>Czy w odblokowanej bazie jest hasło pod tym celem (bez odszyfrowania).</summary>
+    public bool HasSecret(string target)
+    {
+        lock (_gate) return IsEncrypted && _key != null && _secrets.ContainsKey(target);
+    }
+
     /// <summary>Odszyfrowuje jedno hasło (null: brak, baza jawna albo zablokowana). Bufor jawnych bajtów jest zerowany.</summary>
     public string? GetSecret(string target)
     {

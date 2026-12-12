@@ -39,8 +39,16 @@ public sealed class CredentialStore : ISecretStore
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CredDeleteW(string target, int type, int flags);
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CredEnumerateW(string? filter, int flags, out int count, out IntPtr credentials);
+
     [DllImport("advapi32.dll")]
     static extern void CredFree(IntPtr buffer);
+
+    const int ERROR_NOT_FOUND = 1168;
+
+    /// <summary>Filtr wpisów programu w <see cref="List()"/> (Menedżer poświadczeń porównuje nazwy bez wielkości liter).</summary>
+    public const string OwnFilter = "Explorer3000/*";
 
     public string? Get(string target)
     {
@@ -90,4 +98,41 @@ public sealed class CredentialStore : ISecretStore
     }
 
     public void Delete(string target) => CredDeleteW(target, CRED_TYPE_GENERIC, 0);
+
+    /// <summary>Czy wpis istnieje. Hasło nie jest kopiowane z bufora systemu (zwalniany od razu).</summary>
+    public bool Exists(string target)
+    {
+        if (!CredReadW(target, CRED_TYPE_GENERIC, 0, out var ptr)) return false;
+        CredFree(ptr);
+        return true;
+    }
+
+    /// <summary>Wpisy programu (ogólne, „Explorer3000/…”): cel i użytkownik, bez haseł.</summary>
+    public IReadOnlyList<SecretEntry>? List() => List(OwnFilter);
+
+    /// <summary>Wpisy ogólne pasujące do filtra („prefiks*”). Czytany jest tylko nagłówek wpisu - hasło zostaje w buforze systemu.</summary>
+    public static IReadOnlyList<SecretEntry> List(string filter)
+    {
+        if (!CredEnumerateW(filter, 0, out var count, out var array))
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (error == ERROR_NOT_FOUND) return Array.Empty<SecretEntry>();
+            throw new System.ComponentModel.Win32Exception(error);
+        }
+        try
+        {
+            var list = new List<SecretEntry>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var c = Marshal.PtrToStructure<CREDENTIAL>(Marshal.ReadIntPtr(array, i * IntPtr.Size));
+                if (c.Type != CRED_TYPE_GENERIC || string.IsNullOrEmpty(c.TargetName)) continue;
+                list.Add(new SecretEntry(c.TargetName, c.UserName ?? ""));
+            }
+            return list;
+        }
+        finally
+        {
+            CredFree(array);
+        }
+    }
 }

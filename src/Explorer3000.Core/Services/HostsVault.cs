@@ -98,6 +98,14 @@ public sealed class VaultSecretStore : ISecretStore
         _hosts.DeleteSecret(target);
     }
 
+    /// <summary>Czy hasło jest zapamiętane (bez odszyfrowania i bez liczenia jako użycie). Zablokowana baza: false.</summary>
+    public bool Exists(string target) => _hosts.IsEncrypted ? _hosts.HasSecret(target) : System?.Exists(target) == true;
+
+    /// <summary>Cele w bazie (przy haśle głównym) albo lista magazynu systemu.</summary>
+    public IReadOnlyList<SecretEntry>? List() => _hosts.IsEncrypted
+        ? _hosts.SecretTargets.Select(t => new SecretEntry(t, _hosts.SecretUser(t) ?? "")).ToList()
+        : System?.List();
+
     bool TryUnlock()
     {
         if (UnlockHook == null || IsUiThread?.Invoke() == true) return false;
@@ -190,6 +198,8 @@ public sealed class VaultSecretStore : ISecretStore
         public string? Get(string target) => owner.Get(target, track: false);
         public void Set(string target, string user, string secret) => owner.Set(target, user, secret);
         public void Delete(string target) => owner.Delete(target);
+        public bool Exists(string target) => owner.Exists(target);
+        public IReadOnlyList<SecretEntry>? List() => owner.List();
     }
 }
 

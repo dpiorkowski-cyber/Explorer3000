@@ -12,7 +12,22 @@ public interface ISecretStore
     string? Get(string target);
     void Set(string target, string user, string secret);
     void Delete(string target);
+
+    /// <summary>
+    /// Czy pod celem jest zapamiętane hasło - bez zwracania go (lista „Zapisane hasła”). Domyślnie: odczyt
+    /// i natychmiastowe odrzucenie; magazyny, które umieją sprawdzić sam wpis, robią to bez pobierania hasła.
+    /// </summary>
+    bool Exists(string target) => Get(target) != null;
+
+    /// <summary>
+    /// Wpisy programu w magazynie (cel i użytkownik, bez haseł) albo null, gdy magazyn nie umie ich wyliczyć.
+    /// Służy do znalezienia wpisów, których nie ma już żaden host.
+    /// </summary>
+    IReadOnlyList<SecretEntry>? List() => null;
 }
+
+/// <summary>Wpis w magazynie haseł bez samego hasła.</summary>
+public sealed record SecretEntry(string Target, string User);
 
 /// <summary>Pytanie o klucz hosta przy pierwszym połączeniu (odcisk do porównania z serwerem).</summary>
 public sealed record HostKeyQuestion(RemoteConnection Connection, string Algorithm, string Sha256);
