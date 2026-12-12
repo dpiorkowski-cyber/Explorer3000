@@ -79,6 +79,23 @@ public static class SavedPasswords
 
     public static bool IsOwnTarget(string? target) => target != null && target.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>„1 hasło”, „3 hasła”, „5 haseł”, „22 hasła”.</summary>
+    public static string CountText(int n) =>
+        n == 1 ? "1 hasło" : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? $"{n} hasła" : $"{n} haseł";
+
+    /// <summary>
+    /// Hasła hostów pogrupowane po hoście (licznik przy nazwie w oknie „Zapisane hasła”); kolejność jak na liście.
+    /// Wpisy bez Id hosta (połączenia z ustawień) grupują się po nazwie.
+    /// </summary>
+    public static List<(string HostName, string Group, List<SavedPassword> Items)> ByHost(IEnumerable<SavedPassword> items) =>
+        items.GroupBy(i => i.HostId ?? "name:" + i.HostName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.First().HostName, g.First().Group, g.ToList()))
+            .ToList();
+
+    /// <summary>Adres z celu („jan@10.0.0.5:3389”) - odróżnia dwa sposoby tego samego rodzaju (np. SFTP na 22 i na 2222); null dla klucza i kopii.</summary>
+    public static string? AddressOf(SavedPassword p) =>
+        p.Kind is SavedPasswordKind.Key or SavedPasswordKind.Backup ? null : DescribeTarget(p.Target).Name is { Length: > 0 } a ? a : null;
+
     /// <summary>
     /// Wszystkie cele, pod którymi baza może mieć hasła: sposoby połączenia hostów, hasła kluczy prywatnych,
     /// połączenia z config.json sprzed przeniesienia do bazy (<paramref name="extra"/>) i hasło kopii zapasowych.

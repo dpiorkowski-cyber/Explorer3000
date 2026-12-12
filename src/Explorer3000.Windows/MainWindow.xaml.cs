@@ -1751,6 +1751,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void Settings_Click(object sender, RoutedEventArgs e)
     {
         var cm = new ContextMenu { PlacementTarget = SettingsButton, Placement = PlacementMode.Bottom };
+        // Baza hostów na górze i pogrubiona (jak w menu „Hosty”): hasło główne i kopie zapasowe nie mogą umknąć.
+        var vault = new MenuItem { Header = HostsVaultUi.MenuHeader, FontWeight = FontWeights.SemiBold };
+        vault.Click += (_, _) => HostsVaultUi.Show(this);
+        cm.Items.Add(vault);
+        cm.Items.Add(new Separator());
         cm.Items.Add(new MenuItem { Header = "Motyw", IsEnabled = false });
 
         foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })

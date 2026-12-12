@@ -244,17 +244,8 @@ public sealed class HostsVaultWindow : DialogWindow
     readonly TextBlock _bPwState = Look.Text("", 12, muted: true);
     readonly TextBlock _bLast = Look.Text("", 12, muted: true);
     readonly ListBox _bList = new() { Height = 120 };
-    readonly Border _pwFrame = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(10, 6), BorderBrush = Look.Stroke };
-    readonly StackPanel _pwList = new() { Spacing = 2 };
-    readonly TextBlock _pwNote = Look.Text("", 12, muted: true);
-    readonly WrapPanel _pwActions = new();
-    readonly List<(CheckBox Box, SavedPassword Item)> _pwRows = new();
-    Button? _pwForget;
-    int _pwGeneration;
     readonly Action _onChanged;
     bool _loading;
-
-    const string SystemPlace = "pęk kluczy (Secret Service)";
 
     static readonly int[] LockChoices = [0, 5, 10, 15, 30, 60, 120, 240];
     static HostsStore Hosts => App.Hosts;
@@ -284,12 +275,15 @@ public sealed class HostsVaultWindow : DialogWindow
 
         // --- zapisane hasła
         Body.Children.Add(Look.Text("Zapisane hasła", 14, bold: true));
-        Body.Children.Add(Look.Text("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. " +
-                                    "Samych haseł lista nie pokazuje ani nie kopiuje.", 12, muted: true));
-        _pwFrame.Child = new ScrollViewer { Content = _pwList, MaxHeight = 260 };
-        Body.Children.Add(_pwFrame);
-        Body.Children.Add(_pwNote);
-        Body.Children.Add(_pwActions);
+        Body.Children.Add(new WrapPanel
+        {
+            Children =
+            {
+                Small("Zapisane hasła…", () => _ = new SavedPasswordsWindow().ShowDialog<bool>(this),
+                    "Lista haseł zapamiętanych przez program (bez samych haseł): hosty z licznikiem, wpisy bez hosta, zapominanie"),
+            },
+        });
+        Body.Children.Add(Look.Text("Do którego hosta i sposobu połączenia należą zapamiętane hasła i gdzie leżą; tam też zapomnisz wiele naraz.", 12, muted: true));
 
         // --- eksport i import
         Body.Children.Add(Look.Text("Eksport i import", 14, bold: true));
@@ -416,177 +410,6 @@ public sealed class HostsVaultWindow : DialogWindow
             _loading = false;
         }
         _ = RefreshBackupPasswordAsync();
-        _ = RefreshPasswordsAsync();
-    }
-
-    // ---------------------------------------------------------- zapisane hasła
-
-    /// <summary>Lista zapisanych haseł (sprawdzanie magazynów w tle). Starsze odświeżenie, które skończy się później, jest pomijane.</summary>
-    async Task RefreshPasswordsAsync()
-    {
-        int generation = ++_pwGeneration;
-        _pwList.Children.Clear();
-        _pwRows.Clear();
-        _pwActions.Children.Clear();
-        _pwForget = null;
-        if (Hosts.IsLocked)
-        {
-            _pwFrame.IsVisible = false;
-            _pwNote.Text = "Baza hostów jest zablokowana. Lista zapisanych haseł pokaże się po odblokowaniu.";
-            _pwActions.Children.Add(Small("Odblokuj…", () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
-            return;
-        }
-        // Bez secret-tool program nie zapisuje haseł w pęku kluczy i nie umie ich z niego usunąć.
-        bool tool = SecretToolStore.Available;
-        if (!tool && !Hosts.IsEncrypted)
-        {
-            _pwFrame.IsVisible = false;
-            _pwNote.Text = "Brak programu secret-tool (pakiet libsecret-tools), więc program nie zapamiętuje haseł w pęku kluczy i nie pokaże ich listy. " +
-                           "Instalacja: sudo apt install libsecret-tools";
-            _pwActions.Children.Add(Small("Odśwież", () => _ = RefreshPasswordsAsync()));
-            return;
-        }
-        _pwFrame.IsVisible = true;
-        _pwNote.Text = "Sprawdzanie zapisanych haseł…";
-        var candidates = SavedPasswords.Candidates(Hosts.Database, App.Config.RemoteConnections.ToList());
-        var system = tool ? HostsVaultUi.Vault?.System : null;
-        SavedPasswordScan scan;
-        try
-        {
-            scan = await Task.Run(() => SavedPasswords.Scan(candidates, Hosts, system, SystemPlace));
-        }
-        catch (Exception ex)
-        {
-            if (generation == _pwGeneration) _pwNote.Text = "Nie udało się sprawdzić zapisanych haseł: " + ex.Message;
-            return;
-        }
-        if (generation != _pwGeneration) return;
-        if (Hosts.IsLocked)
-        {
-            _ = RefreshPasswordsAsync(); // zablokowana w międzyczasie
-            return;
-        }
-        RenderPasswords(scan, tool);
-    }
-
-    void RenderPasswords(SavedPasswordScan scan, bool tool)
-    {
-        _pwList.Children.Clear();
-        _pwRows.Clear();
-        if (scan.Items.Count == 0) _pwList.Children.Add(Look.Text("Brak zapisanych haseł.", 13, muted: true));
-        foreach (var section in scan.Items.GroupBy(i => i.Section))
-        {
-            var head = Look.Text(section.Key switch
-            {
-                SavedPasswordSection.Hosts => "Hosty",
-                SavedPasswordSection.Backup => "Baza hostów",
-                _ => "Bez hosta",
-            }, 13, bold: true);
-            head.Margin = new Thickness(0, _pwList.Children.Count == 0 ? 2 : 10, 0, 2);
-            _pwList.Children.Add(head);
-            if (section.Key == SavedPasswordSection.Orphan)
-                _pwList.Children.Add(Look.Text("Wpisy programu, których nie używa żaden host (host usunięty albo zmieniony adres, użytkownik lub port). Można je zapomnieć.", 12, muted: true));
-            foreach (var item in section)
-            {
-                var box = PasswordRow(item);
-                _pwRows.Add((box, item));
-                _pwList.Children.Add(box);
-            }
-        }
-
-        var lines = new List<string>();
-        if (scan.Items.Count > 0) lines.Add($"Zapisanych haseł: {scan.Items.Count}.");
-        if (!tool) lines.Add("Pęk kluczy nie został sprawdzony: brak programu secret-tool (sudo apt install libsecret-tools).");
-        else if (scan.SystemError != null) lines.Add("Pęk kluczy: nie wszystko udało się sprawdzić (" + scan.SystemError + ").");
-        else if (scan.SystemChecked && !scan.SystemListed)
-            lines.Add("Pęk kluczy nie podał listy wpisów (usługa Secret Service przez D-Bus niedostępna) - wpisy bez hosta mogą się nie pokazać.");
-        _pwNote.Text = string.Join(" ", lines);
-
-        _pwActions.Children.Clear();
-        _pwForget = Small("Zapomnij zaznaczone…", () => _ = ForgetSelectedAsync(), "Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają");
-        _pwForget.IsEnabled = false;
-        _pwActions.Children.Add(_pwForget);
-        if (_pwRows.Count > 1)
-            _pwActions.Children.Add(Small("Zaznacz wszystkie", () =>
-            {
-                bool all = _pwRows.All(r => r.Box.IsChecked == true);
-                foreach (var (b, _) in _pwRows) b.IsChecked = !all;
-            }, "Drugie kliknięcie odznacza wszystkie"));
-        _pwActions.Children.Add(Small("Odśwież", () => _ = RefreshPasswordsAsync()));
-    }
-
-    CheckBox PasswordRow(SavedPassword item)
-    {
-        var title = Look.Text(item.HostName + (item.Group.Length > 0 ? $"   (grupa {item.Group})" : ""), 13, bold: true);
-        var parts = new List<string> { item.KindName };
-        if (item.User.Length > 0) parts.Add("użytkownik " + item.User);
-        parts.Add(item.LocationName);
-        var sub = Look.Text(string.Join("   ·   ", parts), 12, muted: true);
-        var box = new CheckBox { Content = new StackPanel { Children = { title, sub } } };
-        ToolTip.SetTip(box, "Wpis: " + item.Target);
-        box.IsCheckedChanged += (_, _) => UpdateForgetButton();
-        return box;
-    }
-
-    void UpdateForgetButton()
-    {
-        if (_pwForget == null) return;
-        int n = _pwRows.Count(r => r.Box.IsChecked == true);
-        _pwForget.IsEnabled = n > 0;
-        _pwForget.Content = n > 1 ? $"Zapomnij zaznaczone ({n})…" : "Zapomnij zaznaczone…";
-    }
-
-    async Task ForgetSelectedAsync()
-    {
-        var items = _pwRows.Where(r => r.Box.IsChecked == true).Select(r => r.Item).ToList();
-        if (items.Count == 0) return;
-        if (!await Ask(SavedPasswords.ConfirmText(items), "Zapomnij", "Anuluj")) return;
-        if (Hosts.IsLocked && items.Any(i => i.Location == SecretLocation.Vault) && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
-        var system = SecretToolStore.Available ? HostsVaultUi.Vault?.System : null;
-        SavedPasswordForget result;
-        try
-        {
-            result = await Busy(() => SavedPasswords.Forget(Hosts, system, items));
-        }
-        catch (Exception ex)
-        {
-            await Info("Nie udało się zapomnieć haseł:\n" + ex.Message);
-            return;
-        }
-
-        var busyNote = DisconnectUsing(result.RemovedTargets);
-        if (result.Removed.Count > 0)
-            App.Ops.Status(result.Removed.Count == 1 ? "Zapomniano zapisane hasło" : $"Zapomniano zapisane hasła: {result.Removed.Count}");
-        if (result.Failed.Count > 0)
-            await Info($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n" +
-                       string.Join("\n", result.Failed.Take(10).Select(f => "• " + f.Item.Describe() + ": " + f.Error)) + busyNote);
-        else if (busyNote.Length > 0)
-            await Info(busyNote.Trim());
-        await RefreshPasswordsAsync();
-    }
-
-    /// <summary>
-    /// Rozłącza połączenia, które biorą hasło spod zapomnianych celów (SSH.NET i pula FTP trzymają je w pamięci, dopóki
-    /// sesja żyje). Połączenia z trwającym kopiowaniem zostają do jego końca - zwraca o nich uwagę albo pusty tekst.
-    /// </summary>
-    static string DisconnectUsing(HashSet<string> targets)
-    {
-        if (targets.Count == 0) return "";
-        var all = (Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()).Concat(Hosts.Connections);
-        var inUse = SavedPasswords.ConnectionsUsing(all, targets);
-        var busy = inUse.Where(Remote.IsBusy).ToList();
-        var close = inUse.Where(c => !busy.Contains(c)).ToList();
-        if (close.Count > 0)
-            _ = Task.Run(() =>
-            {
-                foreach (var c in close)
-                {
-                    try { Remote.Disconnect(c); } catch { }
-                }
-            });
-        return busy.Count == 0 ? ""
-            : "\n\nPołączenia z trwającym kopiowaniem zostają do jego końca (" + string.Join(", ", busy.Select(c => c.DisplayName)) +
-              ") - potem rozłącz je w menu hosta, żeby program zapomniał hasło także w pamięci.";
     }
 
     async Task RefreshBackupPasswordAsync()

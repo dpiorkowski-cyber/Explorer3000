@@ -49,6 +49,7 @@ public static class HelpContent
                 "Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Kliknięcie otwiera plik, a skrypt uruchamia (▶).",
                 "Domyślnie to tylko link do oryginału. „Zachowaj kopię” (prawy klik na pozycji) trzyma kopię zapasową, odświeżaną po zmianie pliku. Gdy oryginał zniknie, otworzy się kopia.",
                 "Kolejność zmieniasz przeciąganiem. Nagłówek „Ulubione” zostaje na górze przy przewijaniu.",
+                "Grupy: przycisk „Nowa grupa” po prawej w nagłówku (albo prawy klik na nagłówku) tworzy grupę, a „Przenieś do grupy” w menu pliku przenosi go bez przeciągania. Plik przeciągnięty na grupę trafia do niej, grupa przeciągnięta na środek innej grupy staje się podgrupą, a na jej górną lub dolną krawędź - staje przed nią albo za nią. Kliknięcie grupy ją zwija, strzałki w nagłówku zwijają i rozwijają wszystkie. Usunięcie grupy nie usuwa plików z ulubionych.",
             }),
             new("Synchronizacja folderów", new[]
             {
@@ -121,7 +122,10 @@ public static class HelpContent
             }));
         list.Add(new("Baza hostów: hasło główne, eksport i kopie", new[]
         {
-            "Okno „Baza hostów…” (menu sekcji Hosty): stan bazy, hasło główne, automatyczna blokada, eksport, import i kopie zapasowe.",
+            "Okno „Baza hostów” (pierwsza pozycja menu ⚙ w nagłówku Hosty i menu ustawień): stan bazy, hasło główne, automatyczna blokada, " +
+            "eksport, import i kopie zapasowe. Przycisk „Zapisane hasła…” pokazuje, które hosty mają zapamiętane hasła (bez samych haseł), i pozwala je zapomnieć.",
+            "Klucze serwerów (odciski SSH i certyfikaty FTPS) są w oknie hosta → „Klucze serwerów…”; terminal SSH korzysta z systemowego known_hosts.",
+            "Terminal SSH: w sposobie połączenia „Logowanie” wybiera klucz hosta albo hasło (ssh zapyta o nie w terminalu - program go nie zapisuje).",
             "Hasło główne szyfruje bazę hostów (AES-256, klucz z hasła przez Argon2id). Zapamiętane hasła serwerów i kluczy przechodzą wtedy z " +
             (windows ? "Menedżera poświadczeń Windows" : "pęku kluczy systemu") + " do zaszyfrowanej bazy, więc inne programy nie mogą ich stamtąd wyciągnąć." +
             (windows ? "" : " Przy haśle głównym inne programy użytkownika nie mogą też czytać pamięci Explorer3000."),

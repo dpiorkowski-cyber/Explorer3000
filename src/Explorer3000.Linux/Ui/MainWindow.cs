@@ -1512,6 +1512,10 @@ public sealed partial class MainWindow : Window
             return mi;
         }
 
+        // Baza hostów na górze i pogrubiona (jak w menu „Hosty”): hasło główne i kopie zapasowe nie mogą umknąć.
+        Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        cm.Items.Add(new Separator());
+
         var theme = new MenuItem { Header = "Motyw" };
         foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })
             Add(theme, label, () =>

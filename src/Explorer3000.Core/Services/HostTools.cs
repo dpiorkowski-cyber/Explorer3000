@@ -306,6 +306,9 @@ public static class HostsTree
     }
 }
 
+/// <summary>Zaufany klucz serwera albo certyfikat jednego sposobu połączenia (bez sekretów - same odciski).</summary>
+public sealed record TrustedServerKey(HostMethod Method, string Where, string What, string Fingerprint, Action Forget);
+
 /// <summary>Zapis hosta z okna edycji: spójne połączenia plikowe, sprawdzenie pól, duplikat.</summary>
 public static class HostEdit
 {
@@ -334,6 +337,7 @@ public static class HostEdit
         }
         else if (m.Kind == HostMethodKind.Custom) parts.Add(m.Program ?? "");
         else if (port > 0) parts.Add(":" + port);
+        if (m.Kind == HostMethodKind.Ssh) parts.Add(m.PasswordLogin ? "hasłem" : !string.IsNullOrEmpty(h.KeyPath) ? "kluczem" : "");
         if (!string.IsNullOrWhiteSpace(m.User)) parts.Add("użytkownik " + m.User);
         return string.Join(" · ", parts.Where(p => p.Length > 0));
     }
@@ -432,6 +436,38 @@ public static class HostEdit
             if (samePort.Count > 1) label += $" ({samePort.FindIndex(x => ReferenceEquals(x.Connection, c)) + 1})";
         }
         return $"{h.DisplayName} - {label}";
+    }
+
+    /// <summary>
+    /// Zaufane klucze serwerów i certyfikaty hosta (okno hosta → „Klucze serwerów…”): klucz SSH połączeń SFTP,
+    /// certyfikat FTPS i klucz zapamiętany w terminalu SSH przy instalacji kluczy. Forget czyści wpis w przekazanym hoście.
+    /// </summary>
+    public static List<TrustedServerKey> TrustedServerKeys(HostEntry h)
+    {
+        var list = new List<TrustedServerKey>();
+        foreach (var m in h.Methods)
+        {
+            if (m.Kind == HostMethodKind.Files && m.Connection is { } c)
+            {
+                var where = $"{m.DisplayName} · {c.Host}:{c.Port}";
+                if (c.HostKeySha256 != null)
+                    list.Add(new TrustedServerKey(m, where, "Klucz serwera SSH", $"{c.HostKeyAlgorithm} {c.HostKeySha256}".Trim(), () =>
+                    {
+                        c.HostKeyAlgorithm = null;
+                        c.HostKeySha256 = null;
+                    }));
+                if (c.CertificateSha256 != null)
+                    list.Add(new TrustedServerKey(m, where, "Certyfikat TLS (SHA256)", c.CertificateSha256, () => c.CertificateSha256 = null));
+            }
+            else if (m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null)
+                list.Add(new TrustedServerKey(m, $"{m.DisplayName} · {h.Address}:{h.PortFor(m)}", "Klucz serwera SSH (instalacja kluczy)",
+                    $"{m.HostKeyAlgorithm} {m.HostKeySha256}".Trim(), () =>
+                    {
+                        m.HostKeyAlgorithm = null;
+                        m.HostKeySha256 = null;
+                    }));
+        }
+        return list;
     }
 
     /// <summary>Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>.</summary>

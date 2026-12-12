@@ -91,6 +91,13 @@ public sealed class HostMethod
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? HostKeySha256 { get; set; }
 
+    /// <summary>
+    /// Terminal SSH: logowanie hasłem (ssh zapyta w terminalu) - bez klucza hosta i bez kluczy agenta
+    /// (<c>-o PubkeyAuthentication=no</c>). False = klucz hosta, gdy jest, a bez niego ssh wybiera sam.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PasswordLogin { get; set; }
+
     public HostMethod Clone()
     {
         var m = (HostMethod)MemberwiseClone();

@@ -41,8 +41,15 @@ public sealed partial class Sidebar : UserControl
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
-        var placesHeader = Look.Text("Miejsca", 13, bold: true, muted: true);
-        placesHeader.Margin = new Thickness(12, 6, 6, 4);
+        // Po prawej: zwiń / rozwiń wszystkie sekcje naraz.
+        var placesHeader = new DockPanel { Margin = new Thickness(12, 6, 8, 4) };
+        var expandAll = HeaderIcon("⇊", "Rozwiń wszystkie sekcje", () => SetAllSections(true));
+        var collapseAll = HeaderIcon("⇈", "Zwiń wszystkie sekcje", () => SetAllSections(false));
+        DockPanel.SetDock(expandAll, Dock.Right);
+        DockPanel.SetDock(collapseAll, Dock.Right);
+        placesHeader.Children.Add(expandAll);
+        placesHeader.Children.Add(collapseAll);
+        placesHeader.Children.Add(Look.Text("Miejsca", 13, bold: true, muted: true));
         var placesBlock = new DockPanel();
         DockPanel.SetDock(placesHeader, Dock.Top);
         placesBlock.Children.Add(placesHeader);
@@ -236,6 +243,36 @@ public sealed partial class Sidebar : UserControl
         down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
         cm.Items.Add(up);
         cm.Items.Add(down);
+    }
+
+    /// <summary>Mała ikona w nagłówku „Miejsca” (szara, w kolorze akcentu pod kursorem).</summary>
+    internal static Control HeaderIcon(string glyph, string tip, Action click)
+    {
+        var text = Look.Text(glyph, 14, muted: true);
+        var icon = new Border
+        {
+            Child = text, Background = Avalonia.Media.Brushes.Transparent, Padding = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(icon, tip);
+        icon.PointerEntered += (_, _) => text.Foreground = Look.Accent;
+        icon.PointerExited += (_, _) => text.Foreground = Look.Muted;
+        icon.PointerPressed += (_, e) => e.Handled = true;
+        icon.PointerReleased += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) click();
+        };
+        return icon;
+    }
+
+    /// <summary>Zwiń / rozwiń wszystkie sekcje „Miejsc” (Ten komputer, katalog domowy, Chmura, Sieć, Hosty).</summary>
+    void SetAllSections(bool open)
+    {
+        _cfg.SidebarThisPcExpanded = _cfg.SidebarUserExpanded = _cfg.SidebarCloudExpanded =
+            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = open;
+        Rebuild();
+        ConfigChanged?.Invoke();
     }
 
     public void Rebuild()

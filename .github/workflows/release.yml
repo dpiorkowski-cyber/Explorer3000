@@ -2,6 +2,10 @@
 #   git tag v0.2.0
 #   git push origin v0.2.0
 # GitHub zbuduje instalator i opublikuje go w zakładce Releases.
+#
+# Wersja testowa: tag z dopiskiem, np. v1.2.0-experimental.1 (kolejne: .2, .3 …). Wydanie jest oznaczone jako
+# „pre-release” z tytułem „Explorer3000 experimental_v1.2.0 #1”; program pokazuje je tylko z włączonym kanałem
+# testowym (Ustawienia → Aktualizacje → Pobierz wersję testową). <Version> w projektach to 1.2.0.
 name: Release
 
 on:
@@ -22,11 +26,12 @@ jobs:
       - name: Sprawdzenie taga i wersji w projektach
         run: |
           tag="${GITHUB_REF_NAME}"
-          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Tag '$tag' nie wygląda jak v1.2.3 (np. v1.0.1). Usuń go i wypchnij poprawny."
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-experimental\.[0-9]+)?$ ]]; then
+            echo "::error::Tag '$tag' nie wygląda jak v1.2.3 ani v1.2.3-experimental.1. Usuń go i wypchnij poprawny."
             exit 1
           fi
           v="${tag#v}"
+          v="${v%%-*}"
           for p in src/Explorer3000.Windows/Explorer3000.csproj src/Explorer3000.Linux/Explorer3000.Linux.csproj; do
             pv=$(grep -oP '(?<=<Version>)[^<]+' "$p")
             if [ "$pv" != "$v" ]; then
@@ -49,10 +54,22 @@ jobs:
       - name: Pakiety Linux (tar.gz, .deb, PKGBUILD)
         run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
 
+      - name: Nazwa wydania
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if [[ "$v" == *-experimental.* ]]; then
+            echo "RELEASE_NAME=Explorer3000 experimental_v${v%%-*} #${v##*.}" >> "$GITHUB_ENV"
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_NAME=Explorer3000 $v" >> "$GITHUB_ENV"
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
       - name: Publikacja w Releases
         uses: softprops/action-gh-release@v2
         with:
-          name: Explorer3000 ${{ github.ref_name }}
+          name: ${{ env.RELEASE_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
           files: |
             dist/Explorer3000-*-linux-x64.tar.gz
             dist/explorer3000_*_amd64.deb
@@ -73,6 +90,13 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
           "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($v -match '^([0-9.]+)-experimental\.([0-9]+)$') {
+            "RELEASE_NAME=Explorer3000 experimental_v$($Matches[1]) #$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "PRERELEASE=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            "RELEASE_NAME=Explorer3000 $v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "PRERELEASE=false" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
 
       - name: Publikacja aplikacji
         shell: pwsh
@@ -98,7 +122,8 @@ jobs:
       - name: Publikacja w Releases
         uses: softprops/action-gh-release@v2
         with:
-          name: Explorer3000 ${{ env.APP_VERSION }}
+          name: ${{ env.RELEASE_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
           generate_release_notes: true
           files: |
             dist/Explorer3000-Setup-*.exe

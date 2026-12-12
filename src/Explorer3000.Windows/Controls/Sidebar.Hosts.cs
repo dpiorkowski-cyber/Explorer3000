@@ -395,21 +395,7 @@ public sealed partial class Sidebar
         Add("Duplikuj", () => DuplicateHost(h));
         Add("Usuń…", () => DeleteHost(h));
         if (SshKeyTarget.For(h) != null) Add("Klucze SSH…", () => ShowSshKeys(h.Id));
-        // Terminal SSH: klucz serwera zapamiętany przy instalacji klucza (jednorazowe SFTP na porcie SSH).
-        foreach (var m in h.Methods.Where(m => m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null))
-            Add("Zapomnij klucz serwera (terminal SSH)…", () =>
-            {
-                if (MessageBox.Show(OwnerWindow!,
-                        $"Zapomnieć klucz serwera {h.Address}:{h.PortFor(m)} zapamiętany przy instalacji klucza SSH?\n{m.HostKeySha256}\n\n" +
-                        "Przy następnej instalacji trzeba będzie ponownie sprawdzić odcisk. Systemowy known_hosts (terminal) się nie zmienia.",
-                        "Klucz serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                HostActions.Save(db =>
-                {
-                    if (db.Hosts.FirstOrDefault(x => x.Id == h.Id)?.Methods.FirstOrDefault(x => x.Id == m.Id) is not { } sm) return;
-                    sm.HostKeyAlgorithm = null;
-                    sm.HostKeySha256 = null;
-                });
-            });
+        // Zaufane klucze serwerów i certyfikaty: okno hosta → „Klucze serwerów…” (w menu było ich za dużo).
 
         // RDP: hasło w magazynie programu i poświadczenie TERMSRV/<host> dla mstsc.
         var rdps = h.Methods.Where(m => m.Kind == HostMethodKind.Rdp).ToList();
@@ -436,33 +422,11 @@ public sealed partial class Sidebar
             try { hasSecret = Remote.Secrets?.Get(c.CredentialTarget) != null; }
             catch { }
             if (c.Auth != RemoteAuth.Anonymous)
-                Add((c.Auth == RemoteAuth.Key ? "Zapomnij hasło do klucza" : "Zapomnij hasło") + suffix, () =>
+                Add((c.Auth == RemoteAuth.Key ? "Zapomnij hasło do klucza prywatnego (SFTP)" : "Zapomnij hasło (SFTP)") + suffix, () =>
                 {
                     Remote.Secrets?.Delete(c.CredentialTarget);
                     App.Ops.Status("Usunięto hasło z Menedżera poświadczeń");
                 }, hasSecret);
-            if (c.Protocol == RemoteProtocol.Sftp) Add("Zapomnij klucz serwera…" + suffix, () =>
-            {
-                if (MessageBox.Show(OwnerWindow!,
-                        $"Zapomnieć zaufany klucz serwera {c.Host}?\n{c.HostKeySha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
-                        "Rób to tylko, gdy wiesz, że serwer zmienił klucz (np. po reinstalacji).",
-                        "Klucz serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                Remote.Disconnect(c);
-                HostActions.Save(_ =>
-                {
-                    c.HostKeyAlgorithm = null;
-                    c.HostKeySha256 = null;
-                });
-            }, c.HostKeySha256 != null);
-            if (c.Protocol == RemoteProtocol.Ftps) Add("Zapomnij certyfikat serwera…" + suffix, () =>
-            {
-                if (MessageBox.Show(OwnerWindow!,
-                        $"Zapomnieć zaufany certyfikat serwera {c.Host}?\n{c.CertificateSha256}\n\nPrzy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk. " +
-                        "Rób to tylko, gdy wiesz, że serwer dostał nowy certyfikat.",
-                        "Certyfikat serwera", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                Remote.Disconnect(c);
-                HostActions.Save(_ => c.CertificateSha256 = null);
-            }, c.CertificateSha256 != null);
         }
         cm.IsOpen = true;
     }
@@ -536,6 +500,10 @@ public sealed partial class Sidebar
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
+        // Baza hostów na górze i pogrubiona: hasło główne i kopie zapasowe nie mogą umknąć.
+        Add(HostsVaultUi.MenuHeader, () => HostsVaultUi.Show(OwnerWindow));
+        ((MenuItem)cm.Items[^1]).FontWeight = FontWeights.SemiBold;
+        cm.Items.Add(new Separator());
         Add("Nowy host…", () => NewHost(null));
         Add("Nowa grupa…", () => NewGroup(null));
         cm.Items.Add(new Separator());
@@ -543,7 +511,6 @@ public sealed partial class Sidebar
         Add("Importuj z PuTTY…", () => ImportHosts("PuTTY", () => HostImport.FromPuttySessions(HostActions.PuttySessions())));
         cm.Items.Add(new Separator());
         Add("Klucze SSH…", () => ShowSshKeys(null));
-        Add("Baza hostów…", () => HostsVaultUi.Show(OwnerWindow));
         Add("Programy połączeń…", () => HostLaunch.ShowSettings(OwnerWindow));
         cm.IsOpen = true;
     }

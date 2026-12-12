@@ -41,6 +41,14 @@ public static class HostActions
         return File.Exists(alias) ? alias : null;
     }
 
+    /// <summary>ssh-keygen.exe obok ssh.exe (known_hosts terminala w oknie „Klucze serwerów”); null = brak.</summary>
+    public static string? SshKeygenExe()
+    {
+        if (SshExe() is not { } ssh || Path.GetDirectoryName(ssh) is not { } dir) return null;
+        var k = Path.Combine(dir, "ssh-keygen.exe");
+        return File.Exists(k) ? k : null;
+    }
+
     /// <summary>Systemowy klient OpenSSH (System32\OpenSSH), a gdy go nie ma - ssh.exe z PATH.</summary>
     static string? SshExe()
     {
@@ -63,7 +71,7 @@ public static class HostActions
     {
         int port = method != null ? host.PortFor(method) : 22;
         var user = method != null ? host.UserFor(method) : host.User;
-        Launch(host.DisplayName, host.Address, port, user, host.KeyPath, null);
+        Launch(host.DisplayName, host.Address, port, user, host.KeyPath, null, method?.PasswordLogin == true);
     }
 
     /// <summary>„Terminal SSH tutaj”: ssh na serwer połączenia SFTP i od razu w folderze z panelu.</summary>
@@ -77,8 +85,9 @@ public static class HostActions
     /// Nowa karta Windows Terminal z tytułem hosta, a bez niego ssh.exe w nowej konsoli. Argumenty zawsze jako lista;
     /// hasło nie idzie nigdzie - ssh zapyta w terminalu i użyje własnego known_hosts.
     /// </summary>
-    static void Launch(string title, string host, int port, string? user, string? key, string? cdPath)
+    static void Launch(string title, string host, int port, string? user, string? key, string? cdPath, bool passwordLogin = false)
     {
+        if (passwordLogin) key = null;
         if (SshCommand.Problem(host, user) is { } problem)
         {
             App.Ops.Warn(problem);
@@ -98,10 +107,10 @@ public static class HostActions
         var wt = WindowsTerminal();
         if (wt != null)
         {
-            var sshArgs = SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath, noDoubleQuotes: true));
+            var sshArgs = SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath, noDoubleQuotes: true), passwordLogin);
             if (SshCommand.WindowsTerminalArgs(title, ssh, sshArgs) is { } wtArgs && Start(wt, wtArgs)) return;
         }
-        if (!Start(ssh, SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath))))
+        if (!Start(ssh, SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath), passwordLogin)))
             App.Ops.Warn("Nie udało się uruchomić ssh.exe.");
     }
 

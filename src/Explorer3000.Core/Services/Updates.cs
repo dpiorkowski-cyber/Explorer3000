@@ -16,7 +16,17 @@ public sealed record UpdateInfo(
     string? InstallerUrl,
     string? InstallerName,
     long InstallerSize,
-    string? InstallerSha256);
+    string? InstallerSha256)
+{
+    /// <summary>Numer wersji testowej („1.2.0-experimental.3” → 3); null = wydanie pełne.</summary>
+    public int? Experimental { get; init; }
+
+    /// <summary>Powrót ze starszej wersji testowej na starsze wydanie pełne (np. 1.2.0-experimental.1 → 1.1.0).</summary>
+    public bool IsDowngrade { get; init; }
+
+    /// <summary>Numer do pokazania: „1.2.0” albo „1.2.0-experimental.3”.</summary>
+    public string Label => Updates.Label(Version, Experimental);
+}
 
 /// <summary>
 /// Wspólna logika aktualizacji z GitHub Releases (Windows i Linux): sprawdzenie najnowszego wydania,
@@ -28,6 +38,10 @@ public static class Updates
     public const string Repo = "dpiorkowski-cyber/Explorer3000";
     public const string ReleasesUrl = "https://github.com/" + Repo + "/releases";
     const string LatestApi = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    const string ListApi = "https://api.github.com/repos/" + Repo + "/releases?per_page=30";
+
+    /// <summary>Dopisek wersji testowej w tagu i w numerze programu: v1.2.0-experimental.1.</summary>
+    public const string ExperimentalSuffix = "experimental";
 
     /// <summary>Automatyczne sprawdzanie najwyżej raz na tyle czasu.</summary>
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
@@ -50,6 +64,57 @@ public static class Updates
         }
     }
 
+    /// <summary>Numer wersji testowej tego programu (z InformationalVersion, np. „1.2.0-experimental.2+abc”); null = wydanie pełne.</summary>
+    public static int? CurrentExperimental
+    {
+        get
+        {
+            var info = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            return info != null && TryParseRelease(info, out _, out var exp) ? exp : null;
+        }
+    }
+
+    /// <summary>Numer tego programu do pokazania: „1.2.0” albo „1.2.0-experimental.2”.</summary>
+    public static string CurrentLabel => Label(CurrentVersion, CurrentExperimental);
+
+    public static string Label(Version v, int? experimental) =>
+        v.ToString(3) + (experimental is int n ? $"-{ExperimentalSuffix}.{n}" : "");
+
+    /// <summary>Kanał testowy: wybrany w ustawieniach, a bez wyboru - włączony w wersji testowej (żeby nie proponowała od razu powrotu).</summary>
+    public static bool UseExperimental(AppConfig cfg) => cfg.ExperimentalUpdates ?? CurrentExperimental != null;
+
+    /// <summary>Porządek wersji: wyższy numer wygrywa; przy tym samym wydanie pełne jest nowsze od testowych, a testowe rosną numerem.</summary>
+    public static int Compare(Version a, int? aExp, Version b, int? bExp)
+    {
+        int c = a.CompareTo(b);
+        if (c != 0) return c;
+        if (aExp == bExp) return 0;
+        if (aExp == null) return 1;
+        if (bExp == null) return -1;
+        return aExp.Value.CompareTo(bExp.Value);
+    }
+
+    /// <summary>
+    /// Tag albo numer wersji z dopiskiem: „v1.2.0” → (1.2.0, null), „v1.2.0-experimental.3” → (1.2.0, 3).
+    /// Inny dopisek („-rc1”, „-beta”) też liczy się jako wersja testowa (numer z ostatnich cyfr, inaczej 0).
+    /// Metadane po „+” są pomijane.
+    /// </summary>
+    public static bool TryParseRelease(string tag, out Version version, out int? experimental)
+    {
+        experimental = null;
+        if (!TryParseVersion(tag, out version)) return false;
+        var s = tag.Trim();
+        int plus = s.IndexOf('+');
+        if (plus >= 0) s = s[..plus];
+        int dash = s.IndexOf('-');
+        if (dash < 0) return true;
+        var suffix = s[(dash + 1)..];
+        int end = suffix.Length;
+        while (end > 0 && char.IsDigit(suffix[end - 1])) end--;
+        experimental = end < suffix.Length && int.TryParse(suffix[end..], out var n) ? n : 0;
+        return true;
+    }
+
     /// <summary>Czy sprawdzić aktualizacje przy starcie: włączone w ustawieniach i minęła doba od ostatniego sprawdzenia.</summary>
     public static bool ShouldCheckOnStartup(AppConfig cfg, DateTime utcNow) =>
         cfg.CheckUpdatesOnStartup &&
@@ -57,15 +122,17 @@ public static class Updates
 
     /// <summary>Czy pokazać informację o wersji: ręczne sprawdzenie pokazuje zawsze, automatyczne pomija wersję wskazaną przez użytkownika.</summary>
     public static bool ShouldNotify(AppConfig cfg, UpdateInfo info, bool manual) =>
-        manual || cfg.SkippedUpdateVersion != info.Version.ToString(3);
+        manual || cfg.SkippedUpdateVersion != info.Label;
 
     /// <summary>
     /// Zwraca informację o nowszej wersji albo null, gdy zainstalowana jest aktualna.
     /// <paramref name="isInstaller"/> wybiera z zasobów wydania plik instalacyjny dla tej platformy.
+    /// <paramref name="experimental"/>: kanał testowy (najnowsze wydanie, także testowe). Bez niego wersja testowa
+    /// dostaje najnowsze wydanie pełne, nawet starsze (powrót, <see cref="UpdateInfo.IsDowngrade"/>).
     /// </summary>
-    public static async Task<UpdateInfo?> CheckAsync(Func<string, bool> isInstaller, CancellationToken ct = default)
+    public static async Task<UpdateInfo?> CheckAsync(Func<string, bool> isInstaller, bool experimental = false, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, LatestApi);
+        using var req = new HttpRequestMessage(HttpMethod.Get, experimental ? ListApi : LatestApi);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null; // brak wydań
@@ -73,17 +140,48 @@ public static class Updates
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-        return ParseRelease(doc.RootElement, CurrentVersion, isInstaller);
+        return experimental
+            ? PickExperimental(doc.RootElement, CurrentVersion, CurrentExperimental, isInstaller)
+            : PickStable(doc.RootElement, CurrentVersion, CurrentExperimental, isInstaller);
+    }
+
+    /// <summary>Kanał pełny (odpowiedź /releases/latest): nowsze wydanie albo - gdy działa wersja testowa - powrót na wydanie pełne.</summary>
+    public static UpdateInfo? PickStable(JsonElement root, Version current, int? currentExperimental, Func<string, bool> isInstaller)
+    {
+        if (Read(root, isInstaller) is not { Experimental: null } info) return null;
+        int c = Compare(info.Version, null, current, currentExperimental);
+        if (c > 0) return info;
+        return currentExperimental != null ? info with { IsDowngrade = true } : null;
+    }
+
+    /// <summary>Kanał testowy (lista /releases): najnowsze wydanie z plikiem dla tej platformy, pełne albo testowe, nowsze od obecnego.</summary>
+    public static UpdateInfo? PickExperimental(JsonElement list, Version current, int? currentExperimental, Func<string, bool> isInstaller)
+    {
+        if (list.ValueKind != JsonValueKind.Array) return null;
+        UpdateInfo? best = null;
+        foreach (var r in list.EnumerateArray())
+        {
+            if (Read(r, isInstaller) is not { } info || info.InstallerUrl == null) continue;
+            if (best == null || Compare(info.Version, info.Experimental, best.Version, best.Experimental) > 0) best = info;
+        }
+        return best != null && Compare(best.Version, best.Experimental, current, currentExperimental) > 0 ? best : null;
     }
 
     /// <summary>Odczytuje odpowiedź GitHub API dla jednego wydania. Null, gdy to szkic, wydanie testowe albo wersja nie jest nowsza.</summary>
-    public static UpdateInfo? ParseRelease(JsonElement root, Version current, Func<string, bool> isInstaller)
+    public static UpdateInfo? ParseRelease(JsonElement root, Version current, Func<string, bool> isInstaller) =>
+        Read(root, isInstaller) is { Experimental: null } info && info.Version > current ? info : null;
+
+    /// <summary>Jedno wydanie z GitHub API (bez porównania wersji). Null przy szkicu albo nieczytelnym tagu.</summary>
+    static UpdateInfo? Read(JsonElement root, Func<string, bool> isInstaller)
     {
+        if (root.ValueKind != JsonValueKind.Object) return null;
         if (root.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) return null;
-        if (root.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True) return null;
+        bool pre = root.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
 
         var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-        if (!TryParseVersion(tag, out var latest) || latest <= current) return null;
+        if (!TryParseRelease(tag, out var version, out var experimental)) return null;
+        // Wydanie testowe na GitHubie bez dopisku w tagu też jest testowe.
+        if (pre && experimental == null) experimental = 0;
 
         string? url = null, name = null, sha = null;
         long size = 0;
@@ -104,13 +202,40 @@ public static class Updates
         }
 
         return new UpdateInfo(
-            latest,
+            version,
             tag,
             root.TryGetProperty("html_url", out var h) ? h.GetString() ?? ReleasesUrl : ReleasesUrl,
             root.TryGetProperty("body", out var b) ? b.GetString() : null,
-            url, name, size, sha);
+            url, name, size, sha) { Experimental = experimental };
     }
 
+    /// <summary>
+    /// Kopia folderu konfiguracji przed powrotem na starszą wersję (starsza pomija nieznane pola przy zapisie).
+    /// Obok folderu: „Explorer3000-kopia-przed-1.1.0-20261212-1530”. Folder Ulubione jest pomijany (kopie plików,
+    /// których starsza wersja nie rusza). Zwraca ścieżkę kopii.
+    /// </summary>
+    public static string BackupConfigBeforeDowngrade(string configDir, string targetLabel, DateTime now)
+    {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(configDir)) ?? throw new InvalidOperationException("Brak folderu nadrzędnego konfiguracji.");
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(configDir));
+        var target = Path.Combine(parent, $"{name}-kopia-przed-{targetLabel}-{now:yyyyMMdd-HHmmss}");
+        CopyDir(configDir, target, top: true);
+        return target;
+
+        static void CopyDir(string from, string to, bool top)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.EnumerateFiles(from))
+                File.Copy(f, Path.Combine(to, Path.GetFileName(f)), overwrite: false);
+            foreach (var d in Directory.EnumerateDirectories(from))
+            {
+                var n = Path.GetFileName(d);
+                if (top && string.Equals(n, "Ulubione", StringComparison.OrdinalIgnoreCase)) continue;
+                if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+                CopyDir(d, Path.Combine(to, n), top: false);
+            }
+        }
+    }
     public static bool TryParseVersion(string tag, out Version version)
     {
         // „v1.2.3”, ale też literówki w rodzaju „v.1.2.3” albo „V 1.2.3”.

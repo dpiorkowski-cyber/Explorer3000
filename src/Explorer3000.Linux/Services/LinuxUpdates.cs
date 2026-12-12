@@ -100,13 +100,13 @@ public static class LinuxUpdates
         name.EndsWith("-linux-x64.tar.gz", StringComparison.Ordinal);
 
     /// <summary>Szuka nowszego wydania i wskazuje plik do pobrania dla tego sposobu instalacji.</summary>
-    public static Task<UpdateInfo?> CheckAsync(CancellationToken ct = default) =>
+    public static Task<UpdateInfo?> CheckAsync(bool experimental, CancellationToken ct = default) =>
         Updates.CheckAsync(Kind switch
         {
             Method.Deb => IsDebAsset,
             Method.Tarball => IsTarballAsset,
             _ => _ => false,
-        }, ct);
+        }, experimental, ct);
 
     /// <summary>Czy aktualizację można zainstalować przyciskiem (pakiet .deb albo podmiana folderu tar.gz).</summary>
     public static bool CanInstall(UpdateInfo info) => info.InstallerUrl != null && Kind switch
@@ -127,9 +127,9 @@ public static class LinuxUpdates
     /// <summary>
     /// Instaluje pobraną aktualizację zgodnie ze sposobem instalacji. Null przy powodzeniu, inaczej komunikat.
     /// </summary>
-    public static async Task<string?> InstallAsync(string downloaded, CancellationToken ct = default) => Kind switch
+    public static async Task<string?> InstallAsync(string downloaded, bool downgrade = false, CancellationToken ct = default) => Kind switch
     {
-        Method.Deb => await InstallDebAsync(downloaded, ct).ConfigureAwait(false),
+        Method.Deb => await InstallDebAsync(downloaded, downgrade, ct).ConfigureAwait(false),
         Method.Tarball => await Task.Run(() => ApplyTarball(downloaded), ct).ConfigureAwait(false),
         _ => "Ten sposób instalacji nie aktualizuje się automatycznie.",
     };
@@ -197,9 +197,9 @@ public static class LinuxUpdates
     /// Instaluje pobrany pakiet: pkexec pokazuje systemowe okno hasła, apt doinstaluje ewentualne zależności.
     /// Zwraca null przy powodzeniu albo komunikat błędu.
     /// </summary>
-    public static async Task<string?> InstallDebAsync(string debPath, CancellationToken ct = default) =>
+    public static async Task<string?> InstallDebAsync(string debPath, bool downgrade = false, CancellationToken ct = default) =>
         // apt traktuje argument ze '/' jako plik, nie nazwę pakietu
-        await AptInstallAsync(new[] { Path.GetFullPath(debPath) }, ct).ConfigureAwait(false);
+        await AptInstallAsync(new[] { Path.GetFullPath(debPath) }, ct, allowDowngrades: downgrade).ConfigureAwait(false);
 
     /// <summary>Czy można instalować pakiety przez <c>pkexec apt</c> (stałe ścieżki, nie PATH).</summary>
     public static bool CanUseApt => File.Exists(Pkexec) && AptPath != null;
@@ -208,7 +208,7 @@ public static class LinuxUpdates
     /// <c>pkexec apt install -y …</c>: pakiety z repozytoriów albo pliki .deb. Null przy powodzeniu,
     /// w przeciwnym razie komunikat dla użytkownika.
     /// </summary>
-    public static async Task<string?> AptInstallAsync(IEnumerable<string> packagesOrDebs, CancellationToken ct = default)
+    public static async Task<string?> AptInstallAsync(IEnumerable<string> packagesOrDebs, CancellationToken ct = default, bool allowDowngrades = false)
     {
         var apt = AptPath;
         if (apt == null) return "Nie znaleziono programu apt.";
@@ -222,6 +222,7 @@ public static class LinuxUpdates
         psi.ArgumentList.Add(apt);
         psi.ArgumentList.Add("install");
         psi.ArgumentList.Add("-y");
+        if (allowDowngrades) psi.ArgumentList.Add("--allow-downgrades"); // powrót z wersji testowej na starsze wydanie pełne
         foreach (var item in packagesOrDebs) psi.ArgumentList.Add(item);
 
         using var p = Process.Start(psi);

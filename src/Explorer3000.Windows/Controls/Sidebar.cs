@@ -61,8 +61,17 @@ public sealed partial class Sidebar : UserControl
         };
 
         // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
-        var placesHeader = new TextBlock { Text = "Miejsca", FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 6, 6, 4) };
-        placesHeader.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var placesTitle = new TextBlock { Text = "Miejsca", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        placesTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        // Po prawej: zwiń / rozwiń wszystkie sekcje naraz.
+        var placesHeader = new DockPanel { Margin = new Thickness(12, 6, 8, 4), LastChildFill = true };
+        var expandAll = HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, "Rozwiń wszystkie sekcje", () => SetAllSections(true));
+        var collapseAll = HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, "Zwiń wszystkie sekcje", () => SetAllSections(false));
+        DockPanel.SetDock(expandAll, Dock.Right);
+        DockPanel.SetDock(collapseAll, Dock.Right);
+        placesHeader.Children.Add(expandAll);
+        placesHeader.Children.Add(collapseAll);
+        placesHeader.Children.Add(placesTitle);
         var placesBlock = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(placesHeader, Dock.Top);
         placesBlock.Children.Add(placesHeader);
@@ -203,6 +212,35 @@ public sealed partial class Sidebar : UserControl
     static bool Available(string path) => KnownPaths.IsThisPc(path) || IsNetwork(path) || Directory.Exists(path);
 
     IntPtr OwnerHandle => Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+
+    /// <summary>Mała ikona w nagłówku „Miejsca” (szara, jaśniejsza pod kursorem).</summary>
+    internal static FrameworkElement HeaderIcon(SymbolRegular symbol, string tip, Action click)
+    {
+        var icon = new Wpf.Ui.Controls.SymbolIcon
+        {
+            Symbol = symbol, FontSize = 14, Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = tip,
+        };
+        icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
+        icon.MouseEnter += (_, _) => icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        icon.MouseLeave += (_, _) => icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
+        icon.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        icon.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            click();
+        };
+        return icon;
+    }
+
+    /// <summary>Zwiń / rozwiń wszystkie sekcje „Miejsc” (Ten komputer, folder użytkownika, Chmura, Sieć, Hosty, WSL).</summary>
+    void SetAllSections(bool open)
+    {
+        _cfg.SidebarThisPcExpanded = _cfg.SidebarUserExpanded = _cfg.SidebarCloudExpanded =
+            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = open;
+        Rebuild();
+        ConfigChanged?.Invoke();
+    }
 
     /// <summary>Rozwinięta: podział według belki. Zwinięta: tylko nagłówek „Przypięte” na dole paska.</summary>
     void ApplyPinnedLayout()

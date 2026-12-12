@@ -73,6 +73,119 @@ public static class HostDialogs
     ];
 
     /// <summary>Nowy albo edytowany host; null = anulowano. Wynik jest kopią (po <see cref="HostEdit.Prepare"/>).</summary>
+    /// <summary>
+    /// Okno hosta → „Klucze serwerów…”: zaufane klucze SSH i certyfikaty FTPS z przyciskiem „Zapomnij”.
+    /// Zmienia edytowaną kopię hosta - do bazy trafia po „Zapisz” w oknie hosta.
+    /// </summary>
+    static async Task ServerKeys(Window owner, HostEntry h)
+    {
+        var w = new DialogWindow("Klucze serwerów", 640);
+        w.Body.Children.Add(Look.Text("Odciski zapamiętane przy pierwszym połączeniu. Zapomnij wpis tylko wtedy, gdy wiesz, że serwer zmienił klucz " +
+                                      "albo certyfikat (np. po reinstalacji) - przy następnym połączeniu znowu zobaczysz odcisk do sprawdzenia.", 12, muted: true));
+        w.Body.Children.Add(Look.Text("Explorer3000 (pliki SFTP/FTPS, instalacja kluczy)", 14, bold: true));
+        w.Body.Children.Add(Look.Text("Zmiany wchodzą po „Zapisz” w oknie hosta.", 12, muted: true));
+        var listBox = new StackPanel { Spacing = 8 };
+        w.Body.Children.Add(listBox);
+
+        Grid Row(string where, string what, string fingerprint, Func<Task> forget)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var text = new StackPanel { Spacing = 2 };
+            text.Children.Add(Look.Text(where, 13, bold: true));
+            text.Children.Add(Look.Text(what, 12, muted: true));
+            text.Children.Add(new TextBox { Text = fingerprint, IsReadOnly = true, AcceptsReturn = true, FontFamily = new Avalonia.Media.FontFamily("monospace"), FontSize = 12 });
+            grid.Children.Add(text);
+            var b = Look.Button("Zapomnij", async () => await forget());
+            b.Margin = new Thickness(10, 0, 0, 0);
+            b.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            Grid.SetColumn(b, 1);
+            grid.Children.Add(b);
+            return grid;
+        }
+
+        void Fill()
+        {
+            listBox.Children.Clear();
+            var keys = HostEdit.TrustedServerKeys(h);
+            if (keys.Count == 0) listBox.Children.Add(Look.Text("Brak zapamiętanych kluczy i certyfikatów.", 13, muted: true));
+            foreach (var k in keys)
+                listBox.Children.Add(Row(k.Where, k.What, k.Fingerprint, async () =>
+                {
+                    if (!await Dialogs.Confirm(w, "Klucze serwerów", $"Zapomnieć: {k.What}\n{k.Where}\n{k.Fingerprint}\n\n" +
+                            "Przy następnym połączeniu trzeba będzie ponownie sprawdzić odcisk.", "Zapomnij", "Anuluj")) return;
+                    k.Forget();
+                    Fill();
+                }));
+        }
+        Fill();
+
+        // Terminal SSH: systemowe ssh i jego known_hosts (odczyt i usuwanie przez ssh-keygen).
+        var sshTargets = h.Methods.Where(m => m.Kind == HostMethodKind.Ssh).GroupBy(m => h.PortFor(m))
+            .Select(g => (Methods: string.Join(", ", g.Select(m => m.DisplayName).Distinct()), Port: g.Key)).ToList();
+        var systemBox = new StackPanel { Spacing = 8 };
+        var keygen = Explorer3000.Linux.Services.Desktop.Which("ssh-keygen");
+        var address = h.Address;
+        async Task FillSystem()
+        {
+            systemBox.Children.Clear();
+            if (keygen == null)
+            {
+                systemBox.Children.Add(Look.Text("Nie znaleziono ssh-keygen (pakiet openssh-client) - nie da się odczytać known_hosts.", 13, muted: true));
+                return;
+            }
+            systemBox.Children.Add(Look.Text("Sprawdzanie…", 13, muted: true));
+            var found = await Task.Run(() => sshTargets.Select(t =>
+            {
+                List<(string Type, string Fingerprint)>? keys;
+                try { keys = SshCommand.KnownHostKeys(keygen, address, t.Port); }
+                catch { keys = null; }
+                return (t.Methods, t.Port, Keys: keys);
+            }).ToList());
+            systemBox.Children.Clear();
+            foreach (var t in found)
+            {
+                var (methods, port, keys) = (t.Methods, t.Port, t.Keys);
+                var name = SshCommand.KnownHostsName(address, port);
+                var where = $"{methods} · {name}";
+                if (keys == null || keys.Count == 0)
+                {
+                    systemBox.Children.Add(Look.Text(where + ": brak wpisu - przy pierwszym połączeniu ssh zapyta o odcisk.", 13, muted: true));
+                    continue;
+                }
+                var all = string.Join("\n", keys.Select(k => $"{k.Type} {k.Fingerprint}"));
+                var label = keys.Count == 1 ? $"Klucz serwera ({keys[0].Type})" : $"Klucze serwera ({keys.Count}: {string.Join(", ", keys.Select(k => k.Type))})";
+                systemBox.Children.Add(Row(where, label, all, async () =>
+                {
+                    if (!await Dialogs.Confirm(w, "Klucze serwerów", $"Usunąć z known_hosts wszystkie klucze „{name}”?\n{all}\n\n" +
+                            "Działa od razu, także dla ssh poza Explorer3000. Przy następnym połączeniu ssh zapyta o odcisk.", "Usuń", "Anuluj")) return;
+                    var error = await Task.Run(() => SshCommand.ForgetKnownHost(keygen, address, port));
+                    if (error != null) await Dialogs.Info(w, "Klucze serwerów", "Nie udało się usunąć wpisu:\n" + error);
+                    else App.Ops.Status($"Usunięto klucze {name} z known_hosts");
+                    await FillSystem();
+                }));
+            }
+        }
+        if (sshTargets.Count > 0)
+        {
+            w.Body.Children.Add(Look.Text("Terminal SSH (known_hosts systemu)", 14, bold: true));
+            w.Body.Children.Add(Look.Text("Terminal używa systemowego ssh i pliku ~/.ssh/known_hosts. Zapomnienie działa od razu " +
+                                          "(ssh-keygen -R, kopia w known_hosts.old).", 12, muted: true));
+            w.Body.Children.Add(systemBox);
+            w.Opened += async (_, _) => await FillSystem();
+        }
+
+        w.AddButton("Zapomnij wszystkie w Explorer3000", async () =>
+        {
+            var keys = HostEdit.TrustedServerKeys(h);
+            if (keys.Count == 0 || !await Dialogs.Confirm(w, "Klucze serwerów",
+                    $"Zapomnieć wszystkie klucze i certyfikaty zapamiętane przez Explorer3000 dla tego hosta ({keys.Count})?", "Zapomnij", "Anuluj")) return;
+            foreach (var k in keys) k.Forget();
+            Fill();
+        });
+        w.AddButton("Zamknij", () => w.Close(true), primary: true);
+        await w.ShowDialog<bool>(owner);
+    }
+
     public static async Task<HostEntry?> EditHost(Window owner, HostEntry host, bool isNew, IEnumerable<string> groups)
     {
         var h = host.Clone();
@@ -221,6 +334,13 @@ public static class HostDialogs
         });
         ToolTip.SetTip(setDefault, "Kliknięcie hosta w pasku otworzy zaznaczony sposób. Ponowne kliknięcie przy domyślnym wraca do wyboru automatycznego.");
         Btn(setDefault);
+        var serverKeys = Look.Button("Klucze serwerów…", async () =>
+        {
+            await ServerKeys(w, h);
+            Refresh(list.SelectedIndex);
+        });
+        ToolTip.SetTip(serverKeys, "Zaufane klucze serwerów SSH i certyfikaty FTPS tego hosta: podgląd odcisków i zapominanie (np. po reinstalacji serwera)");
+        Btn(serverKeys);
 
         browse.Click += async (_, _) =>
         {
@@ -389,6 +509,20 @@ public static class HostDialogs
         row("Nazwa (opcjonalna)", name, null);
         row("Port", portLine, null);
         row("Użytkownik", user, null);
+        // Terminal SSH: klucz hosta albo hasło (ssh zapyta w terminalu).
+        var sshAuth = new ComboBox
+        {
+            ItemsSource = new[]
+            {
+                host.KeyPath != null ? $"Klucz prywatny ({Path.GetFileName(host.KeyPath)})" : "Automatycznie (klucze z ~/.ssh i agenta, potem hasło)",
+                "Hasło (ssh zapyta w terminalu)",
+            },
+            SelectedIndex = method.PasswordLogin ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        ToolTip.SetTip(sshAuth, "Hasło: ssh pomija klucze i pyta o hasło w oknie terminala - program go nie zapisuje ani nie przekazuje.");
+        var sshGrid = Form(out var srow);
+        srow("Logowanie", sshAuth, null);
         var filesGrid = Form(out var frow);
         frow("Protokół", new StackPanel { Children = { protocol, implicitTls } }, null);
         frow("Logowanie", auth, null);
@@ -424,6 +558,7 @@ public static class HostDialogs
             ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
             filesBox.IsVisible = k == HostMethodKind.Files;
             webGrid.IsVisible = k == HostMethodKind.Web;
+            sshGrid.IsVisible = k == HostMethodKind.Ssh;
             launchGrid.IsVisible = k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
             customBox.IsVisible = k == HostMethodKind.Custom && LaunchTag() == null;
             portHint.Text = DefaultFor(k) > 0 ? $"domyślnie {DefaultFor(k)}" : "";
@@ -474,6 +609,7 @@ public static class HostDialogs
         w.Body.Children.Add(common);
         w.Body.Children.Add(launchGrid);
         w.Body.Children.Add(commonRest);
+        w.Body.Children.Add(sshGrid);
         w.Body.Children.Add(filesBox);
         w.Body.Children.Add(webGrid);
         w.Body.Children.Add(customBox);
@@ -500,14 +636,16 @@ public static class HostDialogs
                 return;
             }
             var u = (user.Text ?? "").Trim();
-            if (u.Length > 0 && (u.StartsWith('-') || u.Any(char.IsWhiteSpace)))
+            // Ta sama reguła co przy uruchamianiu: RDP dopuszcza spacje w środku (konta typu „Jan Kowalski”).
+            if (HostCommand.CheckUser(u, required: false, allowSpaces: k == HostMethodKind.Rdp) is { } userProblem)
             {
-                Show(error, "Nazwa użytkownika nie może zaczynać się od „-” ani zawierać spacji.");
+                Show(error, userProblem);
                 return;
             }
             m.Kind = k;
             m.Name = (name.Text ?? "").Trim() is { Length: > 0 } n ? n : null;
             m.User = u.Length > 0 ? u : null;
+            m.PasswordLogin = k == HostMethodKind.Ssh && sshAuth.SelectedIndex == 1;
             m.Url = k == HostMethodKind.Web && (url.Text ?? "").Trim() is { Length: > 0 } ur ? ur : null;
             m.Program = m.Arguments = null;
             m.LauncherId = m.LauncherName = null;

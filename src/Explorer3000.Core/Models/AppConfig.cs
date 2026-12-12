@@ -65,6 +65,12 @@ public sealed class AppConfig
 
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
+
+    /// <summary>Grupy ulubionych („Skrypty”, „Skrypty/Serwery” - ukośnik = podgrupa) w kolejności wyświetlania; także puste.</summary>
+    public List<string> FavoriteGroups { get; set; } = new();
+
+    /// <summary>Grupy ulubionych zwinięte do samego nagłówka.</summary>
+    public List<string> FavoriteGroupsCollapsed { get; set; } = new();
     public bool FavoritesVisible { get; set; }
     public double FavoritesWidth { get; set; } = 240;
 
@@ -129,6 +135,12 @@ public sealed class AppConfig
 
     /// <summary>Wersja, którą użytkownik kazał pominąć (np. "0.4.0").</summary>
     public string? SkippedUpdateVersion { get; set; }
+
+    /// <summary>
+    /// Kanał testowy aktualizacji (wydania „experimental” z GitHub Releases). Null = jak zainstalowana wersja
+    /// (testowa sprawdza testowe); false po „Wróć na oficjalne wydanie”.
+    /// </summary>
+    public bool? ExperimentalUpdates { get; set; }
 
     /// <summary>Ostatni zwykły (nie tymczasowy) aktywny obszar - zapisywany zamiast zakładki "Otwarte".</summary>
     [JsonIgnore]
@@ -197,6 +209,7 @@ public sealed class AppConfig
             j.Group = SyncGroups.First(g => g.Equals(j.Group, StringComparison.CurrentCultureIgnoreCase));
         SyncGroupsCollapsed ??= new();
         SyncGroupsCollapsed = SyncGroupsCollapsed.Where(g => SyncGroups.Contains(g)).Distinct().ToList();
+        Services.FavoritesTree.Normalize(this);
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         if (!SortPrefs.IsValidKey(DefaultSortBy))
         {
@@ -378,6 +391,10 @@ public sealed class FavoriteFile
 
     /// <summary>Linux: uruchamianie w terminalu. null = automatycznie (skrypty w terminalu, programy bez).</summary>
     public bool? RunInTerminal { get; set; }
+
+    /// <summary>Grupa w panelu („Skrypty/Serwery”); puste = bez grupy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string Group { get; set; } = "";
 }
 
 public static class KnownPaths

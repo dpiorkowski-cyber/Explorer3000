@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
-# Użycie: packaging/linux/build-linux.sh 1.1.0
+# Użycie: packaging/linux/build-linux.sh 1.2.0   (wersja testowa: 1.2.0-experimental.1)
 set -euo pipefail
 
-VERSION="${1:-1.1.0}"
+VERSION="${1:-1.2.0}"
+# dpkg: „-” rozdziela wersję i rewizję Debiana (1.2.0-experimental.1 byłoby NOWSZE od 1.2.0).
+# „~” sortuje przed wszystkim, więc 1.2.0~experimental.1 < 1.2.0 - wydanie pełne zastąpi testowe.
+DEB_VERSION="${VERSION//-/\~}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/dist"
 WORK="$ROOT/obj/linux-package"
@@ -41,7 +44,7 @@ SIZE_KB=$(du -sk "$DEB" | cut -f1)
 
 cat > "$DEB/DEBIAN/control" <<CONTROL
 Package: explorer3000
-Version: $VERSION
+Version: $DEB_VERSION
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -70,6 +73,13 @@ gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 POSTRM
 chmod 755 "$DEB/DEBIAN/postinst" "$DEB/DEBIAN/postrm"
 dpkg-deb --root-owner-group --build "$DEB" "$OUT/explorer3000_${VERSION}_amd64.deb"
+
+if [[ "$VERSION" == *-* ]]; then
+  # Wersje testowe nie idą do AUR (pkgver nie może mieć „-”, a AUR dostaje tylko wydania pełne).
+  echo "==> Wersja testowa $VERSION: bez PKGBUILD dla AUR"
+  ls -la "$OUT"
+  exit 0
+fi
 
 echo "==> PKGBUILD dla AUR (explorer3000-bin)"
 SHA=$(sha256sum "$OUT/$TARBALL" | cut -d' ' -f1)

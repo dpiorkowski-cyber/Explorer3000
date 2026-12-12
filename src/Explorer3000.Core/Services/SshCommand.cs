@@ -31,7 +31,8 @@ public static class SshCommand
     /// Argumenty ssh: <c>[-t] -p port [-i klucz] user@host [polecenie]</c>. Wołający najpierw sprawdza <see cref="Problem"/>
     /// (tu jeszcze raz - błędne dane to wyjątek, a nie uruchomienie).
     /// </summary>
-    public static List<string> Args(string host, int port, string? user, string? keyPath, string? remoteCommand = null)
+    /// <param name="passwordLogin">Logowanie hasłem: bez <c>-i</c> i z <c>-o PubkeyAuthentication=no</c> (klucze agenta też pominięte).</param>
+    public static List<string> Args(string host, int port, string? user, string? keyPath, string? remoteCommand = null, bool passwordLogin = false)
     {
         if (Problem(host, user) is { } problem) throw new ArgumentException(problem);
         host = StripBrackets(host.Trim());
@@ -39,7 +40,12 @@ public static class SshCommand
         if (remoteCommand != null) a.Add("-t");
         a.Add("-p");
         a.Add((port is > 0 and <= 65535 ? port : 22).ToString(CultureInfo.InvariantCulture));
-        if (!string.IsNullOrWhiteSpace(keyPath))
+        if (passwordLogin)
+        {
+            a.Add("-o");
+            a.Add("PubkeyAuthentication=no");
+        }
+        else if (!string.IsNullOrWhiteSpace(keyPath))
         {
             a.Add("-i");
             a.Add(keyPath);
@@ -58,6 +64,80 @@ public static class SshCommand
     /// </summary>
     public static string CdCommand(string serverPath, bool noDoubleQuotes = false) =>
         "cd " + ShellQuote(string.IsNullOrEmpty(serverPath) ? "/" : serverPath) + (noDoubleQuotes ? " && exec $SHELL -l" : " && exec \"$SHELL\" -l");
+
+    // ---------------------------------------------------------- known_hosts (terminal)
+
+    /// <summary>Nazwa hosta w known_hosts: „adres” dla portu 22, „[adres]:port” dla innych.</summary>
+    public static string KnownHostsName(string host, int port)
+    {
+        host = StripBrackets(host.Trim());
+        return port is 22 or <= 0 or > 65535 ? host : $"[{host}]:{port.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>Argumenty ssh-keygen: odciski kluczy hosta z known_hosts (działa też z zahaszowanymi nazwami).</summary>
+    public static List<string> KnownHostsLookupArgs(string host, int port) => ["-l", "-F", KnownHostsName(host, port)];
+
+    /// <summary>Argumenty ssh-keygen: usunięcie wszystkich kluczy hosta z known_hosts (kopia w known_hosts.old).</summary>
+    public static List<string> KnownHostsRemoveArgs(string host, int port) => ["-R", KnownHostsName(host, port)];
+
+    /// <summary>
+    /// Klucze hosta zapamiętane przez systemowe ssh (known_hosts użytkownika): typ i odcisk. Null = brak ssh-keygen
+    /// albo nieprawidłowy adres. Nie w wątku UI.
+    /// </summary>
+    public static List<(string Type, string Fingerprint)>? KnownHostKeys(string? keygen, string host, int port)
+    {
+        if (keygen == null || Problem(host, null) != null) return null;
+        var (code, output) = RunKeygen(keygen, KnownHostsLookupArgs(host, port));
+        return code == 0 ? ParseKnownHosts(output) : new List<(string, string)>(); // 1 = brak wpisu albo brak pliku
+    }
+
+    /// <summary>Usuwa klucze hosta z known_hosts (ssh-keygen -R, kopia w known_hosts.old). Zwraca opis błędu albo null.</summary>
+    public static string? ForgetKnownHost(string keygen, string host, int port)
+    {
+        if (Problem(host, null) is { } problem) return problem;
+        try
+        {
+            var (code, output) = RunKeygen(keygen, KnownHostsRemoveArgs(host, port));
+            return code == 0 ? null : output.Trim() is { Length: > 0 } o ? o : $"ssh-keygen zakończył się kodem {code}.";
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    static (int Code, string Output) RunKeygen(string exe, IEnumerable<string> args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(exe)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić ssh-keygen.");
+        p.StandardInput.Close();
+        var err = p.StandardError.ReadToEndAsync();
+        var output = p.StandardOutput.ReadToEnd();
+        if (!p.WaitForExit(10000))
+        {
+            try { p.Kill(); } catch { }
+            throw new TimeoutException("ssh-keygen nie odpowiada.");
+        }
+        return (p.ExitCode, output + err.Result);
+    }
+
+    /// <summary>Wynik <c>ssh-keygen -l -F</c>: linie „nazwa TYP SHA256:…” (komentarze „#” pominięte) → (typ, odcisk).</summary>
+    public static List<(string Type, string Fingerprint)> ParseKnownHosts(string output)
+    {
+        var list = new List<(string, string)>();
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && parts[2].Contains(':')) list.Add((parts[1], parts[2]));
+        }
+        return list;
+    }
 
     // ---------------------------------------------------------- Windows Terminal
 

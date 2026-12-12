@@ -21,7 +21,7 @@ public static class UpdateService
         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Zwraca informację o nowszej wersji albo null, gdy zainstalowana jest aktualna.</summary>
-    public static Task<UpdateInfo?> CheckAsync(CancellationToken ct = default) => Updates.CheckAsync(IsInstaller, ct);
+    public static Task<UpdateInfo?> CheckAsync(bool experimental, CancellationToken ct = default) => Updates.CheckAsync(IsInstaller, experimental, ct);
 
     /// <summary>Pobiera instalator do %TEMP%\Explorer3000-update i sprawdza sumę SHA-256.</summary>
     public static Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default) =>
@@ -31,13 +31,14 @@ public static class UpdateService
     /// Uruchamia instalator w trybie cichym; po instalacji uruchomi on nową wersję (/RESTARTAPP=1).
     /// Wywołujący powinien zaraz potem zamknąć aplikację.
     /// </summary>
-    public static void RunInstaller(string installerPath)
+    public static void RunInstaller(string installerPath, bool downgrade = false)
     {
         // Instalacja "dla wszystkich" (Program Files) wymaga admina - Inno sam poprosi o UAC przy /ALLUSERS.
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         bool allUsers = AppContext.BaseDirectory.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase);
 
-        var args = $"/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPP=1 {(allUsers ? "/ALLUSERS" : "/CURRENTUSER")}";
+        // Powrót na starszą wersję: bez /SUPPRESSMSGBOXES, żeby ewentualne pytanie instalatora było widać.
+        var args = $"/SILENT /SP- {(downgrade ? "" : "/SUPPRESSMSGBOXES ")}/NORESTART /CLOSEAPPLICATIONS /RESTARTAPP=1 {(allUsers ? "/ALLUSERS" : "/CURRENTUSER")}";
         Process.Start(new ProcessStartInfo(installerPath, args) { UseShellExecute = true });
     }
 

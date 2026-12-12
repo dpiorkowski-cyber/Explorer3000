@@ -75,6 +75,8 @@ public sealed class SshKeyInstallWindow : DialogWindow
         var selection = new WrapPanel();
         selection.Children.Add(Small("Zaznacz widoczne", () => SetVisible(true)));
         selection.Children.Add(Small("Odznacz widoczne", () => SetVisible(false)));
+        selection.Children.Add(Small("Rozwiń wszystkie", () => ExpandAll(true)));
+        selection.Children.Add(Small("Zwiń wszystkie", () => ExpandAll(false)));
         _summary.Margin = new Thickness(6, 0, 0, 6);
         selection.Children.Add(_summary);
         Body.Children.Add(selection);
@@ -88,7 +90,9 @@ public sealed class SshKeyInstallWindow : DialogWindow
         ToolTip.SetTip(_stop, "Bieżący host kończy się normalnie, pozostałe nie są instalowane");
         actions.Children.Add(_stop);
         _switchDone = Small("Przełącz udane na logowanie tym kluczem", () => _ = SwitchAsync(SucceededTargets(), afterInstall: true));
-        ToolTip.SetTip(_switchDone, "Hosty z wynikiem „zainstalowano” albo „klucz już był”: klucz w hoście, pliki SFTP logują się kluczem, zapamiętane hasło konta usunięte");
+        ToolTip.SetTip(_switchDone, "Aktywne po instalacji w tym oknie. Hosty z wynikiem „zainstalowano” albo „klucz już był”: " +
+                                    "klucz w hoście, pliki SFTP logują się kluczem, zapamiętane hasło konta usunięte");
+        ToolTip.SetShowOnDisabled(_switchDone, true); // wyszarzony też mówi, czemu
         _switchDone.IsEnabled = false;
         actions.Children.Add(_switchDone);
         _switchOnly = Small("Tylko przełącz zaznaczone na ten klucz", () => _ = SwitchAsync(_picker.SelectedTargets(), afterInstall: false));
@@ -126,7 +130,9 @@ public sealed class SshKeyInstallWindow : DialogWindow
         _rows.Children.Clear();
         _boxes.Clear();
         _resultText.Clear();
-        var tree = _picker.Tree((_search.Text ?? "").Trim());
+        var filter = (_search.Text ?? "").Trim();
+        bool filtering = filter.Length > 0;
+        var tree = _picker.Tree(filter);
         if (tree.Total == 0)
             _rows.Children.Add(Look.Text(_picker.Count == 0 ? "Brak hostów z plikami SFTP albo terminalem SSH." : "Brak hostów pasujących do wyszukiwania.", 12, muted: true));
 
@@ -134,7 +140,8 @@ public sealed class SshKeyInstallWindow : DialogWindow
         {
             foreach (var g in node.Groups)
             {
-                var box = new CheckBox { Content = Look.Text($"{g.Name}  ({g.Total})", 13, bold: true), Margin = new Thickness(level * 20, 1, 0, 1) };
+                bool collapsed = !filtering && _collapsedGroups.Contains(g.Path);
+                var box = new CheckBox { Content = Look.Text($"{g.Name}  ({g.Total})", 13, bold: true) };
                 ToolTip.SetTip(box, g.Path);
                 var group = g;
                 box.Click += (_, _) =>
@@ -143,8 +150,14 @@ public sealed class SshKeyInstallWindow : DialogWindow
                     RefreshChecks();
                 };
                 _boxes.Add((box, () => _picker.State(group)));
-                _rows.Children.Add(box);
-                AddNode(g, level + 1);
+                var path = g.Path;
+                _rows.Children.Add(Line(level, !collapsed, () =>
+                {
+                    if (filtering) return;
+                    if (!_collapsedGroups.Remove(path)) _collapsedGroups.Add(path);
+                    Rebuild();
+                }, box));
+                if (!collapsed) AddNode(g, level + 1);
             }
             foreach (var h in node.Hosts) _rows.Children.Add(HostRow(h, level));
         }
@@ -156,21 +169,72 @@ public sealed class SshKeyInstallWindow : DialogWindow
     Control HostRow(HostEntry h, int level)
     {
         var t = _picker.TargetOf(h.Id)!;
+        // Cel (użytkownik@adres:port) w linii z nazwą, pod nią szczegóły logowania - zawsze widoczne (zwijane są tylko grupy).
+        var details = $"logowanie: {t.Login(_key.Path)} · {t.Via}";
         var text = new StackPanel();
-        text.Children.Add(Look.Text(h.DisplayName, 13, bold: true));
-        text.Children.Add(Look.Text($"{t.Address} · logowanie: {t.Login(_key.Path)} · {t.Via}", 12, muted: true));
+        var address = Look.Text(t.Address, 12, muted: true);
+        address.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        text.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Children = { Look.Text(h.DisplayName, 13, bold: true), address } });
+        text.Children.Add(Look.Text(details, 12, muted: true));
         var result = Look.Text("", 12);
         result.IsVisible = false;
         text.Children.Add(result);
         _resultText[h.Id] = result;
-        var box = new CheckBox { Content = text, Margin = new Thickness(level * 20, 1, 0, 1), VerticalContentAlignment = VerticalAlignment.Top };
+        var box = new CheckBox { Content = text, VerticalContentAlignment = VerticalAlignment.Top };
+        if (h.Notes.Length > 0) ToolTip.SetTip(box, h.Notes);
         box.Click += (_, _) =>
         {
             if (!Running) _picker.Set(h.Id, box.IsChecked == true);
             RefreshChecks();
         };
         _boxes.Add((box, () => _picker.IsSelected(h.Id)));
-        return box;
+        return Line(level, null, null, box);
+    }
+
+    // Zwijanie (przy ~50 hostach): zwinięte grupy chowają zawartość. Przy szukaniu grupy są rozwinięte.
+    readonly HashSet<string> _collapsedGroups = new(StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>Wiersz listy: strzałka zwijania (▾ / ▸; host bez strzałki, z odstępem) i pole wyboru, wcięte o poziom.</summary>
+    static Control Line(int level, bool? open, Action? toggle, CheckBox box)
+    {
+        if (open is not bool expanded || toggle == null)
+        {
+            var plain = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(level * 20 + 18, 1, 0, 1) };
+            plain.Children.Add(box);
+            return plain;
+        }
+        var chevron = new Border
+        {
+            Child = Look.Text(expanded ? "▾" : "▸", 13, muted: true), Width = 16, Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 2, 0), Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(chevron, expanded ? "Zwiń" : "Rozwiń");
+        chevron.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Handled = true;
+            toggle();
+        };
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(level * 20, 1, 0, 1) };
+        line.Children.Add(chevron);
+        line.Children.Add(box);
+        return line;
+    }
+
+    /// <summary>„Rozwiń wszystkie” / „Zwiń wszystkie”: wszystkie grupy naraz.</summary>
+    void ExpandAll(bool on)
+    {
+        _collapsedGroups.Clear();
+        void Walk(HostGroupNode n)
+        {
+            foreach (var g in n.Groups)
+            {
+                if (!on) _collapsedGroups.Add(g.Path);
+                Walk(g);
+            }
+        }
+        Walk(_picker.Tree(""));
+        Rebuild();
     }
 
     void RefreshChecks()
@@ -281,7 +345,7 @@ public sealed class SshKeyInstallWindow : DialogWindow
         var edited = targets.FirstOrDefault(t => t.HostId == _editedHostId);
         var text = $"{(targets.Count == 1 ? "Host będzie" : $"Hosty ({targets.Count}) będą")} logować się kluczem „{_key.Name}”:\n{list}\n\n" +
                    "Klucz trafi do hosta (terminal SSH), a pliki SFTP tego samego użytkownika przejdą na logowanie kluczem. " +
-                   "Zapamiętane hasła kont tych połączeń zostaną usunięte z pęku kluczy." +
+                   "Zapamiętane hasła kont tych połączeń zostaną usunięte (z pęku kluczy albo, przy haśle głównym, z bazy hostów)." +
                    (_key.Encrypted ? "\nO hasło do klucza program zapyta przy połączeniu." : "") +
                    (edited != null ? $"\n\nHost „{edited.Host.DisplayName}” jest otwarty w oknie hosta: klucz trafi do tego okna - zapisz je, żeby zmiana weszła." : "") +
                    (afterInstall ? "" : "\n\nKlucz publiczny musi już być na tych serwerach (inaczej użyj „Zainstaluj na zaznaczonych”).");

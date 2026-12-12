@@ -24,6 +24,9 @@ namespace Explorer3000.Linux.Services;
 /// </summary>
 public static class HostsVaultUi
 {
+    /// <summary>Pozycja w menu „Hosty” i w Ustawieniach (na górze, pogrubiona).</summary>
+    public const string MenuHeader = "Baza hostów: hasło główne, kopie zapasowe…";
+
     static VaultSecretStore? _vault;
     static AutoLock? _autoLock;
     static HostsBackupScheduler? _backups;
