@@ -241,6 +241,7 @@ public sealed partial class FavoritesPanel : UserControl
     public void Rebuild()
     {
         FavoritesTree.Normalize(_cfg);
+        SyncTree.Normalize(); // przed podpisem, żeby porządkowanie grup nie wywołało zbędnej przebudowy
         _signature = Signature();
         _rows.Children.Clear();
 

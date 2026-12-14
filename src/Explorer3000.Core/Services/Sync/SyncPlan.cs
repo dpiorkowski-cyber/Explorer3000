@@ -25,7 +25,8 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
         }
     }
     public string Name => Job.Name;
-    public string GroupText => Job.Group ?? "";
+    /// <summary>Podgrupy jak w panelu: „Kopie › Dyski USB”.</summary>
+    public string GroupText => (Job.Group ?? "").Replace("/", " › ");
     public string ModeText => SyncRunner.ModeName(Job.Mode);
     public string ScheduleText => Job.DescribeSchedules();
 
