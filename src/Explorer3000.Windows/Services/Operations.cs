@@ -76,19 +76,48 @@ public sealed class Operations
             }
         }
 
+        // Okno postępu jak w synchronizacji; pokazuje się dopiero po pół sekundy (szybkie kopie bez mrugania).
+        string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('\\', '/'))}”" : Fmt.Count(sources.Count);
+        var progressDlg = new Dialogs.TransferProgressDialog(noun, what, PathUtil.DisplayName(plan.TargetDir)) { Owner = _w };
         bool finished = false;
-        var progress = new Progress<(int Done, int Total)>(p =>
+        var showTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        showTimer.Tick += (_, _) =>
         {
-            if (!finished) Status($"{noun}: {p.Done}/{p.Total}");
+            showTimer.Stop();
+            if (!finished) progressDlg.Show();
+        };
+        showTimer.Start();
+        var progress = new Progress<Services.Sync.SyncProgress>(p =>
+        {
+            if (finished) return;
+            progressDlg.Report(p);
+            Status($"{noun}: {p.ItemsDone}/{p.ItemsTotal}");
         });
 
-        var result = await Task.Run(() => Transfer.Execute(plan, progress, CancellationToken.None));
-        finished = true;
+        TransferResult result;
+        try
+        {
+            var size = await Task.Run(() => Transfer.Measure(plan, progressDlg.Token));
+            progressDlg.Started();
+            result = await Task.Run(() => Transfer.Execute(plan, progress, progressDlg.Token, size));
+        }
+        catch (OperationCanceledException)
+        {
+            result = new TransferResult(0, 0, new List<string>()) { Cancelled = true };
+        }
+        finally
+        {
+            finished = true;
+            showTimer.Stop();
+            progressDlg.Done();
+        }
 
         string past = isMove ? "Przeniesiono" : "Skopiowano";
         var summary = $"{past} {Fmt.Count(result.Done)}";
+        if (result.Bytes > 0) summary += $" ({Fmt.Size(result.Bytes)})";
         if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
         if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
+        if (result.Cancelled) summary = "Przerwano: " + summary;
         if (result.Completed.Count > 0)
         {
             PushUndo(new TransferUndo(isMove, result.Completed, PathUtil.DisplayName(plan.TargetDir)));

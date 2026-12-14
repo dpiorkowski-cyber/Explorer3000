@@ -827,7 +827,7 @@ public static class SyncEngine
                         {
                             var dir = Path.GetDirectoryName(dst);
                             if (dir != null) Directory.CreateDirectory(dir);
-                            CopyFile(src, tmp, n =>
+                            FileCopy.Copy(src, tmp, n =>
                             {
                                 bytesDone = before + n;
                                 Report();
@@ -870,62 +870,8 @@ public static class SyncEngine
         return result;
     }
 
-    /// <summary>Od tej wielkości plik na Windows idzie bez pamięci podręcznej systemu (<see cref="UnbufferedCopy"/>).</summary>
-    public const long UnbufferedThreshold = 64L * 1024 * 1024;
-    /// <summary>Co ile bajtów zwykłe kopiowanie wymusza zapis na dysk (ogranicza dane czekające w pamięci).</summary>
-    const long FlushEvery = 64L * 1024 * 1024;
-
-    /// <summary>
-    /// Kopia pliku. Duże pliki na Windows: <c>CopyFileEx</c> bez buforowania (jak Eksplorator i <c>robocopy /J</c>).
-    /// Zwykły zapis przez pamięć podręczną przy szybkim źródle i wolnym celu (np. dysk USB) zapełnia pamięć
-    /// danymi czekającymi na zapis: system co chwilę wstrzymuje kopiowanie (prędkość „falami”), a wypychane
-    /// z pamięci programy trafiają do pliku stronicowania i przycina się cały komputer.
-    /// </summary>
-    static void CopyFile(string src, string dst, Action<long> onBytes, CancellationToken ct)
-    {
-        var info = new FileInfo(src);
-        if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold)
-        {
-            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return; // czasy i atrybuty kopiuje sam system
-            TryDelete(dst); // np. plik otwarty przez inny program albo cel bez obsługi - zwykła kopia niżej
-        }
-        // FileShare.ReadWrite: da się skopiować plik otwarty przez inny program (np. w AppData), jeśli ten na to pozwala.
-        using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
-        using (var output = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-        {
-            if (info.Length > 0) output.SetLength(info.Length);
-            var buffer = new byte[1 << 20];
-            long total = 0, flushed = 0;
-            int n;
-            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                ct.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, n);
-                total += n;
-                // Duży plik: zapis na dysk co 64 MB, żeby w pamięci nie rosła kolejka danych do zapisu.
-                if (total - flushed >= FlushEvery)
-                {
-                    output.Flush(flushToDisk: true);
-                    flushed = total;
-                }
-                onBytes(total);
-            }
-            if (output.Length != total) output.SetLength(total);
-        }
-        File.SetLastWriteTimeUtc(dst, info.LastWriteTimeUtc);
-        if (!OperatingSystem.IsWindows())
-        {
-            try { File.SetUnixFileMode(dst, File.GetUnixFileMode(src)); } catch { }
-        }
-        else
-        {
-            var keep = info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly);
-            if (keep != 0)
-            {
-                try { File.SetAttributes(dst, keep | FileAttributes.Archive); } catch { }
-            }
-        }
-    }
+    /// <summary>Od tej wielkości plik na Windows idzie bez pamięci podręcznej systemu (<see cref="FileCopy"/>).</summary>
+    public const long UnbufferedThreshold = FileCopy.UnbufferedThreshold;
 
     static void TryDelete(string path)
     {
