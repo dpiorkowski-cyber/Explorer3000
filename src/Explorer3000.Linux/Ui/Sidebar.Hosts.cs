@@ -74,7 +74,7 @@ public sealed partial class Sidebar
             Rebuild();
             ConfigChanged?.Invoke();
         }
-        var header = MakeRow(0, "Hosty", Look.Icon(HostGeo, Look.Muted), open, Toggle,
+        var header = MakeRow(0, "Hosty", Look.Symbol(Look.Sym.Server), open, Toggle,
             "Zapisane serwery: pliki (SFTP, FTP), terminal SSH, pulpit zdalny…\nPrawy klik: nowy host, import, baza hostów");
         OnLeft(header, () => Toggle(!open));
         OnRight(header, () => ShowHostsMenu(header));
@@ -86,7 +86,7 @@ public sealed partial class Sidebar
         _hostsShownLocked = App.Hosts.IsLocked;
         if (_hostsShownLocked)
         {
-            var locked = MakeRow(1, "Baza zablokowana - kliknij, aby odblokować", Look.Icon(LockGeo, Look.Muted), null, null,
+            var locked = MakeRow(1, "Baza zablokowana - kliknij, aby odblokować", Look.Symbol(Look.Sym.Lock), null, null,
                 "Baza hostów jest zaszyfrowana hasłem głównym");
             locked.Opacity = 0.8;
             OnLeft(locked, async () =>
@@ -100,7 +100,7 @@ public sealed partial class Sidebar
         if (App.Hosts.Database.Hosts.Count > 0 || !string.IsNullOrEmpty(_hostSearch.Text)) _rows.Children.Add(_hostSearch);
         _rows.Children.Add(_hostList);
         RebuildHostList();
-        var add = MakeRow(1, "Nowy host…", Look.Icon(Look.PinGeo, Look.Muted), null, null,
+        var add = MakeRow(1, "Nowy host…", Look.Symbol(Look.Sym.Add), null, null,
             "Serwer z plikami (SFTP, FTPS, FTP), terminalem SSH, pulpitem zdalnym…\nPrawy klik na „Hosty”: import z ~/.ssh/config i Remminy");
         add.Opacity = 0.75;
         OnLeft(add, () => NewHost(null));
@@ -173,7 +173,7 @@ public sealed partial class Sidebar
 
     Border HostRow(HostEntry h, int level)
     {
-        var row = MakeRow(level, h.DisplayName, Look.Icon(HostGeo, Look.Accent), null, null, HostTooltip(h));
+        var row = MakeRow(level, h.DisplayName, Look.Symbol(Look.Sym.Server, 16, Look.Accent), null, null, HostTooltip(h));
         if (HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault() is { } files)
         {
             AddStatusDot(row, files);
@@ -192,7 +192,7 @@ public sealed partial class Sidebar
     /// </summary>
     static void AddHeaderGear(Border header, Action open)
     {
-        var text = Look.Text("⚙", 14, muted: true);
+        var text = Look.Symbol(Look.Sym.Settings, 15, Look.Muted);
         var gear = new Border
         {
             Child = text, Background = Brushes.Transparent, Padding = new Thickness(6, 0, 4, 0),

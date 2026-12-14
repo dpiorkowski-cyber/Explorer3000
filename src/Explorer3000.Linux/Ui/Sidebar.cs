@@ -43,13 +43,13 @@ public sealed partial class Sidebar : UserControl
         // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
         // Po prawej: zwiń / rozwiń wszystkie sekcje naraz.
         var placesHeader = new DockPanel { Margin = new Thickness(12, 6, 8, 4) };
-        var expandAll = HeaderIcon("⇊", "Rozwiń wszystkie sekcje", () => SetAllSections(true));
-        var collapseAll = HeaderIcon("⇈", "Zwiń wszystkie sekcje", () => SetAllSections(false));
+        var expandAll = HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie sekcje", () => SetAllSections(true));
+        var collapseAll = HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie sekcje", () => SetAllSections(false));
         DockPanel.SetDock(expandAll, Dock.Right);
         DockPanel.SetDock(collapseAll, Dock.Right);
         placesHeader.Children.Add(expandAll);
         placesHeader.Children.Add(collapseAll);
-        placesHeader.Children.Add(Look.Text("Miejsca", 13, bold: true, muted: true));
+        placesHeader.Children.Add(Look.Text("Miejsca", 15, bold: true));
         var placesBlock = new DockPanel();
         DockPanel.SetDock(placesHeader, Dock.Top);
         placesBlock.Children.Add(placesHeader);
@@ -115,7 +115,7 @@ public sealed partial class Sidebar : UserControl
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(_pinChevron);
-        line.Children.Add(Look.Text("Przypięte", 13, bold: true, muted: true));
+        line.Children.Add(Look.Text("Przypięte", 15, bold: true));
         var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = new Cursor(StandardCursorType.Hand) };
         ToolTip.SetTip(box, "Zwiń / rozwiń");
         box.PointerReleased += (_, e) =>
@@ -246,9 +246,12 @@ public sealed partial class Sidebar : UserControl
     }
 
     /// <summary>Mała ikona w nagłówku „Miejsca” (szara, w kolorze akcentu pod kursorem).</summary>
-    internal static Control HeaderIcon(string glyph, string tip, Action click)
+    internal static Control HeaderIcon(char symbol, string tip, Action click) => HeaderIcon(Look.Symbol(symbol, 16, Look.Muted), tip, click);
+
+    internal static Control HeaderIcon(string glyph, string tip, Action click) => HeaderIcon(Look.Text(glyph, 14, muted: true), tip, click);
+
+    static Control HeaderIcon(TextBlock text, string tip, Action click)
     {
-        var text = Look.Text(glyph, 14, muted: true);
         var icon = new Border
         {
             Child = text, Background = Avalonia.Media.Brushes.Transparent, Padding = new Thickness(6, 0, 0, 0),

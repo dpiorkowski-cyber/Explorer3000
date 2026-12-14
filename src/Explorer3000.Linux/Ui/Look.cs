@@ -6,16 +6,76 @@ using Explorer3000.Models;
 
 namespace Explorer3000.Linux.Ui;
 
-/// <summary>Kolory i ikony wektorowe. Kolory półprzezroczyste działają w jasnym i ciemnym motywie.</summary>
+/// <summary>
+/// Kolory i ikony. Wygląd jak w wersji Windows (WPF-UI): karty, ramki i podświetlenia to warstwy tych samych
+/// barw co w WPF-UI, przestawiane przy zmianie motywu (<see cref="ApplyTheme"/>), ikony z tej samej czcionki
+/// Fluent System Icons (<see cref="Symbol"/>).
+/// </summary>
 public static class Look
 {
     public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#12907F"));
     public static readonly IBrush AccentSoft = new SolidColorBrush(Color.Parse("#5512907F"));
-    public static readonly IBrush Card = new SolidColorBrush(Color.Parse("#0E808080"));
-    public static readonly IBrush Stroke = new SolidColorBrush(Color.Parse("#33808080"));
-    public static readonly IBrush Hover = new SolidColorBrush(Color.Parse("#1F808080"));
-    public static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#8A8A8A"));
+    static readonly SolidColorBrush CardBrush = new(Color.Parse("#0DFFFFFF"));
+    static readonly SolidColorBrush StrokeBrush = new(Color.Parse("#14FFFFFF"));
+    static readonly SolidColorBrush HoverBrush = new(Color.Parse("#0FFFFFFF"));
+    static readonly SolidColorBrush MutedBrush = new(Color.Parse("#9E9E9E"));
+    /// <summary>Tło karty (panel, pasek boczny): WPF-UI CardBackgroundFillColorDefault.</summary>
+    public static readonly IBrush Card = CardBrush;
+    /// <summary>Ramka karty i separatory: WPF-UI CardStrokeColorDefault.</summary>
+    public static readonly IBrush Stroke = StrokeBrush;
+    public static readonly IBrush Hover = HoverBrush;
+    public static readonly IBrush Muted = MutedBrush;
     public static readonly IBrush Alert = new SolidColorBrush(Color.Parse("#E8590C"));
+
+    /// <summary>Barwy zależne od motywu (wartości z WPF-UI 3, motyw ciemny i jasny).</summary>
+    public static void ApplyTheme(bool dark)
+    {
+        CardBrush.Color = Color.Parse(dark ? "#0DFFFFFF" : "#B3FFFFFF");
+        StrokeBrush.Color = Color.Parse(dark ? "#14FFFFFF" : "#14000000");
+        HoverBrush.Color = Color.Parse(dark ? "#0FFFFFFF" : "#0A000000");
+        MutedBrush.Color = Color.Parse(dark ? "#9E9E9E" : "#6E6E6E");
+    }
+
+    /// <summary>Czcionka ikon wersji Windows (Fluent UI System Icons, MIT).</summary>
+    public static readonly FontFamily SymbolFont = new("avares://explorer3000/Assets/Fonts#FluentSystemIcons-Regular");
+
+    /// <summary>Kody symboli jak w WPF-UI <c>SymbolRegular</c> (te same nazwy z sufiksem rozmiaru).</summary>
+    public static class Sym
+    {
+        public const char ArrowLeft = '', ArrowUp = '', Home = '', Refresh = '', Shield = '',
+            Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',
+            PinOff = '', Eye = '', Swap = '', DataPie = '', Add = '', ChevronDown = '',
+            ChevronRight = '', History = '', CalendarClock = '', Folder = '', FolderOpen = '',
+            Clock = '', ExpandAll = '', CollapseAll = '', FolderAdd = '', Document = '',
+            Server = '', Lock = '', Desktop = '', Cloud = '', CloudOff = '', Globe = '',
+            PlugDisconnected = '', FolderGlobe = '', Box = '', Cube = '', Console = '',
+            HardDrive = '', Dismiss = '', Play = '', Sync = '';
+    }
+
+    /// <summary>Ikona z czcionki symboli (jak <c>SymbolIcon</c> w WPF-UI). Bez <paramref name="fill"/> - kolor tekstu z motywu.</summary>
+    public static TextBlock Symbol(char symbol, double size = 16, IBrush? fill = null)
+    {
+        var t = new TextBlock
+        {
+            Text = symbol.ToString(),
+            FontFamily = SymbolFont,
+            FontSize = size,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        if (fill != null) t.Foreground = fill;
+        return t;
+    }
+
+    /// <summary>Ikona i tekst obok siebie (przycisk sortowania, widoku).</summary>
+    public static StackPanel SymbolWithText(char symbol, string? text, bool chevron, double size = 16)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(Symbol(symbol, size));
+        if (text != null) sp.Children.Add(new TextBlock { Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+        if (chevron) sp.Children.Add(Symbol(Sym.ChevronDown, 10));
+        return sp;
+    }
 
     static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
     static readonly IBrush FileBrush = new SolidColorBrush(Color.Parse("#9AA3AD"));
@@ -59,7 +119,23 @@ public static class Look
     public static Geometry GeometryFor(FileItem? item) =>
         item == null ? FileGeo : item.IsDrive ? DriveGeo : item.IsDirectory ? FolderGeo : FileGeo;
 
-    public static Control Icon(Geometry geometry, IBrush fill, double size = 16) => new Avalonia.Controls.Shapes.Path
+    /// <summary>
+    /// Ikona dla kształtu. Komputer, dysk, dom, chmura i pinezka - symbole Fluent jak w wersji Windows (tam w pasku
+    /// bocznym są ikony systemu, tu najbliższe im symbole); folder i plik zostają wypełnionymi kształtami w kolorze typu.
+    /// </summary>
+    public static Control Icon(Geometry geometry, IBrush fill, double size = 16)
+    {
+        char? symbol = ReferenceEquals(geometry, ComputerGeo) ? Sym.Desktop
+            : ReferenceEquals(geometry, DriveGeo) ? Sym.HardDrive
+            : ReferenceEquals(geometry, HomeGeo) ? Sym.Home
+            : ReferenceEquals(geometry, CloudGeo) ? Sym.Cloud
+            : ReferenceEquals(geometry, PinGeo) ? Sym.Pin
+            : null;
+        if (symbol is char s) return Symbol(s, size, ReferenceEquals(fill, Muted) ? null : fill);
+        return Shape(geometry, fill, size);
+    }
+
+    static Control Shape(Geometry geometry, IBrush fill, double size) => new Avalonia.Controls.Shapes.Path
     {
         Data = geometry,
         Fill = fill,

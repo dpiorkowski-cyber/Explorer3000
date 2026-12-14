@@ -88,7 +88,32 @@ public sealed partial class MainWindow : Window
         App.Ops = new Ops(this);
 
         // ---------------- pasek obszarów
-        var sidebarToggle = new Button { Content = "☰", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 8, 0) };
+        // Górny pasek jak w Windows: przyciski 40×36 z ikonami Fluent.
+        foreach (var b in new[] { _settingsButton, _favoritesButton, _layoutButton, _topmostButton, _compareButton, _diskUsageButton })
+        {
+            b.MinWidth = 40;
+            b.Height = 36;
+            b.Padding = new Thickness(10, 0);
+            b.HorizontalContentAlignment = HorizontalAlignment.Center;
+            b.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        foreach (var b in new[] { _sortButton, _viewButton, _compareMenuButton })
+        {
+            b.Height = 36;
+            b.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        _settingsButton.Content = Look.Symbol(Look.Sym.Settings);
+        _favoritesButton.Content = Look.Symbol(Look.Sym.Star);
+        var sidebarToggle = new Button
+        {
+            Content = Look.Symbol(Look.Sym.Navigation),
+            MinWidth = 40,
+            Height = 36,
+            Padding = new Thickness(10, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
         ToolTip.SetTip(sidebarToggle, "Pokaż / ukryj pasek boczny (Ctrl+B)");
         sidebarToggle.Click += (_, _) => ToggleSidebar();
         ToolTip.SetTip(_settingsButton, "Ustawienia");
@@ -103,9 +128,9 @@ public sealed partial class MainWindow : Window
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = "⇅", FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                Look.Symbol(Look.Sym.Sort),
                 _sortButtonText,
-                new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+                Look.Symbol(Look.Sym.ChevronDown, 10),
             },
         };
         _sortButton.Click += (_, _) => ShowSortMenu();
@@ -115,7 +140,16 @@ public sealed partial class MainWindow : Window
         flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
         _layoutButton.Flyout = flyout;
 
-        var add = new Button { Content = "+", FontSize = 16, Padding = new Thickness(10, 1), Margin = new Thickness(2, 0, 0, 0) };
+        var add = new Button
+        {
+            Content = Look.Symbol(Look.Sym.Add),
+            MinWidth = 40,
+            Height = 36,
+            Padding = new Thickness(10, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
         ToolTip.SetTip(add, "Nowy obszar roboczy");
         add.Click += async (_, _) => await AddWorkspace();
         var tabsRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -130,19 +164,19 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_sortButton, Dock.Right);
         DockPanel.SetDock(_topmostButton, Dock.Right);
         DockPanel.SetDock(_viewButton, Dock.Right);
-        _viewButton.Content = new TextBlock { Text = "👁 ▾", FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        _viewButton.Content = Look.SymbolWithText(Look.Sym.Eye, null, chevron: true);
         ToolTip.SetTip(_viewButton, "Widok: pliki ukryte, rozszerzenia, okienko podglądu");
         _viewButton.Click += (_, _) => ShowViewMenu();
         DockPanel.SetDock(_compareButton, Dock.Right);
         DockPanel.SetDock(_compareMenuButton, Dock.Right);
-        _compareButton.Content = new TextBlock { Text = "⇄", FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        _compareButton.Content = Look.Symbol(Look.Sym.Swap);
         ToolTip.SetTip(_compareButton, "Porównaj foldery dwóch ostatnio używanych paneli");
         _compareButton.Click += (_, _) => CompareOpenPanes();
-        _compareMenuButton.Content = new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        _compareMenuButton.Content = Look.Symbol(Look.Sym.ChevronDown, 10);
         ToolTip.SetTip(_compareMenuButton, "Wybierz dwa panele do porównania");
         _compareMenuButton.Click += (_, _) => { if (CurrentView is { } v) ShowComparePicker(v, null); };
         DockPanel.SetDock(_diskUsageButton, Dock.Right);
-        _diskUsageButton.Content = new TextBlock { Text = "◔", FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        _diskUsageButton.Content = Look.Symbol(Look.Sym.DataPie);
         ToolTip.SetTip(_diskUsageButton, "Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka");
         _diskUsageButton.Click += (_, _) => ShowDiskUsagePicker();
         UpdateViewButton();
@@ -434,8 +468,9 @@ public sealed partial class MainWindow : Window
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life)
             foreach (var w in life.Windows)
                 if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
-        _topmostButton.Content = new TextBlock { Text = "📌", FontSize = 13, Opacity = Cfg.AlwaysOnTop ? 1 : 0.45, VerticalAlignment = VerticalAlignment.Center };
-        _topmostButton.Background = Cfg.AlwaysOnTop ? Look.AccentSoft : null;
+        _topmostButton.Content = Look.Symbol(Cfg.AlwaysOnTop ? Look.Sym.PinOff : Look.Sym.Pin);
+        if (Cfg.AlwaysOnTop) _topmostButton.Background = Look.AccentSoft;
+        else _topmostButton.ClearValue(BackgroundProperty);
         ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)" : "Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)");
     }
 
@@ -487,7 +522,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Przycisk „Widok” podświetlony, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
-    void UpdateViewButton() => _viewButton.Background = Cfg.ShowHidden ? Look.AccentSoft : null;
+    void UpdateViewButton()
+    {
+        if (Cfg.ShowHidden) _viewButton.Background = Look.AccentSoft;
+        else _viewButton.ClearValue(BackgroundProperty);
+    }
 
     void ShowSortMenu()
     {

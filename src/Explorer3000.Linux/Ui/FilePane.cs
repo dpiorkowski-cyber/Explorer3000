@@ -130,48 +130,44 @@ public sealed partial class FilePane : UserControl
         _pathBox.KeyDown += PathBox_KeyDown;
         _pathBox.LostFocus += (_, _) => ShowPath();
 
-        Button IconButton(Control icon, string tip, Action action)
+        // Przyciski jak w wersji Windows: kwadratowe, ikona Fluent 16 px.
+        Button IconButton(char symbol, string tip, Action action)
         {
-            var b = new Button { Content = icon, Padding = new Thickness(7, 5), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(b, tip);
-            b.Click += (_, _) => action();
-            return b;
-        }
-        Button TextButton(string text, string tip, Action action)
-        {
-            var b = new Button { Content = text, Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 2, 0), FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+            var b = new Button
+            {
+                Content = Look.Symbol(symbol, 16),
+                Width = 34,
+                Height = 32,
+                Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             ToolTip.SetTip(b, tip);
             b.Click += (_, _) => action();
             return b;
         }
 
-        var header = new DockPanel { Margin = new Thickness(6, 6, 6, 4) };
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
-        left.Children.Add(TextButton("←", "Wstecz (Alt+←)", GoBack));
-        left.Children.Add(TextButton("↑", "W górę (Backspace)", GoUp));
-        var homeButton = IconButton(Look.Icon(Look.HomeGeo, Look.Muted, 15), "Folder domowy panelu", GoHome);
+        var header = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
+        left.Children.Add(IconButton(Look.Sym.ArrowLeft, "Wstecz (Alt+←)", GoBack));
+        left.Children.Add(IconButton(Look.Sym.ArrowUp, "W górę (Backspace)", GoUp));
+        var homeButton = IconButton(Look.Sym.Home, "Folder domowy panelu", GoHome);
         left.Children.Add(homeButton);
         DockPanel.SetDock(left, Dock.Left);
         header.Children.Add(left);
 
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
-        var searchIcon = new AvPath
-        {
-            Data = Geometry.Parse("M6.5,2 A4.5,4.5 0 1 1 6.49,2 Z M10,10 L14.5,14.5"),
-            Stroke = Look.Muted,
-            StrokeThickness = 1.8,
-            Width = 15,
-            Height = 15,
-            Stretch = Stretch.Uniform,
-        };
-        var searchButton = IconButton(searchIcon, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
+        var searchButton = IconButton(Look.Sym.Search, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch);
         right.Children.Add(searchButton);
-        var shield = Geometry.Parse("M8,1 L14,3 L14,8 C14,11.5 11.5,14 8,15 C4.5,14 2,11.5 2,8 L2,3 Z");
-        _analystButton = IconButton(Look.Icon(shield, Look.Muted, 15), "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
-        _analystButton.BorderThickness = new Thickness(1);
+        _analystButton = IconButton(Look.Sym.Shield, "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
         right.Children.Add(_analystButton);
-        var refreshButton = TextButton("⟳", "Odśwież (F5)", HardRefresh);
+        var refreshButton = IconButton(Look.Sym.Refresh, "Odśwież (F5)", HardRefresh);
+        refreshButton.Margin = new Thickness(0);
         right.Children.Add(refreshButton);
+        _pathBox.Height = 32;
+        _pathBox.VerticalContentAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
         header.Children.Add(_pathBox);
@@ -418,7 +414,7 @@ public sealed partial class FilePane : UserControl
         Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 160);
         Text("Created", "Data utworzenia", nameof(FileItem.CreatedText), 135);
         Text("Type", "Typ", nameof(FileItem.TypeName), 110);
-        Text("Size", "Rozmiar", nameof(FileItem.SizeText), 95);
+        Text("Size", "Rozmiar", nameof(FileItem.SizeText), 105);
 
         var perms = new DataGridTemplateColumn
         {
@@ -495,7 +491,7 @@ public sealed partial class FilePane : UserControl
             }
             if (col.IsVisible != show) changed = true;
             col.IsVisible = show;
-            if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 95);
+            if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 105);
             var header = key == "Size" && pc ? "Wolne miejsce" : _headers[col];
             if (!pc && key == State.SortBy)
             {
@@ -514,7 +510,17 @@ public sealed partial class FilePane : UserControl
             }
             else col.Header = header;
         }
-        _analystButton.BorderBrush = State.AnalystView ? Look.Accent : null;
+        // Jak w Windows: włączony widok = ramka w kolorze akcentu, 2 px.
+        if (State.AnalystView)
+        {
+            _analystButton.BorderBrush = Look.Accent;
+            _analystButton.BorderThickness = new Thickness(2);
+        }
+        else
+        {
+            _analystButton.ClearValue(BorderBrushProperty);
+            _analystButton.ClearValue(BorderThicknessProperty);
+        }
 
         // DataGrid nie przelicza szerokości po zmianie zestawu kolumn ani szerokości panelu: Nazwa zostaje
         // przy starej szerokości, Rozmiar jest ściśnięty, a nowe kolumny (widok analityka) lądują poza widokiem.

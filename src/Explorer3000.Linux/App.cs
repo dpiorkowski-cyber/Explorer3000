@@ -28,7 +28,17 @@ public sealed class App : Application
         {
             Palettes =
             {
-                [ThemeVariant.Light] = new ColorPaletteResources { Accent = accent },
+                // Jasny jak WPF-UI: tło #F3F3F3, karty (Look.Card) wychodzą #FBFBFB.
+                [ThemeVariant.Light] = new ColorPaletteResources
+                {
+                    Accent = accent,
+                    RegionColor = Color.Parse("#F3F3F3"),
+                    AltHigh = Color.Parse("#FFF3F3F3"),
+                    AltMediumHigh = Color.Parse("#CCF3F3F3"),
+                    AltMedium = Color.Parse("#99F3F3F3"),
+                    AltMediumLow = Color.Parse("#66F3F3F3"),
+                    AltLow = Color.Parse("#33F3F3F3"),
+                },
                 // Ciemny jak w wersji Windows (WPF-UI: tło aplikacji #202020). Fluent w Avalonii ma tu czystą czerń
                 // (AltHigh #000000) - za ostry kontrast z kartami paneli. Warstwy „Alt” to ta sama barwa z przezroczystością.
                 [ThemeVariant.Dark] = new ColorPaletteResources
@@ -59,6 +69,53 @@ public sealed class App : Application
                 Setters = { new Setter(Visual.OpacityProperty, 0.0) },
             });
         }
+
+        AddWindowsLook();
+        // Nagłówki kolumn jak w wersji Windows: rozmiar tekstu listy, bez pogrubienia.
+        Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridColumnHeader>())
+        {
+            Setters =
+            {
+                new Setter(Avalonia.Controls.Primitives.TemplatedControl.FontSizeProperty, 14.0),
+                new Setter(Avalonia.Controls.Primitives.TemplatedControl.FontWeightProperty, FontWeight.Normal),
+            },
+        });
+        ActualThemeVariantChanged += (_, _) => Look.ApplyTheme(ActualThemeVariant == ThemeVariant.Dark);
+        Look.ApplyTheme(ActualThemeVariant == ThemeVariant.Dark);
+    }
+
+    /// <summary>
+    /// Kontrolki jak w wersji Windows (WPF-UI 3): przyciski i pola to delikatna jasna warstwa na karcie
+    /// (ControlFillColorDefault), ramka prawie niewidoczna, zaokrąglenie 4 px, nagłówek tabeli bez własnego tła.
+    /// Wartości z motywów WPF-UI (Dark.xaml / Light.xaml).
+    /// </summary>
+    void AddWindowsLook()
+    {
+        static SolidColorBrush B(string c) => new(Color.Parse(c));
+        ResourceDictionary Theme(bool dark) => new()
+        {
+            ["ButtonBackground"] = B(dark ? "#0FFFFFFF" : "#B3FFFFFF"),
+            ["ButtonBackgroundPointerOver"] = B(dark ? "#15FFFFFF" : "#80F9F9F9"),
+            ["ButtonBackgroundPressed"] = B(dark ? "#08FFFFFF" : "#4DF9F9F9"),
+            ["ButtonBackgroundDisabled"] = B(dark ? "#0BFFFFFF" : "#4DF9F9F9"),
+            ["ButtonBorderBrush"] = B(dark ? "#12FFFFFF" : "#0F000000"),
+            ["ButtonBorderBrushPointerOver"] = B(dark ? "#12FFFFFF" : "#0F000000"),
+            ["ButtonBorderBrushPressed"] = B(dark ? "#12FFFFFF" : "#0F000000"),
+            ["TextControlBackground"] = B(dark ? "#0FFFFFFF" : "#B3FFFFFF"),
+            ["TextControlBackgroundPointerOver"] = B(dark ? "#15FFFFFF" : "#80F9F9F9"),
+            ["TextControlBackgroundFocused"] = B(dark ? "#1F1F1F" : "#FFFFFF"),
+            ["TextControlBorderBrush"] = B(dark ? "#12FFFFFF" : "#0F000000"),
+            ["TextControlBorderBrushPointerOver"] = B(dark ? "#18FFFFFF" : "#18000000"),
+            ["ComboBoxBackground"] = B(dark ? "#0FFFFFFF" : "#B3FFFFFF"),
+            ["ComboBoxBackgroundPointerOver"] = B(dark ? "#15FFFFFF" : "#80F9F9F9"),
+            ["ComboBoxBorderBrush"] = B(dark ? "#12FFFFFF" : "#0F000000"),
+            ["DataGridColumnHeaderBackgroundBrush"] = Brushes.Transparent,
+            ["DataGridColumnHeaderForegroundBrush"] = B(dark ? "#FFFFFF" : "#1B1B1B"),
+        };
+        Resources.ThemeDictionaries[ThemeVariant.Dark] = Theme(true);
+        Resources.ThemeDictionaries[ThemeVariant.Light] = Theme(false);
+        Resources["ControlCornerRadius"] = new CornerRadius(4);
+        Resources["OverlayCornerRadius"] = new CornerRadius(8);
     }
 
     public static void ApplyTheme(string mode)

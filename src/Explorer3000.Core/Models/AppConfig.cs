@@ -10,7 +10,8 @@ public sealed class AppConfig
     public int ActiveWorkspace { get; set; }
 
     /// <summary>System | Light | Dark</summary>
-    public string ThemeMode { get; set; } = "System";
+    /// <summary>System | Light | Dark. Nowy użytkownik: ciemny (decyzja właściciela); zapisany config zachowuje wybór.</summary>
+    public string ThemeMode { get; set; } = "Dark";
 
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
@@ -166,7 +167,7 @@ public sealed class AppConfig
             ws.Normalize();
         ActiveWorkspace = Math.Clamp(ActiveWorkspace, 0, Workspaces.Count - 1);
         if (ThemeMode is not ("System" or "Light" or "Dark"))
-            ThemeMode = "System";
+            ThemeMode = "Dark";
         WindowWidth = Math.Max(700, WindowWidth);
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
