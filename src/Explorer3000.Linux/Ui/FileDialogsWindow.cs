@@ -86,14 +86,25 @@ public sealed class FileDialogsWindow : DialogWindow
                 var (ok, msg) = await PortalSetup.InstallSystemPortalFileAsync();
                 if (!ok) await Dialogs.Info(this, "Plik portalu", "Nie udało się zainstalować pliku:\n" + msg);
                 Refresh();
-                if (ok) await OfferRestart();
+                if (ok) await OfferRestart(this, _main);
             }));
         if (s.XdpInstalled)
-            _actions.Children.Add(Look.Button("Uruchom ponownie usługę portalu", async () => await Restart(),
+            _actions.Children.Add(Look.Button("Uruchom ponownie usługę portalu", async () => await Restart(this, _main),
                 "Wybór okna xdg-desktop-portal robi tylko przy starcie: " + PortalSetup.RestartCommand));
     }
 
     async Task Toggle(bool enable)
+    {
+        await SetPortalAsync(this, _main, enable, Refresh);
+        Refresh();
+    }
+
+    /// <summary>
+    /// Włącza / wyłącza Explorer3000 jako okno otwierania i zapisu (to okno i okno powitalne). Pyta o plik w /usr/share
+    /// (pkexec) i o restart usługi portalu; błąd pokazuje w oknie zamiast go wyrzucać. <paramref name="changed"/>
+    /// odświeża widok po zmianie plików, przed pytaniem o restart.
+    /// </summary>
+    public static async Task<bool> SetPortalAsync(Window owner, MainWindow main, bool enable, Action? changed = null)
     {
         try
         {
@@ -103,7 +114,7 @@ public sealed class FileDialogsWindow : DialogWindow
                 done = PortalSetup.Enable();
                 var s = PortalSetup.Status();
                 if (s.NeedsSystemPortalFile &&
-                    await Dialogs.Confirm(this, "Plik portalu",
+                    await Dialogs.Confirm(owner, "Plik portalu",
                         "Ta wersja xdg-desktop-portal wymaga pliku w /usr/share/xdg-desktop-portal/portals. Zainstalować go teraz? (pkexec zapyta o hasło)",
                         "Zainstaluj", "Później"))
                 {
@@ -120,29 +131,30 @@ public sealed class FileDialogsWindow : DialogWindow
                     done.Add(ok ? "Usunięty plik: " + PortalSetup.LegacyPortalFile : "Nie usunięto " + PortalSetup.LegacyPortalFile + ": " + msg);
                 }
             }
-            Refresh();
-            if (done.Count > 0) _main.SetStatus(string.Join("; ", done));
-            await OfferRestart();
+            changed?.Invoke();
+            if (done.Count > 0) main.SetStatus(string.Join("; ", done));
+            await OfferRestart(owner, main);
+            return true;
         }
         catch (Exception ex)
         {
-            await Dialogs.Info(this, "Okna otwierania i zapisu", "Nie udało się zmienić ustawienia:\n" + ex.Message);
-            Refresh();
+            await Dialogs.Info(owner, "Okna otwierania i zapisu", "Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
         }
     }
 
-    async Task OfferRestart()
+    static async Task OfferRestart(Window owner, MainWindow main)
     {
-        if (await Dialogs.Confirm(this, "Usługa portalu",
+        if (await Dialogs.Confirm(owner, "Usługa portalu",
                 "Zmiana zadziała po ponownym uruchomieniu usługi portalu (albo po ponownym zalogowaniu). Uruchomić ją ponownie teraz?\n\n" +
                 "Otwarte w tej chwili okna wyboru pliku w innych programach mogą się zamknąć.", "Uruchom ponownie", "Później"))
-            await Restart();
+            await Restart(owner, main);
     }
 
-    async Task Restart()
+    static async Task Restart(Window owner, MainWindow main)
     {
         var (ok, msg) = await PortalSetup.RestartPortalAsync();
-        if (ok) _main.SetStatus("Usługa portalu uruchomiona ponownie");
-        else await Dialogs.Info(this, "Usługa portalu", "Nie udało się:\n" + msg + "\n\nPolecenie: " + PortalSetup.RestartCommand);
+        if (ok) main.SetStatus("Usługa portalu uruchomiona ponownie");
+        else await Dialogs.Info(owner, "Usługa portalu", "Nie udało się:\n" + msg + "\n\nPolecenie: " + PortalSetup.RestartCommand);
     }
 }

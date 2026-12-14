@@ -48,6 +48,8 @@ public static class ConfigService
         }
 
         var def = AppConfig.CreateDefault();
+        // Plik był, tylko uszkodzony: to dotychczasowy użytkownik, okno powitalne go nie dotyczy.
+        try { if (File.Exists(FilePath)) def.FirstRunDone = true; } catch { }
         def.Normalize();
         return def;
     }

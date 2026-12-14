@@ -118,6 +118,13 @@ public sealed class AppConfig
 
     public bool RecommendedShown { get; set; }
 
+    /// <summary>
+    /// Okno „Witaj w Explorer3000” już było (albo nie jest potrzebne). Domyślnie true: config.json sprzed tego pola
+    /// nie ma go w JSON, więc dotychczasowy użytkownik okna nie zobaczy. False ustawia tylko <see cref="CreateDefault"/>,
+    /// czyli start bez pliku konfiguracji (nowa instalacja albo pusty EXPLORER3000_CONFIG_DIR).
+    /// </summary>
+    public bool FirstRunDone { get; set; } = true;
+
     /// <summary>Hosty: programy do RDP i VNC (okno „Programy połączeń”).</summary>
     public HostViewerSettings HostViewers { get; set; } = new();
 
@@ -136,7 +143,7 @@ public sealed class AppConfig
     /// <summary>Windows: pasek z folderami Explorer3000 przy systemowych oknach otwierania i zapisu plików.</summary>
     public bool FileDialogBar { get; set; } = true;
 
-    /// <summary>Linux X11: pasek z folderami Explorer3000 obok okien „Otwórz / Zapisz” innych programów (domyślnie wyłączony: wysyła klawisze do cudzego okna).</summary>
+    /// <summary>Linux X11: pasek z folderami Explorer3000 obok okien „Otwórz / Zapisz” innych programów (domyślnie wyłączony: wysyła klawisze do cudzego okna; okno powitalne proponuje go zaznaczonego, włącza dopiero „Zastosuj”).</summary>
     public bool FolderBarEnabled { get; set; }
 
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
@@ -158,7 +165,7 @@ public sealed class AppConfig
 
     public static AppConfig CreateDefault()
     {
-        var cfg = new AppConfig();
+        var cfg = new AppConfig { FirstRunDone = false };
         var ws = new Workspace { Name = "Obszar Roboczy 1", Template = "3col" };
         ws.Panes.Add(PaneState.At(KnownPaths.Downloads));
         ws.Panes.Add(PaneState.At(KnownPaths.Documents));

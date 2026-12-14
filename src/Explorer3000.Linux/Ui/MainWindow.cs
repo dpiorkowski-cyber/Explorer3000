@@ -371,7 +371,7 @@ public sealed partial class MainWindow : Window
             if (_firstOpen)
             {
                 _firstOpen = false;
-                CheckForUpdatesOnStartup();
+                _ = FirstOpenAsync();
             }
         };
     }
@@ -1626,6 +1626,7 @@ public sealed partial class MainWindow : Window
             ScheduleSave();
         }, Cfg.TransferAutoClose);
         Add(cm, "Własne akcje menu…", EditCustomActions);
+        Add(cm, "Kreator pierwszego uruchomienia…", () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));
 
         var analysis = new MenuItem { Header = "Analiza plików" };
@@ -1663,29 +1664,36 @@ public sealed partial class MainWindow : Window
 
     async Task ToggleDefaultFileManager()
     {
+        bool enable = !DefaultFileManager.IsEnabled;
+        if (enable && !await Dialogs.Confirm(this, "Domyślny menedżer plików",
+                "Foldery otwierane z pulpitu, menu i innych programów (xdg-open)" + (Hotkey.IsSupported ? " oraz Super+E" : "") + " będą otwierać się w Explorer3000.\n\n" +
+                "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
+            return;
+        if (SetDefaultFileManager(enable)) TrySetHotkey(enable);
+    }
+
+    /// <summary>Domyślny menedżer plików (xdg-mime), bez pytania. Wspólne dla menu i okna powitalnego; Super+E osobno.</summary>
+    bool SetDefaultFileManager(bool enable)
+    {
         try
         {
-            if (DefaultFileManager.IsEnabled)
+            if (!enable)
             {
                 DefaultFileManager.Disable(Cfg);
-                TrySetHotkey(false);
                 SetStatus("Przywrócono poprzedni menedżer plików");
             }
             else
             {
-                if (!await Dialogs.Confirm(this, "Domyślny menedżer plików",
-                        "Foldery otwierane z pulpitu, menu i innych programów (xdg-open)" + (Hotkey.IsSupported ? " oraz Super+E" : "") + " będą otwierać się w Explorer3000.\n\n" +
-                        "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
-                    return;
                 DefaultFileManager.Enable(Cfg);
-                TrySetHotkey(true);
                 SetStatus("Explorer3000 jest teraz domyślnym menedżerem plików");
             }
             ScheduleSave();
+            return true;
         }
         catch (Exception ex)
         {
             App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
         }
     }
 }

@@ -151,6 +151,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var args = Environment.GetCommandLineArgs();
             bool requested = args.Any(a => a.Equals("--polecane", StringComparison.OrdinalIgnoreCase));
             bool declined = args.Any(a => a.Equals("--bez-polecanych", StringComparison.OrdinalIgnoreCase));
+            bool showRecommended = false;
             if (declined && !Cfg.RecommendedShown)
             {
                 Cfg.RecommendedShown = true;
@@ -160,9 +161,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 Cfg.RecommendedShown = true;
                 ScheduleSave();
-                Dispatcher.InvokeAsync(ShowRecommended, DispatcherPriority.ApplicationIdle);
+                showRecommended = true;
             }
-            CheckForUpdatesOnStartup();
+            if (Cfg.FirstRunDone && !showRecommended)
+            {
+                CheckForUpdatesOnStartup();
+                return;
+            }
+            // Nowa instalacja: najpierw okno powitalne, potem polecane programy; aktualizacje dopiero po nich,
+            // żeby wybór „Sprawdzaj aktualizacje” z okna powitalnego już obowiązywał.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!Cfg.FirstRunDone) ShowFirstRun(firstRun: true);
+                if (showRecommended) ShowRecommended();
+                CheckForUpdatesOnStartup();
+            }, DispatcherPriority.ApplicationIdle);
         };
     }
 
@@ -1100,23 +1113,33 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void ToggleDefaultExplorer(MenuItem item)
     {
+        if (!DefaultExplorer.IsEnabled)
+        {
+            var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
+                      "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
+                      "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
+            if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            {
+                item.IsChecked = false;
+                return;
+            }
+        }
+        SetDefaultExplorer(!DefaultExplorer.IsEnabled);
+        item.IsChecked = DefaultExplorer.IsEnabled;
+    }
+
+    /// <summary>Włącza / wyłącza domyślny eksplorator (z Win+E), bez pytania. Wspólne dla menu i okna powitalnego.</summary>
+    void SetDefaultExplorer(bool enable)
+    {
         try
         {
-            if (DefaultExplorer.IsEnabled)
+            if (!enable)
             {
                 DefaultExplorer.Disable();
                 SetStatus("Przywrócono Eksplorator Windows jako domyślny");
             }
             else
             {
-                var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
-                          "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
-                          "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
-                if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-                {
-                    item.IsChecked = false;
-                    return;
-                }
                 DefaultExplorer.Enable(Environment.ProcessPath ?? "");
                 SetStatus(Cfg.RunInBackground
                     ? "Explorer3000 jest teraz domyślnym eksploratorem"
@@ -1127,7 +1150,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
         }
-        item.IsChecked = DefaultExplorer.IsEnabled;
         UpdateWinEHook();
     }
 
@@ -1857,6 +1879,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         analysis.Items.Add(removable);
         cm.Items.Add(analysis);
 
+        var firstRun = new MenuItem { Header = "Kreator pierwszego uruchomienia…" };
+        firstRun.Click += (_, _) => ShowFirstRun(firstRun: false);
+        cm.Items.Add(firstRun);
         var recommended = new MenuItem { Header = "Polecane programy…" };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);

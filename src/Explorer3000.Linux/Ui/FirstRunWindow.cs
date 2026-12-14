@@ -1,0 +1,125 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Explorer3000.Linux.Services;
+using Explorer3000.Linux.Services.Portal;
+using Explorer3000.Linux.Services.X11;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// „Witaj w Explorer3000”: podstawowe ustawienia w jednym miejscu. Samo okno niczego nie zmienia - wybór stosuje
+/// MainWindow (<c>ShowFirstRunAsync</c>) tymi samymi metodami co menu ustawień. Przy pierwszym starcie zaznaczone są
+/// wartości domyślne (okna otwierania i zapisu: włączone, decyzja właściciela); otwarte później z ⚙ pokazuje stan bieżący.
+/// Opcje niedostępne w tej sesji (Wayland, brak xdg-desktop-portal, pulpit bez obsługi skrótu) są wyszarzone z opisem.
+/// </summary>
+public sealed class FirstRunWindow : DialogWindow
+{
+    static readonly (string Mode, string Label)[] Themes = { ("Dark", "Ciemny"), ("Light", "Jasny"), ("System", "Jak w systemie") };
+
+    readonly RadioButton[] _themes;
+    readonly CheckBox _updates;
+    readonly CheckBox _defaultFm;
+    readonly CheckBox _hotkey;
+    readonly CheckBox _background;
+    readonly CheckBox _portal;
+    readonly CheckBox _folderBar;
+
+    public string ThemeMode => Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
+    public bool CheckUpdates => _updates.IsChecked == true;
+    public bool DefaultFileManagerOn => _defaultFm.IsChecked == true;
+    public bool RunInBackground => _background.IsChecked == true;
+
+    /// <summary>Null: opcja niedostępna w tej sesji, nie ruszać.</summary>
+    public bool? HotkeyOn => _hotkey.IsEnabled ? _hotkey.IsChecked == true : null;
+    public bool? PortalOn => _portal.IsEnabled ? _portal.IsChecked == true : null;
+    public bool? FolderBarOn => _folderBar.IsEnabled ? _folderBar.IsChecked == true : null;
+
+    /// <summary>Stan portalu przy otwarciu okna (zmieniamy tylko, gdy wybór jest inny).</summary>
+    public bool PortalWasEnabled { get; }
+
+    public FirstRunWindow(bool firstRun) : base(firstRun ? "Witaj w Explorer3000" : "Podstawowe ustawienia", 640)
+    {
+        var cfg = App.Config;
+        if (firstRun) Body.Children.Add(Look.Text("Witaj w Explorer3000", 20, bold: true));
+        Body.Children.Add(Look.Text("Wybierz podstawowe ustawienia. Wszystko zmienisz później w ⚙ Ustawienia (także to okno: „Kreator pierwszego uruchomienia…”).", 13, muted: true));
+
+        Body.Children.Add(Section(Look.Sym.Eye, "Wygląd"));
+        var themes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
+        _themes = Themes.Select(t => new RadioButton { Content = t.Label, GroupName = "e3theme", IsChecked = cfg.ThemeMode == t.Mode }).ToArray();
+        foreach (var r in _themes) themes.Children.Add(r);
+        Body.Children.Add(themes);
+
+        Body.Children.Add(Section(Look.Sym.Desktop, "Integracja z pulpitem"));
+        _defaultFm = Option("Ustaw Explorer3000 jako domyślny menedżer plików",
+            "Foldery otwierane z pulpitu, menu i innych programów (xdg-open) otwierają się w Explorer3000. " +
+            "Wyłączysz to w ustawieniach albo poleceniem: explorer3000 --przywroc-menedzer",
+            DefaultFileManager.IsEnabled);
+        bool hotkeySupported = Hotkey.IsSupported;
+        _hotkey = Option("Super+E otwiera Explorer3000",
+            "Skrót w ustawieniach pulpitu; Super+E przestaje otwierać folder domowy w poprzednim menedżerze. Po wyłączeniu wraca.",
+            hotkeySupported && Hotkey.IsEnabled,
+            hotkeySupported ? null : "Skrót umiemy ustawić tylko w Cinnamonie i GNOME.");
+        _background = Option("Działaj w tle (start z systemem, ikona w zasobniku)",
+            "Zamknięcie okna chowa je do ikony w zasobniku, więc foldery i Super+E otwierają się od razu. W GNOME ikona wymaga rozszerzenia AppIndicator.",
+            cfg.RunInBackground);
+
+        Body.Children.Add(Section(Look.Sym.FolderOpen, "Okna otwierania i zapisu"));
+        var portal = SafeStatus();
+        PortalWasEnabled = portal?.Enabled == true;
+        bool xdp = portal?.XdpInstalled == true;
+        _portal = Option("Explorer3000 jako okno otwierania i zapisu plików",
+            "Gdy program prosi o wybór pliku (np. „Prześlij plik” w przeglądarce), pokaże się okno Explorer3000 z folderami z paneli, przypiętymi i ulubionymi. " +
+            "Działa w programach korzystających z portalu XDG (Chrome, Flatpak, GTK4, nowsze Qt).",
+            xdp && (firstRun || PortalWasEnabled),
+            xdp ? null : portal == null
+                ? "Nie udało się sprawdzić xdg-desktop-portal. Szczegóły: ⚙ → Okna otwierania i zapisu…"
+                : "Brak xdg-desktop-portal w systemie: zainstaluj pakiet xdg-desktop-portal, potem włączysz to w ⚙ → Okna otwierania i zapisu…");
+        bool x11 = Xlib.IsX11Session;
+        _folderBar = Option("Pasek folderów przy oknach innych programów",
+            "Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna.",
+            x11 && (firstRun || cfg.FolderBarEnabled),
+            x11 ? null : "Niedostępne w sesji Wayland: system nie pozwala programom obserwować ani sterować cudzymi oknami.");
+
+        Body.Children.Add(Section(Look.Sym.Refresh, "Aktualizacje"));
+        _updates = Option("Sprawdzaj aktualizacje przy uruchomieniu",
+            "Najwyżej raz na dobę, w GitHub Releases. Nic nie instaluje się bez Twojej zgody.",
+            cfg.CheckUpdatesOnStartup);
+
+        AddButton("Zastosuj", () => Close(true), primary: true);
+        AddButton(firstRun ? "Pomiń" : "Anuluj", () => Close(false));
+    }
+
+    static PortalStatus? SafeStatus()
+    {
+        try { return PortalSetup.Status(); }
+        catch { return null; }
+    }
+
+    static Control Section(char symbol, string text)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+        sp.Children.Add(Look.Symbol(symbol, 18));
+        sp.Children.Add(Look.Text(text, 15, bold: true));
+        return sp;
+    }
+
+    /// <summary>Pole wyboru z opisem; <paramref name="unavailable"/> wyszarza je i dopisuje powód.</summary>
+    CheckBox Option(string title, string help, bool isChecked, string? unavailable = null)
+    {
+        var content = new StackPanel { Spacing = 2 };
+        content.Children.Add(Look.Text(title, 14));
+        content.Children.Add(Look.Text(help, 12, muted: true));
+        var box = new CheckBox { Content = content, IsChecked = isChecked, IsEnabled = unavailable == null, VerticalContentAlignment = VerticalAlignment.Top };
+        Body.Children.Add(box);
+        // Powód poza polem: wyszarzone pole przygasza całą swoją treść, a ten tekst ma być czytelny.
+        if (unavailable != null)
+        {
+            var note = Look.Text(unavailable, 12);
+            note.Foreground = Look.Alert;
+            note.Margin = new Thickness(28, -6, 0, 0);
+            Body.Children.Add(note);
+        }
+        return box;
+    }
+}
