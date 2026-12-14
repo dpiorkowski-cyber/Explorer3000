@@ -81,6 +81,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _favorites.ConfigChanged += ScheduleSave;
         _favorites.ShowInFolderRequested += ShowFileInActivePane;
         FavoritesHost.Content = _favorites;
+        FavoritesSplitter.Target = FavoritesColumn;
+        FavoritesSplitter.DragCompleted += FavoritesSplitter_DragCompleted;
         ApplyFavoritesVisibility();
         // Powrót do okna: plik mógł zniknąć albo się zmienić (kopia zapasowa do odświeżenia).
         Activated += (_, _) =>
@@ -1233,7 +1235,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         cm.IsOpen = true;
     }
 
-    void FavoritesSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    void FavoritesSplitter_DragCompleted()
     {
         Cfg.FavoritesWidth = Math.Clamp(FavoritesColumn.ActualWidth, 150, 600);
         ScheduleSave();

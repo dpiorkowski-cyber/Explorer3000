@@ -19,6 +19,9 @@ public static class Look
     static readonly SolidColorBrush StrokeBrush = new(Color.Parse("#14FFFFFF"));
     static readonly SolidColorBrush HoverBrush = new(Color.Parse("#0FFFFFFF"));
     static readonly SolidColorBrush MutedBrush = new(Color.Parse("#9E9E9E"));
+    static readonly SolidColorBrush TextBrush = new(Color.Parse("#FFFFFF"));
+    /// <summary>Zwykły kolor tekstu bieżącego motywu (tam, gdzie trzeba go podać wprost, np. z konwertera).</summary>
+    public static readonly IBrush TextColor = TextBrush;
     /// <summary>Tło karty (panel, pasek boczny): WPF-UI CardBackgroundFillColorDefault.</summary>
     public static readonly IBrush Card = CardBrush;
     /// <summary>Ramka karty i separatory: WPF-UI CardStrokeColorDefault.</summary>
@@ -34,6 +37,7 @@ public static class Look
         StrokeBrush.Color = Color.Parse(dark ? "#14FFFFFF" : "#14000000");
         HoverBrush.Color = Color.Parse(dark ? "#0FFFFFFF" : "#0A000000");
         MutedBrush.Color = Color.Parse(dark ? "#9E9E9E" : "#6E6E6E");
+        TextBrush.Color = Color.Parse(dark ? "#FFFFFF" : "#1B1B1B");
     }
 
     /// <summary>Czcionka ikon wersji Windows (Fluent UI System Icons, MIT).</summary>

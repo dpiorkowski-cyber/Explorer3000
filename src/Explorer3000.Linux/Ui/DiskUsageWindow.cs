@@ -31,7 +31,9 @@ public sealed class DiskUsageWindow : Window
     static readonly IValueConverter KindBrush = new FuncValueConverter<DiskRowKind, IBrush>(k => k == DiskRowKind.Folder ? FolderBrush : FileBrush);
     static readonly IValueConverter PendingOpacity = new FuncValueConverter<bool, double>(p => p ? 0.65 : 1.0);
     static readonly IValueConverter GroupStyle = new FuncValueConverter<bool, FontStyle>(g => g ? FontStyle.Italic : FontStyle.Normal);
-    static readonly IValueConverter DeniedBrush = new FuncValueConverter<bool, object?>(d => d ? Look.Alert : AvaloniaProperty.UnsetValue);
+    // UnsetValue z konwertera nie przywraca dziedziczonego koloru, tylko domyślny (czarny) - na ciemnym tle nazwy
+    // były niewidoczne. Zwykły wiersz dostaje więc wprost kolor tekstu z bieżącego motywu.
+    static readonly IValueConverter DeniedBrush = new FuncValueConverter<bool, object?>(d => d ? Look.Alert : Look.TextColor);
 
     readonly DiskUsageScanner _scanner;
     readonly DiskUsageTree _tree;
@@ -115,11 +117,11 @@ public sealed class DiskUsageWindow : Window
             MinWidth = 280,
             CellTemplate = new FuncDataTemplate<DiskRow>((_, _) => NameCell(), supportsRecycling: true),
         });
-        _grid.Columns.Add(RightCol("Rozmiar", nameof(DiskRow.SizeText), 90));
-        _grid.Columns.Add(RightCol(_scanner.AllocatedIsEstimate ? "Zajęte (≈ rozmiar)" : "Zajęte na dysku", nameof(DiskRow.AllocatedText), 125));
+        _grid.Columns.Add(RightCol("Rozmiar", nameof(DiskRow.SizeText), 105));
+        _grid.Columns.Add(RightCol(_scanner.AllocatedIsEstimate ? "Zajęte (≈ rozmiar)" : "Zajęte na dysku", nameof(DiskRow.AllocatedText), 150));
         _grid.Columns.Add(RightCol("Pliki", nameof(DiskRow.FilesText), 85));
-        _grid.Columns.Add(RightCol("Foldery", nameof(DiskRow.FoldersText), 80));
-        _grid.Columns.Add(new DataGridTextColumn { Header = "Ostatnia modyfikacja", Binding = new Binding(nameof(DiskRow.ModifiedText)) { Mode = BindingMode.OneWay }, Width = new DataGridLength(150) });
+        _grid.Columns.Add(RightCol("Foldery", nameof(DiskRow.FoldersText), 95));
+        _grid.Columns.Add(new DataGridTextColumn { Header = "Ostatnia modyfikacja", Binding = new Binding(nameof(DiskRow.ModifiedText)) { Mode = BindingMode.OneWay }, Width = new DataGridLength(175) });
         _grid.ItemsSource = _tree.Rows;
 
         _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);

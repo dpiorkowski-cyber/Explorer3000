@@ -725,8 +725,11 @@ public sealed partial class FavoritesPanel
         }
         catch (Exception ex)
         {
+            // Wycofanie w całości: część timerów mogła już powstać (zostałyby uruchamiane, a zadanie w configu
+            // nie miałoby terminu - nie dałoby się ich zobaczyć ani usunąć z okna zadania).
+            try { SyncScheduler.Remove(result); } catch { }
             result.Schedules.Clear();
-            App.Ops.Warn("Nie udało się ustawić harmonogramu:\n" + ex.Message);
+            App.Ops.Warn("Nie udało się ustawić harmonogramu (zadanie zapisane bez terminów):\n" + ex.Message);
         }
         Rebuild();
         ConfigChanged?.Invoke();

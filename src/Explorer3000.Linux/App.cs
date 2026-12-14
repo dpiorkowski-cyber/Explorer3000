@@ -151,7 +151,8 @@ public sealed class App : Application
 
         // Harmonogram synchronizacji z crona na timery systemd (nadrabianie terminów); w tle, bo woła procesy.
         var jobs = Config.SyncJobs.ToList();
-        if (jobs.Any(j => j.IsScheduled))
+        // Przy okazji sprząta timery bez zadania albo bez terminu (np. po przerwanym zapisie harmonogramu).
+        if (jobs.Count > 0)
             Task.Run(() => Explorer3000.Linux.Services.SyncScheduler.MigrateFromCron(jobs));
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)

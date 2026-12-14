@@ -735,8 +735,9 @@ public sealed partial class FavoritesPanel
         }
         catch (Exception ex)
         {
+            try { SyncScheduler.Remove(job); } catch { }
             job.Schedules.Clear();
-            App.Ops.Warn("Nie udało się ustawić harmonogramu:\n" + ex.Message);
+            App.Ops.Warn("Nie udało się ustawić harmonogramu (zadanie zapisane bez terminów):\n" + ex.Message);
         }
     }
 

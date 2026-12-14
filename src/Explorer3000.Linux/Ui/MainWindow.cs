@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window
     readonly ContentControl _previewHost = new();
     PreviewPanel? _preview;
     readonly ColumnDefinition _favoritesSplitterColumn;
-    readonly GridSplitter _favoritesSplitter;
+    readonly EdgeSplitter _favoritesSplitter;
     readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(6, 0, 0, 0) };
     readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
     readonly TextBlock _info = Look.Text("", 12, muted: true);
@@ -251,8 +251,8 @@ public sealed partial class MainWindow : Window
         _favoritesColumn = new ColumnDefinition(new GridLength(Cfg.FavoritesWidth)) { MaxWidth = 600 };
         center.ColumnDefinitions.Add(_favoritesSplitterColumn);
         center.ColumnDefinitions.Add(_favoritesColumn);
-        _favoritesSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
-        _favoritesSplitter.DragCompleted += (_, _) =>
+        _favoritesSplitter = new EdgeSplitter { Target = _favoritesColumn };
+        _favoritesSplitter.DragCompleted += () =>
         {
             Cfg.FavoritesWidth = Math.Clamp(_favoritesColumn.ActualWidth, 150, 600);
             ScheduleSave();

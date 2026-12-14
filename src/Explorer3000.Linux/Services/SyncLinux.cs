@@ -193,11 +193,62 @@ public static class SyncScheduler
     }
 
     /// <summary>
+    /// Usuwa timery systemd, wpisy crona i pliki autostartu programu, które nie pasują do configu: zadanie usunięte
+    /// albo bez terminów (np. po przerwanym zapisie harmonogramu). Inaczej uruchamiałyby się dalej, a w oknie zadania
+    /// nie byłoby ich widać ani jak usunąć.
+    /// </summary>
+    public static void CleanOrphans(IEnumerable<SyncJob> jobs)
+    {
+        var all = jobs.ToList();
+        if (all.Count == 0) return; // config pusty (albo nie wczytał się) - lepiej niczego nie ruszać
+        var scheduled = all.Where(j => j.IsScheduled).GroupBy(j => j.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        bool Orphan(string id, Func<SyncJob, bool> stillWanted) => !scheduled.TryGetValue(id, out var j) || !stillWanted(j);
+        bool timed(SyncJob j) => j.Schedules.Any(s => s.Kind != SyncScheduleKind.AtLogon);
+        try
+        {
+            if (Directory.Exists(UnitDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(UnitDir, "explorer3000-sync-*.service"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f)["explorer3000-sync-".Length..];
+                    if (Orphan(id, timed)) RemoveUnits(new SyncJob { Id = id });
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            if (Directory.Exists(AutostartDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(AutostartDir, "explorer3000-sync-*.desktop"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f)["explorer3000-sync-".Length..];
+                    if (Orphan(id, j => j.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon))) File.Delete(f);
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            if (Desktop.Which("crontab") == null) return;
+            var lines = ReadCrontab();
+            int removed = lines.RemoveAll(l =>
+            {
+                int at = l.LastIndexOf(Marker, StringComparison.Ordinal);
+                return at >= 0 && Orphan(l[(at + Marker.Length)..].Trim(), timed);
+            });
+            if (removed > 0) WriteCrontab(lines);
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// Zadania zapisane wcześniej w crontabie przenosi na timery systemd (raz, przy starcie programu), żeby też
     /// nadrabiały przegapione terminy. Bez systemd użytkownika nic nie robi.
     /// </summary>
     public static void MigrateFromCron(IEnumerable<SyncJob> jobs)
     {
+        CleanOrphans(jobs);
         try
         {
             if (Desktop.Which("crontab") == null || !SystemdAvailable()) return;
