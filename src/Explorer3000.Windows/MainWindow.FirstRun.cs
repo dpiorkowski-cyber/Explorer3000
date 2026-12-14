@@ -29,6 +29,7 @@ public partial class MainWindow
             RebuildTabs();
         }
         Cfg.CheckUpdatesOnStartup = dlg.CheckUpdates;
+        Cfg.TransferAutoClose = dlg.TransferAutoClose;
         if (dlg.FileDialogBar != Cfg.FileDialogBar) SetFileDialogBar(dlg.FileDialogBar);
         // Najpierw praca w tle: komunikat po włączeniu domyślnego eksploratora zależy od niej.
         if (dlg.RunInBackground != Cfg.RunInBackground) SetRunInBackground(dlg.RunInBackground);

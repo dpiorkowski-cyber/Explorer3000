@@ -140,6 +140,25 @@ public sealed class AppConfig
     /// <summary>Okno postępu kopiowania / przenoszenia zamyka się samo po zakończeniu bez błędów (domyślnie zostaje z podsumowaniem).</summary>
     public bool TransferAutoClose { get; set; }
 
+    /// <summary>Kiedy pokazywać okno postępu kopiowania / przenoszenia: według kryteriów, zawsze, nigdy.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+    public TransferProgressMode TransferProgress { get; set; } = TransferProgressMode.Criteria;
+
+    /// <summary>Kryteria: okno od tylu MB danych do skopiowania…</summary>
+    public int TransferProgressMinMb { get; set; } = 100;
+
+    /// <summary>…albo od tylu plików (i zawsze, gdy operacja trwa dłużej niż <see cref="TransferProgressSlowSeconds"/>).</summary>
+    public int TransferProgressMinItems { get; set; } = 50;
+
+    /// <summary>Kryteria: wolny dysk albo sieć - okno także wtedy, gdy kopiowanie trwa dłużej niż tyle sekund.</summary>
+    public const double TransferProgressSlowSeconds = 2;
+
+    /// <summary>Czy pokazać okno postępu dla operacji o tym rozmiarze (tryb „według kryteriów”).</summary>
+    public bool TransferProgressMeets(long bytes, int items) =>
+        TransferProgress == TransferProgressMode.Always ||
+        TransferProgress == TransferProgressMode.Criteria &&
+        (bytes >= (long)Math.Max(0, TransferProgressMinMb) * 1024 * 1024 || items >= Math.Max(0, TransferProgressMinItems));
+
     /// <summary>Windows: pasek z folderami Explorer3000 przy systemowych oknach otwierania i zapisu plików.</summary>
     public bool FileDialogBar { get; set; } = true;
 
@@ -235,10 +254,22 @@ public sealed class AppConfig
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
+        TransferProgressMinMb = Math.Clamp(TransferProgressMinMb, 0, 10_000_000);
+        TransferProgressMinItems = Math.Clamp(TransferProgressMinItems, 0, 100_000_000);
+        if (!Enum.IsDefined(TransferProgress)) TransferProgress = TransferProgressMode.Criteria;
         HostViewers ??= new();
         HostViewers.Normalize();
         (HostsVault ??= new()).Normalize();
     }
+}
+
+/// <summary>Kiedy pokazywać okno postępu kopiowania / przenoszenia.</summary>
+public enum TransferProgressMode
+{
+    /// <summary>Od <see cref="AppConfig.TransferProgressMinMb"/> MB albo <see cref="AppConfig.TransferProgressMinItems"/> plików, albo gdy trwa długo.</summary>
+    Criteria,
+    Always,
+    Never,
 }
 
 public sealed class Workspace

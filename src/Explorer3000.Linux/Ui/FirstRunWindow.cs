@@ -24,11 +24,13 @@ public sealed class FirstRunWindow : DialogWindow
     readonly CheckBox _background;
     readonly CheckBox _portal;
     readonly CheckBox _folderBar;
+    readonly CheckBox _transferAutoClose;
 
     public string ThemeMode => Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
     public bool CheckUpdates => _updates.IsChecked == true;
     public bool DefaultFileManagerOn => _defaultFm.IsChecked == true;
     public bool RunInBackground => _background.IsChecked == true;
+    public bool TransferAutoClose => _transferAutoClose.IsChecked == true;
 
     /// <summary>Null: opcja niedostępna w tej sesji, nie ruszać.</summary>
     public bool? HotkeyOn => _hotkey.IsEnabled ? _hotkey.IsChecked == true : null;
@@ -80,6 +82,11 @@ public sealed class FirstRunWindow : DialogWindow
             "Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna.",
             x11 && (firstRun || cfg.FolderBarEnabled),
             x11 ? null : "Niedostępne w sesji Wayland: system nie pozwala programom obserwować ani sterować cudzymi oknami.");
+
+        Body.Children.Add(Section(Look.Sym.Document, "Kopiowanie"));
+        _transferAutoClose = Option("Zamykaj okno postępu kopiowania automatycznie po zakończeniu",
+            "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”.",
+            cfg.TransferAutoClose);
 
         Body.Children.Add(Section(Look.Sym.Refresh, "Aktualizacje"));
         _updates = Option("Sprawdzaj aktualizacje przy uruchomieniu",

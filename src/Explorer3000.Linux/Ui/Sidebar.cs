@@ -113,9 +113,18 @@ public sealed partial class Sidebar : UserControl
 
     Control BuildPinnedHeader()
     {
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
-        line.Children.Add(_pinChevron);
-        line.Children.Add(Look.Text("Przypięte", 15, bold: true));
+        var title = new StackPanel { Orientation = Orientation.Horizontal };
+        title.Children.Add(_pinChevron);
+        title.Children.Add(Look.Text("Przypięte", 15, bold: true));
+        // Ikony jak w Synchronizacji i Ulubionych: rozwiń / zwiń wszystkie grupy, nowa grupa.
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        icons.Children.Add(HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllPinGroups(false)));
+        icons.Children.Add(HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllPinGroups(true)));
+        icons.Children.Add(HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewPinGroup("")));
+        var line = new DockPanel();
+        DockPanel.SetDock(icons, Dock.Right);
+        line.Children.Add(icons);
+        line.Children.Add(title);
         var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = new Cursor(StandardCursorType.Hand) };
         ToolTip.SetTip(box, "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy");
         box.PointerReleased += (_, e) =>

@@ -78,17 +78,24 @@ public sealed class Ops
             return;
         }
 
-        // Okno postępu jak w synchronizacji; pokazuje się dopiero po pół sekundy (szybkie kopie bez mrugania).
+        // Okno postępu jak w synchronizacji. Kiedy się pokazuje - ⚙ „Okno postępu kopiowania…”: zawsze, nigdy albo
+        // według kryteriów (rozmiar / liczba plików po policzeniu, a przy wolnym dysku po 2 s).
+        var mode = App.Config.TransferProgress;
         string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('/'))}”" : Fmt.Count(sources.Count);
         var progressWindow = new TransferProgressWindow(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, Save);
         bool finished = false;
-        var showTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        void ShowProgress()
+        {
+            if (!finished && mode != TransferProgressMode.Never && !progressWindow.IsVisible) progressWindow.Show(_w);
+        }
+        var showTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(AppConfig.TransferProgressSlowSeconds) };
         showTimer.Tick += (_, _) =>
         {
             showTimer.Stop();
-            if (!finished) progressWindow.Show(_w);
+            ShowProgress();
         };
-        showTimer.Start();
+        if (mode == TransferProgressMode.Always) ShowProgress();
+        else if (mode == TransferProgressMode.Criteria) showTimer.Start();
         var progress = new Progress<Explorer3000.Services.Sync.SyncProgress>(p =>
         {
             if (finished) return;
@@ -100,6 +107,7 @@ public sealed class Ops
         try
         {
             var size = await Task.Run(() => Transfer.Measure(plan, progressWindow.Token));
+            if (App.Config.TransferProgressMeets(size.Bytes, size.Items)) ShowProgress();
             progressWindow.Started();
             result = await Task.Run(() => Transfer.Execute(plan, progress, progressWindow.Token, size));
         }

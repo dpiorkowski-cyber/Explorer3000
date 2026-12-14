@@ -246,9 +246,25 @@ public sealed partial class Sidebar : UserControl
         var header = new TextBlock { Text = "Przypięte", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         _pinChevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
-        line.Children.Add(_pinChevron);
-        line.Children.Add(header);
+        var title = new StackPanel { Orientation = Orientation.Horizontal };
+        title.Children.Add(_pinChevron);
+        title.Children.Add(header);
+        // Ikony jak w Synchronizacji i Ulubionych: rozwiń / zwiń wszystkie grupy, nowa grupa.
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Arrow };
+        foreach (var icon in new[]
+                 {
+                     HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, "Rozwiń wszystkie grupy", () => SetAllPinGroups(false)),
+                     HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, "Zwiń wszystkie grupy", () => SetAllPinGroups(true)),
+                     HeaderIcon(SymbolRegular.FolderAdd24, "Nowa grupa…", () => NewPinGroup("")),
+                 })
+        {
+            icon.Margin = new Thickness(4, 0, 4, 0);
+            icons.Children.Add(icon);
+        }
+        var line = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(icons, Dock.Right);
+        line.Children.Add(icons);
+        line.Children.Add(title);
         var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy" };
         box.MouseLeftButtonUp += (_, e) =>
         {

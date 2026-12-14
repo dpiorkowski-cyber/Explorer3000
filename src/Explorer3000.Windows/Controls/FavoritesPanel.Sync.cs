@@ -37,49 +37,64 @@ public sealed partial class FavoritesPanel
         return $"{j.Id}|{j.Name}|{j.Group}|{j.Mode}|{j.DescribeSchedules()}|{s?.LastRunUtc.Ticks}|{s?.Ok}";
     })) + "\n#groups\n" + string.Join("|", _cfg.SyncGroups) + "\n" + string.Join("|", _cfg.SyncGroupsCollapsed);
 
-    /// <summary>„Zwiń / rozwiń wszystkie grupy” w nagłówku - widoczne tylko, gdy są grupy (nagłówek jest wąski).</summary>
+    /// <summary>„Zwiń / rozwiń wszystkie grupy” w nagłówku (zawsze widoczne - stała szerokość rzędu ikon).</summary>
     readonly List<FrameworkElement> _syncGroupIcons = new();
+
+    /// <summary>
+    /// Najmniejsza szerokość panelu: cały rząd ikon nagłówka Synchronizacji (plus marginesy karty), żeby przy
+    /// zwężaniu nic nie wchodziło na siebie. Podziałka paska nie pozwala zejść niżej.
+    /// </summary>
+    public double RequiredWidth
+    {
+        get
+        {
+            if (_syncIcons == null) return 150;
+            _syncIcons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(_syncIcons.DesiredSize.Width + 40);
+        }
+    }
+
+    /// <summary>Rząd ikon nagłówka - jego szerokość to najmniejsza szerokość panelu (<see cref="RequiredWidth"/>).</summary>
+    StackPanel? _syncIcons;
 
     FrameworkElement BuildSyncHeader()
     {
-        var head = new DockPanel { Margin = new Thickness(8, 6, 4, 4), Background = Brushes.Transparent };
+        // Dwie linie (dużo ikon, wąski panel): najpierw nazwa sekcji, pod nią ikony.
+        var head = new StackPanel { Margin = new Thickness(8, 6, 4, 4), Background = Brushes.Transparent };
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
+        _syncIcons = icons;
 
-        Button Small(string text, string tip, Action click)
+        Button Small(Wpf.Ui.Controls.SymbolRegular symbol, string tip, Action click)
         {
             var b = new Button
             {
-                Content = text,
-                Padding = new Thickness(7, 0, 7, 1),
+                Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = symbol, FontSize = 15 },
+                Padding = new Thickness(7, 1, 7, 1),
                 ToolTip = tip,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             b.Click += (_, _) => click();
-            DockPanel.SetDock(b, Dock.Right);
-            head.Children.Add(b);
             return b;
         }
-        Button? add = null;
-        add = Small("+", "Nowe zadanie albo import z FreeFileSync", () => ShowAddMenu(add!));
-        Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)", EditSyncSettings);
-        var history = Small("", "Historia synchronizacji: wszystkie uruchomienia z raportami", SyncHistoryDialog.ShowSingle);
-        history.Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = Wpf.Ui.Controls.SymbolRegular.History24, FontSize = 15 };
-        var plan = Small("", "Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie", ShowPlan);
-        plan.Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = Wpf.Ui.Controls.SymbolRegular.CalendarClock24, FontSize = 15 };
-
-        // Grupy jak w „Ulubionych”: rozwiń wszystkie, zwiń wszystkie, nowa grupa.
+        // Od lewej: grupy (rozwiń, zwiń), panel, historia, ustawienia, nowa grupa tuż obok „+”.
         var expandAll = Sidebar.HeaderIcon(Wpf.Ui.Controls.SymbolRegular.ArrowMaximizeVertical24, "Rozwiń wszystkie grupy", () => SetAllSyncGroups(false));
         var collapseAll = Sidebar.HeaderIcon(Wpf.Ui.Controls.SymbolRegular.ArrowMinimizeVertical24, "Zwiń wszystkie grupy", () => SetAllSyncGroups(true));
         var newGroup = Sidebar.HeaderIcon(Wpf.Ui.Controls.SymbolRegular.FolderAdd24, "Nowa grupa…", () => NewSyncGroup(""));
         _syncGroupIcons.Add(expandAll);
         _syncGroupIcons.Add(collapseAll);
-        foreach (var icon in new[] { expandAll, collapseAll, newGroup })
-        {
-            icon.Margin = new Thickness(4, 0, 4, 0);
-            DockPanel.SetDock(icon, Dock.Right);
-            head.Children.Add(icon);
-        }
+        foreach (var icon in new[] { expandAll, collapseAll }) icon.Margin = new Thickness(4, 0, 4, 0);
+        newGroup.Margin = new Thickness(6, 0, 2, 0);
+        Button? add = null;
+        icons.Children.Add(expandAll);
+        icons.Children.Add(collapseAll);
+        icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.CalendarClock24, "Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie", ShowPlan));
+        icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.History24, "Historia synchronizacji: wszystkie uruchomienia z raportami", SyncHistoryDialog.ShowSingle));
+        icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.Settings24, "Ustawienia synchronizacji (domyślne katalogi kopii)", EditSyncSettings));
+        icons.Children.Add(newGroup);
+        add = Small(Wpf.Ui.Controls.SymbolRegular.Add24, "Nowe zadanie albo import z FreeFileSync", () => ShowAddMenu(add!));
+        icons.Children.Add(add);
 
         // Kliknięcie w nazwę sekcji zwija ją do samego nagłówka na dole panelu.
         var toggle = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń" };
@@ -94,6 +109,7 @@ public sealed partial class FavoritesPanel
             ConfigChanged?.Invoke();
         };
         head.Children.Add(toggle);
+        head.Children.Add(icons);
 
         // Ramka nagłówka: upuszczenie zadania albo grupy = najwyższy poziom (jak nagłówek „Ulubione”).
         var frame = new Border { Child = head, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
@@ -133,7 +149,6 @@ public sealed partial class FavoritesPanel
                 _syncRows.Children.Add(MakeSyncRow(node.Items[i], node.Path, i + 1 < node.Items.Count ? node.Items[i + 1] : null, depth));
         }
         AddNode(tree.Build(), 0);
-        foreach (var icon in _syncGroupIcons) icon.Visibility = _cfg.SyncGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SyncPlanDialog.RefreshOpen();
 
         var hint = new TextBlock

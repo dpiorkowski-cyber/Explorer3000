@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.IO;
 using System.Windows;
 using Explorer3000.Dialogs;
+using Explorer3000.Models;
 
 namespace Explorer3000.Services;
 
@@ -76,17 +77,24 @@ public sealed class Operations
             }
         }
 
-        // Okno postępu jak w synchronizacji; pokazuje się dopiero po pół sekundy (szybkie kopie bez mrugania).
+        // Okno postępu jak w synchronizacji. Kiedy się pokazuje - ⚙ „Okno postępu kopiowania…”: zawsze, nigdy albo
+        // według kryteriów (rozmiar / liczba plików po policzeniu, a przy wolnym dysku po 2 s).
+        var mode = App.Config.TransferProgress;
         string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('\\', '/'))}”" : Fmt.Count(sources.Count);
         var progressDlg = new Dialogs.TransferProgressDialog(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, _w.ScheduleSave) { Owner = _w };
         bool finished = false;
-        var showTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        void ShowProgress()
+        {
+            if (!finished && mode != TransferProgressMode.Never && !progressDlg.IsVisible) progressDlg.Show();
+        }
+        var showTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(AppConfig.TransferProgressSlowSeconds) };
         showTimer.Tick += (_, _) =>
         {
             showTimer.Stop();
-            if (!finished) progressDlg.Show();
+            ShowProgress();
         };
-        showTimer.Start();
+        if (mode == TransferProgressMode.Always) ShowProgress();
+        else if (mode == TransferProgressMode.Criteria) showTimer.Start();
         var progress = new Progress<Services.Sync.SyncProgress>(p =>
         {
             if (finished) return;
@@ -98,6 +106,7 @@ public sealed class Operations
         try
         {
             var size = await Task.Run(() => Transfer.Measure(plan, progressDlg.Token));
+            if (App.Config.TransferProgressMeets(size.Bytes, size.Items)) ShowProgress();
             progressDlg.Started();
             result = await Task.Run(() => Transfer.Execute(plan, progress, progressDlg.Token, size));
         }

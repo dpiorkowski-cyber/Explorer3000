@@ -1193,8 +1193,11 @@ public sealed partial class MainWindow : Window
     void ApplyFavoritesVisibility()
     {
         bool visible = Cfg.FavoritesVisible;
-        _favoritesColumn.MinWidth = visible ? 150 : 0;
-        _favoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        // Najwęziej tyle, ile rząd ikon nagłówka Synchronizacji (inaczej ikony i napisy wchodzą na siebie).
+        double min = Math.Clamp(_favorites.RequiredWidth, 150, 600);
+        _favoritesSplitter.MinTargetWidth = min;
+        _favoritesColumn.MinWidth = visible ? min : 0;
+        _favoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         _favoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
         _favorites.IsVisible = visible;
         _favoritesSplitter.IsVisible = visible;
@@ -1619,12 +1622,11 @@ public sealed partial class MainWindow : Window
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildHotkeyMenuItem());
         Add(cm, "Okna otwierania i zapisu…", ShowFileDialogSettings);
-        // Po zakończeniu bez błędów okno kopiowania / przenoszenia znika samo (bez tego zostaje z podsumowaniem).
-        Add(cm, "Zamykaj okno postępu kopiowania automatycznie", () =>
+        // Kiedy pokazywać okno postępu kopiowania (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo.
+        Add(cm, "Okno postępu kopiowania…", async () =>
         {
-            Cfg.TransferAutoClose = !Cfg.TransferAutoClose;
-            ScheduleSave();
-        }, Cfg.TransferAutoClose);
+            if (await new TransferProgressSettingsWindow(Cfg).ShowDialog<bool>(this)) ScheduleSave();
+        });
         Add(cm, "Własne akcje menu…", EditCustomActions);
         Add(cm, "Kreator pierwszego uruchomienia…", () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));

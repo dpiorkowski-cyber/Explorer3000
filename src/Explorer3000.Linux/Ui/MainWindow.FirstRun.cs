@@ -39,6 +39,7 @@ public sealed partial class MainWindow
             App.ApplyTheme(w.ThemeMode);
         }
         Cfg.CheckUpdatesOnStartup = w.CheckUpdates;
+        Cfg.TransferAutoClose = w.TransferAutoClose;
         if (w.RunInBackground != Cfg.RunInBackground) SetRunInBackground(w.RunInBackground);
         if (w.DefaultFileManagerOn != DefaultFileManager.IsEnabled) SetDefaultFileManager(w.DefaultFileManagerOn);
         if (w.HotkeyOn is bool hotkey && hotkey != Hotkey.IsEnabled && TrySetHotkey(hotkey))

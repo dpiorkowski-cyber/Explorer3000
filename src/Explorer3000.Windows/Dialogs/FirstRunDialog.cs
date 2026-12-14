@@ -22,12 +22,14 @@ public sealed class FirstRunDialog : DialogBase
     readonly CheckBox _defaultExplorer;
     readonly CheckBox _background;
     readonly CheckBox _fileDialogBar;
+    readonly CheckBox _transferAutoClose;
 
     public string ThemeMode => Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
     public bool CheckUpdates => _updates.IsChecked == true;
     public bool DefaultExplorerOn => _defaultExplorer.IsChecked == true;
     public bool RunInBackground => _background.IsChecked == true;
     public bool FileDialogBar => _fileDialogBar.IsChecked == true;
+    public bool TransferAutoClose => _transferAutoClose.IsChecked == true;
 
     public FirstRunDialog(bool firstRun) : base(firstRun ? "Witaj w Explorer3000" : "Podstawowe ustawienia", 640)
     {
@@ -68,6 +70,11 @@ public sealed class FirstRunDialog : DialogBase
         _fileDialogBar = Option(body, "Pasek z folderami przy systemowych oknach otwierania i zapisu",
             "Gdy inny program otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi.",
             cfg.FileDialogBar);
+
+        body.Children.Add(Section("Kopiowanie"));
+        _transferAutoClose = Option(body, "Zamykaj okno postępu kopiowania automatycznie po zakończeniu",
+            "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”.",
+            cfg.TransferAutoClose);
 
         body.Children.Add(Section("Aktualizacje"));
         _updates = Option(body, "Sprawdzaj aktualizacje przy uruchomieniu",

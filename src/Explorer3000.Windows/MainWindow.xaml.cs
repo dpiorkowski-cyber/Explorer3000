@@ -1185,8 +1185,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void ApplyFavoritesVisibility()
     {
         bool visible = Cfg.FavoritesVisible;
-        FavoritesColumn.MinWidth = visible ? 150 : 0;
-        FavoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        // Najwęziej tyle, ile rząd ikon nagłówka Synchronizacji (inaczej ikony i napisy wchodzą na siebie).
+        double min = Math.Clamp(_favorites.RequiredWidth, 150, 600);
+        FavoritesSplitter.MinTargetWidth = min;
+        FavoritesColumn.MinWidth = visible ? min : 0;
+        FavoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         FavoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
         FavoritesHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         FavoritesSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -1833,19 +1836,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         cm.Items.Add(asDefault);
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildFileDialogBarMenuItem());
-        var autoClose = new MenuItem
+        var transferProgress = new MenuItem
         {
-            Header = "Zamykaj okno postępu kopiowania automatycznie",
-            IsCheckable = true,
-            IsChecked = Cfg.TransferAutoClose,
-            ToolTip = "Po zakończeniu bez błędów okno kopiowania / przenoszenia znika samo (bez tego zostaje z podsumowaniem)",
+            Header = "Okno postępu kopiowania…",
+            ToolTip = "Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo",
         };
-        autoClose.Click += (_, _) =>
+        transferProgress.Click += (_, _) =>
         {
-            Cfg.TransferAutoClose = autoClose.IsChecked;
-            ScheduleSave();
+            if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) ScheduleSave();
         };
-        cm.Items.Add(autoClose);
+        cm.Items.Add(transferProgress);
 
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
