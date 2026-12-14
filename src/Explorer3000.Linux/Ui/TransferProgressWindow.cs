@@ -29,12 +29,17 @@ public sealed class TransferProgressWindow : DialogWindow
 
     public CancellationToken Token => _cts.Token;
 
+    /// <summary>Najkrótszy czas widoczności przy automatycznym zamykaniu.</summary>
+    static readonly TimeSpan MinVisible = TimeSpan.FromSeconds(1.5);
+    readonly System.Diagnostics.Stopwatch _shown = new();
+
     public TransferProgressWindow(string noun, string what, string target, AppConfig cfg, Action save) : base($"{noun}: {what} → {target}", 900)
     {
         _noun = noun;
         _cfg = cfg;
         _save = save;
         ShowInTaskbar = true;
+        Opened += (_, _) => _shown.Start();
         _title = Look.Text($"{noun}: liczenie danych…", 15, bold: true);
         _info.Text = $"{what} → {target}";
         Body.Children.Add(_title);
@@ -110,7 +115,18 @@ public sealed class TransferProgressWindow : DialogWindow
         if (!IsVisible) return false; // okno się nie pokazało (szybka operacja)
         if (ok && (_cfg.TransferAutoClose || _closeOnce.IsChecked == true))
         {
-            Close();
+            // Pokazane okno zostaje co najmniej chwilę (z podsumowaniem) - przy „Zawsze” i małej kopii inaczej
+            // znikało, zanim dało się je zobaczyć.
+            _title.Text = summary;
+            _info.Text = "Gotowe.";
+            _button.Content = "Zamknij";
+            _button.IsEnabled = true;
+            var wait = MinVisible - _shown.Elapsed;
+            if (wait <= TimeSpan.Zero) Close();
+            else Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            {
+                if (IsVisible) Close();
+            }, wait);
             return false;
         }
         _bar.IsVisible = false;

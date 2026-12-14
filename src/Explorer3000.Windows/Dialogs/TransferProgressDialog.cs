@@ -32,6 +32,10 @@ public sealed class TransferProgressDialog : DialogBase
 
     public CancellationToken Token => _cts.Token;
 
+    /// <summary>Najkrótszy czas widoczności przy automatycznym zamykaniu.</summary>
+    static readonly TimeSpan MinVisible = TimeSpan.FromSeconds(1.5);
+    readonly System.Diagnostics.Stopwatch _shown = new();
+
     public TransferProgressDialog(string noun, string what, string target, AppConfig cfg, Action save) : base($"{noun}: {what} → {target}", 900)
     {
         _noun = noun;
@@ -89,6 +93,10 @@ public sealed class TransferProgressDialog : DialogBase
         SetBody(body);
 
         // Zamknięcie okna w trakcie = przerwanie (zamknie się po zatrzymaniu).
+        IsVisibleChanged += (_, e) =>
+        {
+            if ((bool)e.NewValue && !_shown.IsRunning) _shown.Start();
+        };
         Closing += (_, e) =>
         {
             if (!_running) return;
@@ -129,7 +137,24 @@ public sealed class TransferProgressDialog : DialogBase
         if (!IsVisible) return false;
         if (ok && (_cfg.TransferAutoClose || _closeOnce.IsChecked == true))
         {
-            Close();
+            // Pokazane okno zostaje co najmniej chwilę (z podsumowaniem) - przy „Zawsze” i małej kopii inaczej
+            // znikało, zanim dało się je zobaczyć.
+            _title.Text = summary;
+            _info.Text = "Gotowe.";
+            _button.Content = "Zamknij";
+            _button.IsEnabled = true;
+            var wait = MinVisible - _shown.Elapsed;
+            if (wait <= TimeSpan.Zero) Close();
+            else
+            {
+                var t = new System.Windows.Threading.DispatcherTimer { Interval = wait };
+                t.Tick += (_, _) =>
+                {
+                    t.Stop();
+                    if (IsVisible) Close();
+                };
+                t.Start();
+            }
             return false;
         }
         _bar.Visibility = Visibility.Collapsed;
