@@ -89,7 +89,7 @@ public sealed class FileDialogsWindow : DialogWindow
                 if (ok) await OfferRestart(this, _main);
             }));
         if (s.XdpInstalled)
-            _actions.Children.Add(Look.Button("Uruchom ponownie usługę portalu", async () => await Restart(this, _main),
+            _actions.Children.Add(Look.Button("Odśwież usługę okien wyboru plików",async () => await Restart(this, _main),
                 "Wybór okna xdg-desktop-portal robi tylko przy starcie: " + PortalSetup.RestartCommand));
     }
 
@@ -145,16 +145,24 @@ public sealed class FileDialogsWindow : DialogWindow
 
     static async Task OfferRestart(Window owner, MainWindow main)
     {
-        if (await Dialogs.Confirm(owner, "Usługa portalu",
-                "Zmiana zadziała po ponownym uruchomieniu usługi portalu (albo po ponownym zalogowaniu). Uruchomić ją ponownie teraz?\n\n" +
-                "Otwarte w tej chwili okna wyboru pliku w innych programach mogą się zamknąć.", "Uruchom ponownie", "Później"))
+        // Restartujemy usługę systemową xdg-desktop-portal, nie Explorer3000 - tekst musi to mówić wprost
+        // (wcześniej „Uruchom ponownie” wyglądało na restart programu, który „nie następował”).
+        if (await Dialogs.Confirm(owner, "Okna otwierania i zapisu",
+                "Explorer3000 nie trzeba uruchamiać ponownie.\n\n" +
+                "Zmiana zadziała w innych programach po odświeżeniu usługi systemowej okien wyboru plików (xdg-desktop-portal) " +
+                "albo po ponownym zalogowaniu. Odświeżyć ją teraz?\n\n" +
+                "Otwarte w tej chwili okna wyboru pliku w innych programach mogą się zamknąć.", "Odśwież usługę", "Później"))
             await Restart(owner, main);
     }
 
     static async Task Restart(Window owner, MainWindow main)
     {
         var (ok, msg) = await PortalSetup.RestartPortalAsync();
-        if (ok) main.SetStatus("Usługa portalu uruchomiona ponownie");
-        else await Dialogs.Info(owner, "Usługa portalu", "Nie udało się:\n" + msg + "\n\nPolecenie: " + PortalSetup.RestartCommand);
+        if (ok)
+        {
+            main.SetStatus("Usługa okien wyboru plików odświeżona");
+            main.ShowToast("Gotowe: usługa okien wyboru plików odświeżona. Zmiana działa w innych programach od następnego okna Otwórz / Zapisz.", null, null);
+        }
+        else await Dialogs.Info(owner, "Okna otwierania i zapisu", "Nie udało się odświeżyć usługi:\n" + msg + "\n\nPolecenie: " + PortalSetup.RestartCommand);
     }
 }
