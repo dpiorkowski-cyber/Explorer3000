@@ -117,16 +117,22 @@ public sealed partial class Sidebar : UserControl
         line.Children.Add(_pinChevron);
         line.Children.Add(Look.Text("Przypięte", 15, bold: true));
         var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = new Cursor(StandardCursorType.Hand) };
-        ToolTip.SetTip(box, "Zwiń / rozwiń");
+        ToolTip.SetTip(box, "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy");
         box.PointerReleased += (_, e) =>
         {
+            if (e.InitialPressMouseButton == MouseButton.Right)
+            {
+                e.Handled = true;
+                ShowPinnedHeaderMenu(box);
+                return;
+            }
             if (e.InitialPressMouseButton != MouseButton.Left) return;
             e.Handled = true;
             _cfg.SidebarPinnedCollapsed = !_cfg.SidebarPinnedCollapsed;
             ApplyPinnedLayout();
             ConfigChanged?.Invoke();
         };
-        AttachPinDrop(box);
+        AttachPinTarget(box, PinDrop.Header, "");
         return box;
     }
 
@@ -154,14 +160,6 @@ public sealed partial class Sidebar : UserControl
             Rebuild();
             ConfigChanged?.Invoke();
         }
-    }
-
-    void MovePin(int from, int to)
-    {
-        if (from < 0 || from >= _cfg.Pinned.Count || to < 0 || to >= _cfg.Pinned.Count) return;
-        (_cfg.Pinned[from], _cfg.Pinned[to]) = (_cfg.Pinned[to], _cfg.Pinned[from]);
-        Rebuild();
-        ConfigChanged?.Invoke();
     }
 
     /// <summary>Wczytuje punkty montowania w tle. Zwraca true, gdy lista się zmieniła (np. podłączono pendrive).</summary>
@@ -546,33 +544,6 @@ public sealed partial class Sidebar : UserControl
         await w.ShowDialog<bool>(owner);
     }
 
-    void RebuildPinned()
-    {
-        _pinRows.Children.Clear();
-        for (int i = 0; i < _cfg.Pinned.Count; i++)
-        {
-            var pin = _cfg.Pinned[i];
-            bool exists = Available(pin.Path);
-            var name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-            var row = MakeRow(0, name, Look.Icon(Look.PinGeo, exists ? Look.Accent : Look.Muted), null, null,
-                exists ? pin.Path : $"{pin.Path}\n(folder niedostępny)");
-            if (!exists) row.Opacity = 0.55;
-            AttachNavigation(row, pin.Path, pinnable: true, pin: pin, index: i);
-            AttachFileDrop(row, pin.Path, name);
-            _pinRows.Children.Add(row);
-        }
-
-        var hint = new Border
-        {
-            Background = Brushes.Transparent,
-            MinHeight = 60,
-            Padding = new Thickness(8, 6),
-            Child = Look.Text(_cfg.Pinned.Count == 0 ? "Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska" : "Przeciągnij tu folder, aby go przypiąć", 11, muted: true),
-        };
-        AttachPinDrop(hint);
-        _pinRows.Children.Add(hint);
-    }
-
     static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73));
 
     /// <summary>
@@ -641,7 +612,7 @@ public sealed partial class Sidebar : UserControl
         return row;
     }
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, int index = -1, GvfsMount? gvfs = null)
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null)
     {
         bool pressed = false;
         row.PointerPressed += (_, e) =>
@@ -650,7 +621,7 @@ public sealed partial class Sidebar : UserControl
             if (props.IsRightButtonPressed)
             {
                 e.Handled = true;
-                ShowMenu(row, path, pinnable, pin, index, gvfs);
+                ShowMenu(row, path, pinnable, pin, gvfs);
                 return;
             }
             pressed = props.IsLeftButtonPressed;
@@ -669,7 +640,7 @@ public sealed partial class Sidebar : UserControl
         };
     }
 
-    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, int index, GvfsMount? gvfs = null)
+    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null)
     {
         var cm = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -685,8 +656,12 @@ public sealed partial class Sidebar : UserControl
         {
             cm.Items.Add(new Separator());
             Add("Zmień nazwę wyświetlaną…", () => RenamePin(pin));
-            Add("Przesuń wyżej", () => MovePin(index, index - 1), index > 0);
-            Add("Przesuń niżej", () => MovePin(index, index + 1), index < _cfg.Pinned.Count - 1);
+            // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
+            var tree = PinTree;
+            Add("Przesuń wyżej", () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
+            Add("Przesuń niżej", () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+            cm.Items.Add(PinMoveToGroupMenu(pin));
+            cm.Items.Add(new Separator());
             Add("Odepnij", () => Unpin(pin.Path));
         }
         else if (pinnable)
@@ -759,37 +734,6 @@ public sealed partial class Sidebar : UserControl
             e.DragEffects = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             var list = paths.ToList();
             Dispatcher.UIThread.Post(async () => await App.Ops.TransferAsync(list, folder, move));
-        });
-    }
-
-    /// <summary>Nagłówek "Przypięte" i pole pod listą: upuszczony folder zostaje przypięty (pliki nie są ruszane).</summary>
-    void AttachPinDrop(Border zone)
-    {
-        DragDrop.SetAllowDrop(zone, true);
-        string[] Folders(DragEventArgs e) => FilePane.PathsFrom(e.DataTransfer).Where(Directory.Exists).Where(p => !IsPinned(p)).ToArray();
-        void Over(object? sender, DragEventArgs e)
-        {
-            var allowed = e.DragEffects;
-            var folders = Folders(e);
-            e.DragEffects = folders.Length > 0 ? ((allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy) : DragDropEffects.None;
-            e.Handled = true;
-            zone.Background = folders.Length > 0 ? Look.AccentSoft : Brushes.Transparent;
-            if (folders.Length > 0) App.Ops.Status(folders.Length == 1 ? "Przypnij do paska" : $"Przypnij {folders.Length} foldery");
-        }
-        zone.AddHandler(DragDrop.DragEnterEvent, Over);
-        zone.AddHandler(DragDrop.DragOverEvent, Over);
-        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => zone.Background = Brushes.Transparent);
-        zone.AddHandler(DragDrop.DropEvent, (_, e) =>
-        {
-            zone.Background = Brushes.Transparent;
-            var allowed = e.DragEffects;
-            var folders = Folders(e);
-            e.Handled = true;
-            if (folders.Length == 0) return;
-            e.DragEffects = (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
-            foreach (var f in folders) _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(f) });
-            Rebuild();
-            ConfigChanged?.Invoke();
         });
     }
 }
