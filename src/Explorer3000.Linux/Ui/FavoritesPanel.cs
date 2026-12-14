@@ -45,9 +45,9 @@ public sealed partial class FavoritesPanel : UserControl
         var favLine = new DockPanel();
         foreach (var icon in new[]
                  {
-                     Sidebar.HeaderIcon("⇊", "Rozwiń wszystkie grupy", () => SetAllGroups(false)),
-                     Sidebar.HeaderIcon("⇈", "Zwiń wszystkie grupy", () => SetAllGroups(true)),
-                     Sidebar.HeaderIcon("+", "Nowa grupa…", () => _ = NewFavGroup("")),
+                     Sidebar.HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllGroups(false)),
+                     Sidebar.HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllGroups(true)),
+                     Sidebar.HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewFavGroup("")),
                  })
         {
             DockPanel.SetDock(icon, Dock.Right);

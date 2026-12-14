@@ -41,25 +41,26 @@ public sealed partial class FavoritesPanel
     Control BuildSyncHeader()
     {
         var head = new DockPanel { Margin = new Thickness(8, 6, 4, 4) };
-        Button Small(string text, string tip)
+        // Ikony Fluent jak w wersji Windows (emoji rysowały się jako zastępcze znaki).
+        Button Small(char symbol, string tip)
         {
-            var b = new Button { Content = text, Padding = new Thickness(8, 0, 8, 1), Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            var b = new Button { Content = Look.Symbol(symbol, 15), Padding = new Thickness(8, 0, 8, 1), Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
             ToolTip.SetTip(b, tip);
             DockPanel.SetDock(b, Dock.Right);
             head.Children.Add(b);
             return b;
         }
-        var add = Small("+", "Nowe zadanie albo import z FreeFileSync");
+        var add = Small(Look.Sym.Add, "Nowe zadanie albo import z FreeFileSync");
         add.Click += (_, _) => ShowAddMenu(add);
-        Small("⚙", "Ustawienia synchronizacji (domyślne katalogi kopii)").Click += (_, _) => EditSyncSettings();
-        Small("≡", "Historia synchronizacji: wszystkie uruchomienia z raportami").Click += (_, _) => SyncHistoryWindow.ShowSingle();
-        Small("🗓", "Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie").Click += (_, _) =>
+        Small(Look.Sym.Settings, "Ustawienia synchronizacji (domyślne katalogi kopii)").Click += (_, _) => EditSyncSettings();
+        Small(Look.Sym.History, "Historia synchronizacji: wszystkie uruchomienia z raportami").Click += (_, _) => SyncHistoryWindow.ShowSingle();
+        Small(Look.Sym.CalendarClock, "Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie").Click += (_, _) =>
             SyncPlanWindow.ShowSingle(() => _cfg.SyncJobs, RunBatch, j => EditJob(j), ShowAddMenu);
 
         // Grupy jak w „Ulubionych”: rozwiń wszystkie, zwiń wszystkie, nowa grupa.
-        var expandAll = Sidebar.HeaderIcon("⇊", "Rozwiń wszystkie grupy", () => SetAllSyncGroups(false));
-        var collapseAll = Sidebar.HeaderIcon("⇈", "Zwiń wszystkie grupy", () => SetAllSyncGroups(true));
-        var newGroup = Sidebar.HeaderIcon("+", "Nowa grupa…", () => _ = NewSyncGroup(""));
+        var expandAll = Sidebar.HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllSyncGroups(false));
+        var collapseAll = Sidebar.HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllSyncGroups(true));
+        var newGroup = Sidebar.HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewSyncGroup(""));
         _syncGroupIcons.Add(expandAll);
         _syncGroupIcons.Add(collapseAll);
         foreach (var icon in new[] { expandAll, collapseAll, newGroup })
@@ -176,12 +177,21 @@ public sealed partial class FavoritesPanel
         dock.Children.Add(icon);
         var count = new TextBlock
         {
-            Text = scheduled > 0 ? $"{jobs.Count} · ⏱{scheduled}" : jobs.Count.ToString(),
+            Text = jobs.Count.ToString(),
             FontSize = 11,
             Foreground = Look.Muted,
             Margin = new Thickness(6, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        if (scheduled > 0)
+        {
+            count.Inlines = new Avalonia.Controls.Documents.InlineCollection
+            {
+                new Avalonia.Controls.Documents.Run($"{jobs.Count} · "),
+                new Avalonia.Controls.Documents.Run(Look.Sym.Clock.ToString()) { FontFamily = Look.SymbolFont },
+                new Avalonia.Controls.Documents.Run(scheduled.ToString()),
+            };
+        }
         // ▶ fioletowe - wszystkie zadania grupy i podgrup po kolei (zielone ▶ przy zadaniu uruchamia jedno).
         var runAll = new Button
         {
@@ -409,9 +419,10 @@ public sealed partial class FavoritesPanel
         DockPanel.SetDock(run, Dock.Right);
         dock.Children.Add(run);
 
-        void Badge(string text, IBrush brush, string tip)
+        void Badge(string text, IBrush brush, string tip, bool symbol = false)
         {
-            var t = new TextBlock { Text = text, FontSize = 11, Foreground = brush, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var t = new TextBlock { Text = text, FontSize = symbol ? 13 : 11, Foreground = brush, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            if (symbol) t.FontFamily = Look.SymbolFont;
             ToolTip.SetTip(t, tip);
             DockPanel.SetDock(t, Dock.Right);
             dock.Children.Add(t);
@@ -423,7 +434,7 @@ public sealed partial class FavoritesPanel
         }
         // Zadanie z harmonogramem: zegar w kolorze akcentu i delikatne kropkowane podkreślenie nazwy.
         if (job.IsScheduled)
-            Badge("⏱", Look.Accent, "Automatycznie: " + job.DescribeSchedules() + (job.NextRun(DateTime.Now) is { } nextRun ? "\nNastępnie: " + SyncPlanRow.Relative(nextRun) : ""));
+            Badge(Look.Sym.Clock.ToString(), Look.Accent, "Automatycznie: " + job.DescribeSchedules() + (job.NextRun(DateTime.Now) is { } nextRun ? "\nNastępnie: " + SyncPlanRow.Relative(nextRun) : ""), symbol: true);
         var label = new TextBlock { Text = job.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         if (job.IsScheduled)
             label.TextDecorations = new TextDecorationCollection
