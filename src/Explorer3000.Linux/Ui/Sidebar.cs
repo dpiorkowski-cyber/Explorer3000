@@ -400,6 +400,8 @@ public sealed partial class Sidebar : UserControl
                 e.Handled = true;
                 Toggle(!open);
             };
+            // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Połącz z serwerem…” pod listą.
+            AddHeaderIcon(net, Look.Sym.Add, "Połącz z serwerem: udział SMB, np. smb://truenas/dane", () => ConnectToServer(null));
             _rows.Children.Add(net);
             if (open)
             {
@@ -426,15 +428,6 @@ public sealed partial class Sidebar : UserControl
                     return row;
                 }))));
                 AddSection("net", items);
-                var add = MakeRow(1, "Połącz z serwerem…", Look.Icon(Look.PinGeo, Look.Muted), null, null, "Udział SMB, np. smb://truenas/dane");
-                add.Opacity = 0.75;
-                add.PointerReleased += (_, e) =>
-                {
-                    if (e.InitialPressMouseButton != MouseButton.Left) return;
-                    e.Handled = true;
-                    ConnectToServer(null);
-                };
-                _rows.Children.Add(add);
             }
         }
 

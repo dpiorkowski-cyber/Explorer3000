@@ -396,6 +396,8 @@ public sealed partial class Sidebar : UserControl
                 e.Handled = true;
                 ShowNetworkAddMenu(netRow);
             };
+            // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Dodaj…” pod listą.
+            AddHeaderIcon(netRow, SymbolRegular.Add24, "Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)", () => ShowNetworkAddMenu(netRow));
             _rows.Children.Add(netRow);
             if (open)
             {
@@ -417,15 +419,6 @@ public sealed partial class Sidebar : UserControl
                     return row;
                 }))));
                 AddSection("net", items);
-                var add = MakeRow(1, "Dodaj…", null, SymbolRegular.Add24, null, null,
-                    tooltip: "Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)");
-                add.Opacity = 0.75;
-                add.MouseLeftButtonUp += (_, e) =>
-                {
-                    e.Handled = true;
-                    ShowNetworkAddMenu(add);
-                };
-                _rows.Children.Add(add);
             }
         }
 

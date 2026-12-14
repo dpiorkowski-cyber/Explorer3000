@@ -59,6 +59,8 @@ public sealed partial class Sidebar
             ShowHostsMenu(header);
         };
         AddHeaderGear(header, () => ShowHostsMenu(header));
+        // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Nowy host…” pod listą.
+        AddHeaderIcon(header, SymbolRegular.Add24, "Nowy host: pliki (SFTP, FTPS, FTP), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i PuTTY: zębatka albo prawy klik", () => NewHost(null));
         if (!App.Hosts.IsLocked) HostDropTarget(header, kind: HostDrop.Header, path: "");
         _rows.Children.Add(header);
         if (!open) return;
@@ -81,15 +83,6 @@ public sealed partial class Sidebar
         if (App.Hosts.Database.Hosts.Count > 0 || _hostSearch.Text.Length > 0) _rows.Children.Add(_hostSearch);
         _rows.Children.Add(_hostList);
         RebuildHostList();
-        var add = MakeRow(1, "Nowy host…", null, SymbolRegular.Add24, null, null,
-            tooltip: "Serwer z plikami (SFTP, FTPS, FTP), terminalem SSH, pulpitem zdalnym…\nPrawy klik na „Hosty”: import z ~/.ssh/config i PuTTY");
-        add.Opacity = 0.75;
-        add.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            NewHost(null);
-        };
-        _rows.Children.Add(add);
     }
 
     /// <summary>Same wiersze grup i hostów (bez nagłówka i pola szukania - nie traci fokusu przy pisaniu).</summary>
@@ -106,7 +99,7 @@ public sealed partial class Sidebar
             if (!filtering && db.Hosts.Count > 0) return;
             var hint = new TextBlock
             {
-                Text = filtering ? "Brak hostów pasujących do wyszukiwania" : "Brak hostów. Dodaj host albo zaimportuj (prawy klik na „Hosty”).",
+                Text = filtering ? "Brak hostów pasujących do wyszukiwania" : "Brak hostów. Dodaj host (+) albo zaimportuj (zębatka).",
                 TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(26, 2, 8, 4), Opacity = 0.8,
             };
             hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
@@ -191,13 +184,20 @@ public sealed partial class Sidebar
     /// Zębatka po prawej stronie nagłówka sekcji: to samo menu co prawy klik (nowy host, grupa, import, baza…),
     /// żeby było widać, że nagłówek ma opcje. Klik w zębatkę nie zwija sekcji.
     /// </summary>
-    static void AddHeaderGear(Border header, Action open)
+    static void AddHeaderGear(Border header, Action open) =>
+        AddHeaderIcon(header, SymbolRegular.Settings24, "Opcje: nowy host, nowa grupa, import, klucze SSH, baza hostów…", open);
+
+    /// <summary>
+    /// Ikona po prawej w wierszu nagłówka sekcji (zębatka, „+” jak w Synchronizacji). Każda kolejna staje na lewo
+    /// od poprzedniej.
+    /// </summary>
+    static void AddHeaderIcon(Border header, SymbolRegular symbol, string tip, Action open)
     {
         var gear = new Wpf.Ui.Controls.SymbolIcon
         {
-            Symbol = SymbolRegular.Settings24, FontSize = 14, Margin = new Thickness(6, 0, 4, 0),
+            Symbol = symbol, FontSize = 14, Margin = new Thickness(6, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand,
-            ToolTip = "Opcje: nowy host, nowa grupa, import, klucze SSH, baza hostów…",
+            ToolTip = tip,
         };
         gear.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
         gear.MouseEnter += (_, _) => gear.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");

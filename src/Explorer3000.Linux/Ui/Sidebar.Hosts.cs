@@ -79,6 +79,8 @@ public sealed partial class Sidebar
         OnLeft(header, () => Toggle(!open));
         OnRight(header, () => ShowHostsMenu(header));
         AddHeaderGear(header, () => ShowHostsMenu(header));
+        // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Nowy host…” pod listą.
+        AddHeaderIcon(header, Look.Sym.Add, "Nowy host: pliki (SFTP, FTPS, FTP), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i Remminy: zębatka albo prawy klik", () => NewHost(null));
         if (!App.Hosts.IsLocked) HostDropTarget(header, HostDrop.Header, "");
         _rows.Children.Add(header);
         if (!open) return;
@@ -100,11 +102,6 @@ public sealed partial class Sidebar
         if (App.Hosts.Database.Hosts.Count > 0 || !string.IsNullOrEmpty(_hostSearch.Text)) _rows.Children.Add(_hostSearch);
         _rows.Children.Add(_hostList);
         RebuildHostList();
-        var add = MakeRow(1, "Nowy host…", Look.Symbol(Look.Sym.Add), null, null,
-            "Serwer z plikami (SFTP, FTPS, FTP), terminalem SSH, pulpitem zdalnym…\nPrawy klik na „Hosty”: import z ~/.ssh/config i Remminy");
-        add.Opacity = 0.75;
-        OnLeft(add, () => NewHost(null));
-        _rows.Children.Add(add);
     }
 
     /// <summary>Same wiersze grup i hostów (bez nagłówka i pola szukania - nie traci fokusu przy pisaniu).</summary>
@@ -119,7 +116,7 @@ public sealed partial class Sidebar
         if (tree.Total == 0 && tree.Groups.Count == 0)
         {
             if (!filtering && db.Hosts.Count > 0) return;
-            var hint = Look.Text(filtering ? "Brak hostów pasujących do wyszukiwania" : "Brak hostów. Dodaj host albo zaimportuj (prawy klik na „Hosty”).", 11, muted: true);
+            var hint = Look.Text(filtering ? "Brak hostów pasujących do wyszukiwania" : "Brak hostów. Dodaj host (+) albo zaimportuj (zębatka).", 11, muted: true);
             hint.TextWrapping = TextWrapping.Wrap;
             hint.Margin = new Thickness(26, 2, 8, 4);
             _hostList.Children.Add(hint);
@@ -190,15 +187,22 @@ public sealed partial class Sidebar
     /// Zębatka po prawej stronie nagłówka sekcji: to samo menu co prawy klik (nowy host, grupa, import, baza…),
     /// żeby było widać, że nagłówek ma opcje. Klik w zębatkę nie zwija sekcji.
     /// </summary>
-    static void AddHeaderGear(Border header, Action open)
+    static void AddHeaderGear(Border header, Action open) =>
+        AddHeaderIcon(header, Look.Sym.Settings, "Opcje: nowy host, nowa grupa, import, klucze SSH, baza hostów…", open);
+
+    /// <summary>
+    /// Ikona po prawej w wierszu nagłówka sekcji (zębatka, „+” jak w Synchronizacji). Każda kolejna staje na lewo
+    /// od poprzedniej. Klik w ikonę nie zwija sekcji.
+    /// </summary>
+    static void AddHeaderIcon(Border header, char symbol, string tip, Action open)
     {
-        var text = Look.Symbol(Look.Sym.Settings, 15, Look.Muted);
+        var text = Look.Symbol(symbol, 15, Look.Muted);
         var gear = new Border
         {
             Child = text, Background = Brushes.Transparent, Padding = new Thickness(6, 0, 4, 0),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand),
         };
-        ToolTip.SetTip(gear, "Opcje: nowy host, nowa grupa, import, klucze SSH, baza hostów…");
+        ToolTip.SetTip(gear, tip);
         gear.PointerEntered += (_, _) => text.Foreground = Look.Accent;
         gear.PointerExited += (_, _) => text.Foreground = Look.Muted;
         gear.PointerPressed += (_, e) => e.Handled = true;

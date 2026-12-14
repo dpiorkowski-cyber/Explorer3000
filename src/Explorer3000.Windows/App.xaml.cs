@@ -15,13 +15,32 @@ public partial class App : Application
     /// <summary>Prawdziwe zamykanie (Zakończ, aktualizacja, wylogowanie) - wtedy okno nie chowa się do tła.</summary>
     public static bool IsExiting { get; set; }
 
+    /// <summary>Dopisuje wyjątek z pełnym śladem do <c>bledy.log</c> w folderze konfiguracji; zwraca ścieżkę (null przy błędzie zapisu).</summary>
+    public static string? LogError(Exception ex)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(ConfigService.Dir, "bledy.log");
+            System.IO.Directory.CreateDirectory(ConfigService.Dir);
+            var info = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            System.IO.File.AppendAllText(path, $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (wersja {info}) =====\n{ex}\n\n");
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message,
+            // Pełny ślad do pliku: sam komunikat (np. „Wartość zero parametru Hwnd…”) nie mówi, skąd błąd.
+            var log = LogError(args.Exception);
+            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message + (log != null ? $"\n\nSzczegóły: {log}" : ""),
                 "Explorer3000", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
