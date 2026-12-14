@@ -1,6 +1,13 @@
-# HANDOFF: dalsze prace (stan na 2026-12-14, faza 1.2 zakończona - wydanie 1.2.0)
+# HANDOFF: dalsze prace (stan na 2026-12-14, wydane 1.2.0, faza 1.3 rozpoczęta)
+
+## W toku: faza 1.3 (gałąź `feat/v1.3`, jedno wydanie 1.3.0 na końcu)
+
+- Gałąź z `main` po wydaniu 1.2.0; `<Version>` w obu projektach i domyślna wersja w `build-linux.sh` = 1.3.0 (tagi testowe: `v1.3.0-experimental.N`).
+- Plan = backlog niżej („Backlog na wersję 1.3”): synchronizacja z lokalizacjami zdalnymi (krok 4 z 1.2), odłożone testy C/D/E, `bledy.log` na Linuksie. Kolejność i zakres - do ustalenia z właścicielem.
 
 ## Wydanie 1.2.0 (decyzja właściciela, 2026-12-14)
+
+- Wydane 2026-12-14: tag `v1.2.0` na scaleniu PR #25 (`99f546f`). Pierwszy tag założony przez pomyłkę na starym `main` - build przerwał się na sprawdzeniu wersji (nic nie opublikowano), tag przeniesiony. Opis wydania podmieniony na polskie podsumowanie (`gh release edit`); `/releases/latest` = v1.2.0, więc 1.1.0 proponuje aktualizację.
 
 - Faza 1.2 zamknięta: testy Windows i Mint (A-B, F, G1-G10) zaliczone na experimental.3-5. README zaktualizowane o funkcje 1.2 (hosty SFTP/FTP/FTPS/SSH/RDP/VNC, sejf, klucze SSH, grupy, okno postępu kopiowania, podgląd, porównanie, analiza zajętości, rozmiary folderów, Ctrl+H / Ctrl+Y / Alt+P, okna otwierania i zapisu, kreator, kanał testowy, `bledy.log`), numery wersji w przykładach i w `build.yml` na 1.2.0.
 - Ostatnia zmiana przed wydaniem (prośba właściciela, Mint): nazwa „Explorer3000” na górnym pasku Linuksa wyśrodkowana względem okna (warstwa nad paskiem, bez kliknięć, chowa się, gdy weszłaby na zakładki albo ikony). Systemowego paska tytułu nie zmieniamy - rysuje go menedżer okien (Muffin); własny pasek kosztem przeciągania / przyciągania odradzony.
