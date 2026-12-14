@@ -43,6 +43,13 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Group { get; set; }
 
+    /// <summary>
+    /// Różnica czasu o pełną godzinę to nie zmiana (pendrive FAT/exFAT używany w różnych strefach albo po zmianie
+    /// czasu). Dla par na FAT/exFAT działa zawsze, ta opcja włącza to także dla innych dysków.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IgnoreHourShift { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));

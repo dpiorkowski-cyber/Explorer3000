@@ -43,12 +43,31 @@ public static class Trash
         }
     }
 
+    /// <summary>
+    /// Kosz dla ścieżki według specyfikacji: ten sam dysk co katalog domowy - kosz w domu; inny dysk - najpierw
+    /// <c>$topdir/.Trash/$uid</c> (przygotowany przez administratora: folder, nie dowiązanie, z bitem „sticky”),
+    /// potem <c>$topdir/.Trash-$uid</c>. Gdy w katalogu głównym dysku nie da się niczego utworzyć, rzuca wyjątek
+    /// (synchronizacja ma wtedy własny kosz w folderze pary).
+    /// </summary>
     static string TrashDirFor(string path)
     {
         var home = KnownPaths.Profile;
         var homeMount = Mounts.MountRootOf(home);
         var pathMount = Mounts.MountRootOf(path);
         if (pathMount == homeMount) return HomeTrash;
+
+        var shared = Path.Combine(pathMount, ".Trash");
+        try
+        {
+            var info = new DirectoryInfo(shared);
+            if (info.Exists && info.LinkTarget == null && (info.UnixFileMode & UnixFileMode.StickyBit) != 0)
+            {
+                var mine = Path.Combine(shared, Uid.ToString());
+                Directory.CreateDirectory(mine);
+                return mine;
+            }
+        }
+        catch { /* brak prawa zapisu w .Trash - spróbujemy .Trash-UID */ }
         return Path.Combine(pathMount, $".Trash-{Uid}");
     }
 

@@ -163,6 +163,12 @@ public sealed class DiskUsageScanner
     System.Diagnostics.Stopwatch _clock = new();
     readonly ulong _rootDev;
     readonly bool _linuxStat;
+    /// <summary>Punkty montowania z /proc/self/mountinfo: pomijane po samej ścieżce, bez <c>stat</c>
+    /// (na martwym montażu NFS/SMB <c>stat</c> potrafi zawisnąć na minuty).</summary>
+    readonly HashSet<string>? _mountPoints;
+    /// <summary>Pliki z kilkoma twardymi dowiązaniami (urządzenie, i-węzeł) - liczone raz, jak w <c>du</c>.</summary>
+    readonly ConcurrentDictionary<(ulong Dev, ulong Ino), byte> _inodes = new();
+    long _hardLinks;
 
     public DiskUsageScanner(string path, DiskUsageOptions? options = null)
     {
@@ -182,6 +188,8 @@ public sealed class DiskUsageScanner
             _linuxStat = UnixNative.Supported && UnixNative.Stat(full, follow: true, out var st);
             _rootDev = _linuxStat ? UnixNative.LastDev : 0;
             AllocatedIsEstimate = !_linuxStat;
+            var mounts = FileSystems.Mounts().Select(m => m.MountPoint).Where(p => p != full).ToHashSet(StringComparer.Ordinal);
+            if (mounts.Count > 0) _mountPoints = mounts;
         }
     }
 
@@ -197,6 +205,9 @@ public sealed class DiskUsageScanner
     public long ClusterSize { get; }
 
     public bool IsRunning => _running;
+
+    /// <summary>Ile plików pominięto jako kolejne twarde dowiązanie do już policzonego (Linux).</summary>
+    public long HardLinkDuplicates => Interlocked.Read(ref _hardLinks);
 
     /// <summary>Zgłaszane na wątku roboczym po zakończeniu albo przerwaniu skanowania.</summary>
     public event Action? Completed;
@@ -244,6 +255,8 @@ public sealed class DiskUsageScanner
             _current = top.FullPath;
             _clock = System.Diagnostics.Stopwatch.StartNew();
             _stack.Clear();
+            // Przy ponownym skanie gałęzi też od zera: dowiązania wewnątrz gałęzi liczone raz, do plików spoza niej - jeszcze raz.
+            _inodes.Clear();
             _outstanding = 1;
             _stack.Push(top);
 
@@ -299,7 +312,7 @@ public sealed class DiskUsageScanner
         }
     }
 
-    readonly record struct Entry(string Name, bool IsDirectory, FileAttributes Attributes, long Length, long WriteTicks);
+    readonly record struct Entry(string Name, bool IsDirectory, FileAttributes Attributes, long Length, long WriteTicks, bool IsMount = false);
 
     static readonly EnumerationOptions EnumOptions = new()
     {
@@ -320,12 +333,25 @@ public sealed class DiskUsageScanner
 
         try
         {
-            var en = new FileSystemEnumerable<Entry>(node.FullPath,
-                (ref FileSystemEntry e) => new Entry(e.FileName.ToString(), e.IsDirectory, e.Attributes, e.Length, e.LastWriteTimeUtc.UtcTicks),
+            var dirPath = node.FullPath;
+            var mounts = _mountPoints;
+            var en = new FileSystemEnumerable<Entry>(dirPath, (ref FileSystemEntry e) =>
+                {
+                    var name = e.FileName.ToString();
+                    // Punkt montowania: bez czytania atrybutów (to już byłby stat na montażu).
+                    if (mounts != null && mounts.Contains(Path.Join(dirPath, name)))
+                        return new Entry(name, true, FileAttributes.Directory, 0, 0, IsMount: true);
+                    return new Entry(name, e.IsDirectory, e.Attributes, e.Length, e.LastWriteTimeUtc.UtcTicks);
+                },
                 EnumOptions);
             foreach (var e in en)
             {
                 if (token.IsCancellationRequested) break;
+                if (e.IsMount)
+                {
+                    Interlocked.Increment(ref _skipped); // inny system plików (np. /proc, dysk USB, montaż sieciowy)
+                    continue;
+                }
                 var path = Path.Join(node.FullPath, e.Name);
                 if (e.IsDirectory || (e.Attributes & FileAttributes.Directory) != 0)
                 {
@@ -341,6 +367,13 @@ public sealed class DiskUsageScanner
                     len = st.Size;
                     used = st.Blocks * 512;
                     if (st.MTimeTicks > 0) ticks = st.MTimeTicks;
+                    // Kolejne twarde dowiązanie do już policzonego pliku (Timeshift, flatpak): bez rozmiaru, jak w du.
+                    if (st.Links > 1 && !_inodes.TryAdd((st.Dev, st.Ino), 0))
+                    {
+                        fileCount++;
+                        Interlocked.Increment(ref _hardLinks);
+                        continue;
+                    }
                 }
                 else used = AllocatedFor(path, e.Attributes, len);
 
@@ -651,13 +684,27 @@ static class WinNative
 }
 
 /// <summary>
-/// <c>stat</c>/<c>lstat</c> z libc bez dodatkowych bibliotek. Układ struktury jest zgodny na x64 i arm64 w polach,
-/// których używamy (st_dev 0, st_size 48, st_blocks 64, st_mtim 88). Na innych architekturach albo bez glibc
-/// <see cref="Supported"/> = false i „zajęte” to rozmiar plików.
+/// <c>stat</c>/<c>lstat</c> z libc bez dodatkowych bibliotek. Układ struktury jest zgodny na x64 i arm64 w polach
+/// st_dev 0, st_ino 8, st_size 48, st_blocks 64, st_mtim 88; st_mode i st_nlink leżą inaczej (x64: nlink 16 (8 B),
+/// mode 24; arm64: mode 16, nlink 20 (4 B)). Na innych architekturach albo bez glibc <see cref="Supported"/> = false
+/// i „zajęte” to rozmiar plików.
 /// </summary>
 static class UnixNative
 {
-    public readonly record struct StatInfo(long Size, long Blocks, long MTimeTicks);
+    public readonly record struct StatInfo(long Size, long Blocks, long MTimeTicks)
+    {
+        public ulong Dev { get; init; }
+        public ulong Ino { get; init; }
+        public ulong Links { get; init; }
+        public uint Mode { get; init; }
+
+        const uint TypeMask = 0xF000, Regular = 0x8000, Directory = 0x4000, Link = 0xA000;
+        public bool IsRegular => (Mode & TypeMask) == Regular;
+        public bool IsDirectory => (Mode & TypeMask) == Directory;
+        public bool IsSymlink => (Mode & TypeMask) == Link;
+        /// <summary>FIFO, gniazdo, urządzenie znakowe lub blokowe.</summary>
+        public bool IsSpecial => Mode != 0 && !IsRegular && !IsDirectory && !IsSymlink;
+    }
 
     [ThreadStatic] static byte[]? _buf;
     [ThreadStatic] static ulong _lastDev;
@@ -721,7 +768,14 @@ static class UnixNative
         long sec = BitConverter.ToInt64(buf, 88), nsec = BitConverter.ToInt64(buf, 96);
         long ticks = 0;
         try { ticks = DateTime.UnixEpoch.Ticks + sec * TimeSpan.TicksPerSecond + nsec / 100; } catch { }
-        info = new StatInfo(size, blocks, ticks);
+        bool x64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        info = new StatInfo(size, blocks, ticks)
+        {
+            Dev = _lastDev,
+            Ino = BitConverter.ToUInt64(buf, 8),
+            Links = x64 ? BitConverter.ToUInt64(buf, 16) : BitConverter.ToUInt32(buf, 20),
+            Mode = x64 ? BitConverter.ToUInt32(buf, 24) : BitConverter.ToUInt32(buf, 16),
+        };
         return true;
     }
 }

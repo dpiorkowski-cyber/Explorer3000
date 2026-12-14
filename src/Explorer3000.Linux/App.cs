@@ -81,6 +81,11 @@ public sealed class App : Application
         AnalysisWorker.Instance.Config = () => Config;
         Hosts = HostsStore.Load();
 
+        // Harmonogram synchronizacji z crona na timery systemd (nadrabianie terminów); w tle, bo woła procesy.
+        var jobs = Config.SyncJobs.ToList();
+        if (jobs.Any(j => j.IsScheduled))
+            Task.Run(() => Explorer3000.Linux.Services.SyncScheduler.MigrateFromCron(jobs));
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // Zamykaniem steruje okno: w trybie pracy w tle zamknięcie je chowa, a program kończy "Zakończ" z zasobnika.

@@ -26,6 +26,7 @@ public sealed class SyncJobWindow : DialogWindow
     readonly StackPanel _pairs = new() { Spacing = 8 };
     readonly List<(TextBox Left, TextBox Right)> _pairBoxes = new();
     readonly TextBox _excludes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 90, MaxHeight = 160, FontFamily = new FontFamily("monospace") };
+    readonly CheckBox _hourShift = new();
     readonly StackPanel _schedules = new() { Spacing = 6 };
     readonly List<ScheduleRow> _scheduleRows = new();
     readonly TextBlock _noSchedule = Look.Text("Tylko ręcznie (▶ w panelu).", 13, muted: true);
@@ -79,7 +80,12 @@ public sealed class SyncJobWindow : DialogWindow
         _excludes.Text = string.Join("\n", src.Excludes);
         Body.Children.Add(_excludes);
 
-        Body.Children.Add(Header("Harmonogram (crontab / autostart)"));
+        _hourShift.IsChecked = src.IgnoreHourShift;
+        _hourShift.Content = "Różnica dokładnie o godzinę to ten sam plik";
+        ToolTip.SetTip(_hourShift, "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
+        Body.Children.Add(_hourShift);
+
+        Body.Children.Add(Header("Harmonogram (timery systemd użytkownika / crontab, autostart)"));
         Body.Children.Add(_noSchedule);
         Body.Children.Add(_schedules);
         foreach (var s in src.Schedules) AddSchedule(s);
@@ -315,6 +321,7 @@ public sealed class SyncJobWindow : DialogWindow
             Pairs = pairs,
             Excludes = (_excludes.Text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
             Schedules = schedules,
+            IgnoreHourShift = _hourShift.IsChecked == true,
         };
         Close(true);
     }
