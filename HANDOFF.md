@@ -1,16 +1,16 @@
-# HANDOFF: dalsze prace (stan na 2026-12-14, wydane 1.2.0, faza 1.3 rozpoczęta)
+# HANDOFF: dalsze prace (stan na 2026-12-14, wydane 1.2.1, faza 1.3 rozpoczęta)
 
 ## W toku: faza 1.3 (gałąź `feat/v1.3`, jedno wydanie 1.3.0 na końcu)
 
 - Gałąź z `main` po wydaniu 1.2.0; `<Version>` w obu projektach i domyślna wersja w `build-linux.sh` = 1.3.0 (tagi testowe: `v1.3.0-experimental.N`).
-- Plan = backlog niżej („Backlog na wersję 1.3”): synchronizacja z lokalizacjami zdalnymi (krok 4 z 1.2), odłożone testy C/D/E, `bledy.log` na Linuksie.
+- Plan = backlog niżej („Backlog na wersję 1.3”): synchronizacja z lokalizacjami zdalnymi (krok 4 z 1.2), odłożone testy C/D/E (`bledy.log` na Linuksie wydany w 1.2.1).
 - **Na razie tylko planowanie - bez kodu, aż właściciel powie „zaczynamy”** (2026-12-14).
 - Decyzje właściciela do synchronizacji zdalnej (2026-12-14):
   1. Serwer (SFTP / FTP / FTPS / SMB) może być po **każdej stronie pary i we wszystkich rodzajach, także obustronnej** (źródło, cel, stan obustronnej po stronie programu jak dziś).
   2. Usuwane i nadpisywane pliki po stronie serwera → `.explorer3000-kosz/<rrrr-mm-dd>/` w folderze pary na serwerze, czyszczony po **30 dniach** (jak lokalny `SyncBin`).
   3. Testy **najpierw na serwerze testowym w WSL** (openssh-server, vsftpd / pyftpdlib, Samba), potem TrueNAS.
 - Do ustalenia przy projektowaniu (pytania na później): porównanie czasu na serwerach FTP bez MLSD/MFMT (czas serwera, bez strefy) - tolerancja albo tylko rozmiar; harmonogram bez okna a pytanie o hasło / klucz serwera (bez zapamiętanego hasła i zaufanego klucza zadanie z harmonogramu ma się nie uruchomić, z powiadomieniem); przerwane połączenie w trakcie (ponowienie, stan obustronnej zapisywany tylko po pełnym sukcesie pary); limity (równoległość 1-2 sesji jak w `Remote`).
-- `bledy.log` na Linuksie: właściciel pyta o dołączenie jeszcze do 1.2 → propozycja wydania poprawkowego **1.2.1** z `main` (osobna gałąź `fix/v1.2.1`, PR do `main`, tag `v1.2.1`), potem scalenie `main` do `feat/v1.3`. Czeka na „ok”.
+- **Wydane 1.2.1** (2026-12-14, PR #26, tag `v1.2.1` na `bb37cf8`): `ErrorLog` w Core (rotacja po 1 MB, nagłówek z wersją i systemem); Linux - błąd w wątku okna → `bledy.log` + komunikat ze ścieżką, program działa dalej; błędy w tle (`AppDomain`, nieobserwowane zadania) → plik na obu systemach. `main` scalony do `feat/v1.3` (wersja zostaje 1.3.0).
 
 ## Wydanie 1.2.0 (decyzja właściciela, 2026-12-14)
 
@@ -24,7 +24,7 @@
 
 - Krok 4 fazy 1.2: synchronizacja z lokalizacjami zdalnymi (SFTP/FTP/SMB jako strona pary, kosz `.explorer3000-kosz` na serwerze z czyszczeniem po X dniach - decyzja z fazy 1.2).
 - Odłożone testy ręczne (Windows i Mint): C - hosty, terminal SSH, import Remmina / ssh config / PuTTY (A9), klucze SSH, instalacja klucza na wielu hostach (K6), karta postępu SFTP; D - FTP/FTPS z TrueNAS, wskaźnik postkwantowy, regresja SFTP, sejf (hasło główne, blokada, eksport/import, kopie, `prctl` i okna wyboru plików przy haśle głównym, zapisane hasła przez D-Bus, H4); E - RDP / VNC / WWW / własne rodzaje (Remmina, xfreerdp, vncviewer, gvncviewer, B5: RDP na innym porcie i IPv6).
-- Linux: zapis błędów do `bledy.log` jak na Windows.
+- ~~Linux: zapis błędów do `bledy.log` jak na Windows.~~ Wydane w 1.2.1.
 
 ## Faza 1.2 (gałąź `feat/v1.2`) - historia
 

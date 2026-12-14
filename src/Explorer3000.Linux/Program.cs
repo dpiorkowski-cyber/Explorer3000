@@ -20,6 +20,18 @@ public static class Program
     {
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
+        // Błędy poza wątkiem okna (także w trybach bez okna: --sync, portal): ślad do bledy.log, jak na Windows.
+        // Proces po nieobsłużonym wyjątku i tak się kończy, ale zostaje zapis do zgłoszenia.
+        AppDomain.CurrentDomain.UnhandledException += (_, a) =>
+        {
+            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, "wątek w tle");
+        };
+        TaskScheduler.UnobservedTaskException += (_, a) =>
+        {
+            ErrorLog.Write(a.Exception, "nieobserwowane zadanie");
+            a.SetObserved();
+        };
+
         // Diagnostyka: ścieżki i punkty montowania widziane przez aplikację.
         if (Has("--diag"))
         {

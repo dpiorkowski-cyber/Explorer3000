@@ -129,8 +129,35 @@ public sealed class App : Application
         };
     }
 
+    bool showingError;
+
+    // Błąd w wątku okna: zapis do bledy.log i komunikat ze ścieżką, a program działa dalej (jak na Windows).
+    void OnUiException(object? sender, Avalonia.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        string? log = ErrorLog.Write(e.Exception);
+        e.Handled = true;
+        if (showingError) return; // błąd w trakcie pokazywania komunikatu: tylko zapis
+        var owner = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
+            .FirstOrDefault(w => w.IsVisible && w.IsActive)
+            ?? (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.FirstOrDefault(w => w.IsVisible);
+        if (owner == null) return;
+        showingError = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                await Dialogs.Info(owner, "Explorer3000",
+                    $"Nieoczekiwany błąd:\n\n{e.Exception.Message}" + (log != null ? $"\n\nSzczegóły: {log}" : ""));
+            }
+            catch { }
+            finally { showingError = false; }
+        });
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += OnUiException;
+
         // Proces okna otwierania i zapisu (--portal): bez głównego okna, konfiguracja tylko do odczytu.
         if (Explorer3000.Linux.Services.Portal.PortalHost.Active)
         {
