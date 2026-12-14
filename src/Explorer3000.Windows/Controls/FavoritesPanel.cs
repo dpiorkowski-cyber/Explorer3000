@@ -245,7 +245,7 @@ public sealed partial class FavoritesPanel : UserControl
         _rows.Children.Clear();
 
         // Najpierw grupy (z podgrupami i plikami), potem pliki bez grupy - jak foldery przed plikami.
-        void AddNode(FavoriteGroupNode node, int depth)
+        void AddNode(GroupNode<FavoriteFile> node, int depth)
         {
             foreach (var g in node.Groups)
             {
@@ -277,7 +277,7 @@ public sealed partial class FavoritesPanel : UserControl
     }
 
     /// <summary>Wiersz grupy: kliknięcie zwija / rozwija, prawy klik - menu, można go przeciągać i upuszczać na nim.</summary>
-    Border MakeGroupRow(FavoriteGroupNode g, int depth, bool collapsed)
+    Border MakeGroupRow(GroupNode<FavoriteFile> g, int depth, bool collapsed)
     {
         var dock = new DockPanel { LastChildFill = true };
         var chevron = new TextBlock { Text = collapsed ? "▸" : "▾", FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center };
@@ -683,7 +683,7 @@ public sealed partial class FavoritesPanel : UserControl
         return parent;
     }
 
-    void ShowGroupMenu(FrameworkElement anchor, FavoriteGroupNode g, bool collapsed)
+    void ShowGroupMenu(FrameworkElement anchor, GroupNode<FavoriteFile> g, bool collapsed)
     {
         var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.MousePoint };
         void Add(string header, Action action, bool enabled = true)

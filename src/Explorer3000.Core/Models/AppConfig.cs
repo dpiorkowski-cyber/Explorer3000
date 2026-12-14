@@ -20,6 +20,12 @@ public sealed class AppConfig
     public bool WindowMaximized { get; set; }
 
     public List<PinnedFolder> Pinned { get; set; } = new();
+
+    /// <summary>Grupy „Przypiętych” (ukośnik = podgrupa) w kolejności wyświetlania; także puste.</summary>
+    public List<string> PinnedGroups { get; set; } = new();
+
+    /// <summary>Grupy „Przypiętych” zwinięte do samego nagłówka.</summary>
+    public List<string> PinnedGroupsCollapsed { get; set; } = new();
     public double SidebarWidth { get; set; } = 240;
     public bool SidebarVisible { get; set; } = true;
     public bool SidebarThisPcExpanded { get; set; } = true;
@@ -201,15 +207,9 @@ public sealed class AppConfig
             if (!Enum.IsDefined(j.Mode)) j.Mode = SyncMode.Mirror;
             j.Group = string.IsNullOrWhiteSpace(j.Group) ? null : j.Group.Trim();
         }
-        // Grupy: kolejność z listy, a grupa wpisana tylko w zadaniu (ręczna edycja) dochodzi na koniec.
-        SyncGroups ??= new();
-        SyncGroups = SyncGroups.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim())
-            .Concat(SyncJobs.Where(j => j.Group != null).Select(j => j.Group!))
-            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
-        foreach (var j in SyncJobs.Where(j => j.Group != null))
-            j.Group = SyncGroups.First(g => g.Equals(j.Group, StringComparison.CurrentCultureIgnoreCase));
-        SyncGroupsCollapsed ??= new();
-        SyncGroupsCollapsed = SyncGroupsCollapsed.Where(g => SyncGroups.Contains(g)).Distinct().ToList();
+        // Grupy (z podgrupami „A/B”): kolejność z listy, grupa wpisana tylko w elemencie dochodzi na koniec.
+        Services.Trees.Sync(this).Normalize();
+        Services.Trees.Pinned(this).Normalize();
         Services.FavoritesTree.Normalize(this);
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         if (!SortPrefs.IsValidKey(DefaultSortBy))
@@ -384,6 +384,10 @@ public sealed class PinnedFolder
 
     /// <summary>Własna nazwa wyświetlana na pasku; null = nazwa folderu.</summary>
     public string? Name { get; set; }
+
+    /// <summary>Grupa w „Przypiętych” („Praca”, „Praca/Klienci” - ukośnik = podgrupa); null = bez grupy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; set; }
 }
 
 /// <summary>Plik przypięty w panelu ulubionych. Domyślnie link do oryginału, na życzenie z kopią zapasową.</summary>
