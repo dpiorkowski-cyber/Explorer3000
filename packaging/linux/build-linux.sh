@@ -3,7 +3,7 @@
 # Użycie: packaging/linux/build-linux.sh 1.2.0   (wersja testowa: 1.2.0-experimental.1)
 set -euo pipefail
 
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.2.1}"
 # dpkg: „-” rozdziela wersję i rewizję Debiana (1.2.0-experimental.1 byłoby NOWSZE od 1.2.0).
 # „~” sortuje przed wszystkim, więc 1.2.0~experimental.1 < 1.2.0 - wydanie pełne zastąpi testowe.
 DEB_VERSION="${VERSION//-/\~}"
