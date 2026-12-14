@@ -21,8 +21,6 @@ namespace Explorer3000.Controls;
 /// </summary>
 public sealed partial class Sidebar : UserControl
 {
-    const string PinFormat = "Explorer3000.PinnedIndex";
-
     public event Action<string>? NavigateRequested;
     public event Action<string>? OpenInNewWorkspaceRequested;
     public event Action? ConfigChanged;
@@ -44,9 +42,6 @@ public sealed partial class Sidebar : UserControl
     List<Place> _cloud = new();
     List<Place> _wsl = new();
     List<Network.MappedDrive> _mapped = new();
-
-    Point _pinPress;
-    int _pinPressIndex = -1;
 
     public Sidebar(AppConfig cfg)
     {
@@ -179,17 +174,6 @@ public sealed partial class Sidebar : UserControl
         }
     }
 
-    void MovePin(int from, int to)
-    {
-        if (from < 0 || from >= _cfg.Pinned.Count || from == to) return;
-        var item = _cfg.Pinned[from];
-        _cfg.Pinned.RemoveAt(from);
-        to = Math.Clamp(to, 0, _cfg.Pinned.Count);
-        _cfg.Pinned.Insert(to, item);
-        Rebuild();
-        ConfigChanged?.Invoke();
-    }
-
     /// <summary>Wczytuje dyski, chmury, WSL i dyski sieciowe w tle (dyski sieciowe potrafią odpowiadać wolno).</summary>
     public async void RefreshDrives()
     {
@@ -253,7 +237,10 @@ public sealed partial class Sidebar : UserControl
         _pinChevron.Text = open ? "▾" : "▸";
     }
 
-    /// <summary>Nagłówek „Przypięte”: kliknięcie zwija i rozwija, upuszczony folder zostaje przypięty.</summary>
+    /// <summary>
+    /// Nagłówek „Przypięte”: kliknięcie zwija i rozwija, prawy klik - nowa grupa i zwijanie grup,
+    /// upuszczony folder zostaje przypięty (bez grupy), przeciągnięty przypięty / grupa idzie na najwyższy poziom.
+    /// </summary>
     FrameworkElement BuildPinnedHeader()
     {
         var header = new TextBlock { Text = "Przypięte", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
@@ -262,7 +249,7 @@ public sealed partial class Sidebar : UserControl
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(_pinChevron);
         line.Children.Add(header);
-        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń" };
+        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy" };
         box.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -270,7 +257,12 @@ public sealed partial class Sidebar : UserControl
             ApplyPinnedLayout();
             ConfigChanged?.Invoke();
         };
-        AttachPinDropZone(box, header);
+        box.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowPinnedHeaderMenu(box);
+        };
+        AttachPinTarget(box, PinDrop.Header, "");
         return box;
     }
 
@@ -302,7 +294,7 @@ public sealed partial class Sidebar : UserControl
                 {
                     var row = MakeRow(1, d.DisplayName, ShellPathIcons.Get(d.Root), null, null, null);
                     AttachNavigation(row, d.Root, pinnable: true);
-                    AttachFileDrop(row, d.Root, d.DisplayName, pinIndex: null);
+                    AttachFileDrop(row, d.Root, d.DisplayName);
                     return row;
                 }))));
         }
@@ -316,7 +308,7 @@ public sealed partial class Sidebar : UserControl
             ConfigChanged?.Invoke();
         });
         AttachNavigation(userRow, KnownPaths.Profile, pinnable: true);
-        AttachFileDrop(userRow, KnownPaths.Profile, Environment.UserName, pinIndex: null);
+        AttachFileDrop(userRow, KnownPaths.Profile, Environment.UserName);
         _rows.Children.Add(userRow);
         if (userOpen)
         {
@@ -335,7 +327,7 @@ public sealed partial class Sidebar : UserControl
                 {
                     var row = MakeRow(1, c.Name, ShellPathIcons.Get(c.Path), null, null, null);
                     AttachNavigation(row, c.Path, pinnable: true);
-                    AttachFileDrop(row, c.Path, c.Name, pinIndex: null);
+                    AttachFileDrop(row, c.Path, c.Name);
                     return row;
                 }))));
         }
@@ -373,7 +365,7 @@ public sealed partial class Sidebar : UserControl
                     }
                     var row = MakeRow(1, c.Name, ShellPathIcons.Get(c.Path), null, null, null, tooltip: c.Path);
                     AttachNavigation(row, c.Path, pinnable: true);
-                    AttachFileDrop(row, c.Path, c.Name, pinIndex: null);
+                    AttachFileDrop(row, c.Path, c.Name);
                     return row;
                 }))));
             }
@@ -398,14 +390,14 @@ public sealed partial class Sidebar : UserControl
                         tooltip: m.Connected ? $"{m.Remote}\nDysk sieciowy {m.Letter}" : $"{m.Remote}\nOdłączony - kliknij, aby połączyć");
                     if (!m.Connected) row.Opacity = 0.6;
                     AttachMappedDrive(row, m);
-                    if (m.Connected) AttachFileDrop(row, m.Root, m.DisplayName, pinIndex: null);
+                    if (m.Connected) AttachFileDrop(row, m.Root, m.DisplayName);
                     return row;
                 }))).Concat(_cfg.NetworkPlaces.Select(place => (place, (Func<Border>)(() =>
                 {
                     var name = Network.IsServerRoot(place) ? place.TrimStart('\\') : Network.ShareName(place);
                     var row = MakeRow(1, name, null, Network.IsServerRoot(place) ? SymbolRegular.Server24 : SymbolRegular.FolderGlobe20, null, null, tooltip: place);
                     AttachNavigation(row, place, pinnable: !Network.IsServerRoot(place), networkPlace: place);
-                    if (!Network.IsServerRoot(place)) AttachFileDrop(row, place, name, pinIndex: null);
+                    if (!Network.IsServerRoot(place)) AttachFileDrop(row, place, name);
                     return row;
                 }))));
                 AddSection("net", items);
@@ -436,7 +428,7 @@ public sealed partial class Sidebar : UserControl
                     var row = MakeRow(1, w.Name, null, w.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ? SymbolRegular.Cube24 : SymbolRegular.WindowConsole20, null, null,
                         tooltip: $"{w.Path}\nOtwarcie uruchamia system w WSL, jeśli nie działa");
                     AttachNavigation(row, w.Path, pinnable: true);
-                    AttachFileDrop(row, w.Path, w.Name, pinIndex: null);
+                    AttachFileDrop(row, w.Path, w.Name);
                     return row;
                 }))));
             }
@@ -808,42 +800,6 @@ public sealed partial class Sidebar : UserControl
         };
     }
 
-    void RebuildPinned()
-    {
-        _pinRows.Children.Clear();
-        for (int i = 0; i < _cfg.Pinned.Count; i++)
-        {
-            var pin = _cfg.Pinned[i];
-            bool exists = Available(pin.Path);
-            string name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-            // Ikona powłoki dla ścieżki sieciowej odpytuje serwer - zamiast niej symbol.
-            bool net = IsNetwork(pin.Path);
-            var row = MakeRow(0, name, exists && !net ? ShellPathIcons.Get(pin.Path) : null,
-                !exists ? SymbolRegular.FolderProhibited24 : net ? SymbolRegular.FolderGlobe20 : null, null, null,
-                tooltip: exists ? pin.Path : $"{pin.Path}\n(folder niedostępny)");
-            if (!exists) row.Opacity = 0.55;
-            AttachNavigation(row, pin.Path, pinnable: true, pin: pin);
-            AttachFileDrop(row, pin.Path, name, pinIndex: i);
-            AttachPinDrag(row, i);
-            _pinRows.Children.Add(row);
-        }
-
-        var hint = new TextBlock
-        {
-            Text = _cfg.Pinned.Count == 0
-                ? "Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska"
-                : "Przeciągnij tu folder, aby go przypiąć",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 11,
-            Margin = new Thickness(8, 6, 8, 6),
-            Opacity = 0.8,
-        };
-        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
-        var zone = new Border { Child = hint, MinHeight = 60, Background = Brushes.Transparent, CornerRadius = new CornerRadius(5) };
-        AttachPinDropZone(zone, null);
-        _pinRows.Children.Add(zone);
-    }
-
     Border MakeRow(int level, string text, ImageSource? icon, SymbolRegular? symbol,
         bool? expanded, Action<bool>? onToggle, string? tooltip = null)
     {
@@ -946,6 +902,12 @@ public sealed partial class Sidebar : UserControl
             {
                 cm.Items.Add(new Separator());
                 Add("Zmień nazwę wyświetlaną…", () => RenamePin(pin));
+                // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
+                var tree = PinTree;
+                Add("Przesuń wyżej", () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
+                Add("Przesuń niżej", () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+                cm.Items.Add(PinMoveToGroupMenu(pin));
+                cm.Items.Add(new Separator());
                 Add("Odepnij", () => Unpin(pin.Path));
             }
             else if (pinnable)
@@ -1005,7 +967,7 @@ public sealed partial class Sidebar : UserControl
     // Upuszczanie plików na foldery z paska
     // =====================================================================
 
-    void AttachFileDrop(Border row, string folder, string name, int? pinIndex)
+    void AttachFileDrop(Border row, string folder, string name)
     {
         row.AllowDrop = true;
 
@@ -1016,9 +978,8 @@ public sealed partial class Sidebar : UserControl
 
             if (e.Data.GetDataPresent(PinFormat))
             {
-                // Zmiana kolejności przypiętych: tylko na inne przypięte.
-                e.Effects = pinIndex != null ? DragDropEffects.Move : DragDropEffects.None;
-                if (pinIndex != null) row.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
+                // Przypięty folder albo grupa poza „Przypiętymi” - nie ma gdzie (na przypiętych obsługuje AttachPinTarget).
+                e.Effects = DragDropEffects.None;
                 HideLabel();
                 return;
             }
@@ -1054,11 +1015,7 @@ public sealed partial class Sidebar : UserControl
             row.Background = Brushes.Transparent;
             HideLabel();
 
-            if (e.Data.GetData(PinFormat) is int from)
-            {
-                if (pinIndex is int to) MovePin(from, to);
-                return;
-            }
+            if (e.Data.GetDataPresent(PinFormat)) return;
             if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
 
             var effect = ComputeEffect(e, paths, folder);
@@ -1072,95 +1029,6 @@ public sealed partial class Sidebar : UserControl
             var list = paths.ToList();
             Dispatcher.InvokeAsync(() => App.Ops.TransferAsync(list, folder, move));
         };
-    }
-
-    /// <summary>Nagłówek "Przypięte" i pole pod listą: upuszczony folder zostaje przypięty.</summary>
-    void AttachPinDropZone(Border zone, TextBlock? header)
-    {
-        zone.AllowDrop = true;
-
-        bool Accepts(DragEventArgs e, out string[] folders)
-        {
-            folders = Array.Empty<string>();
-            if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return false;
-            folders = paths.Where(Directory.Exists).Where(p => !IsPinned(p)).ToArray();
-            return folders.Length > 0;
-        }
-
-        void Over(object sender, DragEventArgs e)
-        {
-            e.Handled = true;
-            if (e.Data.GetDataPresent(PinFormat))
-            {
-                e.Effects = DragDropEffects.Move; // przeciągnięcie przypiętego na koniec listy
-                zone.SetResourceReference(Border.BackgroundProperty, "E3HoverBrush");
-                HideLabel();
-                return;
-            }
-            if (!Accepts(e, out var folders) || (e.AllowedEffects & (DragDropEffects.Copy | DragDropEffects.Link)) == 0)
-            {
-                e.Effects = DragDropEffects.None;
-                HideLabel();
-                return;
-            }
-            e.Effects = (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
-            zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
-            ShowLabel(e, folders.Length == 1 ? "Przypnij do paska" : $"Przypnij {folders.Length} foldery");
-        }
-
-        zone.DragEnter += Over;
-        zone.DragOver += Over;
-        zone.DragLeave += (_, _) =>
-        {
-            zone.Background = Brushes.Transparent;
-            HideLabel();
-        };
-        zone.Drop += (_, e) =>
-        {
-            e.Handled = true;
-            zone.Background = Brushes.Transparent;
-            HideLabel();
-            if (e.Data.GetData(PinFormat) is int from)
-            {
-                MovePin(from, _cfg.Pinned.Count - 1);
-                return;
-            }
-            if (!Accepts(e, out var folders)) return;
-            // Przypinanie nie rusza plików - źródło nie może niczego usuwać.
-            e.Effects = (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
-            foreach (var f in folders)
-                _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(f) });
-            Rebuild();
-            ConfigChanged?.Invoke();
-        };
-    }
-
-    void AttachPinDrag(Border row, int index)
-    {
-        row.MouseLeftButtonDown += (_, e) =>
-        {
-            _pinPress = e.GetPosition(this);
-            _pinPressIndex = index;
-        };
-        row.MouseMove += (_, e) =>
-        {
-            if (_pinPressIndex != index || e.LeftButton != MouseButtonState.Pressed) return;
-            var p = e.GetPosition(this);
-            if (Math.Abs(p.X - _pinPress.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(p.Y - _pinPress.Y) < SystemParameters.MinimumVerticalDragDistance)
-                return;
-            _pinPressIndex = -1;
-            try
-            {
-                // Tylko własny format - przeciągnięcie przypiętego na panel niczego nie przeniesie.
-                DragDrop.DoDragDrop(row, new DataObject(PinFormat, index), DragDropEffects.Move);
-            }
-            finally
-            {
-                HideLabel();
-            }
-        };
-        row.MouseLeftButtonUp += (_, _) => _pinPressIndex = -1;
     }
 
     static DragDropEffects ComputeEffect(DragEventArgs e, string[] paths, string target)
