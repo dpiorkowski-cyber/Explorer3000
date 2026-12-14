@@ -187,8 +187,15 @@ public sealed partial class MainWindow : Window
             ScheduleSave();
         };
         ApplyTopmost();
-        var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
-        DockPanel.SetDock(title, Dock.Right);
+        // Nazwa programu wyśrodkowana względem okna, jak tytuł w wersji Windows (systemowego paska tytułu na Linuksie
+        // nie zmieniamy - rysuje go menedżer okien). Osobna warstwa nad paskiem, bez łapania kliknięć; chowa się,
+        // gdy weszłaby na zakładki obszarów albo ikony.
+        var title = new TextBlock
+        {
+            Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false, Margin = new Thickness(0, 8, 0, 6),
+        };
         // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie, zawsze na wierzchu.
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_favoritesButton);
@@ -200,8 +207,22 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_compareMenuButton);
         topBar.Children.Add(_compareButton);
         topBar.Children.Add(_diskUsageButton);
-        topBar.Children.Add(title);
-        topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        var tabsScroll = new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalAlignment = HorizontalAlignment.Left };
+        topBar.Children.Add(tabsScroll);
+        var topArea = new Grid();
+        topArea.Children.Add(topBar);
+        topArea.Children.Add(title);
+        topArea.LayoutUpdated += (_, _) =>
+        {
+            // Wolne miejsce: od prawego brzegu zakładek do najbardziej lewej ikony po prawej.
+            double width = topArea.Bounds.Width;
+            if (width <= 0 || title.Bounds.Width <= 0) return;
+            double left = tabsScroll.TranslatePoint(new Point(tabsScroll.Bounds.Width, 0), topArea)?.X ?? 0;
+            double right = _diskUsageButton.TranslatePoint(new Point(0, 0), topArea)?.X ?? width;
+            double half = title.Bounds.Width / 2 + 12;
+            bool fits = width / 2 - half >= left && width / 2 + half <= right;
+            if (title.Opacity != (fits ? 1 : 0)) title.Opacity = fits ? 1 : 0;
+        };
 
         // ---------------- pasek stanu
         var statusBar = new DockPanel { Margin = new Thickness(12, 3, 12, 7) };
@@ -325,9 +346,9 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_prompt);
 
         var root = new DockPanel();
-        DockPanel.SetDock(topBar, Dock.Top);
+        DockPanel.SetDock(topArea, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
-        root.Children.Add(topBar);
+        root.Children.Add(topArea);
         root.Children.Add(statusBar);
         root.Children.Add(center);
         Content = root;

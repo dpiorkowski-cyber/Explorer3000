@@ -1,6 +1,18 @@
-# HANDOFF: dalsze prace (stan na 2026-12-14, faza 1.2 w toku, wydane v1.2.0-experimental.3, testy Minta A/B/F zaliczone)
+# HANDOFF: dalsze prace (stan na 2026-12-14, faza 1.2 zakończona - wydanie 1.2.0)
 
-## W toku: faza 1.2 (gałąź `feat/v1.2`, jedno wydanie 1.2.0 na końcu)
+## Wydanie 1.2.0 (decyzja właściciela, 2026-12-14)
+
+- Faza 1.2 zamknięta: testy Windows i Mint (A-B, F, G1-G10) zaliczone na experimental.3-5. README zaktualizowane o funkcje 1.2 (hosty SFTP/FTP/FTPS/SSH/RDP/VNC, sejf, klucze SSH, grupy, okno postępu kopiowania, podgląd, porównanie, analiza zajętości, rozmiary folderów, Ctrl+H / Ctrl+Y / Alt+P, okna otwierania i zapisu, kreator, kanał testowy, `bledy.log`), numery wersji w przykładach i w `build.yml` na 1.2.0.
+- Ostatnia zmiana przed wydaniem (prośba właściciela, Mint): nazwa „Explorer3000” na górnym pasku Linuksa wyśrodkowana względem okna (warstwa nad paskiem, bez kliknięć, chowa się, gdy weszłaby na zakładki albo ikony). Systemowego paska tytułu nie zmieniamy - rysuje go menedżer okien (Muffin); własny pasek kosztem przeciągania / przyciągania odradzony.
+- Wydanie: PR `feat/v1.2` → `main`, scalenie i tag `v1.2.0` (robi właściciel albo na jego wyraźne „ok”).
+
+## Backlog na wersję 1.3 (decyzja właściciela)
+
+- Krok 4 fazy 1.2: synchronizacja z lokalizacjami zdalnymi (SFTP/FTP/SMB jako strona pary, kosz `.explorer3000-kosz` na serwerze z czyszczeniem po X dniach - decyzja z fazy 1.2).
+- Odłożone testy ręczne (Windows i Mint): C - hosty, terminal SSH, import Remmina / ssh config / PuTTY (A9), klucze SSH, instalacja klucza na wielu hostach (K6), karta postępu SFTP; D - FTP/FTPS z TrueNAS, wskaźnik postkwantowy, regresja SFTP, sejf (hasło główne, blokada, eksport/import, kopie, `prctl` i okna wyboru plików przy haśle głównym, zapisane hasła przez D-Bus, H4); E - RDP / VNC / WWW / własne rodzaje (Remmina, xfreerdp, vncviewer, gvncviewer, B5: RDP na innym porcie i IPv6).
+- Linux: zapis błędów do `bledy.log` jak na Windows.
+
+## Faza 1.2 (gałąź `feat/v1.2`) - historia
 
 Cel: dyski sieciowe (SMB), SSH/SFTP i FTP przeglądane jak zwykłe foldery, lokalizacje zdalne w synchronizacji.
 
