@@ -10,7 +10,8 @@ public sealed class AppConfig
     public int ActiveWorkspace { get; set; }
 
     /// <summary>System | Light | Dark</summary>
-    public string ThemeMode { get; set; } = "System";
+    /// <summary>System | Light | Dark. Nowy użytkownik: ciemny (decyzja właściciela); zapisany config zachowuje wybór.</summary>
+    public string ThemeMode { get; set; } = "Dark";
 
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
@@ -19,18 +20,75 @@ public sealed class AppConfig
     public bool WindowMaximized { get; set; }
 
     public List<PinnedFolder> Pinned { get; set; } = new();
+
+    /// <summary>Grupy „Przypiętych” (ukośnik = podgrupa) w kolejności wyświetlania; także puste.</summary>
+    public List<string> PinnedGroups { get; set; } = new();
+
+    /// <summary>Grupy „Przypiętych” zwinięte do samego nagłówka.</summary>
+    public List<string> PinnedGroupsCollapsed { get; set; } = new();
     public double SidebarWidth { get; set; } = 240;
     public bool SidebarVisible { get; set; } = true;
     public bool SidebarThisPcExpanded { get; set; } = true;
     public bool SidebarUserExpanded { get; set; } = true;
+    /// <summary>Okno programu zawsze na wierzchu (przycisk na górnym pasku).</summary>
+    public bool AlwaysOnTop { get; set; }
+    public bool SidebarCloudExpanded { get; set; } = true;
+    public bool SidebarNetworkExpanded { get; set; } = true;
+    public bool SidebarVirtualExpanded { get; set; } = true;
+    /// <summary>„Przypięte” na dole paska: udział w wysokości (belka) i zwinięcie do samego nagłówka.</summary>
+    public double SidebarPinnedRatio { get; set; } = 0.35;
+    public bool SidebarPinnedCollapsed { get; set; }
+    /// <summary>Lokalizacje sieciowe dodane ręcznie (<c>\\serwer</c> albo <c>\\serwer\udział</c>), w sekcji „Sieć”.</summary>
+    public List<string> NetworkPlaces { get; set; } = new();
+
+    /// <summary>
+    /// Kolejność elementów w sekcjach paska bocznego ustawiona przez użytkownika (sekcja → klucze, zwykle ścieżki).
+    /// Elementów spoza listy (nowy dysk, nowa chmura) nie ma w kolejności - trafiają na koniec sekcji.
+    /// </summary>
+    public Dictionary<string, List<string>> SidebarOrder { get; set; } = new();
+
+    /// <summary>Menu „Widok”: pliki ukryte (wyszarzone; chronione pliki systemowe Windows dalej schowane) i rozszerzenia nazw.</summary>
+    public bool ShowHidden { get; set; }
+    public bool ShowExtensions { get; set; } = true;
+
+    /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
+    public bool SidebarHostsExpanded { get; set; } = true;
+
+    /// <summary>
+    /// Zapisane połączenia SFTP / FTP sprzed sekcji „Hosty” (bez haseł). Przy starcie (albo po odblokowaniu bazy)
+    /// przenoszone do bazy hostów i czyszczone - nowe połączenia są tylko w bazie hostów.
+    /// </summary>
+    public List<RemoteConnection> RemoteConnections { get; set; } = new();
+
+    /// <summary>Okno „Baza hostów”: automatyczna blokada i kopie zapasowe bazy hostów.</summary>
+    public HostsVaultSettings HostsVault { get; set; } = new();
+
+    /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
+    public bool ShowFolderSizes { get; set; }
+
+    /// <summary>Okienko podglądu po prawej od paneli (menu Widok, Alt+P) i jego szerokość.</summary>
+    public bool PreviewVisible { get; set; }
+    public double PreviewWidth { get; set; } = 360;
 
     /// <summary>Panel ulubionych po prawej: przypięte pliki i skrypty otwierane jednym kliknięciem.</summary>
     public List<FavoriteFile> Favorites { get; set; } = new();
+
+    /// <summary>Grupy ulubionych („Skrypty”, „Skrypty/Serwery” - ukośnik = podgrupa) w kolejności wyświetlania; także puste.</summary>
+    public List<string> FavoriteGroups { get; set; } = new();
+
+    /// <summary>Grupy ulubionych zwinięte do samego nagłówka.</summary>
+    public List<string> FavoriteGroupsCollapsed { get; set; } = new();
     public bool FavoritesVisible { get; set; }
     public double FavoritesWidth { get; set; } = 240;
 
     /// <summary>Zadania synchronizacji (dół panelu ulubionych).</summary>
     public List<SyncJob> SyncJobs { get; set; } = new();
+
+    /// <summary>Grupy zadań synchronizacji (zwijane listy w panelu), w kolejności wyświetlania.</summary>
+    public List<string> SyncGroups { get; set; } = new();
+
+    /// <summary>Grupy zwinięte do samego nagłówka.</summary>
+    public List<string> SyncGroupsCollapsed { get; set; } = new();
 
     /// <summary>Domyślne katalogi kopii (⚙ w sekcji Synchronizacja) - „Dodaj do synchronizacji” proponuje podfolder w jednym z nich.</summary>
     public List<string> SyncTargets { get; set; } = new();
@@ -60,6 +118,16 @@ public sealed class AppConfig
 
     public bool RecommendedShown { get; set; }
 
+    /// <summary>
+    /// Okno „Witaj w Explorer3000” już było (albo nie jest potrzebne). Domyślnie true: config.json sprzed tego pola
+    /// nie ma go w JSON, więc dotychczasowy użytkownik okna nie zobaczy. False ustawia tylko <see cref="CreateDefault"/>,
+    /// czyli start bez pliku konfiguracji (nowa instalacja albo pusty EXPLORER3000_CONFIG_DIR).
+    /// </summary>
+    public bool FirstRunDone { get; set; } = true;
+
+    /// <summary>Hosty: programy do RDP i VNC (okno „Programy połączeń”).</summary>
+    public HostViewerSettings HostViewers { get; set; } = new();
+
     /// <summary>Linux: menedżer plików ustawiony przed przejęciem przez Explorer3000 (do przywrócenia).</summary>
     public string? PreviousFileManager { get; set; }
 
@@ -69,6 +137,34 @@ public sealed class AppConfig
     /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem (Windows i Linux).</summary>
     public bool RunInBackground { get; set; }
 
+    /// <summary>Okno postępu kopiowania / przenoszenia zamyka się samo po zakończeniu bez błędów (domyślnie zostaje z podsumowaniem).</summary>
+    public bool TransferAutoClose { get; set; }
+
+    /// <summary>Kiedy pokazywać okno postępu kopiowania / przenoszenia: według kryteriów, zawsze, nigdy.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+    public TransferProgressMode TransferProgress { get; set; } = TransferProgressMode.Criteria;
+
+    /// <summary>Kryteria: okno od tylu MB danych do skopiowania…</summary>
+    public int TransferProgressMinMb { get; set; } = 100;
+
+    /// <summary>…albo od tylu plików (i zawsze, gdy operacja trwa dłużej niż <see cref="TransferProgressSlowSeconds"/>).</summary>
+    public int TransferProgressMinItems { get; set; } = 50;
+
+    /// <summary>Kryteria: wolny dysk albo sieć - okno także wtedy, gdy kopiowanie trwa dłużej niż tyle sekund.</summary>
+    public const double TransferProgressSlowSeconds = 2;
+
+    /// <summary>Czy pokazać okno postępu dla operacji o tym rozmiarze (tryb „według kryteriów”).</summary>
+    public bool TransferProgressMeets(long bytes, int items) =>
+        TransferProgress == TransferProgressMode.Always ||
+        TransferProgress == TransferProgressMode.Criteria &&
+        (bytes >= (long)Math.Max(0, TransferProgressMinMb) * 1024 * 1024 || items >= Math.Max(0, TransferProgressMinItems));
+
+    /// <summary>Windows: pasek z folderami Explorer3000 przy systemowych oknach otwierania i zapisu plików.</summary>
+    public bool FileDialogBar { get; set; } = true;
+
+    /// <summary>Linux X11: pasek z folderami Explorer3000 obok okien „Otwórz / Zapisz” innych programów (domyślnie wyłączony: wysyła klawisze do cudzego okna; okno powitalne proponuje go zaznaczonego, włącza dopiero „Zastosuj”).</summary>
+    public bool FolderBarEnabled { get; set; }
+
     /// <summary>Sprawdzanie GitHub Releases przy starcie (najwyżej raz na dobę).</summary>
     public bool CheckUpdatesOnStartup { get; set; } = true;
     public DateTime? LastUpdateCheck { get; set; }
@@ -76,13 +172,19 @@ public sealed class AppConfig
     /// <summary>Wersja, którą użytkownik kazał pominąć (np. "0.4.0").</summary>
     public string? SkippedUpdateVersion { get; set; }
 
+    /// <summary>
+    /// Kanał testowy aktualizacji (wydania „experimental” z GitHub Releases). Null = jak zainstalowana wersja
+    /// (testowa sprawdza testowe); false po „Wróć na oficjalne wydanie”.
+    /// </summary>
+    public bool? ExperimentalUpdates { get; set; }
+
     /// <summary>Ostatni zwykły (nie tymczasowy) aktywny obszar - zapisywany zamiast zakładki "Otwarte".</summary>
     [JsonIgnore]
     public int LastPersistentActive { get; set; }
 
     public static AppConfig CreateDefault()
     {
-        var cfg = new AppConfig();
+        var cfg = new AppConfig { FirstRunDone = false };
         var ws = new Workspace { Name = "Obszar Roboczy 1", Template = "3col" };
         ws.Panes.Add(PaneState.At(KnownPaths.Downloads));
         ws.Panes.Add(PaneState.At(KnownPaths.Documents));
@@ -100,7 +202,7 @@ public sealed class AppConfig
             ws.Normalize();
         ActiveWorkspace = Math.Clamp(ActiveWorkspace, 0, Workspaces.Count - 1);
         if (ThemeMode is not ("System" or "Light" or "Dark"))
-            ThemeMode = "System";
+            ThemeMode = "Dark";
         WindowWidth = Math.Max(700, WindowWidth);
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
@@ -110,6 +212,12 @@ public sealed class AppConfig
         SyncTargets ??= new();
         SyncTargets = SyncTargets.Where(t => !string.IsNullOrWhiteSpace(t)).Take(2).ToList();
         SyncPaneRatio = Math.Clamp(double.IsNaN(SyncPaneRatio) ? 0.5 : SyncPaneRatio, 0.15, 0.85);
+        SidebarPinnedRatio = Math.Clamp(double.IsNaN(SidebarPinnedRatio) ? 0.35 : SidebarPinnedRatio, 0.12, 0.85);
+        NetworkPlaces ??= new();
+        NetworkPlaces = NetworkPlaces.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        SidebarOrder ??= new();
+        foreach (var k in SidebarOrder.Keys.ToList())
+            SidebarOrder[k] = (SidebarOrder[k] ?? new()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)
@@ -126,7 +234,12 @@ public sealed class AppConfig
             j.Schedules.RemoveAll(s => s == null);
             if (string.IsNullOrWhiteSpace(j.Id)) j.Id = Guid.NewGuid().ToString("N")[..12];
             if (!Enum.IsDefined(j.Mode)) j.Mode = SyncMode.Mirror;
+            j.Group = string.IsNullOrWhiteSpace(j.Group) ? null : j.Group.Trim();
         }
+        // Grupy (z podgrupami „A/B”): kolejność z listy, grupa wpisana tylko w elemencie dochodzi na koniec.
+        Services.Trees.Sync(this).Normalize();
+        Services.Trees.Pinned(this).Normalize();
+        Services.FavoritesTree.Normalize(this);
         FavoritesWidth = Math.Clamp(double.IsNaN(FavoritesWidth) ? 240 : FavoritesWidth, 150, 600);
         if (!SortPrefs.IsValidKey(DefaultSortBy))
         {
@@ -141,7 +254,22 @@ public sealed class AppConfig
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);
+        TransferProgressMinMb = Math.Clamp(TransferProgressMinMb, 0, 10_000_000);
+        TransferProgressMinItems = Math.Clamp(TransferProgressMinItems, 0, 100_000_000);
+        if (!Enum.IsDefined(TransferProgress)) TransferProgress = TransferProgressMode.Criteria;
+        HostViewers ??= new();
+        HostViewers.Normalize();
+        (HostsVault ??= new()).Normalize();
     }
+}
+
+/// <summary>Kiedy pokazywać okno postępu kopiowania / przenoszenia.</summary>
+public enum TransferProgressMode
+{
+    /// <summary>Od <see cref="AppConfig.TransferProgressMinMb"/> MB albo <see cref="AppConfig.TransferProgressMinItems"/> plików, albo gdy trwa długo.</summary>
+    Criteria,
+    Always,
+    Never,
 }
 
 public sealed class Workspace
@@ -276,6 +404,19 @@ public static class LayoutTemplates
     public static int IndexOf(string? id) => Math.Max(0, Array.FindIndex(All, t => t.Id == id));
 
     public static LayoutTemplate Get(string? id) => All.FirstOrDefault(t => t.Id == id) ?? All[1];
+
+    /// <summary>
+    /// Minimalny rozmiar panelu przy <paramref name="count"/> panelach i podziałkach w <paramref name="available"/>:
+    /// <paramref name="preferred"/>, jeśli tyle się mieści. Gdy nie, połowa równego podziału (ale nie mniej niż 48),
+    /// żeby wszystkie panele były w oknie, a podziałki miały luz (minimum = równy podział blokuje przeciąganie).
+    /// </summary>
+    public static double FitMin(double available, int count, double splitters, double preferred)
+    {
+        if (count <= 0 || available <= 0 || double.IsNaN(available) || double.IsInfinity(available)) return preferred;
+        double fit = Math.Floor((available - splitters) / count) - 1;
+        if (fit >= preferred) return preferred;
+        return Math.Clamp(Math.Max(Math.Floor(fit / 2), 48), 0, Math.Max(fit, 0));
+    }
 }
 
 public sealed class PinnedFolder
@@ -284,6 +425,10 @@ public sealed class PinnedFolder
 
     /// <summary>Własna nazwa wyświetlana na pasku; null = nazwa folderu.</summary>
     public string? Name { get; set; }
+
+    /// <summary>Grupa w „Przypiętych” („Praca”, „Praca/Klienci” - ukośnik = podgrupa); null = bez grupy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; set; }
 }
 
 /// <summary>Plik przypięty w panelu ulubionych. Domyślnie link do oryginału, na życzenie z kopią zapasową.</summary>
@@ -305,6 +450,10 @@ public sealed class FavoriteFile
 
     /// <summary>Linux: uruchamianie w terminalu. null = automatycznie (skrypty w terminalu, programy bez).</summary>
     public bool? RunInTerminal { get; set; }
+
+    /// <summary>Grupa w panelu („Skrypty/Serwery”); puste = bez grupy.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string Group { get; set; } = "";
 }
 
 public static class KnownPaths

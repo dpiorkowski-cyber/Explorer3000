@@ -1,0 +1,533 @@
+using Explorer3000.Models;
+
+namespace Explorer3000.Services;
+
+/// <summary>Grupa w drzewie sekcji „Hosty” (ukośnik w <see cref="HostEntry.Group"/> = podgrupa).</summary>
+public sealed class HostGroupNode
+{
+    /// <summary>Pełna ścieżka grupy („Klienci/ACME”); pusta = korzeń (hosty bez grupy).</summary>
+    public string Path { get; init; } = "";
+    public string Name { get; init; } = "";
+    public int Depth { get; init; }
+    public List<HostGroupNode> Groups { get; } = new();
+    public List<HostEntry> Hosts { get; } = new();
+    public int Total => Hosts.Count + Groups.Sum(g => g.Total);
+}
+
+/// <summary>Drzewo grup, wyszukiwanie i kolejność grup dla paska bocznego (wspólne dla obu aplikacji).</summary>
+public static class HostsTree
+{
+    /// <summary>„ Klienci / ACME/ ” → „Klienci/ACME”.</summary>
+    public static string NormalizeGroup(string? group) =>
+        string.Join("/", (group ?? "").Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Każde słowo filtra musi wystąpić w nazwie, adresie, użytkowniku, grupie albo notatkach.</summary>
+    public static bool Matches(HostEntry h, string? filter)
+    {
+        if (string.IsNullOrWhiteSpace(filter)) return true;
+        var hay = string.Join("\n", h.Name, h.Address, h.User, h.Group, h.Notes,
+            string.Join("\n", h.Methods.Select(m => m.User ?? "")));
+        return filter.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(term => hay.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>Wszystkie grupy z podgrupami pośrednimi, w kolejności wyświetlania (do listy w oknie hosta).</summary>
+    public static List<string> AllGroups(HostsDatabase db)
+    {
+        var list = new List<string>();
+        void Walk(HostGroupNode n)
+        {
+            foreach (var g in n.Groups)
+            {
+                list.Add(g.Path);
+                Walk(g);
+            }
+        }
+        Walk(Build(db, null));
+        return list;
+    }
+
+    /// <summary>
+    /// Drzewo: grupy w kolejności <see cref="HostsDatabase.GroupOrder"/> (nowe alfabetycznie na końcu), w grupie hosty
+    /// alfabetycznie. Z filtrem zostają tylko pasujące hosty i grupy, które je zawierają.
+    /// </summary>
+    public static HostGroupNode Build(HostsDatabase db, string? filter)
+    {
+        var root = new HostGroupNode();
+        HostGroupNode NodeFor(string group)
+        {
+            var node = root;
+            var parts = NormalizeGroup(group).Split('/', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var path = string.Join("/", parts.Take(i + 1));
+                var next = node.Groups.FirstOrDefault(g => g.Path.Equals(path, StringComparison.CurrentCultureIgnoreCase));
+                if (next == null)
+                {
+                    next = new HostGroupNode { Path = path, Name = parts[i], Depth = i + 1 };
+                    node.Groups.Add(next);
+                }
+                node = next;
+            }
+            return node;
+        }
+        // Grupy z GroupOrder istnieją też bez hostów (pusta grupa nie znika); przy szukaniu tylko te z wynikami.
+        if (string.IsNullOrWhiteSpace(filter))
+            foreach (var g in db.GroupOrder) NodeFor(g);
+        foreach (var h in db.Hosts.Where(h => Matches(h, filter))) NodeFor(h.Group).Hosts.Add(h);
+        Sort(root, db.GroupOrder);
+        return root;
+    }
+
+    /// <summary>Nowa (pusta) grupa albo podgrupa. False = pusta nazwa albo już jest.</summary>
+    public static bool AddGroup(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0 || AllGroups(db).Any(g => SameGroup(g, path))) return false;
+        db.GroupOrder.Add(path);
+        return true;
+    }
+
+    /// <summary>
+    /// Usuwa grupę: jej hosty i podgrupy przechodzą poziom wyżej (do grupy nadrzędnej albo bez grupy).
+    /// Zwraca liczbę przeniesionych hostów.
+    /// </summary>
+    public static int DeleteGroup(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0) return 0;
+        var parent = ParentOf(path);
+        int n = RenameGroup(db, path, parent);
+        db.GroupOrder = db.GroupOrder.Where(g => NormalizeGroup(g).Length > 0).ToList();
+        if (parent.Length == 0) db.CollapsedGroups.RemoveAll(g => g.Length == 0);
+        return n;
+    }
+
+    /// <summary>Liczba hostów w grupie razem z podgrupami (pytanie przed usunięciem).</summary>
+    public static int HostCount(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        return db.Hosts.Count(h => NormalizeGroup(h.Group) is var g && (SameGroup(g, path) || g.StartsWith(path + "/", StringComparison.CurrentCultureIgnoreCase)));
+    }
+
+    static int Rank(string path, List<string> order)
+    {
+        for (int i = 0; i < order.Count; i++)
+        {
+            var o = NormalizeGroup(order[i]);
+            if (o.Equals(path, StringComparison.CurrentCultureIgnoreCase) || o.StartsWith(path + "/", StringComparison.CurrentCultureIgnoreCase)) return i;
+        }
+        return int.MaxValue;
+    }
+
+    static void Sort(HostGroupNode n, List<string> order)
+    {
+        var groups = n.Groups.OrderBy(g => Rank(g.Path, order)).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        n.Groups.Clear();
+        n.Groups.AddRange(groups);
+        n.Hosts.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase));
+        foreach (var g in n.Groups) Sort(g, order);
+    }
+
+    /// <summary>Grupa i jej rodzeństwo (do „Przesuń wyżej / niżej”): indeks i liczba.</summary>
+    public static (int Index, int Count) SiblingPosition(HostsDatabase db, string path)
+    {
+        var parent = FindParent(Build(db, null), NormalizeGroup(path));
+        if (parent == null) return (-1, 0);
+        return (parent.Groups.FindIndex(g => g.Path.Equals(NormalizeGroup(path), StringComparison.CurrentCultureIgnoreCase)), parent.Groups.Count);
+    }
+
+    static HostGroupNode? FindParent(HostGroupNode n, string path)
+    {
+        if (n.Groups.Any(g => g.Path.Equals(path, StringComparison.CurrentCultureIgnoreCase))) return n;
+        foreach (var g in n.Groups)
+            if (FindParent(g, path) is { } p) return p;
+        return null;
+    }
+
+    /// <summary>Przesuwa grupę o <paramref name="delta"/> wśród rodzeństwa; GroupOrder dostaje pełną kolejność wyświetlania.</summary>
+    public static bool MoveGroup(HostsDatabase db, string path, int delta)
+    {
+        path = NormalizeGroup(path);
+        var root = Build(db, null);
+        var parent = FindParent(root, path);
+        if (parent == null) return false;
+        int i = parent.Groups.FindIndex(g => g.Path.Equals(path, StringComparison.CurrentCultureIgnoreCase));
+        int j = i + delta;
+        if (i < 0 || j < 0 || j >= parent.Groups.Count) return false;
+        (parent.Groups[i], parent.Groups[j]) = (parent.Groups[j], parent.Groups[i]);
+        WriteOrder(db, root);
+        return true;
+    }
+
+    /// <summary>GroupOrder = pełna kolejność wyświetlania drzewa (po przesunięciu w nim grup).</summary>
+    static void WriteOrder(HostsDatabase db, HostGroupNode root)
+    {
+        var order = new List<string>();
+        void Walk(HostGroupNode n)
+        {
+            foreach (var g in n.Groups)
+            {
+                order.Add(g.Path);
+                Walk(g);
+            }
+        }
+        Walk(root);
+        db.GroupOrder = order;
+    }
+
+    static bool SameGroup(string a, string b) => a.Equals(b, StringComparison.CurrentCultureIgnoreCase);
+
+    static string ParentOf(string path) => path.LastIndexOf('/') is int i and >= 0 ? path[..i] : "";
+
+    static string LeafOf(string path) => path.LastIndexOf('/') is int i and >= 0 ? path[(i + 1)..] : path;
+
+    /// <summary>Przeciąganie: host do grupy (pusta = bez grupy). False = już tam jest albo nie ma hosta.</summary>
+    public static bool MoveHost(HostsDatabase db, string hostId, string group)
+    {
+        group = NormalizeGroup(group);
+        if (db.Hosts.FirstOrDefault(h => h.Id == hostId) is not { } host || SameGroup(NormalizeGroup(host.Group), group)) return false;
+        host.Group = group;
+        return true;
+    }
+
+    /// <summary>Czy grupę <paramref name="path"/> można upuścić obok <paramref name="target"/> (nie na siebie i nie do własnej podgrupy).</summary>
+    public static bool CanPlaceGroup(string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        return path.Length > 0 && target.Length > 0 && !SameGroup(path, target)
+               && !target.StartsWith(path + "/", StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    /// <summary>
+    /// Przeciąganie grupy: staje przed albo za <paramref name="target"/>, wśród jego rodzeństwa. Gdy target ma innego
+    /// rodzica, grupa (z podgrupami i hostami) przechodzi pod tego rodzica - jak zmiana nazwy; grupa o tej samej
+    /// nazwie już tam będąca zostaje scalona. Zwraca nową ścieżkę grupy albo null, gdy nic się nie zmieniło.
+    /// </summary>
+    public static string? PlaceGroup(HostsDatabase db, string path, string target, bool after)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        if (!CanPlaceGroup(path, target)) return null;
+        var parent = ParentOf(target);
+        var newPath = parent.Length == 0 ? LeafOf(path) : parent + "/" + LeafOf(path);
+        if (!SameGroup(newPath, path))
+        {
+            RenameGroup(db, path, newPath);
+            if (SameGroup(newPath, target)) return newPath; // scalona z grupą docelową - nie ma czego ustawiać
+        }
+        var root = Build(db, null);
+        var node = FindParent(root, newPath);
+        if (node == null) return newPath;
+        int from = node.Groups.FindIndex(g => SameGroup(g.Path, newPath));
+        if (from < 0) return newPath;
+        var moved = node.Groups[from];
+        node.Groups.RemoveAt(from);
+        int to = node.Groups.FindIndex(g => SameGroup(g.Path, target));
+        if (to < 0) to = node.Groups.Count - 1;
+        node.Groups.Insert(after ? to + 1 : to, moved);
+        WriteOrder(db, root);
+        return newPath;
+    }
+
+    /// <summary>Czy grupę można upuścić do środka <paramref name="target"/> (nie do siebie, nie do własnej podgrupy, nie tam, gdzie już jest).</summary>
+    public static bool CanPlaceGroupInto(string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        return CanPlaceGroup(path, target) && !SameGroup(ParentOf(path), target);
+    }
+
+    /// <summary>Przeciąganie grupy do środka innej: staje się jej ostatnią podgrupą. Null = nic się nie zmieniło.</summary>
+    public static string? PlaceGroupInto(HostsDatabase db, string path, string target)
+    {
+        path = NormalizeGroup(path);
+        target = NormalizeGroup(target);
+        if (!CanPlaceGroupInto(path, target)) return null;
+        var newPath = target + "/" + LeafOf(path);
+        RenameGroup(db, path, newPath);
+        var root = Build(db, null);
+        var node = FindParent(root, newPath);
+        int from = node?.Groups.FindIndex(g => SameGroup(g.Path, newPath)) ?? -1;
+        if (node != null && from >= 0)
+        {
+            var moved = node.Groups[from];
+            node.Groups.RemoveAt(from);
+            node.Groups.Add(moved);
+            WriteOrder(db, root);
+        }
+        return newPath;
+    }
+
+    /// <summary>Przeciąganie grupy na nagłówek „Hosty”: na najwyższy poziom, na koniec. Null = nic się nie zmieniło.</summary>
+    public static string? MoveGroupToTop(HostsDatabase db, string path)
+    {
+        path = NormalizeGroup(path);
+        if (path.Length == 0) return null;
+        var newPath = LeafOf(path);
+        bool renamed = !SameGroup(newPath, path);
+        if (renamed) RenameGroup(db, path, newPath);
+        var root = Build(db, null);
+        int from = root.Groups.FindIndex(g => SameGroup(g.Path, newPath));
+        if (from < 0) return renamed ? newPath : null;
+        if (from == root.Groups.Count - 1 && !renamed) return null;
+        var moved = root.Groups[from];
+        root.Groups.RemoveAt(from);
+        root.Groups.Add(moved);
+        WriteOrder(db, root);
+        return newPath;
+    }
+
+    /// <summary>Zmienia nazwę grupy (z podgrupami) we wszystkich hostach, w kolejności i w zwiniętych.</summary>
+    public static int RenameGroup(HostsDatabase db, string oldPath, string newPath)
+    {
+        oldPath = NormalizeGroup(oldPath);
+        newPath = NormalizeGroup(newPath);
+        if (oldPath.Length == 0) return 0;
+        string? Map(string g)
+        {
+            g = NormalizeGroup(g);
+            if (g.Equals(oldPath, StringComparison.CurrentCultureIgnoreCase)) return newPath;
+            if (g.StartsWith(oldPath + "/", StringComparison.CurrentCultureIgnoreCase))
+                return NormalizeGroup(newPath + g[oldPath.Length..]);
+            return null;
+        }
+        int n = 0;
+        foreach (var h in db.Hosts)
+            if (Map(h.Group) is { } g)
+            {
+                h.Group = g;
+                n++;
+            }
+        db.GroupOrder = db.GroupOrder.Select(g => Map(g) ?? g).Where(g => g.Length > 0).Distinct().ToList();
+        db.CollapsedGroups = db.CollapsedGroups.Select(g => Map(g) ?? g).Where(g => g.Length > 0).Distinct().ToList();
+        return n;
+    }
+}
+
+/// <summary>Zaufany klucz serwera albo certyfikat jednego sposobu połączenia (bez sekretów - same odciski).</summary>
+public sealed record TrustedServerKey(HostMethod Method, string Where, string What, string Fingerprint, Action Forget);
+
+/// <summary>Zapis hosta z okna edycji: spójne połączenia plikowe, sprawdzenie pól, duplikat.</summary>
+public static class HostEdit
+{
+    /// <summary>Połączenia plikowe hosta.</summary>
+    public static IEnumerable<(HostMethod Method, RemoteConnection Connection)> FileMethods(HostEntry h) =>
+        h.Methods.Where(m => m.Kind == HostMethodKind.Files && m.Connection != null).Select(m => (m, m.Connection!));
+
+    /// <summary>Krótki opis sposobu (lista w oknie hosta, podpowiedź): port, protokół, logowanie, użytkownik.</summary>
+    public static string Describe(HostEntry h, HostMethod m)
+    {
+        var parts = new List<string>();
+        int port = h.PortFor(m);
+        if (m.Kind == HostMethodKind.Files && m.Connection is { } c)
+        {
+            parts.Add($"{c.ProtocolName} :{port}");
+            parts.Add(c.Auth switch { RemoteAuth.Key => "kluczem", RemoteAuth.Anonymous => "anonimowo", _ => "hasłem" });
+            if (!string.IsNullOrEmpty(c.StartPath)) parts.Add(c.StartPath);
+        }
+        else if (m.Kind == HostMethodKind.Web) parts.Add(string.IsNullOrWhiteSpace(m.Url) ? "https://" + h.Address : m.Url!);
+        else if (m.UsesLauncher)
+        {
+            // Własny rodzaj z ustawień tego komputera (albo „brak programu”, gdy go tu nie ma).
+            var s = HostLaunchers.Current;
+            if (port > 0 && !HostLaunchers.IsMissing(s, m)) parts.Add(":" + port);
+            parts.Add(HostLaunchers.Describe(s, m) ?? "");
+        }
+        else if (m.Kind == HostMethodKind.Custom) parts.Add(m.Program ?? "");
+        else if (port > 0) parts.Add(":" + port);
+        if (m.Kind == HostMethodKind.Ssh) parts.Add(m.PasswordLogin ? "hasłem" : !string.IsNullOrEmpty(h.KeyPath) ? "kluczem" : "");
+        if (!string.IsNullOrWhiteSpace(m.User)) parts.Add("użytkownik " + m.User);
+        return string.Join(" · ", parts.Where(p => p.Length > 0));
+    }
+
+    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, inaczej terminal SSH, inaczej pierwsza.</summary>
+    public static HostMethod? DefaultMethod(HostEntry h) =>
+        h.Methods.FirstOrDefault(m => m.IsDefault)
+        ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Files && m.Connection != null)
+        ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Ssh)
+        ?? h.Methods.FirstOrDefault();
+
+    /// <summary>
+    /// Ustawia <paramref name="m"/> jako sposób otwierany kliknięciem (pozostałe tracą znacznik);
+    /// null albo sposób już domyślny = z powrotem automatycznie.
+    /// </summary>
+    public static void SetDefault(HostEntry h, HostMethod? m)
+    {
+        bool clear = m == null || m.IsDefault;
+        foreach (var x in h.Methods) x.IsDefault = !clear && ReferenceEquals(x, m);
+    }
+
+    /// <summary>Opis domyślnego sposobu do listy w oknie hosta: „domyślny” albo „domyślny (automatycznie)”; null = nie ten.</summary>
+    public static string? DefaultBadge(HostEntry h, HostMethod m) =>
+        !ReferenceEquals(DefaultMethod(h), m) ? null : m.IsDefault ? "★ domyślny" : "★ domyślny (automatycznie)";
+
+    /// <summary>
+    /// Przed zapisem: grupa znormalizowana, połączenia plikowe dostają adres, użytkownika, klucz i nazwę z hosta.
+    /// Inny adres, port, protokół albo tryb FTPS niż w <paramref name="before"/> kasuje zaufany klucz serwera
+    /// i certyfikat (dotyczyły starego serwera) - jak w oknie połączenia.
+    /// </summary>
+    public static void Prepare(HostEntry h, HostEntry? before)
+    {
+        h.Name = h.Name.Trim();
+        h.Address = h.Address.Trim();
+        h.User = h.User.Trim();
+        h.Group = HostsTree.NormalizeGroup(h.Group);
+        h.KeyPath = string.IsNullOrWhiteSpace(h.KeyPath) ? null : h.KeyPath.Trim();
+        bool defaultSeen = false;
+        foreach (var m in h.Methods)
+        {
+            if (string.IsNullOrWhiteSpace(m.Name)) m.Name = null;
+            if (string.IsNullOrWhiteSpace(m.User)) m.User = null;
+            if (string.IsNullOrEmpty(m.LauncherId)) m.LauncherId = null;
+            if (string.IsNullOrWhiteSpace(m.LauncherName)) m.LauncherName = null;
+            if (m.Kind is not (HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc)) m.LauncherId = m.LauncherName = null;
+            if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
+            defaultSeen |= m.IsDefault;
+            // Terminal SSH: klucz serwera z instalacji klucza dotyczył starego adresu albo portu.
+            if (m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null && before != null
+                && before.Methods.FirstOrDefault(x => x.Id == m.Id) is { } oldSsh
+                && (!string.Equals(before.Address.Trim(), h.Address, StringComparison.OrdinalIgnoreCase) || before.PortFor(oldSsh) != h.PortFor(m)))
+            {
+                m.HostKeyAlgorithm = null;
+                m.HostKeySha256 = null;
+            }
+        }
+        var files = FileMethods(h).ToList();
+        foreach (var (m, c) in files)
+        {
+            if (m.Port is int p) c.Port = p; // port plików trzyma połączenie
+            m.Port = null;
+            if (c.Protocol == RemoteProtocol.Sftp && c.Auth == RemoteAuth.Anonymous) c.Auth = RemoteAuth.Password;
+            if (c.Protocol != RemoteProtocol.Sftp && c.Auth == RemoteAuth.Key) c.Auth = RemoteAuth.Password;
+            if (c.Protocol != RemoteProtocol.Ftps) c.FtpsImplicit = false;
+            c.Host = h.Address;
+            c.User = c.Auth == RemoteAuth.Anonymous ? "anonymous" : h.UserFor(m);
+            c.KeyPath = c.Auth == RemoteAuth.Key ? h.KeyPath : null;
+            c.Name = FileConnectionName(h, m, c, files);
+            var old = before == null ? null : FileMethods(before).Select(x => x.Connection).FirstOrDefault(x => x.Id == c.Id);
+            if (old != null && (!string.Equals(old.Host, c.Host, StringComparison.OrdinalIgnoreCase) || old.Port != c.Port
+                                || old.Protocol != c.Protocol || old.FtpsImplicit != c.FtpsImplicit))
+            {
+                c.HostKeyAlgorithm = null;
+                c.HostKeySha256 = null;
+                c.CertificateSha256 = null;
+                c.KeyExchange = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nazwa połączenia plikowego (listy połączeń, karta panelu, okno „Klucze SSH”). Jedno połączenie w hoście = nazwa hosta.
+    /// Kilka = „host - sposób” (nazwa własna albo rodzaj), przy takich samych dopisany port, a przy tym samym porcie numer,
+    /// żeby na listach nie było dwóch identycznych pozycji.
+    /// </summary>
+    static string FileConnectionName(HostEntry h, HostMethod m, RemoteConnection c, List<(HostMethod Method, RemoteConnection Connection)> files)
+    {
+        if (files.Count == 1) return h.DisplayName;
+        static string Label((HostMethod Method, RemoteConnection Connection) x) => x.Method.Name ?? x.Method.DisplayName;
+        var label = Label((m, c));
+        var same = files.Where(x => Label(x) == label).ToList();
+        if (same.Count > 1)
+        {
+            var samePort = same.Where(x => x.Connection.Port == c.Port).ToList();
+            label += $" :{c.Port}";
+            if (samePort.Count > 1) label += $" ({samePort.FindIndex(x => ReferenceEquals(x.Connection, c)) + 1})";
+        }
+        return $"{h.DisplayName} - {label}";
+    }
+
+    /// <summary>
+    /// Zaufane klucze serwerów i certyfikaty hosta (okno hosta → „Klucze serwerów…”): klucz SSH połączeń SFTP,
+    /// certyfikat FTPS i klucz zapamiętany w terminalu SSH przy instalacji kluczy. Forget czyści wpis w przekazanym hoście.
+    /// </summary>
+    public static List<TrustedServerKey> TrustedServerKeys(HostEntry h)
+    {
+        var list = new List<TrustedServerKey>();
+        foreach (var m in h.Methods)
+        {
+            if (m.Kind == HostMethodKind.Files && m.Connection is { } c)
+            {
+                var where = $"{m.DisplayName} · {c.Host}:{c.Port}";
+                if (c.HostKeySha256 != null)
+                    list.Add(new TrustedServerKey(m, where, "Klucz serwera SSH", $"{c.HostKeyAlgorithm} {c.HostKeySha256}".Trim(), () =>
+                    {
+                        c.HostKeyAlgorithm = null;
+                        c.HostKeySha256 = null;
+                    }));
+                if (c.CertificateSha256 != null)
+                    list.Add(new TrustedServerKey(m, where, "Certyfikat TLS (SHA256)", c.CertificateSha256, () => c.CertificateSha256 = null));
+            }
+            else if (m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null)
+                list.Add(new TrustedServerKey(m, $"{m.DisplayName} · {h.Address}:{h.PortFor(m)}", "Klucz serwera SSH (instalacja kluczy)",
+                    $"{m.HostKeyAlgorithm} {m.HostKeySha256}".Trim(), () =>
+                    {
+                        m.HostKeyAlgorithm = null;
+                        m.HostKeySha256 = null;
+                    }));
+        }
+        return list;
+    }
+
+    /// <summary>Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>.</summary>
+    public static string? Problem(HostEntry h)
+    {
+        if (h.Address.Length == 0) return "Podaj adres hosta (nazwę DNS albo IP).";
+        if (h.Address.Any(char.IsWhiteSpace)) return "Adres hosta nie może zawierać spacji.";
+        if (h.KeyPath != null && !File.Exists(h.KeyPath)) return "Plik klucza nie istnieje: " + h.KeyPath;
+        foreach (var m in h.Methods)
+        {
+            if (m.Port is int p && p is < 1 or > 65535) return $"{m.DisplayName}: port musi być liczbą od 1 do 65535.";
+            switch (m.Kind)
+            {
+                case HostMethodKind.Files when m.Connection is { } c:
+                    if (c.Port is < 1 or > 65535) return $"{m.DisplayName}: port musi być liczbą od 1 do 65535.";
+                    if (c.Auth != RemoteAuth.Anonymous && c.User.Length == 0) return $"{m.DisplayName}: podaj użytkownika (w hoście albo w tym sposobie połączenia).";
+                    if (c.Auth == RemoteAuth.Key && h.KeyPath == null) return $"{m.DisplayName}: logowanie kluczem wymaga pliku klucza w hoście.";
+                    break;
+                case HostMethodKind.Files:
+                    return $"{m.DisplayName}: brak ustawień połączenia.";
+                case HostMethodKind.Custom when string.IsNullOrWhiteSpace(m.Program) && !m.UsesLauncher:
+                    return $"{m.DisplayName}: podaj program.";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Kopia hosta z nowymi Id (host, sposoby, połączenia) i nazwą „… (kopia)”.</summary>
+    public static HostEntry Duplicate(HostEntry h)
+    {
+        var copy = h.Clone();
+        copy.Id = Guid.NewGuid().ToString("N");
+        copy.Name = h.DisplayName + " (kopia)";
+        foreach (var m in copy.Methods)
+        {
+            m.Id = Guid.NewGuid().ToString("N");
+            if (m.Connection != null)
+            {
+                m.Connection.Id = Guid.NewGuid().ToString("N");
+                m.Connection.Name = copy.Name;
+            }
+        }
+        return copy;
+    }
+}
+
+/// <summary>Przeniesienie połączeń z config.json (sprzed sekcji Hosty) do bazy hostów - przy starcie albo po odblokowaniu.</summary>
+public static class HostsMigration
+{
+    /// <summary>
+    /// Przenosi połączenia; config jest czyszczony i zapisywany (<paramref name="saveConfig"/>) dopiero, gdy baza hostów
+    /// zapisała się bez błędu. Zablokowana baza: nic (wołający spróbuje po odblokowaniu). Zwraca liczbę przeniesionych.
+    /// Błąd zapisu bazy leci dalej - połączenia zostają w config.json.
+    /// </summary>
+    public static int Run(HostsStore store, AppConfig cfg, Action saveConfig)
+    {
+        if (store.IsLocked || cfg.RemoteConnections.Count == 0) return 0;
+        int moved = store.MigrateFrom(cfg); // zapisuje bazę (wyjątek = nic nie czyścimy)
+        cfg.RemoteConnections.Clear();
+        saveConfig();
+        return moved;
+    }
+}

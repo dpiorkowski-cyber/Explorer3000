@@ -60,6 +60,19 @@ public static class FileClipboard
     static readonly DataFormat<byte[]> UriList = DataFormat.CreateBytesPlatformFormat(UriListFormat);
     static readonly DataFormat<byte[]> KdeCut = DataFormat.CreateBytesPlatformFormat(KdeCutFormat);
 
+    /// <summary>Pliki z serwera (sftp://): własny format aplikacji plus adresy jako tekst. Inne programy ich nie wkleją.</summary>
+    static readonly DataFormat<byte[]> RemoteList = DataFormat.CreateBytesPlatformFormat("application/x-explorer3000-remote");
+
+    public static async Task SetRemoteAsync(IClipboard clipboard, IReadOnlyList<string> uris, bool cut)
+    {
+        var item = new DataTransferItem();
+        item.SetText(string.Join("\n", uris));
+        item.Set(RemoteList, Encoding.UTF8.GetBytes((cut ? "cut" : "copy") + "\n" + string.Join("\n", uris)));
+        var data = new DataTransfer();
+        data.Add(item);
+        await clipboard.SetDataAsync(data);
+    }
+
     /// <summary>Wstawia pliki do schowka systemu: dla menedżerów plików, przeglądarek i jako tekst (ścieżki).</summary>
     public static async Task SetAsync(IClipboard clipboard, IReadOnlyList<string> paths, bool cut, string text)
     {
@@ -83,6 +96,11 @@ public static class FileClipboard
         if (data == null) return null;
         try
         {
+            if (await ReadText(data, RemoteList) is { } remote)
+            {
+                var lines = remote.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length > 1) return (lines.Skip(1).ToList(), lines[0] == "cut");
+            }
             if (await ReadText(data, Gnome) is { } gnome && ParseGnome(gnome) is { } g)
                 return g;
             if (await ReadText(data, UriList) is { } list)

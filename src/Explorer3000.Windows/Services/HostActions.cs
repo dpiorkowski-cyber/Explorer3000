@@ -1,0 +1,156 @@
+using System.Diagnostics;
+using System.IO;
+using Explorer3000.Models;
+using Microsoft.Win32;
+
+namespace Explorer3000.Services;
+
+/// <summary>Sekcja „Hosty”: zapis bazy, terminal SSH (Windows Terminal albo konsola z ssh.exe), sesje PuTTY.</summary>
+public static class HostActions
+{
+    /// <summary>Zmiana i zapis bazy hostów; błąd zapisu pokazuje komunikat. False = nie zapisano.</summary>
+    public static bool Save(Action<HostsDatabase>? change = null)
+    {
+        try
+        {
+            App.Hosts.Update(change ?? (_ => { }));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zapisać bazy hostów:\n" + ex.Message);
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------- terminal SSH
+
+    /// <summary>Windows Terminal: z PATH albo alias aplikacji w %LOCALAPPDATA%\Microsoft\WindowsApps.</summary>
+    static string? WindowsTerminal()
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var p = Path.Combine(dir.Trim().Trim('"'), "wt.exe");
+                if (File.Exists(p)) return p;
+            }
+            catch { }
+        }
+        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
+        return File.Exists(alias) ? alias : null;
+    }
+
+    /// <summary>ssh-keygen.exe obok ssh.exe (known_hosts terminala w oknie „Klucze serwerów”); null = brak.</summary>
+    public static string? SshKeygenExe()
+    {
+        if (SshExe() is not { } ssh || Path.GetDirectoryName(ssh) is not { } dir) return null;
+        var k = Path.Combine(dir, "ssh-keygen.exe");
+        return File.Exists(k) ? k : null;
+    }
+
+    /// <summary>Systemowy klient OpenSSH (System32\OpenSSH), a gdy go nie ma - ssh.exe z PATH.</summary>
+    static string? SshExe()
+    {
+        var system = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", "ssh.exe");
+        if (File.Exists(system)) return system;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var p = Path.Combine(dir.Trim().Trim('"'), "ssh.exe");
+                if (File.Exists(p)) return p;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    /// <summary>Terminal SSH dla sposobu połączenia hosta (port i użytkownik sposobu, klucz hosta).</summary>
+    public static void OpenSsh(HostEntry host, HostMethod? method)
+    {
+        int port = method != null ? host.PortFor(method) : 22;
+        var user = method != null ? host.UserFor(method) : host.User;
+        Launch(host.DisplayName, host.Address, port, user, host.KeyPath, null, method?.PasswordLogin == true);
+    }
+
+    /// <summary>„Terminal SSH tutaj”: ssh na serwer połączenia SFTP i od razu w folderze z panelu.</summary>
+    public static void OpenSshHere(RemoteConnection c, string serverPath)
+    {
+        var title = App.Hosts.Database.HostOf(c)?.DisplayName ?? c.DisplayName;
+        Launch(title, c.Host, c.Port, c.User, c.Auth == RemoteAuth.Key ? c.KeyPath : null, serverPath);
+    }
+
+    /// <summary>
+    /// Nowa karta Windows Terminal z tytułem hosta, a bez niego ssh.exe w nowej konsoli. Argumenty zawsze jako lista;
+    /// hasło nie idzie nigdzie - ssh zapyta w terminalu i użyje własnego known_hosts.
+    /// </summary>
+    static void Launch(string title, string host, int port, string? user, string? key, string? cdPath, bool passwordLogin = false)
+    {
+        if (passwordLogin) key = null;
+        if (SshCommand.Problem(host, user) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            return;
+        }
+        if (!string.IsNullOrEmpty(key) && !File.Exists(key))
+        {
+            App.Ops.Warn("Plik klucza nie istnieje:\n" + key);
+            return;
+        }
+        var ssh = SshExe();
+        if (ssh == null)
+        {
+            App.Ops.Warn("Nie znaleziono klienta SSH (ssh.exe).\nZainstaluj go: Ustawienia → System → Funkcje opcjonalne → „Klient OpenSSH”.");
+            return;
+        }
+        var wt = WindowsTerminal();
+        if (wt != null)
+        {
+            var sshArgs = SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath, noDoubleQuotes: true), passwordLogin);
+            if (SshCommand.WindowsTerminalArgs(title, ssh, sshArgs) is { } wtArgs && Start(wt, wtArgs)) return;
+        }
+        if (!Start(ssh, SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath), passwordLogin)))
+            App.Ops.Warn("Nie udało się uruchomić ssh.exe.");
+    }
+
+    static bool Start(string exe, List<string> args)
+    {
+        try
+        {
+            // Bez powłoki: proces okienkowy startujący program konsolowy dostaje dla niego nowe okno konsoli.
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            return p != null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------- PuTTY
+
+    /// <summary>Sesje PuTTY z rejestru (tylko pola potrzebne do importu; PuTTY i tak nie trzyma haseł).</summary>
+    public static List<(string Key, IReadOnlyDictionary<string, object?> Values)> PuttySessions()
+    {
+        var list = new List<(string, IReadOnlyDictionary<string, object?>)>();
+        using var root = Registry.CurrentUser.OpenSubKey(@"Software\SimonTatham\PuTTY\Sessions");
+        if (root == null) return list;
+        foreach (var name in root.GetSubKeyNames())
+        {
+            try
+            {
+                using var k = root.OpenSubKey(name);
+                if (k == null) continue;
+                var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var v in new[] { "HostName", "UserName", "PortNumber", "Protocol", "PublicKeyFile" })
+                    values[v] = k.GetValue(v);
+                list.Add((name, values));
+            }
+            catch { }
+        }
+        return list;
+    }
+}

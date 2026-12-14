@@ -1,0 +1,788 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Explorer3000.Linux.Services;
+using Explorer3000.Linux.Services.Portal;
+using Explorer3000.Linux.Services.X11;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Explorer3000.Services.Portal;
+using AvPath = Avalonia.Controls.Shapes.Path;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// Okno otwierania i zapisu plików dla innych programów (backend portalu, proces <c>--portal</c>).
+/// Po lewej miejsca Explorer3000 (foldery paneli, przypięte, ulubione), w środku lista plików jak w panelu.
+/// Zwraca tylko to, co wybrał użytkownik. „Okno systemowe” oddaje wywołanie backendowi gtk.
+/// </summary>
+public sealed class FileChooserWindow : Window
+{
+    readonly FileChooserRequest _r;
+    readonly AppConfig _cfg;
+    readonly PortalState _state;
+    readonly MimeGlobs _mime;
+    readonly TaskCompletionSource<ChooserOutcome> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    readonly TextBox _pathBox = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _search = new() { PlaceholderText = "Szukaj w folderze", Width = 200, VerticalAlignment = VerticalAlignment.Center };
+    readonly DataGrid _grid;
+    readonly StackPanel _places = new() { Spacing = 1, Margin = new Thickness(4, 6) };
+    readonly TextBox _name = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly ComboBox _filter = new() { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _info = Look.Text("", 12, muted: true);
+    readonly Button _accept = new() { MinWidth = 110, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+    readonly List<(PortalChoice Choice, Control Control)> _choiceControls = new();
+    readonly Stack<string> _back = new();
+
+    string _folder = "/";
+    bool _showHidden;
+    int _generation;
+    List<FileItem> _items = new();
+    string _sortKey = "Name";
+    bool _sortDesc;
+    bool _finished;
+
+    public Task<ChooserOutcome> Result => _done.Task;
+
+    bool IsSave => _r.Mode == ChooserMode.Save;
+    bool PicksFolder => _r.Directory; // także SaveFiles (wybór folderu docelowego)
+
+    public FileChooserWindow(FileChooserRequest request, AppConfig cfg, PortalState state, MimeGlobs mime)
+    {
+        _r = request;
+        _cfg = cfg;
+        _state = state;
+        _mime = mime;
+        _showHidden = cfg.ShowHidden;
+        FileItem.ShowExtensions = true; // w oknie wyboru nazwy muszą być pełne
+
+        Title = request.Title.Length > 0 ? request.Title : request.Mode switch
+        {
+            ChooserMode.Save => "Zapisz plik",
+            ChooserMode.SaveFiles => "Zapisz pliki w folderze",
+            _ => request.Directory ? "Wybierz folder" : request.Multiple ? "Otwórz pliki" : "Otwórz plik",
+        };
+        Width = Math.Clamp(state.Width ?? 940, 600, 2400);
+        Height = Math.Clamp(state.Height ?? 580, 400, 1600);
+        MinWidth = 600;
+        MinHeight = 400;
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _grid = new DataGrid
+        {
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            SelectionMode = request.Multiple ? DataGridSelectionMode.Extended : DataGridSelectionMode.Single,
+            CanUserSortColumns = true,
+            CanUserReorderColumns = false,
+            CanUserResizeColumns = true,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+            GridLinesVisibility = DataGridGridLinesVisibility.None,
+            RowHeight = 28,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+        };
+        BuildColumns();
+        _grid.Styles.Add(new Style(x => x.OfType<DataGridRow>())
+        {
+            Setters = { new Setter(Visual.OpacityProperty, new Binding(nameof(FileItem.IsHidden)) { Converter = HiddenOpacity }) },
+        });
+
+        Content = BuildLayout();
+        BuildPlaces();
+
+        _grid.DoubleTapped += (_, e) =>
+        {
+            if (_grid.SelectedItem is FileItem item) ActivateItem(item);
+        };
+        _grid.SelectionChanged += (_, _) => OnSelectionChanged();
+        _grid.Sorting += (_, e) =>
+        {
+            e.Handled = true;
+            var key = e.Column.SortMemberPath ?? "Name";
+            if (_sortKey == key) _sortDesc = !_sortDesc;
+            else
+            {
+                _sortKey = key;
+                _sortDesc = key is "Modified" or "Size";
+            }
+            ApplyList();
+        };
+        _pathBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            GoToTyped(_pathBox.Text ?? "");
+        };
+        _search.TextChanged += (_, _) => ApplyList();
+        _name.TextChanged += (_, _) => UpdateAccept();
+        _filter.SelectionChanged += (_, _) => ApplyList();
+
+        KeyDown += OnKey;
+        Opened += (_, _) => OnOpened();
+        Closing += (_, _) => Finish(ChooserOutcome.Done(ChooserResult.Cancel), close: false);
+
+        var start = state.StartFolder(request, Directory.Exists, Directory.Exists(KnownPaths.Downloads) ? KnownPaths.Downloads : KnownPaths.Profile);
+        Navigate(start, remember: false);
+        if (IsSave) _name.Text = request.CurrentName ?? "";
+        UpdateAccept();
+    }
+
+    // ------------------------------------------------------------------ układ
+
+    Control BuildLayout()
+    {
+        // Pasek górny: ← ↑ ścieżka, szukaj.
+        var top = new DockPanel { Margin = new Thickness(8, 8, 8, 4) };
+        var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 6, 0) };
+        nav.Children.Add(Look.Button("←", GoBack, "Wstecz (Alt+←)"));
+        nav.Children.Add(Look.Button("↑", GoUp, "Folder wyżej (Alt+↑)"));
+        DockPanel.SetDock(nav, Dock.Left);
+        DockPanel.SetDock(_search, Dock.Right);
+        _search.Margin = new Thickness(6, 0, 0, 0);
+        top.Children.Add(nav);
+        top.Children.Add(_search);
+        top.Children.Add(_pathBox);
+
+        // Dół: nazwa (zapis), filtr, wybory, przyciski.
+        var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(12, 6, 12, 12) };
+        var nameRow = new DockPanel();
+        if (IsSave)
+        {
+            var label = Look.Text("Nazwa:", 13);
+            label.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(label, Dock.Left);
+            nameRow.Children.Add(label);
+        }
+        if (_r.Filters.Count > 0 && !_r.Directory)
+        {
+            _filter.ItemsSource = _r.Filters;
+            _filter.SelectedIndex = Math.Max(0, _r.CurrentFilter is { } cf ? _r.Filters.FindIndex(f => f.SameAs(cf)) : 0);
+            _filter.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(_filter, Dock.Right);
+            nameRow.Children.Add(_filter);
+        }
+        if (IsSave) nameRow.Children.Add(_name);
+        else nameRow.Children.Add(_info);
+        bottom.Children.Add(nameRow);
+
+        if (_r.Choices.Count > 0)
+        {
+            var choices = new WrapPanel();
+            foreach (var c in _r.Choices)
+            {
+                Control control;
+                if (c.IsCheckBox)
+                {
+                    control = new CheckBox { Content = c.Label, IsChecked = c.Initial == "true", Margin = new Thickness(0, 0, 16, 0) };
+                }
+                else
+                {
+                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 16, 0) };
+                    sp.Children.Add(Look.Text(c.Label + ":", 13));
+                    var combo = new ComboBox { ItemsSource = c.Options.Select(o => o.Label).ToList(), SelectedIndex = Math.Max(0, c.Options.ToList().FindIndex(o => o.Id == c.Initial)) };
+                    sp.Children.Add(combo);
+                    control = sp;
+                }
+                choices.Children.Add(control);
+                _choiceControls.Add((c, control));
+            }
+            bottom.Children.Add(choices);
+        }
+
+        var buttons = new DockPanel();
+        var system = Look.Button("Okno systemowe", () => Finish(ChooserOutcome.SystemDialog), "Zwykłe okno wyboru pliku (GTK) zamiast Explorer3000");
+        DockPanel.SetDock(system, Dock.Left);
+        buttons.Children.Add(system);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        _accept.Classes.Add("accent");
+        _accept.Content = _r.AcceptLabel ?? (IsSave ? "Zapisz" : _r.Mode == ChooserMode.SaveFiles ? "Zapisz tutaj" : _r.Directory ? "Wybierz folder" : "Otwórz");
+        _accept.Click += (_, _) => _ = Accept();
+        var cancel = new Button { Content = "Anuluj", MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
+        cancel.Click += (_, _) => Finish(ChooserOutcome.Done(ChooserResult.Cancel));
+        right.Children.Add(_accept);
+        right.Children.Add(cancel);
+        buttons.Children.Add(right);
+        bottom.Children.Add(buttons);
+
+        var places = new ScrollViewer { Content = _places, Width = 220 };
+        var split = new Grid { ColumnDefinitions = new ColumnDefinitions("220,*") };
+        var gridBorder = new Border { Child = _grid, BorderBrush = Look.Stroke, BorderThickness = new Thickness(1, 0, 0, 0) };
+        Grid.SetColumn(gridBorder, 1);
+        split.Children.Add(places);
+        split.Children.Add(gridBorder);
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        dock.Children.Add(top);
+        dock.Children.Add(bottom);
+        dock.Children.Add(split);
+        return dock;
+    }
+
+    static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
+
+    void BuildPlaces()
+    {
+        _places.Children.Clear();
+        void Header(string text)
+        {
+            var t = Look.Text(text, 11, bold: true, muted: true);
+            t.Margin = new Thickness(8, _places.Children.Count == 0 ? 2 : 10, 0, 2);
+            _places.Children.Add(t);
+        }
+        void Place(string label, string path, Geometry icon, IBrush brush, bool isFile = false)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            sp.Children.Add(Look.Icon(icon, brush, 14));
+            sp.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170, VerticalAlignment = VerticalAlignment.Center });
+            var b = new Border { Child = sp, Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent };
+            ToolTip.SetTip(b, path);
+            b.PointerEntered += (_, _) => b.Background = Look.Hover;
+            b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
+            b.PointerReleased += (_, e) =>
+            {
+                if (e.InitialPressMouseButton != MouseButton.Left) return;
+                if (isFile) PickFavorite(path);
+                else Navigate(path);
+            };
+            _places.Children.Add(b);
+        }
+
+        var open = OpenFolders.FromConfig(_cfg, Directory.Exists, 10);
+        if (open.Count > 0)
+        {
+            Header("OTWARTE W EXPLORER3000");
+            foreach (var p in open) Place(PathUtil.DisplayName(p), p, Look.FolderGeo, FolderBrush);
+        }
+        if (Places.Pinned(_cfg, Directory.Exists) is { } pinned)
+        {
+            Header("PRZYPIĘTE");
+            string sub = "";
+            foreach (var p in pinned.Items)
+            {
+                // Grupa przypiętych jako mały podtytuł nad jej pierwszym folderem („Praca › Klienci”).
+                if (p.Sub != sub && (sub = p.Sub).Length > 0)
+                {
+                    var t = Look.Text(sub, 11, muted: true);
+                    t.TextWrapping = TextWrapping.NoWrap;
+                    t.TextTrimming = TextTrimming.CharacterEllipsis;
+                    t.Margin = new Thickness(10, 4, 4, 1);
+                    _places.Children.Add(t);
+                }
+                Place(p.Name, p.Path, Look.PinGeo, Look.Accent);
+            }
+        }
+        if (_r.Mode == ChooserMode.Open && !_r.Directory)
+        {
+            var favs = _cfg.Favorites
+                .Select(f => (Fav: f, Path: FavoritesStore.Resolve(f, out _)))
+                .Where(t => t.Path != null && File.Exists(t.Path))
+                .Take(12).ToList();
+            if (favs.Count > 0)
+            {
+                Header("ULUBIONE");
+                foreach (var (fav, path) in favs) Place(FavoritesStore.DisplayName(fav), path!, Look.FileGeo, Look.Muted, isFile: true);
+            }
+        }
+
+        // Sekcje jak w pasku bocznym Explorer3000: Ten komputer, katalog domowy, Chmura, Sieć.
+        List<MountInfo> mounts = new();
+        List<GvfsMount> gvfs = new();
+        try
+        {
+            mounts = Mounts.List();
+            gvfs = Gvfs.List();
+        }
+        catch
+        {
+            // lista dysków jest dodatkiem
+        }
+        foreach (var g in Places.Sections(_cfg, mounts, gvfs))
+        {
+            Header(g.Title.ToUpper());
+            foreach (var p in g.Items)
+            {
+                var (icon, brush) = p.Kind switch
+                {
+                    PlaceKind.Home => (Look.HomeGeo, Look.Muted),
+                    PlaceKind.UserDir => (Look.FolderGeo, FolderBrush),
+                    PlaceKind.Cloud => (Look.CloudGeo, Look.Accent),
+                    PlaceKind.Network => (Look.DriveGeo, Look.Accent),
+                    _ => (Look.DriveGeo, Look.Muted),
+                };
+                Place(p.Name, p.Path, icon, brush);
+            }
+        }
+    }
+
+    void BuildColumns()
+    {
+        var name = new DataGridTemplateColumn
+        {
+            Header = "Nazwa",
+            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+            MinWidth = 160,
+            CanUserSort = true,
+            SortMemberPath = "Name",
+            CellTemplate = new FuncDataTemplate<FileItem>((item, _) =>
+            {
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var icon = new AvPath { Width = 16, Height = 16, Stretch = Stretch.Uniform, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                icon.Bind(AvPath.DataProperty, new Binding { Converter = new Avalonia.Data.Converters.FuncValueConverter<FileItem?, Geometry>(Look.GeometryFor) });
+                icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new Binding { Converter = new Avalonia.Data.Converters.FuncValueConverter<FileItem?, IBrush>(Look.BrushFor) });
+                var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                text.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.Name)));
+                sp.Children.Add(icon);
+                sp.Children.Add(text);
+                return sp;
+            }, supportsRecycling: true),
+        };
+        _grid.Columns.Add(name);
+        void Text(string key, string header, string binding, double width)
+        {
+            _grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = header,
+                Binding = new Binding(binding),
+                Width = new DataGridLength(width),
+                CanUserSort = true,
+                SortMemberPath = key,
+            });
+        }
+        Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 150);
+        Text("Type", "Typ", nameof(FileItem.TypeName), 110);
+        Text("Size", "Rozmiar", nameof(FileItem.SizeText), 90);
+    }
+
+    static readonly Avalonia.Data.Converters.FuncValueConverter<bool, double> HiddenOpacity = new(h => h ? 0.55 : 1.0);
+
+    // ------------------------------------------------------------------ nawigacja i lista
+
+    void Navigate(string path, bool remember = true)
+    {
+        path = path.Length > 1 ? path.TrimEnd('/') : path;
+        if (!PosixPath.IsAbsolute(path)) return;
+        if (remember && path != _folder) _back.Push(_folder);
+        _folder = path;
+        _pathBox.Text = path;
+        _search.Text = "";
+        Load();
+    }
+
+    void GoBack()
+    {
+        while (_back.Count > 0)
+        {
+            var p = _back.Pop();
+            if (Directory.Exists(p))
+            {
+                Navigate(p, remember: false);
+                return;
+            }
+        }
+    }
+
+    void GoUp()
+    {
+        if (_folder == "/") return;
+        Navigate(PosixPath.Parent(_folder));
+    }
+
+    /// <summary>Wpisana ścieżka: folder → przejdź; plik w otwieraniu → wybierz; w zapisie → folder + nazwa.</summary>
+    void GoToTyped(string text)
+    {
+        text = text.Trim();
+        if (text.StartsWith("~/") || text == "~") text = KnownPaths.Profile + text[1..];
+        if (!PosixPath.IsAbsolute(text)) text = PosixPath.Combine(_folder, text);
+        text = PosixPath.Normalize(text);
+        if (Directory.Exists(text))
+        {
+            Navigate(text);
+            return;
+        }
+        var parent = PosixPath.Parent(text);
+        if (Directory.Exists(parent))
+        {
+            if (IsSave)
+            {
+                Navigate(parent);
+                _name.Text = PosixPath.FileName(text);
+                return;
+            }
+            if (File.Exists(text) && !PicksFolder)
+            {
+                Navigate(parent);
+                SelectByName(PosixPath.FileName(text));
+                _ = Accept();
+                return;
+            }
+        }
+        _pathBox.Text = _folder;
+    }
+
+    void Load()
+    {
+        int gen = ++_generation;
+        var folder = _folder;
+        bool hidden = _showHidden;
+        _info.Text = "Wczytuję…";
+        Task.Run(() =>
+        {
+            var list = new List<FileItem>();
+            string? error = null;
+            try
+            {
+                var dir = new DirectoryInfo(folder);
+                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false }))
+                {
+                    if (!FileItem.Visible(e.Attributes, e.Name, hidden)) continue;
+                    bool isDir = (e.Attributes & FileAttributes.Directory) != 0;
+                    if (!isDir && e.LinkTarget != null)
+                    {
+                        try { isDir = Directory.Exists(e.FullName); } catch { }
+                    }
+                    var item = new FileItem
+                    {
+                        Name = e.Name,
+                        FullPath = e.FullName,
+                        IsDirectory = isDir,
+                        Modified = e.LastWriteTime,
+                        Attributes = e.Attributes,
+                        Size = !isDir && e is FileInfo fi ? fi.Length : null,
+                    };
+                    item.TypeName = Look.TypeName(item);
+                    list.Add(item);
+                    if (list.Count > 50000) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex is UnauthorizedAccessException ? "Brak dostępu do folderu." : ex.Message;
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (gen != _generation) return;
+                _items = list;
+                ApplyList();
+                if (error != null) _info.Text = error;
+            });
+        });
+    }
+
+    FileFilterMatcher? CurrentMatcher() =>
+        _filter.SelectedItem is PortalFilter f ? new FileFilterMatcher(f, _mime) : null;
+
+    void ApplyList()
+    {
+        var matcher = CurrentMatcher();
+        var q = _search.Text?.Trim() ?? "";
+        IEnumerable<FileItem> items = _items;
+        if (PicksFolder) items = items.Where(i => i.IsDirectory);
+        else if (matcher is { AllowsAll: false } m) items = items.Where(i => i.IsDirectory || m.Matches(i.Name));
+        if (q.Length > 0) items = items.Where(i => i.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase));
+        var sorted = items.ToList();
+        sorted.Sort((a, b) => FileItem.Compare(a, b, _sortKey, _sortDesc));
+        _grid.ItemsSource = sorted;
+        UpdateHeaders();
+        int files = sorted.Count(i => !i.IsDirectory), dirs = sorted.Count - files;
+        _info.Text = PicksFolder ? $"{dirs} folderów" : $"{dirs} folderów, {files} plików";
+        UpdateAccept();
+    }
+
+    void UpdateHeaders()
+    {
+        foreach (var col in _grid.Columns)
+        {
+            var key = col.SortMemberPath;
+            var title = key switch { "Name" => "Nazwa", "Modified" => "Data modyfikacji", "Type" => "Typ", "Size" => "Rozmiar", _ => key ?? "" };
+            if (key != _sortKey)
+            {
+                col.Header = title;
+                continue;
+            }
+            var arrow = new TextBlock { Text = _sortDesc ? "▼" : "▲", FontSize = 9, Foreground = Look.Accent, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(arrow, Dock.Right);
+            col.Header = new DockPanel
+            {
+                Children =
+                {
+                    arrow,
+                    new TextBlock { Text = title, Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
+                },
+            };
+        }
+    }
+
+    void SelectByName(string name)
+    {
+        // Lista wczytuje się w tle: zaznaczenie po jej nadejściu.
+        void Apply()
+        {
+            if (_grid.ItemsSource is IEnumerable<FileItem> items && items.FirstOrDefault(i => i.Name == name) is { } it)
+            {
+                _grid.SelectedItem = it;
+                _grid.ScrollIntoView(it, null);
+            }
+        }
+        Apply();
+        Dispatcher.UIThread.Post(Apply, DispatcherPriority.Background);
+    }
+
+    void PickFavorite(string path)
+    {
+        var parent = PosixPath.Parent(path);
+        if (!Directory.Exists(parent)) return;
+        Navigate(parent);
+        var name = PosixPath.FileName(path);
+        int gen = _generation;
+        // Po wczytaniu listy zaznacz plik (filtr mógłby go schować: wtedy pokaż wszystko).
+        void TrySelect(int attempt)
+        {
+            if (gen != _generation || attempt > 20) return;
+            if (_items.Count == 0 && attempt < 20)
+            {
+                DispatcherTimer.RunOnce(() => TrySelect(attempt + 1), TimeSpan.FromMilliseconds(50));
+                return;
+            }
+            if (_grid.ItemsSource is IEnumerable<FileItem> items && !items.Any(i => i.Name == name) && _r.Filters.Count > 0)
+                _filter.SelectedIndex = -1;
+            SelectByName(name);
+        }
+        TrySelect(0);
+    }
+
+    List<FileItem> Selected() => _grid.SelectedItems.OfType<FileItem>().ToList();
+
+    void OnSelectionChanged()
+    {
+        if (IsSave && Selected() is [{ IsDirectory: false } file])
+            _name.Text = file.Name;
+        UpdateAccept();
+    }
+
+    void UpdateAccept()
+    {
+        var sel = Selected();
+        _accept.IsEnabled = IsSave
+            ? !string.IsNullOrWhiteSpace(_name.Text) || sel is [{ IsDirectory: true }]
+            : PicksFolder || sel.Count > 0;
+    }
+
+    void ActivateItem(FileItem item)
+    {
+        if (item.IsDirectory)
+        {
+            Navigate(item.FullPath);
+            return;
+        }
+        if (PicksFolder) return;
+        if (IsSave) _name.Text = item.Name;
+        _ = Accept();
+    }
+
+    void OnKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Finish(ChooserOutcome.Done(ChooserResult.Cancel));
+        }
+        else if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _showHidden = !_showHidden;
+            Load();
+        }
+        else if (e.Key == Key.L && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _pathBox.Focus();
+            _pathBox.SelectAll();
+        }
+        else if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt)
+        {
+            e.Handled = true;
+            GoBack();
+        }
+        else if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt)
+        {
+            e.Handled = true;
+            GoUp();
+        }
+        else if (e.Key == Key.Back && !(e.Source is TextBox))
+        {
+            e.Handled = true;
+            GoUp();
+        }
+        else if (e.Key == Key.Enter && e.Source == _grid)
+        {
+            e.Handled = true;
+            if (Selected() is [{ IsDirectory: true } dir]) Navigate(dir.FullPath);
+            else _ = Accept();
+        }
+    }
+
+    // ------------------------------------------------------------------ wynik
+
+    async Task Accept()
+    {
+        if (_finished) return;
+        var sel = Selected();
+        List<string> paths;
+        switch (_r.Mode)
+        {
+            case ChooserMode.Save:
+                {
+                    var name = (_name.Text ?? "").Trim();
+                    if (name.Length == 0)
+                    {
+                        if (sel is [{ IsDirectory: true } d]) Navigate(d.FullPath);
+                        return;
+                    }
+                    var folder = _folder;
+                    if (name.Contains('/'))
+                    {
+                        // Ścieżka w polu nazwy (jak w GTK): folder + nazwa.
+                        var full = PosixPath.Normalize(PosixPath.IsAbsolute(name) ? name : PosixPath.Combine(_folder, name));
+                        if (Directory.Exists(full))
+                        {
+                            Navigate(full);
+                            _name.Text = "";
+                            return;
+                        }
+                        folder = PosixPath.Parent(full);
+                        name = PosixPath.FileName(full);
+                        if (!Directory.Exists(folder))
+                        {
+                            await Dialogs.Info(this, Title ?? "", $"Folder „{folder}” nie istnieje.");
+                            return;
+                        }
+                    }
+                    if (!FileChooserRequest.IsValidFileName(name))
+                    {
+                        await Dialogs.Info(this, Title ?? "", $"Nieprawidłowa nazwa pliku: „{name}”.");
+                        return;
+                    }
+                    var path = PosixPath.Combine(folder, name);
+                    if (Directory.Exists(path))
+                    {
+                        Navigate(path);
+                        _name.Text = "";
+                        return;
+                    }
+                    if (File.Exists(path) &&
+                        !await Dialogs.Confirm(this, "Plik już istnieje", $"Plik „{name}” już istnieje w folderze „{folder}”.\n\nZastąpić go?", "Zastąp", "Anuluj"))
+                        return;
+                    paths = new List<string> { path };
+                    break;
+                }
+            case ChooserMode.SaveFiles:
+                {
+                    var folder = sel is [{ IsDirectory: true } d] ? d.FullPath : _folder;
+                    paths = _r.Files.Select(f => PosixPath.Combine(folder, f)).ToList();
+                    var existing = paths.Where(File.Exists).Select(PosixPath.FileName).ToList();
+                    if (existing.Count > 0 &&
+                        !await Dialogs.Confirm(this, "Pliki już istnieją",
+                            $"W folderze „{folder}” już istnieje: {string.Join(", ", existing.Take(5))}{(existing.Count > 5 ? $" i {existing.Count - 5} innych" : "")}.\n\nZastąpić?",
+                            "Zastąp", "Anuluj"))
+                        return;
+                    if (paths.Count == 0) paths.Add(folder); // bez listy plików: sam folder
+                    break;
+                }
+            default:
+                if (PicksFolder)
+                {
+                    var dirs = sel.Where(i => i.IsDirectory).Select(i => i.FullPath).ToList();
+                    paths = dirs.Count > 0 ? dirs : new List<string> { _folder };
+                    if (!_r.Multiple) paths = paths.Take(1).ToList();
+                }
+                else
+                {
+                    if (sel is [{ IsDirectory: true } d])
+                    {
+                        Navigate(d.FullPath);
+                        return;
+                    }
+                    paths = sel.Where(i => !i.IsDirectory).Select(i => i.FullPath).ToList();
+                    if (paths.Count == 0) return;
+                    if (!_r.Multiple) paths = paths.Take(1).ToList();
+                }
+                break;
+        }
+
+        var choices = new List<(string, string)>();
+        foreach (var (c, control) in _choiceControls)
+        {
+            if (control is CheckBox cb) choices.Add((c.Id, cb.IsChecked == true ? "true" : "false"));
+            else if (control is StackPanel sp && sp.Children.OfType<ComboBox>().FirstOrDefault() is { } combo && combo.SelectedIndex >= 0 && combo.SelectedIndex < c.Options.Count)
+                choices.Add((c.Id, c.Options[combo.SelectedIndex].Id));
+        }
+
+        // Następnym razem ten program zacznie tam, gdzie skończył (przy zapisie: folder pliku).
+        var remember = _r.Mode == ChooserMode.Open ? _folder : PosixPath.Parent(paths[0]);
+        _state.Remember(_r.AppId, remember);
+        var filter = _filter.SelectedItem as PortalFilter;
+        Finish(ChooserOutcome.Done(new ChooserResult(ChooserResult.Success, paths.Select(FileUri.FromPath).ToList(), choices, filter)));
+    }
+
+    void Finish(ChooserOutcome outcome, bool close = true)
+    {
+        if (_finished) return;
+        _finished = true;
+        if (WindowState == WindowState.Normal)
+        {
+            _state.Width = Bounds.Width;
+            _state.Height = Bounds.Height;
+        }
+        _done.TrySetResult(outcome);
+        if (close) Close();
+    }
+
+    /// <summary>Program zamknął zapytanie (Request.Close).</summary>
+    public void CloseByCaller() => Finish(ChooserOutcome.Done(ChooserResult.Cancel));
+
+    void OnOpened()
+    {
+        // Nad oknem programu, który prosi o plik (x11:XID): podrzędne i wyśrodkowane.
+        if (_r.ParentXid is { } parent && TryGetPlatformHandle()?.Handle is { } own && own != IntPtr.Zero)
+        {
+            try
+            {
+                X11Window.SetTransientFor(own, parent);
+                if (X11Window.Geometry(parent) is { } g)
+                {
+                    double scale = RenderScaling;
+                    int w = (int)(Bounds.Width * scale), h = (int)(Bounds.Height * scale);
+                    Position = new PixelPoint(g.X + (g.Width - w) / 2, Math.Max(g.Y, g.Y + (g.Height - h) / 3));
+                }
+            }
+            catch
+            {
+                // tylko wygoda: bez tego okno jest na środku ekranu
+            }
+        }
+        Activate();
+        if (IsSave)
+        {
+            _name.Focus();
+            var n = _name.Text ?? "";
+            var dot = n.LastIndexOf('.');
+            _name.SelectionStart = 0;
+            _name.SelectionEnd = dot > 0 ? dot : n.Length;
+        }
+        else
+        {
+            _grid.Focus();
+        }
+    }
+}

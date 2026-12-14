@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Explorer3000.Linux</RootNamespace>
     <AssemblyName>explorer3000</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en;pl</SatelliteResourceLanguages>
@@ -28,6 +28,11 @@
 
   <ItemGroup>
     <None Include="..\..\Assets\icon-512.png" Link="explorer3000.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Poradnik „Chmura na Linuksie” (sekcja Chmura na pasku → „Jak podłączyć chmurę…”) -->
+    <EmbeddedResource Include="..\..\docs\linux-chmura.md" LogicalName="linux-chmura.md" />
+    <!-- Ikony jak w wersji Windows: Fluent UI System Icons (MIT), ta sama czcionka, co w WPF-UI. -->
+    <AvaloniaResource Include="Assets\Fonts\FluentSystemIcons-Regular.ttf" />
+    <None Include="Assets\Fonts\LICENSE-FluentSystemIcons.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -17,6 +18,63 @@ public partial class MainWindow
     {
         ApplyBackgroundMode();
         UpdateWinEHook();
+        UpdateFileDialogBar();
+    }
+
+    FileDialogBar? _fileDialogBar;
+
+    /// <summary>Pasek z folderami przy systemowych oknach otwierania i zapisu (włączany w ustawieniach).</summary>
+    void UpdateFileDialogBar()
+    {
+        if (Cfg.FileDialogBar && _fileDialogBar == null)
+        {
+            try { _fileDialogBar = new FileDialogBar(FileDialogFolders); }
+            catch { _fileDialogBar = null; }
+        }
+        else if (!Cfg.FileDialogBar && _fileDialogBar != null)
+        {
+            _fileDialogBar.Dispose();
+            _fileDialogBar = null;
+        }
+    }
+
+    /// <summary>
+    /// Kolumny panelu: sekcje paska bocznego (Ten komputer, użytkownik, Chmura, Sieć, WSL i kontenery), przypięte
+    /// i na końcu foldery otwarte teraz w panelach (bieżący obszar z aktywnym panelem pierwszym, potem inne obszary).
+    /// </summary>
+    IReadOnlyList<FolderGroup> FileDialogFolders()
+    {
+        var groups = _sidebar.PlaceGroups().Select(g => new FolderGroup(g.Title, g.Items)).ToList();
+        var pinned = Cfg.Pinned.Where(p => Directory.Exists(p.Path)).Select(p => (p.Name ?? PathUtil.DisplayName(p.Path), p.Path)).ToList();
+        if (pinned.Count > 0) groups.Add(new FolderGroup("Przypięte", pinned));
+
+        var open = new List<(string, string)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(Controls.FilePane p)
+        {
+            var path = p.State.CurrentPath;
+            if (p.IsThisPc || string.IsNullOrEmpty(path) || !seen.Add(path.TrimEnd('\\')) || !Directory.Exists(path)) return;
+            open.Add((PathUtil.DisplayName(path), path));
+        }
+        var view = CurrentView;
+        if (view?.Active is { } active) Add(active);
+        foreach (var p in view?.Panes ?? Enumerable.Empty<Controls.FilePane>()) Add(p);
+        foreach (var p in EveryPane) Add(p);
+        if (open.Count > 0) groups.Add(new FolderGroup("Otwarte w Explorer3000", open, Accent: true));
+        return groups;
+    }
+
+    MenuItem BuildFileDialogBarMenuItem()
+    {
+        var item = new MenuItem
+        {
+            Header = "Pasek folderów przy oknach otwierania i zapisu",
+            IsCheckable = true,
+            IsChecked = Cfg.FileDialogBar,
+            ToolTip = "Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle).",
+        };
+        item.Click += (_, _) => SetFileDialogBar(item.IsChecked);
+        return item;
     }
 
     void ApplyBackgroundMode()
@@ -73,6 +131,8 @@ public partial class MainWindow
     {
         _winE?.Dispose();
         _winE = null;
+        _fileDialogBar?.Dispose();
+        _fileDialogBar = null;
         _tray?.Dispose();
         _tray = null;
     }
@@ -88,22 +148,37 @@ public partial class MainWindow
         };
         item.Click += (_, _) =>
         {
-            try
-            {
-                Autostart.Set(item.IsChecked);
-                Cfg.RunInBackground = item.IsChecked;
-                ScheduleSave();
-                ApplyBackgroundMode();
-                SetStatus(item.IsChecked
-                    ? "Explorer3000 będzie działał w tle i startował z Windows"
-                    : "Praca w tle wyłączona");
-            }
-            catch (Exception ex)
-            {
-                item.IsChecked = Cfg.RunInBackground;
-                App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
-            }
+            SetRunInBackground(item.IsChecked);
+            item.IsChecked = Cfg.RunInBackground;
         };
         return item;
+    }
+
+    /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
+    bool SetRunInBackground(bool enable)
+    {
+        try
+        {
+            Autostart.Set(enable);
+            Cfg.RunInBackground = enable;
+            ScheduleSave();
+            ApplyBackgroundMode();
+            SetStatus(enable
+                ? "Explorer3000 będzie działał w tle i startował z Windows"
+                : "Praca w tle wyłączona");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
+        }
+    }
+
+    void SetFileDialogBar(bool enable)
+    {
+        Cfg.FileDialogBar = enable;
+        ScheduleSave();
+        UpdateFileDialogBar();
     }
 }

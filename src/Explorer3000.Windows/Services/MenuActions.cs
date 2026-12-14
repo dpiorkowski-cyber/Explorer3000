@@ -46,6 +46,8 @@ public static class MenuActions
                 return new MenuAction(L(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
             case "rename" when t.Single != null && files:
                 return new MenuAction(L(id), pane.RenameSelected);
+            case "rename" when t.Items.Count > 1 && files && !t.Items.Any(i => i.IsDrive):
+                return new MenuAction($"Zmień nazwy ({t.Items.Count})…\tF2", pane.RenameSelected);
             case "delete" when items && files:
                 return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
             case "deletePermanent" when items && files:
@@ -133,6 +135,20 @@ public static class MenuActions
                 return new MenuAction(X(id), () => _ = ZipAsync(t));
             case "unzip" when t.AllFiles && t.Items.All(i => i.FullPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
                 return new MenuAction(X(id), () => _ = UnzipAsync(t));
+            case "compare" when !t.IsThisPc && (t.Items.Count == 2 && (t.AllFiles || t.AllFolders) || single != null):
+            {
+                // Dwa zaznaczone foldery / pliki w jednym panelu albo element zaznaczony tu z elementem zaznaczonym w drugim panelu.
+                if (t.Items.Count == 2) return new MenuAction(X(id), () => FolderCompareDialog.Open(t.Items[0].FullPath, t.Items[1].FullPath));
+                var other = MainWindow.OtherPaneSelection(t.Pane, single!.IsDirectory);
+                if (other == null || PathUtil.SamePath(other, single.FullPath)) return null;
+                return new MenuAction($"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…", () => FolderCompareDialog.Open(single.FullPath, other));
+            }
+            case "diskUsage":
+            {
+                // Zaznaczony folder albo dysk (także w „Ten komputer”), a na tle: bieżący folder.
+                var dir = single is { IsDirectory: true } d ? d.FullPath : t.IsBackground && !t.IsThisPc ? t.Folder : null;
+                return dir == null ? null : new MenuAction(X(id), () => DiskUsageDialog.ShowFor(dir));
+            }
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:

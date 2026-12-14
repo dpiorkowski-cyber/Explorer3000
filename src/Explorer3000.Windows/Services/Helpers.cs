@@ -47,6 +47,31 @@ public static class ShellInfo
     }
 }
 
+/// <summary>
+/// Klik w element bez przycisku (wiersz, kafelek): tylko wciśnięcie i puszczenie na tym samym elemencie.
+/// Samo puszczenie (np. kliknięcie, które otworzyło panel pod kursorem) niczego nie uruchamia.
+/// </summary>
+public static class Click
+{
+    public static void On(System.Windows.UIElement element, Action action)
+    {
+        bool pressed = false;
+        element.MouseLeftButtonDown += (_, e) =>
+        {
+            pressed = true;
+            e.Handled = true;
+        };
+        element.MouseLeave += (_, _) => pressed = false;
+        element.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            action();
+        };
+    }
+}
+
 public static class ShellPathIcons
 {
     static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);

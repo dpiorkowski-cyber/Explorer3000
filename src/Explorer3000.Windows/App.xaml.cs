@@ -9,8 +9,28 @@ public partial class App : Application
     public static AppConfig Config { get; private set; } = null!;
     public static Operations Ops { get; set; } = null!;
 
+    /// <summary>Baza hostów (hosts.json albo zaszyfrowany hosts.e3k); zaszyfrowana startuje zablokowana.</summary>
+    public static HostsStore Hosts { get; private set; } = null!;
+
     /// <summary>Prawdziwe zamykanie (Zakończ, aktualizacja, wylogowanie) - wtedy okno nie chowa się do tła.</summary>
     public static bool IsExiting { get; set; }
+
+    /// <summary>Dopisuje wyjątek z pełnym śladem do <c>bledy.log</c> w folderze konfiguracji; zwraca ścieżkę (null przy błędzie zapisu).</summary>
+    public static string? LogError(Exception ex)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(ConfigService.Dir, "bledy.log");
+            System.IO.Directory.CreateDirectory(ConfigService.Dir);
+            var info = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            System.IO.File.AppendAllText(path, $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (wersja {info}) =====\n{ex}\n\n");
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -18,7 +38,9 @@ public partial class App : Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message,
+            // Pełny ślad do pliku: sam komunikat (np. „Wartość zero parametru Hwnd…”) nie mówi, skąd błąd.
+            var log = LogError(args.Exception);
+            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message + (log != null ? $"\n\nSzczegóły: {log}" : ""),
                 "Explorer3000", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
@@ -72,12 +94,17 @@ public partial class App : Application
         }
 
         Config = ConfigService.Load();
+        Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
 
         AnalysisWorker.Instance.Inspector = new WindowsInspector();
         AnalysisWorker.Instance.Config = () => Config;
         AnalysisWorker.Instance.LowerThreadPriority = WindowsThreads.EnterBackgroundMode;
         ThemeService.Apply(Config.ThemeMode);
+        Hosts = HostsStore.Load();
+        SetupRemote();
+        MigrateConnections();
+        Hosts.Changed += () => Dispatcher.InvokeAsync(MigrateConnections); // zablokowana baza: po odblokowaniu
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
         DeleteService.Instance.CommitLeftoversFromPreviousRun();
@@ -92,5 +119,53 @@ public partial class App : Application
         window.StartBackgroundServices();
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
+    }
+
+    static bool _migrating;
+
+    /// <summary>
+    /// Połączenia z config.json (sprzed sekcji „Hosty”) do bazy hostów. Config jest czyszczony dopiero po udanym
+    /// zapisie bazy; przy błędzie połączenia zostają w config.json i działają dalej (następna próba przy starcie).
+    /// </summary>
+    static void MigrateConnections()
+    {
+        if (_migrating || Hosts.IsLocked || Config.RemoteConnections.Count == 0) return;
+        _migrating = true;
+        try { HostsMigration.Run(Hosts, Config, () => ConfigService.Save(Config)); }
+        catch { }
+        finally { _migrating = false; }
+    }
+
+    /// <summary>Połączenia SFTP/FTP/FTPS: hasła w Menedżerze poświadczeń, pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.</summary>
+    void SetupRemote()
+    {
+        Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
+        HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
+        // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
+        Remote.Connections = () =>
+        {
+            var hosts = Hosts.Connections;
+            var old = Config.RemoteConnections;
+            return old.Count == 0 ? hosts : hosts.Concat(old.ToArray()).ToList();
+        };
+        Remote.ConnectionChanged = c => Dispatcher.Invoke(() =>
+        {
+            if (Config.RemoteConnections.Contains(c)) ConfigService.Save(Config);
+            else if (!Hosts.IsLocked)
+            {
+                try { Hosts.Save(); }
+                catch { } // klucz serwera zostaje w pamięci; zapisze go następna zmiana bazy
+            }
+        });
+        Window? Owner() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (MainWindow?.IsVisible == true ? MainWindow : null);
+        Remote.ConfirmHostKey = q => Dispatcher.Invoke(() =>
+            new Dialogs.HostKeyDialog(q) { Owner = Owner() }.ShowDialog() == true);
+        Remote.ConfirmCertificate = q => Dispatcher.Invoke(() =>
+            new Dialogs.CertificateDialog(q) { Owner = Owner() }.ShowDialog() == true);
+        Remote.AskSecret = q => Dispatcher.Invoke(() =>
+        {
+            var dlg = new Dialogs.SecretDialog(q) { Owner = Owner() };
+            return dlg.ShowDialog() == true ? dlg.Answer : null;
+        });
     }
 }

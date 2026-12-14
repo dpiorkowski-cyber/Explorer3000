@@ -24,6 +24,7 @@ public sealed class SyncJobDialog : DialogBase
     readonly TextBlock _modeHelp;
     readonly StackPanel _pairs = new();
     readonly List<(TextBox Left, TextBox Right)> _pairBoxes = new();
+    readonly CheckBox _hourShift = new();
     readonly TextBox _excludes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinLines = 4, MaxLines = 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas") };
     readonly StackPanel _schedules = new();
     readonly List<ScheduleRow> _scheduleRows = new();
@@ -87,6 +88,13 @@ public sealed class SyncJobDialog : DialogBase
         body.Children.Add(exHelp);
         _excludes.Text = string.Join(Environment.NewLine, src.Excludes);
         body.Children.Add(_excludes);
+
+        // --- porównanie czasu
+        _hourShift.IsChecked = src.IgnoreHourShift;
+        _hourShift.Content = "Różnica dokładnie o godzinę to ten sam plik";
+        _hourShift.ToolTip = "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.";
+        _hourShift.Margin = new Thickness(0, 10, 0, 0);
+        body.Children.Add(_hourShift);
 
         // --- harmonogram
         body.Children.Add(Header("Harmonogram (Harmonogram zadań Windows)"));
@@ -346,11 +354,13 @@ public sealed class SyncJobDialog : DialogBase
         Result = new SyncJob
         {
             Id = Result.Id,
+            Group = Result.Group,
             Name = name,
             Mode = Mode,
             Pairs = pairs,
             Excludes = _excludes.Text.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
             Schedules = schedules,
+            IgnoreHourShift = _hourShift.IsChecked == true,
         };
         DialogResult = true;
     }

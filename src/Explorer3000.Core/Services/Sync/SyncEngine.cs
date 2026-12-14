@@ -49,6 +49,12 @@ public sealed class SyncPairPlan
     /// <summary>Elementy, których nie udało się odczytać przy skanowaniu.</summary>
     public List<string> ScanErrors { get; } = new();
 
+    /// <summary>Pominięte pliki specjalne (FIFO, gniazda, urządzenia) - pełne ścieżki. Otwarcie FIFO zawiesiłoby kopiowanie.</summary>
+    public List<string> Skipped { get; } = new();
+
+    /// <summary>Różnica czasu o pełną godzinę nie jest zmianą (FAT/exFAT po zmianie czasu albo opcja zadania).</summary>
+    public bool HourShift { get; set; }
+
     /// <summary>Ile plików policzono przy analizie (obie strony).</summary>
     public long ScannedFiles { get; set; }
 
@@ -141,7 +147,7 @@ public sealed class SyncResult
 public static class SyncEngine
 {
     public const string TempSuffix = ".e3sync.tmp";
-    static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
     public static string StateDir => Path.Combine(ConfigService.Dir, "Sync");
 
@@ -197,33 +203,35 @@ public static class SyncEngine
     /// dysk, a nie suma obu. Na tym samym dysku po kolei (równoległe czytanie HDD tylko by go spowolniło).
     /// </summary>
     static (Dictionary<string, Entry> L, Dictionary<string, Entry> R) ScanBoth(string left, string? right, SyncFilter filter,
-        List<string> errors, CancellationToken ct, Action<ScanCounter, ScanCounter>? report)
+        List<string> errors, CancellationToken ct, Action<ScanCounter, ScanCounter>? report, List<string>? skipped = null)
     {
         var lc = new ScanCounter();
         var rc = new ScanCounter();
         var le = new List<string>();
         var re = new List<string>();
+        var ls = new List<string>();
+        var rs = new List<string>();
         var empty = new Dictionary<string, Entry>(PathUtil.Comparer);
         Dictionary<string, Entry> L, R;
         bool parallel = right != null && !PathUtil.Comparer.Equals(MountOf(left), MountOf(right));
 
         if (report == null && !parallel)
         {
-            L = Scan(left, filter, le, ct, lc);
-            R = right != null ? Scan(right, filter, re, ct, rc) : empty;
+            L = Scan(left, filter, le, ct, lc, ls);
+            R = right != null ? Scan(right, filter, re, ct, rc, rs) : empty;
         }
         else
         {
             Task<Dictionary<string, Entry>> lt, rt;
             if (parallel)
             {
-                lt = Task.Run(() => Scan(left, filter, le, ct, lc));
-                rt = Task.Run(() => Scan(right!, filter, re, ct, rc));
+                lt = Task.Run(() => Scan(left, filter, le, ct, lc, ls));
+                rt = Task.Run(() => Scan(right!, filter, re, ct, rc, rs));
             }
             else
             {
-                lt = Task.Run(() => Scan(left, filter, le, ct, lc));
-                rt = lt.ContinueWith(_ => right != null ? Scan(right, filter, re, ct, rc) : empty, ct,
+                lt = Task.Run(() => Scan(left, filter, le, ct, lc, ls));
+                rt = lt.ContinueWith(_ => right != null ? Scan(right, filter, re, ct, rc, rs) : empty, ct,
                     TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
             }
             var both = Task.WhenAll(lt, rt);
@@ -235,6 +243,8 @@ public static class SyncEngine
         }
         errors.AddRange(le);
         errors.AddRange(re);
+        skipped?.AddRange(ls);
+        skipped?.AddRange(rs);
         return (L, R);
     }
 
@@ -290,8 +300,9 @@ public static class SyncEngine
             return pp;
         }
 
-        var (L, R) = ScanBoth(left, rightExists ? right : null, filter, pp.ScanErrors, ct, report);
+        var (L, R) = ScanBoth(left, rightExists ? right : null, filter, pp.ScanErrors, ct, report, pp.Skipped);
         pp.ScannedFiles = L.Values.Count(e => !e.IsDir) + R.Values.Count(e => !e.IsDir);
+        pp.HourShift = job.IgnoreHourShift || FileSystems.IsFat(left) || FileSystems.IsFat(right);
 
         switch (job.Mode)
         {
@@ -324,6 +335,13 @@ public static class SyncEngine
                 break;
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            bool twoWay = job.Mode is SyncMode.TwoWay or SyncMode.Merge;
+            MarkCaseClashes(pp, L, R, rightCaseInsensitive: !FileSystems.IsCaseSensitive(ExistingDir(right)),
+                leftCaseInsensitive: twoWay && !FileSystems.IsCaseSensitive(left));
+        }
+
         // Data do podglądu: kopia/folder - ze źródła, usunięcie - z usuwanego, konflikt - z lewej.
         for (int i = 0; i < pp.Actions.Count; i++)
         {
@@ -338,6 +356,52 @@ public static class SyncEngine
                 pp.Actions[i] = a with { Modified = e.Modified };
         }
         return pp;
+    }
+
+    /// <summary>
+    /// Linux: dwie nazwy różniące się tylko wielkością liter (np. „Raport.pdf” i „raport.pdf”) trafiłyby na dysku bez
+    /// rozróżniania (FAT/exFAT) do jednego pliku - każda synchronizacja kopiowałaby od nowa. Takie nazwy (z zawartością
+    /// folderów) zamiast kopii dostają konflikt z wyjaśnieniem.
+    /// </summary>
+    static void MarkCaseClashes(SyncPairPlan pp, Dictionary<string, Entry> L, Dictionary<string, Entry> R,
+        bool rightCaseInsensitive, bool leftCaseInsensitive)
+    {
+        var clashes = new HashSet<string>(StringComparer.Ordinal);
+        if (rightCaseInsensitive) AddClashes(L, clashes);
+        if (leftCaseInsensitive) AddClashes(R, clashes);
+        if (clashes.Count == 0) return;
+
+        bool Hit(string rel) => clashes.Any(c => rel.Equals(c, StringComparison.OrdinalIgnoreCase) ||
+            rel.Length > c.Length && rel.StartsWith(c, StringComparison.OrdinalIgnoreCase) && rel[c.Length] == Path.DirectorySeparatorChar);
+        pp.Actions.RemoveAll(a => Hit(a.Relative));
+        foreach (var c in clashes.Order(StringComparer.Ordinal))
+        {
+            // Konflikt tylko dla najwyższego poziomu (zawartość folderu z kolizją i tak jest pominięta).
+            bool nested = clashes.Any(o => !ReferenceEquals(o, c) && c.Length > o.Length &&
+                c.StartsWith(o, StringComparison.OrdinalIgnoreCase) && c[o.Length] == Path.DirectorySeparatorChar);
+            if (nested) continue;
+            var e = L.GetValueOrDefault(c) ?? R.GetValueOrDefault(c);
+            pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, c, e?.IsDir ?? false, 0, false,
+                "nazwy różnią się tylko wielkością liter, a druga strona jej nie rozróżnia (np. FAT/exFAT) - zmień nazwę jednej z nich"));
+        }
+    }
+
+    static void AddClashes(Dictionary<string, Entry> side, HashSet<string> clashes)
+    {
+        foreach (var g in side.Keys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (g.Skip(1).Any()) clashes.UnionWith(g);
+        }
+    }
+
+    /// <summary>Folder albo jego najbliższy istniejący przodek (folder docelowy może jeszcze nie istnieć).</summary>
+    static string ExistingDir(string dir)
+    {
+        for (var d = dir; !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d))
+        {
+            if (Directory.Exists(d)) return d;
+        }
+        return dir;
     }
 
     static string Full(string path)
@@ -399,7 +463,7 @@ public static class SyncEngine
                         : new SyncAction(SyncActionKind.CopyToRight, rel, false, l.Size, false));
                     continue;
                 }
-                if (Same(l, r)) continue;
+                if (Same(l, r, pp.HourShift)) continue;
                 if (mirror || l.Modified > r.Modified + TimeTolerance)
                     pp.Actions.Add(new SyncAction(SyncActionKind.CopyToRight, rel, false, l.Size, true));
             }
@@ -427,9 +491,9 @@ public static class SyncEngine
                     if (l.IsDir || r.IsDir) skipUnder = rel;
                     continue;
                 }
-                if (Same(l, r)) continue;
-                bool chL = d == null || !Same(l, d);
-                bool chR = d == null || !Same(r, d);
+                if (Same(l, r, pp.HourShift)) continue;
+                bool chL = d == null || !Same(l, d, pp.HourShift);
+                bool chR = d == null || !Same(r, d, pp.HourShift);
                 bool leftWins = chL && !chR || chL == chR && l.Modified >= r.Modified;
                 if (chL && chR && Math.Abs((l.Modified - r.Modified).TotalSeconds) <= TimeTolerance.TotalSeconds)
                 {
@@ -448,7 +512,7 @@ public static class SyncEngine
             var e = (l ?? r)!;
             var side = onLeft ? L : R;
             bool wasSynced = d != null && d.IsDir == e.IsDir;
-            bool deletedOnOther = wasSynced && (e.IsDir ? Unchanged(side, db, rel) : Same(e, d!));
+            bool deletedOnOther = wasSynced && (e.IsDir ? Unchanged(side, db, rel, pp.HourShift) : Same(e, d!, pp.HourShift));
 
             if (deletedOnOther && e.IsDir && e.HasExcluded)
                 continue; // folder z wykluczoną zawartością zostaje; jego niewykluczona zawartość usuwa się pojedynczo
@@ -471,12 +535,12 @@ public static class SyncEngine
     }
 
     /// <summary>Folder i cała jego zawartość wyglądają tak, jak przy ostatniej synchronizacji (nic nowego ani zmienionego).</summary>
-    static bool Unchanged(Dictionary<string, Entry> side, Dictionary<string, Entry> db, string dir)
+    static bool Unchanged(Dictionary<string, Entry> side, Dictionary<string, Entry> db, string dir, bool hourShift)
     {
         foreach (var (rel, e) in side)
         {
             if (!IsUnder(rel, dir)) continue;
-            if (!db.TryGetValue(rel, out var d) || d.IsDir != e.IsDir || !e.IsDir && !Same(e, d)) return false;
+            if (!db.TryGetValue(rel, out var d) || d.IsDir != e.IsDir || !e.IsDir && !Same(e, d, hourShift)) return false;
         }
         return true;
     }
@@ -498,14 +562,23 @@ public static class SyncEngine
         return list;
     }
 
-    static bool Same(Entry a, Entry b) =>
-        a.IsDir == b.IsDir && (a.IsDir || a.Size == b.Size && (a.Modified - b.Modified).Duration() <= TimeTolerance);
+    /// <param name="hourShift">Różnica o pełną godzinę (± tolerancja) to ten sam plik: FAT/exFAT trzyma czas lokalny,
+    /// więc po zmianie czasu letniego albo na komputerze w innej strefie wszystkie pliki wyglądają na przesunięte.</param>
+    static bool Same(Entry a, Entry b, bool hourShift)
+    {
+        if (a.IsDir != b.IsDir) return false;
+        if (a.IsDir) return true;
+        if (a.Size != b.Size) return false;
+        var diff = (a.Modified - b.Modified).Duration();
+        return diff <= TimeTolerance || hourShift && (diff - TimeSpan.FromHours(1)).Duration() <= TimeTolerance;
+    }
 
     // =====================================================================
     // Skanowanie
     // =====================================================================
 
-    static Dictionary<string, Entry> Scan(string root, SyncFilter filter, List<string> errors, CancellationToken ct, ScanCounter? counter = null)
+    static Dictionary<string, Entry> Scan(string root, SyncFilter filter, List<string> errors, CancellationToken ct, ScanCounter? counter = null,
+        List<string>? skipped = null)
     {
         var result = new Dictionary<string, Entry>(PathUtil.Comparer);
         var protectedDirs = new HashSet<string>(PathUtil.Comparer);
@@ -535,8 +608,18 @@ public static class SyncEngine
                     // też mają ReparsePoint, ale nie mają celu dowiązania - te kopiujemy.
                     if ((item.Attributes & FileAttributes.ReparsePoint) != 0 && item.LinkTarget != null) continue;
                     if (item.Name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase)) continue;
-                    var rel = prefix.Length == 0 ? item.Name : prefix + Path.DirectorySeparatorChar + item.Name;
                     bool isDir = item is DirectoryInfo;
+                    // Kosz synchronizacji w folderze pary nie jest częścią synchronizowanych danych.
+                    if (isDir && prefix.Length == 0 && item.Name.Equals(SyncBin.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                    // FIFO, gniazda i urządzenia (Linux) mają rozmiar 0 - tylko te sprawdzamy stat-em. Otwarcie FIFO
+                    // przy kopiowaniu czekałoby w nieskończoność na drugą stronę potoku.
+                    if (!isDir && UnixNative.Supported && ((FileInfo)item).Length == 0 &&
+                        UnixNative.Stat(item.FullName, follow: false, out var st) && st.IsSpecial)
+                    {
+                        skipped?.Add(item.FullName);
+                        continue;
+                    }
+                    var rel = prefix.Length == 0 ? item.Name : prefix + Path.DirectorySeparatorChar + item.Name;
                     if (filter.IsExcluded(rel, isDir))
                     {
                         if (prefix.Length > 0) protectedDirs.Add(prefix);
@@ -614,10 +697,32 @@ public static class SyncEngine
                 result.Conflicts += pp.Actions.Count(a => a.Kind == SyncActionKind.Conflict);
                 foreach (var se in pp.ScanErrors) Fail("Odczyt", "", se, "Odczyt: " + se);
 
+                foreach (var s in pp.Skipped) Log("Pominięto (plik specjalny: FIFO, gniazdo lub urządzenie)", s);
+
                 string left = Full(pp.Pair.Left), right = Full(pp.Pair.Right);
-                string PathOf(SyncAction a, bool target) =>
-                    Path.Combine((a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteRight) == target ? right : left, a.Relative);
+                string RootOf(SyncAction a, bool target) =>
+                    (a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteRight) == target ? right : left;
+                string PathOf(SyncAction a, bool target) => Path.Combine(RootOf(a, target), a.Relative);
                 // PathOf(a, true): miejsce, które zmieniamy; PathOf(a, false): źródło kopii.
+
+                // Kosz systemu odmówił (np. dysk bez prawa zapisu w katalogu głównym): kosz synchronizacji w folderze pary.
+                var binRoots = new HashSet<string>(PathUtil.Comparer);
+                string? ToBin(SyncAction a, string trashError, out string? error)
+                {
+                    var root = RootOf(a, true);
+                    try
+                    {
+                        var moved = SyncBin.Move(root, a.Relative);
+                        binRoots.Add(root);
+                        error = null;
+                        return moved;
+                    }
+                    catch (Exception ex)
+                    {
+                        error = $"{trashError}; kosz synchronizacji ({SyncBin.Name}): {ex.Message}";
+                        return null;
+                    }
+                }
 
                 if (pp.Actions.Any(a => a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight))
                     Directory.CreateDirectory(right);
@@ -634,7 +739,16 @@ public static class SyncEngine
                     var errs = trash.Recycle(paths);
                     foreach (var (a, p) in chunk.Zip(paths))
                     {
-                        if (errs.TryGetValue(p, out var msg)) Fail("Usuwanie", p, msg, $"Usuwanie {p}: {msg}");
+                        if (errs.TryGetValue(p, out var msg))
+                        {
+                            if (ToBin(a, msg, out var binError) == null)
+                            {
+                                Fail("Usuwanie", p, binError!, $"Usuwanie {p}: {binError}");
+                                continue;
+                            }
+                            result.Deleted++;
+                            Log((a.IsDirectory ? "Usunięto folder" : "Usunięto") + $" (do {SyncBin.Name} - kosz systemu odmówił)", p, a.Bytes);
+                        }
                         else
                         {
                             result.Deleted++;
@@ -673,11 +787,11 @@ public static class SyncEngine
                     var errs = old.Count > 0 ? trash.Recycle(old) : new Dictionary<string, string>();
                     foreach (var (a, dst, tmp) in pending)
                     {
-                        if (errs.TryGetValue(dst, out var msg))
+                        if (errs.TryGetValue(dst, out var msg) && ToBin(a, msg, out var binError) == null)
                         {
                             TryDelete(tmp);
-                            Fail("Aktualizacja", dst, "nie udało się przenieść starej wersji do kosza: " + msg,
-                                $"Nie udało się przenieść starej wersji do kosza: {dst}: {msg}");
+                            Fail("Aktualizacja", dst, "nie udało się przenieść starej wersji do kosza: " + binError,
+                                $"Nie udało się przenieść starej wersji do kosza: {dst}: {binError}");
                             continue;
                         }
                         try
@@ -713,7 +827,7 @@ public static class SyncEngine
                         {
                             var dir = Path.GetDirectoryName(dst);
                             if (dir != null) Directory.CreateDirectory(dir);
-                            CopyFile(src, tmp, n =>
+                            FileCopy.Copy(src, tmp, n =>
                             {
                                 bytesDone = before + n;
                                 Report();
@@ -740,7 +854,8 @@ public static class SyncEngine
                     Flush(); // gotowe kopie lądują na miejscu także po przerwaniu
                 }
 
-                if (pp.StateFile != null) SaveState(pp.StateFile, left, right, new SyncFilter(plan.Job.Excludes), ct);
+                foreach (var root in binRoots) SyncBin.Clean(root);
+                if (pp.StateFile != null) SaveState(pp.StateFile, left, right, new SyncFilter(plan.Job.Excludes), pp.HourShift, ct);
             }
         }
         catch (OperationCanceledException)
@@ -755,62 +870,8 @@ public static class SyncEngine
         return result;
     }
 
-    /// <summary>Od tej wielkości plik na Windows idzie bez pamięci podręcznej systemu (<see cref="UnbufferedCopy"/>).</summary>
-    public const long UnbufferedThreshold = 64L * 1024 * 1024;
-    /// <summary>Co ile bajtów zwykłe kopiowanie wymusza zapis na dysk (ogranicza dane czekające w pamięci).</summary>
-    const long FlushEvery = 64L * 1024 * 1024;
-
-    /// <summary>
-    /// Kopia pliku. Duże pliki na Windows: <c>CopyFileEx</c> bez buforowania (jak Eksplorator i <c>robocopy /J</c>).
-    /// Zwykły zapis przez pamięć podręczną przy szybkim źródle i wolnym celu (np. dysk USB) zapełnia pamięć
-    /// danymi czekającymi na zapis: system co chwilę wstrzymuje kopiowanie (prędkość „falami”), a wypychane
-    /// z pamięci programy trafiają do pliku stronicowania i przycina się cały komputer.
-    /// </summary>
-    static void CopyFile(string src, string dst, Action<long> onBytes, CancellationToken ct)
-    {
-        var info = new FileInfo(src);
-        if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold)
-        {
-            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return; // czasy i atrybuty kopiuje sam system
-            TryDelete(dst); // np. plik otwarty przez inny program albo cel bez obsługi - zwykła kopia niżej
-        }
-        // FileShare.ReadWrite: da się skopiować plik otwarty przez inny program (np. w AppData), jeśli ten na to pozwala.
-        using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
-        using (var output = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-        {
-            if (info.Length > 0) output.SetLength(info.Length);
-            var buffer = new byte[1 << 20];
-            long total = 0, flushed = 0;
-            int n;
-            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                ct.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, n);
-                total += n;
-                // Duży plik: zapis na dysk co 64 MB, żeby w pamięci nie rosła kolejka danych do zapisu.
-                if (total - flushed >= FlushEvery)
-                {
-                    output.Flush(flushToDisk: true);
-                    flushed = total;
-                }
-                onBytes(total);
-            }
-            if (output.Length != total) output.SetLength(total);
-        }
-        File.SetLastWriteTimeUtc(dst, info.LastWriteTimeUtc);
-        if (!OperatingSystem.IsWindows())
-        {
-            try { File.SetUnixFileMode(dst, File.GetUnixFileMode(src)); } catch { }
-        }
-        else
-        {
-            var keep = info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReadOnly);
-            if (keep != 0)
-            {
-                try { File.SetAttributes(dst, keep | FileAttributes.Archive); } catch { }
-            }
-        }
-    }
+    /// <summary>Od tej wielkości plik na Windows idzie bez pamięci podręcznej systemu (<see cref="FileCopy"/>).</summary>
+    public const long UnbufferedThreshold = FileCopy.UnbufferedThreshold;
 
     static void TryDelete(string path)
     {
@@ -855,13 +916,13 @@ public static class SyncEngine
     }
 
     /// <summary>Zapisuje to, co po synchronizacji jest takie samo po obu stronach (ponowny odczyt obu folderów).</summary>
-    static void SaveState(string file, string left, string right, SyncFilter filter, CancellationToken ct)
+    static void SaveState(string file, string left, string right, SyncFilter filter, bool hourShift, CancellationToken ct)
     {
         var (L, R) = ScanBoth(left, right, filter, new List<string>(), ct, null);
         var rows = new List<StateRow>();
         foreach (var (rel, l) in L)
         {
-            if (R.TryGetValue(rel, out var r) && Same(l, r))
+            if (R.TryGetValue(rel, out var r) && Same(l, r, hourShift))
                 rows.Add(new StateRow(rel.Replace(Path.DirectorySeparatorChar, '/'), l.IsDir, l.Size, l.Modified.Ticks));
         }
         Directory.CreateDirectory(StateDir);

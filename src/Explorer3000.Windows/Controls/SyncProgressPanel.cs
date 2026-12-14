@@ -76,16 +76,19 @@ public sealed class SyncProgressPanel : StackPanel
     }
 
     /// <summary>Koniec: zatrzymuje zegar, pokazuje średnie prędkości i łączny czas.</summary>
-    public void Finish(SyncResult result)
+    public void Finish(SyncResult result) =>
+        Finish(result.Bytes, result.Copied + result.Overwritten + result.Deleted + result.CreatedDirs, result.Duration);
+
+    /// <summary>Koniec (też kopiowanie): zatrzymuje zegar, pokazuje średnie prędkości i łączny czas.</summary>
+    public void Finish(long bytes, int items, TimeSpan duration)
     {
         _timer.Stop();
         Sample();
         _clock.Stop();
-        double secs = Math.Max(result.Duration.TotalSeconds, 0.001);
-        int items = result.Copied + result.Overwritten + result.Deleted + result.CreatedDirs;
-        _bytes.Rate.Text = "średnio " + SyncSpeedMeter.Rate(result.Bytes / secs);
+        double secs = Math.Max(duration.TotalSeconds, 0.001);
+        _bytes.Rate.Text = "średnio " + SyncSpeedMeter.Rate(bytes / secs);
         _items.Rate.Text = $"średnio {items / secs:0.#} elementów/s";
-        _time.Text = $"Czas: {SyncSpeedMeter.Clock(result.Duration)}";
+        _time.Text = $"Czas: {SyncSpeedMeter.Clock(duration)}";
     }
 
     public void Stop() => _timer.Stop();

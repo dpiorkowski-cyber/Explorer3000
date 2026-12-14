@@ -61,6 +61,12 @@ public partial class FilePane : UserControl
         _refreshTimer.Tick += (_, _) =>
         {
             _refreshTimer.Stop();
+            if (_inlineItem != null)
+            {
+                // Trwa wpisywanie nazwy: odświeżenie przebudowałoby listę pod polem edycji - poczekaj.
+                _refreshTimer.Start();
+                return;
+            }
             if (!IsShown)
             {
                 _dirty = true;
@@ -74,6 +80,7 @@ public partial class FilePane : UserControl
         foreach (var col in Files.Columns) col.HeaderTemplate = headerTemplate;
         Files.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         Files.PreviewKeyDown += Files_PreviewKeyDown;
+        InitInlineRename();
         Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
         Files.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
         Files.PreviewMouseMove += Files_PreviewMouseMove;
@@ -137,7 +144,8 @@ public partial class FilePane : UserControl
         SearchScope.SelectedIndex = 0;
 
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
-            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)))
+            // Ścieżki sieciowej nie sprawdzamy przy starcie (wyłączony serwer zatrzymałby okno) - panel pokaże błąd.
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || (!string.IsNullOrWhiteSpace(p) && (IsUnc(p) || RemotePath.IsRemote(p) || Directory.Exists(p))))
             ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
@@ -166,6 +174,9 @@ public partial class FilePane : UserControl
 
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
 
+    /// <summary>Panel pokazuje folder na serwerze (sftp://…): bez obserwatora, analizy, rozmiarów folderów i menu powłoki.</summary>
+    public bool IsRemote => RemotePath.IsRemote(State.CurrentPath);
+
     void Post(Action action) => Dispatcher.InvokeAsync(action);
 
     /// <summary>Zmiana dysków (podłączony/odłączony pendrive) - odśwież widok "Ten komputer".</summary>
@@ -173,6 +184,10 @@ public partial class FilePane : UserControl
     {
         if (IsThisPc) Refresh();
     }
+
+    /// <summary>Dla okienka podglądu: jedyny zaznaczony element (albo null) i liczba zaznaczonych.</summary>
+    public FileItem? SingleSelected => Files.SelectedItems.Count == 1 ? Files.SelectedItem as FileItem : null;
+    public int SelectedCount => Files.SelectedItems.Count;
 
     public IReadOnlyList<string> SelectedPaths =>
         Files.SelectedItems.Cast<FileItem>().Select(i => i.FullPath).ToList();
@@ -220,6 +235,47 @@ public partial class FilePane : UserControl
         _ = LoadAsync();
     }
 
+    /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
+    void HardRefresh()
+    {
+        if (App.Config.ShowFolderSizes && !IsThisPc)
+        {
+            FolderSizes.Invalidate(State.CurrentPath);
+            foreach (var i in _folderItems) i.FolderSize = null;
+        }
+        Refresh();
+        StartFolderSizes();
+    }
+
+    CancellationTokenSource? _sizesCts;
+
+    /// <summary>Widok → Rozmiary folderów: liczy w tle rozmiary folderów bieżącej listy (po kolei, przerywane przy zmianie folderu).</summary>
+    public void StartFolderSizes()
+    {
+        _sizesCts?.Cancel();
+        _sizesCts = null;
+        if (!App.Config.ShowFolderSizes)
+        {
+            foreach (var i in _folderItems) { i.FolderSize = null; i.SizePending = false; }
+            if (State.SortBy == "Size") ResortKeepingView();
+            return;
+        }
+        if (!IsShown || IsThisPc || IsRemote || _resultsMode || Network.IsServerRoot(State.CurrentPath)) return;
+        var items = _folderItems;
+        if (!items.Any(FolderSizes.Measurable)) return;
+        var cts = new CancellationTokenSource();
+        _sizesCts = cts;
+        _ = Task.Run(async () =>
+        {
+            await FolderSizes.FillAsync(items, a => Dispatcher.InvokeAsync(a), cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (!cts.IsCancellationRequested && State.SortBy == "Size" && ReferenceEquals(items, _folderItems)) ResortKeepingView();
+            });
+        });
+    }
+
     // =====================================================================
     // Nawigacja
     // =====================================================================
@@ -232,6 +288,12 @@ public partial class FilePane : UserControl
         {
             full = KnownPaths.ThisPc;
         }
+        else if (RemotePath.IsRemote(trimmed))
+        {
+            // Serwer: sprawdzi LoadAsync (w tle, z pytaniem o hasło albo klucz hosta).
+            if (RemotePath.Canonical(trimmed) is not { } canonical) return false;
+            full = canonical;
+        }
         else
         {
             try
@@ -242,7 +304,9 @@ public partial class FilePane : UserControl
             {
                 return false;
             }
-            if (!Directory.Exists(full))
+            // Sieć: bez sprawdzania na wątku okna (niedostępny serwer odpowiada po kilkunastu sekundach).
+            // LoadAsync sprawdzi w tle, poprosi o zalogowanie albo pokaże błąd w panelu.
+            if (!IsUnc(full) && !Directory.Exists(full))
             {
                 // Dysk zablokowany BitLockerem: systemowe okno odblokowania, a po odblokowaniu lista dysków
                 // odświeży się sama (MainWindow pilnuje gotowości dysków).
@@ -260,11 +324,13 @@ public partial class FilePane : UserControl
 
         CloseSearch(reload: false);
         _deepCts?.Cancel();
+        _loginTried = null; // każde wejście może raz zapytać o login
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(App.Config, full);
         PathBox.Text = DisplayPath;
-        if (IsThisPc)
+        if (IsThisPc || IsUnc(full) || IsRemote)
         {
+            // Sieć: obserwator powstaje dopiero po udanym wczytaniu (jego konstruktor sprawdza folder).
             _watcher?.Dispose();
             _watcher = null;
         }
@@ -289,9 +355,30 @@ public partial class FilePane : UserControl
 
     string DisplayPath => IsThisPc ? "Ten komputer" : State.CurrentPath;
 
+    /// <summary>Ścieżka sieciowa <c>\\serwer\…</c> (także <c>\\wsl.localhost\…</c>), bez <c>\\?\</c>.</summary>
+    static bool IsUnc(string path) =>
+        path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
+
     public void GoUp()
     {
         if (IsThisPc) return;
+        if (IsRemote)
+        {
+            if (RemotePath.Parent(State.CurrentPath) is { } up)
+                NavigateTo(up, selectName: RemotePath.Name(State.CurrentPath));
+            return;
+        }
+        // \\serwer\udział → \\serwer (lista udziałów), \\serwer → Ten komputer.
+        if (Network.IsServerRoot(State.CurrentPath))
+        {
+            NavigateTo(KnownPaths.ThisPc, selectName: State.CurrentPath);
+            return;
+        }
+        if (Network.ShareRoot(State.CurrentPath) is { } share && PathUtil.SamePath(share, State.CurrentPath) && Network.ServerOf(share) is { } server)
+        {
+            NavigateTo(server, selectName: Path.GetFileName(share));
+            return;
+        }
         var parent = Directory.GetParent(State.CurrentPath)?.FullName;
         if (parent != null)
             NavigateTo(parent, selectName: Path.GetFileName(State.CurrentPath));
@@ -308,7 +395,7 @@ public partial class FilePane : UserControl
     void Back_Click(object sender, RoutedEventArgs e) => GoBack();
     void Up_Click(object sender, RoutedEventArgs e) => GoUp();
     void Home_Click(object sender, RoutedEventArgs e) => GoHome();
-    void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
+    void Refresh_Click(object sender, RoutedEventArgs e) => HardRefresh();
 
     void PathBox_KeyDown(object sender, KeyEventArgs e)
     {
@@ -391,12 +478,16 @@ public partial class FilePane : UserControl
     // Wczytywanie i sortowanie
     // =====================================================================
 
+    /// <summary>Ścieżka, dla której już pokazano okno logowania (drugi raz nie pytamy w kółko).</summary>
+    string? _loginTried;
+
     async Task LoadAsync(bool navigation = false, string? selectName = null)
     {
         _loadCts?.Cancel();
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        if (navigation) _sizesCts?.Cancel();
 
         var keep = navigation
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -407,7 +498,18 @@ public partial class FilePane : UserControl
         List<FileItem> items;
         try
         {
-            items = await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token) : Enumerate(path, cts.Token), cts.Token);
+            items = RemotePath.IsRemote(path)
+                ? await EnumerateRemote(path, cts.Token)
+                : await Task.Run(() =>
+                    KnownPaths.IsThisPc(path) ? EnumerateDrives(cts.Token)
+                    : Network.IsServerRoot(path) ? EnumerateServer(path)
+                    : Enumerate(path, cts.Token), cts.Token);
+        }
+        catch (RemoteCancelledException)
+        {
+            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
+                ShowError($"Nie połączono z serwerem.\n{path}\n\nOdśwież (F5), żeby spróbować jeszcze raz.");
+            return;
         }
         catch (OperationCanceledException)
         {
@@ -415,11 +517,30 @@ public partial class FilePane : UserControl
         }
         catch (Exception ex)
         {
-            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
+            if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+            // Udział albo serwer wymaga logowania: systemowe okno poświadczeń (raz na wejście), potem jeszcze raz.
+            if (IsUnc(path) && Network.NeedsLogin(ex) && !PathUtil.SamePath(_loginTried, path))
+            {
+                _loginTried = path;
+                var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+                var err = Network.Connect(owner, path, prompt: false);
+                if (err == null)
+                {
+                    await LoadAsync(navigation, selectName);
+                    return;
+                }
+                ShowError(err.Length == 0
+                    ? $"Brak dostępu do {path}.\nOtwórz jeszcze raz, żeby się zalogować."
+                    : $"Nie można połączyć z {path}.\n{err}");
+                return;
+            }
+            ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+        if (navigation) _loginTried = null;
+        // Sieć: obserwator zmian dopiero teraz, gdy wiadomo, że folder odpowiada.
+        if (navigation && IsUnc(path) && !Network.IsServerRoot(path)) SetupWatcher(path);
 
         // Odświeżenie, po którym na dysku nic się nie zmieniło (częste przy pobieraniu,
         // indeksowaniu, antywirusie): nie przebudowuj listy.
@@ -438,7 +559,7 @@ public partial class FilePane : UserControl
             item.TypeName = type;
         }
 
-        ApplyCachedAnalysis(items);
+        if (!RemotePath.IsRemote(path)) ApplyCachedAnalysis(items);
         if (App.Ops.HasCut)
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
         ErrorText.Visibility = Visibility.Collapsed;
@@ -447,20 +568,23 @@ public partial class FilePane : UserControl
         if (_resultsMode) return; // wyniki wyszukiwania zostają na ekranie
         _items = items;
         ApplySort(keep, offset, scrollToSelection: selectName != null);
+        StartFolderSizes();
     }
 
     static List<FileItem> Enumerate(string path, CancellationToken ct)
     {
         var list = new List<FileItem>();
+        bool showHidden = App.Config?.ShowHidden == true;
         var opts = new EnumerationOptions
         {
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            AttributesToSkip = showHidden ? 0 : FileAttributes.Hidden | FileAttributes.System,
         };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
         {
             ct.ThrowIfCancellationRequested();
             if (fsi.Name.Equals(DeleteService.StagingName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (showHidden && !FileItem.Visible(fsi.Attributes, fsi.Name, true)) continue;
             try
             {
                 bool dir = fsi is DirectoryInfo;
@@ -481,6 +605,50 @@ public partial class FilePane : UserControl
             }
         }
         return list;
+    }
+
+    /// <summary>Folder na serwerze SFTP. Pliki z kropką na początku są ukryte, jak na Linuksie.</summary>
+    static async Task<List<FileItem>> EnumerateRemote(string uri, CancellationToken ct)
+    {
+        var entries = await Remote.ListAsync(uri, ct);
+        bool showHidden = App.Config?.ShowHidden == true;
+        var list = new List<FileItem>(entries.Count);
+        foreach (var e in entries)
+        {
+            bool hidden = e.Name.StartsWith('.');
+            if (hidden && !showHidden) continue;
+            var attrs = e.IsDirectory ? FileAttributes.Directory : FileAttributes.Normal;
+            if (hidden) attrs |= FileAttributes.Hidden;
+            list.Add(new FileItem
+            {
+                Name = e.Name,
+                FullPath = RemotePath.Combine(uri, e.Name),
+                IsDirectory = e.IsDirectory,
+                Modified = e.Modified,
+                Attributes = attrs,
+                Size = e.IsDirectory ? null : e.Length,
+            });
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// <c>\\serwer</c>: udziały jako foldery (jak w Eksploratorze). <c>\\wsl.localhost</c> i <c>\\wsl$</c>:
+    /// zarejestrowane dystrybucje WSL.
+    /// </summary>
+    static List<FileItem> EnumerateServer(string server)
+    {
+        var name = server.TrimStart('\\').TrimEnd('\\');
+        IEnumerable<string> shares = name.Equals("wsl.localhost", StringComparison.OrdinalIgnoreCase) || name.Equals("wsl$", StringComparison.OrdinalIgnoreCase)
+            ? Places.Wsl().Select(p => p.Name)
+            : Network.Shares(server);
+        return shares.Select(s => new FileItem
+        {
+            Name = s,
+            FullPath = $@"\\{name}\{s}",
+            IsDirectory = true,
+            Attributes = FileAttributes.Directory,
+        }).ToList();
     }
 
     static List<FileItem> EnumerateDrives(CancellationToken ct)
@@ -507,6 +675,9 @@ public partial class FilePane : UserControl
     /// Widoczność kolumn: wybrane dla bieżącego widoku (zwykły / analityka). W zwykłym widoku wąski panel
     /// chowa mniej ważne kolumny. "Ten komputer" pokazuje tylko nazwę, typ i wolne miejsce.
     /// </summary>
+    double _columnsWidth;
+    bool _refitPending;
+
     void UpdateColumns()
     {
         if (Files.Columns.Count < 4) return;
@@ -514,6 +685,8 @@ public partial class FilePane : UserControl
         bool pc = IsThisPc;
         bool analyst = State.AnalystView;
         var visible = State.GetActiveColumns();
+        bool changed = w != _columnsWidth;
+        _columnsWidth = w;
 
         foreach (var col in Files.Columns)
         {
@@ -534,7 +707,9 @@ public partial class FilePane : UserControl
                 if (key == "Type" && w < 560) show = false;
                 if (key == "Size" && w < 300) show = false;
             }
-            col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (col.Visibility != visibility) changed = true;
+            col.Visibility = visibility;
             if (key == "Name")
             {
                 var wanted = (DataTemplate)Resources[pc ? "DriveNameTemplate" : "NameTemplate"];
@@ -545,6 +720,25 @@ public partial class FilePane : UserControl
                 col.Width = new DataGridLength(pc ? 175 : 82);
                 col.Header = pc ? "Wolne miejsce" : "Rozmiar";
             }
+        }
+
+        // DataGrid przy zwężaniu ściska kolumny o stałej szerokości (Rozmiar zostaje jako "..") i potem już ich
+        // nie przywraca, a ustawienie tej samej szerokości nic nie zmienia. Przestawienie przez 0 wymusza przeliczenie.
+        // Po ułożeniu: w SizeChanged panelu DataGrid ma jeszcze starą szerokość i liczyłby z niej.
+        if (changed && !_refitPending)
+        {
+            _refitPending = true;
+            Dispatcher.InvokeAsync(() =>
+            {
+                _refitPending = false;
+                foreach (var col in Files.Columns)
+                {
+                    if (col.Visibility != Visibility.Visible) continue;
+                    var width = col.Width;
+                    col.Width = new DataGridLength(0);
+                    col.Width = new DataGridLength(width.Value, width.UnitType);
+                }
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         AnalystButton.BorderThickness = new Thickness(analyst ? 2 : 1);
@@ -826,7 +1020,7 @@ public partial class FilePane : UserControl
                 RenameSelected();
                 break;
             case Key.F5:
-                Refresh();
+                HardRefresh();
                 break;
             case Key.C when ctrl && !shift:
                 App.Ops.CopyToClipboard(SelectedPaths, cut: false);
@@ -843,7 +1037,7 @@ public partial class FilePane : UserControl
             case Key.C when ctrl && shift:
                 CopyPathsAsText();
                 break;
-            case Key.D when ctrl && !shift && !IsThisPc:
+            case Key.D when ctrl && !shift && !IsThisPc && !IsRemote:
                 var favPaths = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
                 if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
                 break;
@@ -971,7 +1165,8 @@ public partial class FilePane : UserControl
         var paths = SelectedPaths;
         if (paths.Count == 0 || IsThisPc) return;
 
-        var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
+        // Pliki z serwera: własny format (Eksplorator nie zna sftp://) - działa między panelami aplikacji.
+        var data = IsRemote ? new DataObject(RemoteDragFormat, paths.ToArray()) : new DataObject(DataFormats.FileDrop, paths.ToArray());
         try
         {
             DragDrop.DoDragDrop(Files, data, DragDropEffects.Copy | DragDropEffects.Move);
@@ -985,6 +1180,12 @@ public partial class FilePane : UserControl
     // =====================================================================
     // Upuszczanie
     // =====================================================================
+
+    const string RemoteDragFormat = "Explorer3000.RemotePaths";
+
+    static string[]? DraggedPaths(DragEventArgs e) =>
+        e.Data.GetDataPresent(RemoteDragFormat) ? e.Data.GetData(RemoteDragFormat) as string[]
+        : e.Data.GetData(DataFormats.FileDrop) as string[];
 
     (string Target, string Name) ResolveDropTarget(DragEventArgs e, string[] paths)
     {
@@ -1003,6 +1204,9 @@ public partial class FilePane : UserControl
     {
         if (string.IsNullOrEmpty(target)) return DragDropEffects.None;
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
+        // Z serwera albo na serwer domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
+        if (RemotePath.IsRemote(target) || paths.Any(RemotePath.IsRemote))
+            copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
 
         if ((e.AllowedEffects & effect) == 0)
@@ -1013,8 +1217,9 @@ public partial class FilePane : UserControl
         }
 
         // Przeniesienie do folderu, w którym pliki już są, nic nie robi.
+        static string? ParentOf(string p) => RemotePath.IsRemote(p) ? RemotePath.Parent(p) : Path.GetDirectoryName(p.TrimEnd('\\'));
         if (effect == DragDropEffects.Move &&
-            paths.All(p => PathUtil.SamePath(Path.GetDirectoryName(p.TrimEnd('\\')), target)))
+            paths.All(p => PathUtil.SamePath(ParentOf(p), target)))
             effect = DragDropEffects.None;
 
         return effect;
@@ -1023,7 +1228,7 @@ public partial class FilePane : UserControl
     void Pane_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths)
+        if (DraggedPaths(e) is not { Length: > 0 } paths)
         {
             e.Effects = DragDropEffects.None;
             HideDragLabel();
@@ -1054,7 +1259,7 @@ public partial class FilePane : UserControl
     {
         e.Handled = true;
         HideDragLabel();
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
+        if (DraggedPaths(e) is not { Length: > 0 } paths) return;
 
         var (target, _) = ResolveDropTarget(e, paths);
         var effect = ComputeEffect(e, paths, target);
@@ -1130,6 +1335,11 @@ public partial class FilePane : UserControl
     {
         var window = Window.GetWindow(this);
         if (window == null) return;
+        if (IsRemote)
+        {
+            ShowRemoteContextMenu();
+            return;
+        }
         var target = new MenuTarget
         {
             Pane = this,
@@ -1166,6 +1376,11 @@ public partial class FilePane : UserControl
             if (!NavigateTo(item.FullPath)) Refresh();
             return;
         }
+        if (RemotePath.IsRemote(item.FullPath))
+        {
+            _ = RemoteFiles.OpenAsync(item.FullPath);
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(item.FullPath)
@@ -1186,93 +1401,252 @@ public partial class FilePane : UserControl
 
     public void RenameSelected()
     {
-        if (Files.SelectedItems.Count != 1 || Files.SelectedItem is not FileItem item) return;
-
-        var dlg = new InputDialog("Zmień nazwę", "Nowa nazwa:", item.Name, selectWithoutExtension: !item.IsDirectory)
+        if (IsThisPc) return;
+        var selected = Files.SelectedItems.OfType<FileItem>().Where(i => !i.IsDrive).ToList();
+        if (selected.Count > 1 && IsRemote)
         {
-            Owner = Window.GetWindow(this),
-        };
-        if (dlg.ShowDialog() != true) return;
-
-        var newName = dlg.Value.Trim();
-        if (newName.Length == 0 || newName == item.Name) return;
-        if (newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            App.Ops.Warn("Nazwa nie może zawierać znaków: \\ / : * ? \" < > |");
+            App.Ops.Warn("Zmiana nazwy wielu plików naraz działa tylko na dysku lokalnym.");
             return;
         }
+        if (selected.Count > 1)
+        {
+            // Kolejność numeracji = kolejność na liście.
+            selected.Sort((a, b) => _shown.IndexOf(a).CompareTo(_shown.IndexOf(b)));
+            var batch = new BatchRenameDialog(selected) { Owner = Window.GetWindow(this) };
+            if (batch.ShowDialog() == true) App.Ops.Rename(batch.Steps);
+            return;
+        }
+        if (selected.Count != 1) return;
+        BeginInlineRename(selected[0].Name);
+    }
 
-        var dest = Path.Combine(State.CurrentPath, newName);
+    /// <summary>Jak w Eksploratorze: folder „Nowy folder” powstaje od razu, a jego nazwa czeka na wpisanie.</summary>
+    public async void NewFolder()
+    {
+        if (IsThisPc) return;
+        if (IsRemote)
+        {
+            var folder = State.CurrentPath;
+            var taken = _folderItems.Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
+            var newName = "Nowy folder";
+            for (int n = 2; taken.Contains(newName); n++) newName = $"Nowy folder ({n})";
+            try
+            {
+                await Remote.CreateDirectoryAsync(RemotePath.Combine(folder, newName));
+            }
+            catch (Exception ex)
+            {
+                App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+                return;
+            }
+            if (!PathUtil.SamePath(folder, State.CurrentPath)) return;
+            await LoadAsync(selectName: newName);
+            BeginInlineRename(newName);
+            return;
+        }
+        var path = Path.Combine(State.CurrentPath, "Nowy folder");
+        if (PathUtil.Exists(path)) path = PathUtil.UniqueName(path, isDirectory: true);
         try
         {
-            if (string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase))
-            {
-                // zmiana tylko wielkości liter - Windows wymaga kroku pośredniego
-                var tmp = Path.Combine(State.CurrentPath, Guid.NewGuid().ToString("N"));
-                PathUtil.Move(item.FullPath, tmp);
-                PathUtil.Move(tmp, dest);
-            }
-            else
-            {
-                if (PathUtil.Exists(dest))
-                {
-                    App.Ops.Warn("Element o tej nazwie już istnieje.");
-                    return;
-                }
-                PathUtil.Move(item.FullPath, dest);
-            }
-            _ = LoadAsync(selectName: newName);
+            Directory.CreateDirectory(path);
         }
         catch (Exception ex)
         {
-            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
+            App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+            return;
+        }
+        var name = Path.GetFileName(path);
+        await LoadAsync(selectName: name);
+        BeginInlineRename(name);
+    }
+
+    // =====================================================================
+    // Zmiana nazwy w miejscu
+    // =====================================================================
+
+    FileItem? _inlineItem;
+
+    /// <summary>Nazwy w folderze przed poleceniem z menu „Nowy” Windows - do znalezienia, co powstało.</summary>
+    public static HashSet<string> Snapshot(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 
-    public void NewFolder()
+    /// <summary>Po „Nowy → Dokument tekstowy” itp.: gdy w folderze pojawi się jeden nowy element, od razu wpisywanie nazwy.</summary>
+    public async void RenameNewItem(HashSet<string> before)
     {
-        var suggested = Path.GetFileName(PathUtil.Exists(Path.Combine(State.CurrentPath, "Nowy folder"))
-            ? PathUtil.UniqueName(Path.Combine(State.CurrentPath, "Nowy folder"), isDirectory: true)
-            : Path.Combine(State.CurrentPath, "Nowy folder"));
-
-        var dlg = new InputDialog("Nowy folder", "Nazwa folderu:", suggested) { Owner = Window.GetWindow(this) };
-        if (dlg.ShowDialog() != true) return;
-
-        var name = dlg.Value.Trim();
-        if (name.Length == 0) return;
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        var folder = State.CurrentPath;
+        for (int i = 0; i < 20; i++)
         {
-            App.Ops.Warn("Nazwa nie może zawierać znaków: \\ / : * ? \" < > |");
+            await Task.Delay(150);
+            if (!PathUtil.SamePath(folder, State.CurrentPath)) return;
+            var added = Snapshot(folder).Where(n => !before.Contains(n)).ToList();
+            if (added.Count > 1) return; // np. rozpakowanie - to nie nowy pojedynczy element
+            if (added.Count == 1)
+            {
+                await LoadAsync(selectName: added[0]);
+                BeginInlineRename(added[0]);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Pole edycji nad nazwą elementu. Enter zatwierdza, Esc zostawia starą nazwę, kliknięcie obok zatwierdza.</summary>
+    void BeginInlineRename(string name)
+    {
+        if (_inlineItem != null) EndInlineRename(commit: true, refocus: false);
+        var item = _shown.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (item == null) return;
+        Files.SelectedItem = item;
+        Files.ScrollIntoView(item);
+        Files.UpdateLayout();
+        if (Files.ItemContainerGenerator.ContainerFromItem(item) is not DataGridRow row) return;
+        var nameColumn = Files.Columns[0];
+        var origin = row.TranslatePoint(new Point(0, 0), RenameCanvas);
+        double left = origin.X + 4 + 25 - 4; // padding komórki + ikona z marginesami, minus ramka pola
+        RenameBox.FontSize = Files.FontSize;
+        RenameBox.Height = row.ActualHeight;
+        RenameBox.Width = Math.Max(120, nameColumn.ActualWidth - 25);
+        Canvas.SetLeft(RenameBox, left);
+        Canvas.SetTop(RenameBox, origin.Y);
+        RenameBox.Text = item.Name;
+        _inlineItem = item;
+        item.IsRenaming = true;
+        RenameBox.Visibility = Visibility.Visible;
+        RenameBox.Focus();
+        int len = item.IsDirectory ? item.Name.Length : Path.GetFileNameWithoutExtension(item.Name).Length;
+        RenameBox.Select(0, len > 0 ? len : item.Name.Length);
+    }
+
+    void EndInlineRename(bool commit, bool refocus)
+    {
+        if (_inlineItem is not { } item) return;
+        _inlineItem = null;
+        item.IsRenaming = false;
+        RenameBox.Visibility = Visibility.Collapsed;
+        var newName = RenameBox.Text.Trim();
+        if (refocus) FocusSelection();
+        if (!commit || newName.Length == 0 || newName == item.Name) return;
+        if (Renamer.Validate(newName) is string error)
+        {
+            App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
             return;
         }
+        if (RemotePath.IsRemote(item.FullPath))
+        {
+            _ = RenameRemote(item, newName);
+            return;
+        }
+        var dir = Path.GetDirectoryName(item.FullPath)!;
+        var dest = Path.Combine(dir, newName);
+        if (!string.Equals(item.Name, newName, StringComparison.OrdinalIgnoreCase) && PathUtil.Exists(dest))
+        {
+            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            return;
+        }
+        if (App.Ops.Rename(new[] { new RenameStep(item.FullPath, dest) }) > 0)
+            _ = LoadAsync(selectName: newName);
+    }
 
-        var path = Path.Combine(State.CurrentPath, name);
-        if (PathUtil.Exists(path))
+    /// <summary>Fokus na zaznaczonym wierszu (strzałki działają dalej od niego), a bez zaznaczenia na liście.</summary>
+    void FocusSelection()
+    {
+        if (Files.SelectedItem != null && Files.ItemContainerGenerator.ContainerFromItem(Files.SelectedItem) is DataGridRow row)
+            row.Focus();
+        else
+            Files.Focus();
+    }
+
+    void InitInlineRename()
+    {
+        RenameBox.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { EndInlineRename(commit: true, refocus: true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { EndInlineRename(commit: false, refocus: true); e.Handled = true; }
+        };
+        RenameBox.LostKeyboardFocus += (_, _) => EndInlineRename(commit: true, refocus: false);
+        // Przewinięcie listy rozjechałoby pole z wierszem - zatwierdź, jak Eksplorator.
+        Files.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            if (_inlineItem != null && (e.VerticalChange != 0 || e.HorizontalChange != 0))
+                EndInlineRename(commit: true, refocus: false);
+        }));
+    }
+
+    async Task RenameRemote(FileItem item, string newName)
+    {
+        var dest = RemotePath.Combine(RemotePath.Parent(item.FullPath) ?? State.CurrentPath, newName);
+        if (_folderItems.Any(i => i.Name == newName))
         {
             App.Ops.Warn("Element o tej nazwie już istnieje.");
             return;
         }
         try
         {
-            Directory.CreateDirectory(path);
-            _ = LoadAsync(selectName: name);
+            await Remote.RenameAsync(item.FullPath, dest);
         }
         catch (Exception ex)
         {
-            App.Ops.Warn($"Nie udało się utworzyć folderu:\n{ex.Message}");
+            App.Ops.Warn($"Nie udało się zmienić nazwy:\n{ex.Message}");
+            return;
         }
+        await LoadAsync(selectName: newName);
+    }
+
+    /// <summary>Menu dla plików na serwerze (menu powłoki Windows nie zna adresów sftp://).</summary>
+    void ShowRemoteContextMenu()
+    {
+        var selected = Files.SelectedItems.Cast<FileItem>().ToList();
+        var cm = new ContextMenu { PlacementTarget = Files, Placement = PlacementMode.MousePoint };
+        void Add(string header, Action action, bool enabled = true, string? gesture = null)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = gesture ?? "" };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        bool any = selected.Count > 0;
+        if (any)
+        {
+            Add("Otwórz", OpenSelected, gesture: "Enter");
+            cm.Items.Add(new Separator());
+            Add("Kopiuj", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: "Ctrl+C");
+            Add("Wytnij", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), gesture: "Ctrl+X");
+        }
+        Add("Wklej", () => _ = App.Ops.PasteAsync(State.CurrentPath), App.Ops.CanPaste, "Ctrl+V");
+        cm.Items.Add(new Separator());
+        if (any)
+        {
+            Add("Zmień nazwę", RenameSelected, selected.Count == 1, "F2");
+            Add("Usuń z serwera…", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), gesture: "Del");
+            cm.Items.Add(new Separator());
+        }
+        Add("Nowy folder", NewFolder, gesture: "Ctrl+Shift+N");
+        Add("Kopiuj ścieżkę", CopyPathsAsText, gesture: "Ctrl+Shift+C");
+        // Tylko SFTP: ssh w Windows Terminal (albo konsoli) od razu w tym folderze serwera.
+        if (Remote.ConnectionFor(State.CurrentPath) is { Protocol: RemoteProtocol.Sftp } conn)
+        {
+            var here = RemotePath.ServerPath(State.CurrentPath);
+            Add("Terminal SSH tutaj", () => HostActions.OpenSshHere(conn, here));
+        }
+        Add("Odśwież", HardRefresh, gesture: "F5");
+        cm.IsOpen = true;
     }
 
     public void CopyPathsAsText()
     {
         var paths = SelectedPaths;
         if (paths.Count == 0) paths = new[] { State.CurrentPath };
-        try
-        {
-            Clipboard.SetText(string.Join(Environment.NewLine, paths));
+        if (App.Ops.SetClipboardText(string.Join(Environment.NewLine, paths)))
             App.Ops.Status(paths.Count == 1 ? "Skopiowano ścieżkę" : $"Skopiowano {paths.Count} ścieżek");
-        }
-        catch { }
+        else
+            App.Ops.Status("Schowek jest zajęty przez inny program - spróbuj jeszcze raz");
     }
 
     public void SetCurrentAsHome()
@@ -1302,7 +1676,7 @@ public partial class FilePane : UserControl
     // Widok analityka
     // =====================================================================
 
-    bool NeedsAnalysis => !IsThisPc && Files.Visibility == Visibility.Visible &&
+    bool NeedsAnalysis => !IsThisPc && !IsRemote && Files.Visibility == Visibility.Visible &&
                           State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     static void ApplyCachedAnalysis(IEnumerable<FileItem> items)
@@ -1332,7 +1706,7 @@ public partial class FilePane : UserControl
     /// <summary>Sortowanie po kolumnie analizy: dolicz brakujące wartości dla całego folderu.</summary>
     void RequestFullAnalysis()
     {
-        if (IsThisPc) return;
+        if (IsThisPc || IsRemote) return;
         _deepCts?.Cancel();
         var cts = new CancellationTokenSource();
         _deepCts = cts;
@@ -1343,7 +1717,7 @@ public partial class FilePane : UserControl
     void AnalyzeSelectedNow()
     {
         var files = Files.SelectedItems.Cast<FileItem>().Where(i => !i.IsDirectory && !i.IsDrive).ToList();
-        if (files.Count == 0) return;
+        if (files.Count == 0 || IsRemote) return;
         foreach (var f in files)
             AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
         App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");
@@ -1662,7 +2036,7 @@ public partial class FilePane : UserControl
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+            AttributesToSkip = App.Config?.ShowHidden == true ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System,
             MatchType = MatchType.Win32,
             MatchCasing = MatchCasing.CaseInsensitive,
         };

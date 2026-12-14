@@ -1,5 +1,7 @@
 using Avalonia;
 using Explorer3000.Linux.Services;
+using Explorer3000.Linux.Services.Portal;
+using Explorer3000.Services.Portal;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -28,7 +30,33 @@ public static class Program
             Console.WriteLine($"XDG docs  = {KnownPaths.XdgUserDir("XDG_DOCUMENTS_DIR") ?? "(brak)"}");
             Console.WriteLine($"Config    = {ConfigService.Dir}");
             foreach (var m in Mounts.List()) Console.WriteLine($"Mount     = {m.Name} [{m.Type}]");
+            foreach (var line in PortalSetup.Describe(PortalSetup.Status())) Console.WriteLine("Portal    = " + line);
             return 0;
+        }
+
+        // Okno otwierania i zapisu dla innych programów: proces uruchamiany przez D-Bus (xdg-desktop-portal).
+        if (Has(PortalFiles.PortalFlag)) return PortalHost.Run(args);
+
+        // Awaryjne wyłączenie okna otwierania i zapisu z terminala.
+        if (Has("--portal-wylacz"))
+        {
+            try
+            {
+                foreach (var line in PortalSetup.Disable()) Console.WriteLine(line);
+                if (File.Exists(PortalSetup.LegacyPortalFile))
+                {
+                    var (ok, msg) = PortalSetup.RemoveLegacyPortalFileAsync().GetAwaiter().GetResult();
+                    Console.WriteLine(ok ? "Usunięty plik: " + PortalSetup.LegacyPortalFile : "Nie usunięto " + PortalSetup.LegacyPortalFile + ": " + msg);
+                }
+                var (restarted, err) = PortalSetup.RestartPortalAsync().GetAwaiter().GetResult();
+                Console.WriteLine(restarted ? "Usługa portalu uruchomiona ponownie: okna otwierania i zapisu są znowu systemowe." : "Uruchom ponownie usługę: " + PortalSetup.RestartCommand + " (" + err + ")");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
         }
 
         // Tryby bez okna (skrypty pakietu, skrót "Przywróć menedżer plików").

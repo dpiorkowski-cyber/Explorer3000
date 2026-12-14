@@ -86,6 +86,7 @@ public static class PathUtil
 
     public static string DisplayName(string folder)
     {
+        if (RemotePath.IsRemote(folder)) return RemotePath.Name(folder);
         var name = Path.GetFileName(folder.TrimEnd(Separators));
         return string.IsNullOrEmpty(name) ? folder : name;
     }

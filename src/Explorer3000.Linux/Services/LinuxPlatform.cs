@@ -7,7 +7,167 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Services;
 
 /// <summary>Punkt montowania widoczny w "Ten komputer" i na pasku bocznym.</summary>
-public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable);
+/// <param name="Cloud">Dysk w chmurze zamontowany przez rclone (albo google-drive-ocamlfuse, onedriver) - trafia do „Chmura”.</param>
+/// <param name="Source">Źródło z /proc/mounts, np. <c>gdrive:</c> (zdalny dysk rclone).</param>
+public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "");
+
+/// <summary>
+/// Udział podłączony przez gvfs (menedżer plików Minta, <c>gio mount</c>): katalog w
+/// <c>/run/user/&lt;uid&gt;/gvfs</c>, np. <c>smb-share:server=truenas,share=dane</c>.
+/// </summary>
+public sealed record GvfsMount(string Name, string Path, string Uri)
+{
+    /// <summary>Konto w chmurze z „Kont online” (Google Drive, OneDrive) - trafia do „Chmura”, nie do „Sieć”.</summary>
+    public bool Cloud => Uri.StartsWith("google-drive://", StringComparison.OrdinalIgnoreCase) ||
+                         Uri.StartsWith("onedrive://", StringComparison.OrdinalIgnoreCase);
+}
+
+public static class Gvfs
+{
+    public static string Root => Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? $"/run/user/{Uid()}", "gvfs");
+
+    /// <summary>Ścieżka leży w gvfs (zdalna - nie sprawdzamy jej na wątku okna).</summary>
+    public static bool Contains(string path) => path.StartsWith(Root + "/", StringComparison.Ordinal);
+
+    /// <summary>Udział, w którym leży ścieżka, jest podłączony (sprawdza tylko lokalny katalog gvfs, bez łączenia z serwerem).</summary>
+    public static bool IsMounted(string path)
+    {
+        if (!Contains(path)) return false;
+        var id = path[(Root.Length + 1)..].Split('/')[0];
+        try { return Directory.EnumerateDirectories(Root).Any(d => Path.GetFileName(d) == id); }
+        catch { return false; }
+    }
+
+    /// <summary>Podłączone udziały gvfs. Samo listowanie katalogu gvfs nie łączy z serwerami.</summary>
+    public static List<GvfsMount> List()
+    {
+        var list = new List<GvfsMount>();
+        try
+        {
+            if (!Directory.Exists(Root)) return list;
+            foreach (var dir in Directory.EnumerateDirectories(Root))
+            {
+                var id = Path.GetFileName(dir);
+                var (name, uri) = Describe(id);
+                list.Add(new GvfsMount(name, dir, uri));
+            }
+        }
+        catch { }
+        return list.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary><c>smb-share:server=truenas,share=dane</c> → („dane (truenas)”, <c>smb://truenas/dane</c>).</summary>
+    public static (string Name, string Uri) Describe(string id)
+    {
+        int colon = id.IndexOf(':');
+        if (colon < 0) return (id, "");
+        var scheme = id[..colon];
+        var props = id[(colon + 1)..].Split(',')
+            .Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
+            .ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+        props.TryGetValue("server", out var server);
+        props.TryGetValue("host", out var host);
+        props.TryGetValue("share", out var share);
+        props.TryGetValue("user", out var user);
+        host ??= server ?? "";
+        // Konta online: google-drive:host=gmail.com,user=jan → „Google Drive (jan@gmail.com)”.
+        if (scheme is "google-drive" or "onedrive")
+        {
+            var account = user != null ? $"{user}@{host}" : host;
+            return ($"{(scheme == "google-drive" ? "Google Drive" : "OneDrive")} ({account})", $"{scheme}://{account}");
+        }
+        var proto = scheme switch { "smb-share" or "smb-server" => "smb", "dav" => "dav", _ => scheme };
+        var uri = $"{proto}://{(user != null ? user + "@" : "")}{host}{(share != null ? "/" + share : "")}";
+        var name = share != null ? $"{share} ({host})" : $"{host} ({proto.ToUpperInvariant()})";
+        return (name, uri);
+    }
+
+    /// <summary>
+    /// Podłącza adres (<c>smb://serwer/udział</c>) przez <c>gio mount</c>. Gdy podano użytkownika, odpowiedzi
+    /// na pytania gio (użytkownik, domena, hasło) idą przez wejście; bez użytkownika - logowanie anonimowe
+    /// albo hasło zapamiętane w pęku kluczy. Null = podłączono, inaczej komunikat gio.
+    /// </summary>
+    public static async Task<string?> MountAsync(string uri, string? user, string? domain, string? password)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio")
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("mount");
+            if (string.IsNullOrEmpty(user)) psi.ArgumentList.Add("--anonymous");
+            psi.ArgumentList.Add(uri);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            if (!string.IsNullOrEmpty(user))
+            {
+                await p.StandardInput.WriteLineAsync(user);
+                await p.StandardInput.WriteLineAsync(domain ?? "WORKGROUP");
+                await p.StandardInput.WriteLineAsync(password ?? "");
+            }
+            p.StandardInput.Close();
+            var err = await p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync();
+            if (p.ExitCode == 0 || err.Contains("already mounted", StringComparison.OrdinalIgnoreCase)) return null;
+            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? $"gio zakończył się kodem {p.ExitCode}";
+            return msg.Replace("gio: ", "");
+        }
+        catch (Exception ex)
+        {
+            return "Nie udało się uruchomić gio (pakiet gvfs): " + ex.Message;
+        }
+    }
+
+    /// <summary>Odłącza udział gvfs (<c>gio mount -u</c>). Null = gotowe.</summary>
+    public static async Task<string?> UnmountAsync(string path)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio") { RedirectStandardError = true, UseShellExecute = false };
+            psi.ArgumentList.Add("mount");
+            psi.ArgumentList.Add("-u");
+            psi.ArgumentList.Add(path);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var err = await p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync();
+            return p.ExitCode == 0 ? null : err.Trim().Replace("gio: ", "");
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Katalog gvfs dla podłączonego adresu (po <see cref="MountAsync"/>), null gdy nie znaleziono.</summary>
+    public static string? PathFor(string uri)
+    {
+        var want = WithoutUser(uri);
+        return List().FirstOrDefault(m => WithoutUser(m.Uri).Equals(want, StringComparison.OrdinalIgnoreCase))?.Path;
+    }
+
+    /// <summary><c>smb://jan@truenas/dane/</c> → <c>smb://truenas/dane</c> (do porównań).</summary>
+    public static string WithoutUser(string uri)
+    {
+        int s = uri.IndexOf("://", StringComparison.Ordinal);
+        if (s < 0) return uri.TrimEnd('/');
+        var rest = uri[(s + 3)..];
+        int at = rest.IndexOf('@');
+        int slash = rest.IndexOf('/');
+        if (at >= 0 && (slash < 0 || at < slash)) rest = rest[(at + 1)..];
+        return (uri[..(s + 3)] + rest).TrimEnd('/');
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern uint getuid();
+
+    static uint Uid()
+    {
+        try { return getuid(); } catch { return 1000; }
+    }
+}
 
 public static class Mounts
 {
@@ -20,9 +180,35 @@ public static class Mounts
 
     static readonly string[] IgnoredPrefixes = { "/proc", "/sys", "/dev", "/snap", "/boot", "/var/lib/docker", "/var/snap" };
 
+    /// <summary>Systemy plików dysków w chmurze (FUSE): rclone, google-drive-ocamlfuse, onedriver.</summary>
+    static readonly HashSet<string> CloudFs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "fuse.rclone", "rclone", "fuse.google-drive-ocamlfuse", "fuse.onedriver",
+    };
+
+    /// <summary>Punkt montowania → źródło (pierwsza kolumna /proc/mounts, np. <c>gdrive:</c> dla rclone).</summary>
+    static Dictionary<string, string> Sources()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/mounts"))
+            {
+                var f = line.Split(' ');
+                if (f.Length < 3) continue;
+                // Spacje w ścieżkach są zapisane jako \040.
+                map[Unescape(f[1])] = Unescape(f[0]);
+            }
+        }
+        catch { }
+        return map;
+        static string Unescape(string s) => s.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\134", "\\");
+    }
+
     public static List<MountInfo> List()
     {
         var list = new List<MountInfo>();
+        var sources = Sources();
         foreach (var d in DriveInfo.GetDrives())
         {
             try
@@ -33,14 +219,25 @@ public static class Mounts
                 if (IgnoredPrefixes.Any(p => root == p || root.StartsWith(p + "/"))) continue;
                 if ((root == "/run" || root.StartsWith("/run/")) && !root.StartsWith("/run/media/")) continue;
                 if (root is "/tmp" or "/var/tmp" or "/dev/shm") continue;
-                if (d.TotalSize <= 0) continue;
+                bool cloud = CloudFs.Contains(d.DriveFormat);
+                // Chmura bez limitu (np. Proton przez rclone) zgłasza rozmiar 0 - i tak ją pokazujemy.
+                if (d.TotalSize <= 0 && !cloud) continue;
 
-                bool removable = root.StartsWith("/media/") || root.StartsWith("/run/media/");
-                bool network = d.DriveType == DriveType.Network ||
-                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs";
-                string type = root == "/" ? "System" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
-                string name = root == "/" ? "System (/)" : $"{Path.GetFileName(root.TrimEnd('/'))} ({root})";
-                list.Add(new MountInfo(name, root, type, d.AvailableFreeSpace, d.TotalSize, removable));
+                bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
+                bool network = !cloud && (d.DriveType == DriveType.Network ||
+                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
+                string type = root == "/" ? "System" : cloud ? "Chmura" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
+                string folder = Path.GetFileName(root.TrimEnd('/'));
+                string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
+                long free = 0, total = 0;
+                try
+                {
+                    free = d.AvailableFreeSpace;
+                    total = d.TotalSize;
+                }
+                catch { }
+                sources.TryGetValue(root.Length > 1 ? root.TrimEnd('/') : root, out var source);
+                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, source ?? ""));
             }
             catch
             {

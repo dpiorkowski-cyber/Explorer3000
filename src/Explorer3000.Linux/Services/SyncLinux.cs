@@ -27,23 +27,242 @@ public sealed class LinuxSyncTrash : ISyncTrash
 }
 
 /// <summary>
-/// Harmonogram na Linuksie: crontab użytkownika (codziennie, co tydzień) z wierszami oznaczonymi
-/// <c># explorer3000-sync:&lt;id&gt;</c>, żeby program zmieniał tylko swoje wpisy, oraz plik w ~/.config/autostart
-/// dla „przy logowaniu”. Uruchamia <c>explorer3000 --sync &lt;id&gt;</c>.
+/// Harmonogram na Linuksie. Terminy z godziną i odstępy: timery systemd użytkownika
+/// (<c>~/.config/systemd/user/explorer3000-sync-&lt;id&gt;-&lt;n&gt;.timer</c> + jedna usługa), z <c>Persistent=true</c>:
+/// termin przegapiony, bo komputer był wyłączony, wykona się raz po starcie (jak „Uruchom jak najszybciej” w Windows),
+/// a nie tyle razy, ile terminów minęło. Bez systemd użytkownika - crontab z wierszami oznaczonymi
+/// <c># explorer3000-sync:&lt;id&gt;</c> (bez nadrabiania). „Przy logowaniu”: plik w ~/.config/autostart.
+/// Uruchamia <c>explorer3000 --sync &lt;id&gt;</c>; blokada w <see cref="SyncRunner"/> nie dopuszcza dwóch naraz.
 /// </summary>
 public static class SyncScheduler
 {
     const string Marker = "# explorer3000-sync:";
 
-    static string AutostartDir
+    static string ConfigHome
     {
         get
         {
             var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-            var config = string.IsNullOrEmpty(xdg) ? Path.Combine(KnownPaths.Profile, ".config") : xdg;
-            return Path.Combine(config, "autostart");
+            return string.IsNullOrEmpty(xdg) ? Path.Combine(KnownPaths.Profile, ".config") : xdg;
         }
     }
+
+    static string UnitDir => Path.Combine(ConfigHome, "systemd", "user");
+    static string UnitBase(SyncJob job) => $"explorer3000-sync-{job.Id}";
+
+    static bool? _systemd;
+
+    /// <summary>
+    /// „Linger” systemd: menedżer usług użytkownika działa także bez zalogowania (od startu komputera), więc timery
+    /// synchronizacji uruchamiają się po wylogowaniu. Null: nie da się sprawdzić (brak loginctl / systemd).
+    /// </summary>
+    public static bool? LingerEnabled()
+    {
+        if (!SystemdAvailable() || Desktop.Which("loginctl") == null) return null;
+        var output = Desktop.Capture("loginctl", "show-user", Environment.UserName, "-p", "Linger");
+        if (output == null) return null;
+        return output.Trim().Equals("Linger=yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Włącza / wyłącza „linger” dla bieżącego użytkownika (polkit zwykle pozwala bez hasła dla siebie).</summary>
+    public static void SetLinger(bool on)
+    {
+        var psi = new ProcessStartInfo("loginctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add(on ? "enable-linger" : "disable-linger");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić loginctl.");
+        p.StandardOutput.ReadToEnd();
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit(60_000);
+        if (p.ExitCode != 0) throw new InvalidOperationException("loginctl: " + (err.Trim().Length > 0 ? err.Trim() : $"kod {p.ExitCode}"));
+        if (LingerEnabled() != on) throw new InvalidOperationException("System nie zmienił ustawienia (brak uprawnień?).");
+    }
+
+    /// <summary>Działa systemd użytkownika (Mint, Ubuntu, Fedora…): <c>systemctl --user</c> odpowiada.</summary>
+    public static bool SystemdAvailable()
+    {
+        if (_systemd is bool known) return known;
+        bool ok = false;
+        try
+        {
+            if (Desktop.Which("systemctl") != null)
+            {
+                var psi = new ProcessStartInfo("systemctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                psi.ArgumentList.Add("--user");
+                psi.ArgumentList.Add("show-environment");
+                using var p = Process.Start(psi);
+                if (p != null)
+                {
+                    p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    ok = p.WaitForExit(10_000) && p.ExitCode == 0;
+                }
+            }
+        }
+        catch { }
+        return (_systemd = ok).Value;
+    }
+
+    static void Systemctl(params string[] args)
+    {
+        var psi = new ProcessStartInfo("systemctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add("--user");
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić systemctl.");
+        p.StandardOutput.ReadToEnd();
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit(20_000);
+        if (p.ExitCode != 0) throw new InvalidOperationException($"systemctl {string.Join(' ', args)}: {err.Trim()}");
+    }
+
+    /// <summary>Termin w składni OnCalendar. Odstępy z <see cref="SyncSchedule.IntervalChoices"/> dzielą dobę równo.</summary>
+    public static string OnCalendar(SyncSchedule s)
+    {
+        var (h, m) = s.ParsedTime();
+        switch (s.Kind)
+        {
+            case SyncScheduleKind.Interval:
+                int every = s.ValidInterval();
+                return every < 60 ? $"*-*-* *:00/{every}:00" : every == 60 ? "*-*-* *:00:00" : $"*-*-* 00/{every / 60}:00:00";
+            case SyncScheduleKind.Weekly:
+                return $"{s.Day.ToString()[..3]} *-*-* {h:00}:{m:00}:00";
+            default:
+                return $"*-*-* {h:00}:{m:00}:00";
+        }
+    }
+
+    /// <summary>Ścieżka programu w ExecStart: w cudzysłowie, ze zdublowanym % (specyfikatory systemd).</summary>
+    static string ExecQuote(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("%", "%%") + "\"";
+
+    static void WriteUnits(SyncJob job, string exe, List<SyncSchedule> timed)
+    {
+        Directory.CreateDirectory(UnitDir);
+        var name = job.Name.Replace('\n', ' ').Replace("%", "%%");
+        var unit = UnitBase(job);
+        File.WriteAllText(Path.Combine(UnitDir, unit + ".service"), $"""
+            [Unit]
+            Description=Explorer3000: synchronizacja {name}
+
+            [Service]
+            Type=oneshot
+            ExecStart={ExecQuote(exe)} {SyncRunner.Flag} {job.Id}
+
+            """);
+        var timers = new List<string>();
+        for (int i = 0; i < timed.Count; i++)
+        {
+            var timer = $"{unit}-{i + 1}.timer";
+            File.WriteAllText(Path.Combine(UnitDir, timer), $"""
+                [Unit]
+                Description=Explorer3000: synchronizacja {name} ({timed[i].Describe()})
+
+                [Timer]
+                OnCalendar={OnCalendar(timed[i])}
+                Persistent=true
+                Unit={unit}.service
+
+                [Install]
+                WantedBy=timers.target
+
+                """);
+            timers.Add(timer);
+        }
+        Systemctl("daemon-reload");
+        foreach (var t in timers) Systemctl("enable", "--now", t);
+    }
+
+    static bool RemoveUnits(SyncJob job)
+    {
+        var unit = UnitBase(job);
+        if (!Directory.Exists(UnitDir)) return false;
+        var files = Directory.EnumerateFiles(UnitDir, unit + "*").Where(f =>
+        {
+            var n = Path.GetFileName(f);
+            return n == unit + ".service" || n.StartsWith(unit + "-", StringComparison.Ordinal) && n.EndsWith(".timer", StringComparison.Ordinal);
+        }).ToList();
+        if (files.Count == 0) return false;
+        foreach (var f in files.Where(f => f.EndsWith(".timer", StringComparison.Ordinal)))
+        {
+            try { Systemctl("disable", "--now", Path.GetFileName(f)); } catch { }
+        }
+        foreach (var f in files)
+        {
+            try { File.Delete(f); } catch { }
+        }
+        try { Systemctl("daemon-reload"); } catch { }
+        return true;
+    }
+
+    /// <summary>
+    /// Usuwa timery systemd, wpisy crona i pliki autostartu programu, które nie pasują do configu: zadanie usunięte
+    /// albo bez terminów (np. po przerwanym zapisie harmonogramu). Inaczej uruchamiałyby się dalej, a w oknie zadania
+    /// nie byłoby ich widać ani jak usunąć.
+    /// </summary>
+    public static void CleanOrphans(IEnumerable<SyncJob> jobs)
+    {
+        var all = jobs.ToList();
+        if (all.Count == 0) return; // config pusty (albo nie wczytał się) - lepiej niczego nie ruszać
+        var scheduled = all.Where(j => j.IsScheduled).GroupBy(j => j.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        bool Orphan(string id, Func<SyncJob, bool> stillWanted) => !scheduled.TryGetValue(id, out var j) || !stillWanted(j);
+        bool timed(SyncJob j) => j.Schedules.Any(s => s.Kind != SyncScheduleKind.AtLogon);
+        try
+        {
+            if (Directory.Exists(UnitDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(UnitDir, "explorer3000-sync-*.service"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f)["explorer3000-sync-".Length..];
+                    if (Orphan(id, timed)) RemoveUnits(new SyncJob { Id = id });
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            if (Directory.Exists(AutostartDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(AutostartDir, "explorer3000-sync-*.desktop"))
+                {
+                    var id = Path.GetFileNameWithoutExtension(f)["explorer3000-sync-".Length..];
+                    if (Orphan(id, j => j.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon))) File.Delete(f);
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            if (Desktop.Which("crontab") == null) return;
+            var lines = ReadCrontab();
+            int removed = lines.RemoveAll(l =>
+            {
+                int at = l.LastIndexOf(Marker, StringComparison.Ordinal);
+                return at >= 0 && Orphan(l[(at + Marker.Length)..].Trim(), timed);
+            });
+            if (removed > 0) WriteCrontab(lines);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Zadania zapisane wcześniej w crontabie przenosi na timery systemd (raz, przy starcie programu), żeby też
+    /// nadrabiały przegapione terminy. Bez systemd użytkownika nic nie robi.
+    /// </summary>
+    public static void MigrateFromCron(IEnumerable<SyncJob> jobs)
+    {
+        CleanOrphans(jobs);
+        try
+        {
+            if (Desktop.Which("crontab") == null || !SystemdAvailable()) return;
+            var lines = ReadCrontab();
+            foreach (var job in jobs.Where(j => j.IsScheduled))
+            {
+                if (!lines.Any(l => l.TrimEnd().EndsWith(Marker + job.Id, StringComparison.Ordinal))) continue;
+                try { Apply(job); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    static string AutostartDir => Path.Combine(ConfigHome, "autostart");
 
     static string AutostartFile(SyncJob job) => Path.Combine(AutostartDir, $"explorer3000-sync-{job.Id}.desktop");
 
@@ -72,8 +291,13 @@ public static class SyncScheduler
 
         var timed = job.Schedules.Where(s => s.Kind != SyncScheduleKind.AtLogon).ToList();
         if (timed.Count == 0) return;
+        if (SystemdAvailable())
+        {
+            WriteUnits(job, exe, timed);
+            return;
+        }
         if (Desktop.Which("crontab") == null)
-            throw new InvalidOperationException("Brak programu crontab. Zainstaluj pakiet cron (np. sudo apt install cron).");
+            throw new InvalidOperationException("Brak systemd użytkownika i programu crontab. Zainstaluj pakiet cron (np. sudo apt install cron).");
         // Cron nie ma zmiennych sesji: magistrala D-Bus dla powiadomień i kosza na pulpicie.
         var uid = Desktop.Capture("id", "-u") ?? "1000";
         var command = $"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus {ShellQuote(exe)} {SyncRunner.Flag} {job.Id} >/dev/null 2>&1 {Marker}{job.Id}";
@@ -98,6 +322,7 @@ public static class SyncScheduler
     public static void Remove(SyncJob job)
     {
         try { if (File.Exists(AutostartFile(job))) File.Delete(AutostartFile(job)); } catch { }
+        RemoveUnits(job);
         if (Desktop.Which("crontab") == null) return;
         var lines = ReadCrontab();
         if (lines.RemoveAll(l => l.TrimEnd().EndsWith(Marker + job.Id, StringComparison.Ordinal)) > 0)

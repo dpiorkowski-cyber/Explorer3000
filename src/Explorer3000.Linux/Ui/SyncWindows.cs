@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -26,6 +26,7 @@ public sealed class SyncJobWindow : DialogWindow
     readonly StackPanel _pairs = new() { Spacing = 8 };
     readonly List<(TextBox Left, TextBox Right)> _pairBoxes = new();
     readonly TextBox _excludes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 90, MaxHeight = 160, FontFamily = new FontFamily("monospace") };
+    readonly CheckBox _hourShift = new();
     readonly StackPanel _schedules = new() { Spacing = 6 };
     readonly List<ScheduleRow> _scheduleRows = new();
     readonly TextBlock _noSchedule = Look.Text("Tylko ręcznie (▶ w panelu).", 13, muted: true);
@@ -79,7 +80,18 @@ public sealed class SyncJobWindow : DialogWindow
         _excludes.Text = string.Join("\n", src.Excludes);
         Body.Children.Add(_excludes);
 
-        Body.Children.Add(Header("Harmonogram (crontab / autostart)"));
+        _hourShift.IsChecked = src.IgnoreHourShift;
+        _hourShift.Content = "Różnica dokładnie o godzinę to ten sam plik";
+        ToolTip.SetTip(_hourShift, "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
+        Body.Children.Add(_hourShift);
+
+        // Nagłówek mówi, czego program faktycznie użyje na tym komputerze (cron tylko bez systemd użytkownika).
+        Body.Children.Add(Header(SyncScheduler.SystemdAvailable() ? "Harmonogram (timery systemd)" : "Harmonogram (crontab)"));
+        var how = Look.Text(SyncScheduler.SystemdAvailable()
+            ? "Termin przegapiony, bo komputer był wyłączony, wykona się raz po włączeniu. „Przy logowaniu”: autostart pulpitu. Po wylogowaniu - opcja w ⚙ Ustawieniach synchronizacji."
+            : "Brak systemd użytkownika: terminy przez crontab (przegapione, gdy komputer był wyłączony, nie są nadrabiane). „Przy logowaniu”: autostart pulpitu.", 12, muted: true);
+        how.TextWrapping = TextWrapping.Wrap;
+        Body.Children.Add(how);
         Body.Children.Add(_noSchedule);
         Body.Children.Add(_schedules);
         foreach (var s in src.Schedules) AddSchedule(s);
@@ -309,11 +321,13 @@ public sealed class SyncJobWindow : DialogWindow
         Result = new SyncJob
         {
             Id = Result.Id,
+            Group = Result.Group,
             Name = name,
             Mode = Mode,
             Pairs = pairs,
             Excludes = (_excludes.Text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
             Schedules = schedules,
+            IgnoreHourShift = _hourShift.IsChecked == true,
         };
         Close(true);
     }
@@ -356,11 +370,31 @@ public sealed class SyncSettingsWindow : DialogWindow
             Body.Children.Add(grid);
             _boxes[i] = box;
         }
+        // Harmonogram po wylogowaniu: timery systemd użytkownika działają tylko z jego menedżerem usług.
+        _linger = SyncScheduler.LingerEnabled();
+        if (_linger is bool linger)
+        {
+            var title = Look.Text("Harmonogram", 14, bold: true);
+            title.Margin = new Thickness(0, 12, 0, 0);
+            Body.Children.Add(title);
+            _lingerBox.IsChecked = linger;
+            _lingerBox.Content = "Synchronizuj z harmonogramu także po wylogowaniu";
+            Body.Children.Add(_lingerBox);
+            var lingerHelp = Look.Text("Zaplanowane synchronizacje działają jako timery systemd użytkownika, czyli tylko wtedy, gdy jesteś zalogowany. " +
+                "Ta opcja (loginctl enable-linger) uruchamia je od startu komputera, także bez logowania. Ustawienie systemu, nie programu. " +
+                "Po wylogowaniu nie ma pulpitu: brak powiadomień, a pliki z dysków podłączanych przy logowaniu (np. pendrive, gvfs) mogą być niedostępne.", 12, muted: true);
+            lingerHelp.TextWrapping = TextWrapping.Wrap;
+            Body.Children.Add(lingerHelp);
+        }
+
         _error.Foreground = Brushes.IndianRed;
         Body.Children.Add(_error);
         AddButton("Zapisz", Save, primary: true);
         AddButton("Anuluj", () => Close(false));
     }
+
+    readonly CheckBox _lingerBox = new();
+    readonly bool? _linger;
 
     void Save()
     {
@@ -370,6 +404,18 @@ public sealed class SyncSettingsWindow : DialogWindow
         {
             _error.Text = "Podaj pełną ścieżkę: " + bad;
             return;
+        }
+        if (_linger is bool before && _lingerBox.IsChecked == true != before)
+        {
+            try
+            {
+                SyncScheduler.SetLinger(_lingerBox.IsChecked == true);
+            }
+            catch (Exception ex)
+            {
+                _error.Text = "Nie udało się zmienić ustawienia „po wylogowaniu”: " + ex.Message;
+                return;
+            }
         }
         Targets = list.Distinct().ToList();
         Close(true);
@@ -399,6 +445,29 @@ public sealed class SyncRunWindow : DialogWindow
     public SyncResult? Result { get; private set; }
     /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
     SyncHistoryEntry? _entry;
+
+    /// <summary>
+    /// Zadanie skończyło pracę (wykonane, nic do zrobienia, wstrzymane zabezpieczeniem, błąd albo zamknięte okno).
+    /// Kolejka „uruchom wszystkie” startuje wtedy następne zadanie.
+    /// </summary>
+    /// <remarks>Argument: true = bez błędów (okno w kolejce zamknie się samo za chwilę).</remarks>
+    public event Action<bool>? Finished;
+    bool _finished;
+
+    /// <summary>W kolejce: okno zakończone bez błędów (albo bez zmian) zamyka się samo po chwili.</summary>
+    public bool AutoCloseOnSuccess { get; init; }
+
+    void Finish(bool success)
+    {
+        if (_finished) return;
+        _finished = true;
+        Finished?.Invoke(success && AutoCloseOnSuccess);
+        if (success && AutoCloseOnSuccess && IsVisible)
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (!_running) Close();
+            }, TimeSpan.FromSeconds(2));
+    }
 
     public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 1000)
     {
@@ -444,6 +513,7 @@ public sealed class SyncRunWindow : DialogWindow
         {
             _progress.Stop();
             _lock?.Dispose();
+            Finish(success: false);
         };
     }
 
@@ -512,7 +582,34 @@ public sealed class SyncRunWindow : DialogWindow
         }
         _running = false;
         ShowPreview();
-        if (_skipPreview && _plan.HasChanges && !_plan.Fatals.Any()) Primary();
+        if (!_plan.HasChanges && !_plan.Fatals.Any())
+        {
+            await RecordUpToDateAsync();
+            if (_skipPreview) Finish(success: Result?.Ok == true);
+        }
+        else if (_skipPreview && !_plan.Fatals.Any()) Primary();
+        else if (_skipPreview) Finish(success: false); // wstrzymane zabezpieczeniem
+    }
+
+    /// <summary>
+    /// Analiza doszła do końca i nie ma nic do zrobienia: wykonuje pusty plan (zapis stanu, jak harmonogram)
+    /// i zapisuje uruchomienie („bez zmian”) w statusie, historii i logu - „Ostatnio” pokazuje tę chwilę.
+    /// </summary>
+    async Task RecordUpToDateAsync()
+    {
+        var plan = _plan!;
+        _running = true;
+        SyncResult result;
+        try { result = await Task.Run(() => SyncEngine.Execute(plan, new LinuxSyncTrash(), null, CancellationToken.None)); }
+        catch (Exception ex)
+        {
+            result = new SyncResult();
+            result.Errors.Add(ex.Message);
+        }
+        _running = false;
+        Result = result;
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
+        _report.IsVisible = true;
     }
 
     void ShowPreview()
@@ -604,5 +701,6 @@ public sealed class SyncRunWindow : DialogWindow
         _cancel.Content = "Zamknij";
         _cancel.IsDefault = true;
         Dispatcher.UIThread.Post(() => _cancel.Focus());
+        Finish(success: Result is { Ok: true, Cancelled: false } && items.Count == 0);
     }
 }

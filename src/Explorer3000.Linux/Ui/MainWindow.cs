@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -19,6 +19,8 @@ public sealed partial class MainWindow : Window
         public required Grid Root { get; init; }
         public required List<FilePane> Panes { get; init; }
         public FilePane? Active { get; set; }
+        /// <summary>Panel aktywny przed obecnym (przycisk ⇄ porównuje te dwa).</summary>
+        public FilePane? Previous { get; set; }
         public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
     }
 
@@ -29,6 +31,11 @@ public sealed partial class MainWindow : Window
     readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _viewButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _compareButton = new() { Padding = new Thickness(8, 3) };
+    readonly Button _diskUsageButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _compareMenuButton = new() { Padding = new Thickness(3, 3), Margin = new Thickness(1, 0, 6, 0) };
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
@@ -37,8 +44,12 @@ public sealed partial class MainWindow : Window
     readonly GridSplitter _splitter;
     readonly FavoritesPanel _favorites;
     readonly ColumnDefinition _favoritesColumn;
+    readonly ColumnDefinition _previewColumn, _previewSplitterColumn;
+    readonly GridSplitter _previewSplitter;
+    readonly ContentControl _previewHost = new();
+    PreviewPanel? _preview;
     readonly ColumnDefinition _favoritesSplitterColumn;
-    readonly GridSplitter _favoritesSplitter;
+    readonly EdgeSplitter _favoritesSplitter;
     readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(6, 0, 0, 0) };
     readonly TextBlock _status = Look.Text("Gotowe", 12, muted: true);
     readonly TextBlock _info = Look.Text("", 12, muted: true);
@@ -77,7 +88,32 @@ public sealed partial class MainWindow : Window
         App.Ops = new Ops(this);
 
         // ---------------- pasek obszarów
-        var sidebarToggle = new Button { Content = "☰", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 8, 0) };
+        // Górny pasek jak w Windows: przyciski 40×36 z ikonami Fluent.
+        foreach (var b in new[] { _settingsButton, _favoritesButton, _layoutButton, _topmostButton, _compareButton, _diskUsageButton })
+        {
+            b.MinWidth = 40;
+            b.Height = 36;
+            b.Padding = new Thickness(10, 0);
+            b.HorizontalContentAlignment = HorizontalAlignment.Center;
+            b.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        foreach (var b in new[] { _sortButton, _viewButton, _compareMenuButton })
+        {
+            b.Height = 36;
+            b.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        _settingsButton.Content = Look.Symbol(Look.Sym.Settings);
+        _favoritesButton.Content = Look.Symbol(Look.Sym.Star);
+        var sidebarToggle = new Button
+        {
+            Content = Look.Symbol(Look.Sym.Navigation),
+            MinWidth = 40,
+            Height = 36,
+            Padding = new Thickness(10, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
         ToolTip.SetTip(sidebarToggle, "Pokaż / ukryj pasek boczny (Ctrl+B)");
         sidebarToggle.Click += (_, _) => ToggleSidebar();
         ToolTip.SetTip(_settingsButton, "Ustawienia");
@@ -92,9 +128,9 @@ public sealed partial class MainWindow : Window
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = "⇅", FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                Look.Symbol(Look.Sym.Sort),
                 _sortButtonText,
-                new TextBlock { Text = "▾", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+                Look.Symbol(Look.Sym.ChevronDown, 10),
             },
         };
         _sortButton.Click += (_, _) => ShowSortMenu();
@@ -104,7 +140,16 @@ public sealed partial class MainWindow : Window
         flyout.Opening += (_, _) => flyout.Content = BuildLayoutPicker(flyout);
         _layoutButton.Flyout = flyout;
 
-        var add = new Button { Content = "+", FontSize = 16, Padding = new Thickness(10, 1), Margin = new Thickness(2, 0, 0, 0) };
+        var add = new Button
+        {
+            Content = Look.Symbol(Look.Sym.Add),
+            MinWidth = 40,
+            Height = 36,
+            Padding = new Thickness(10, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
         ToolTip.SetTip(add, "Nowy obszar roboczy");
         add.Click += async (_, _) => await AddWorkspace();
         var tabsRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -117,16 +162,67 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_layoutButton, Dock.Right);
         DockPanel.SetDock(_favoritesButton, Dock.Right);
         DockPanel.SetDock(_sortButton, Dock.Right);
-        var title = new TextBlock { Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
-        DockPanel.SetDock(title, Dock.Right);
-        // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie.
+        DockPanel.SetDock(_topmostButton, Dock.Right);
+        DockPanel.SetDock(_viewButton, Dock.Right);
+        _viewButton.Content = Look.SymbolWithText(Look.Sym.Eye, null, chevron: true);
+        ToolTip.SetTip(_viewButton, "Widok: pliki ukryte, rozszerzenia, okienko podglądu");
+        _viewButton.Click += (_, _) => ShowViewMenu();
+        DockPanel.SetDock(_compareButton, Dock.Right);
+        DockPanel.SetDock(_compareMenuButton, Dock.Right);
+        _compareButton.Content = Look.Symbol(Look.Sym.Swap);
+        ToolTip.SetTip(_compareButton, "Porównaj foldery dwóch ostatnio używanych paneli");
+        _compareButton.Click += (_, _) => CompareOpenPanes();
+        _compareMenuButton.Content = Look.Symbol(Look.Sym.ChevronDown, 10);
+        ToolTip.SetTip(_compareMenuButton, "Wybierz dwa panele do porównania");
+        _compareMenuButton.Click += (_, _) => { if (CurrentView is { } v) ShowComparePicker(v, null); };
+        DockPanel.SetDock(_diskUsageButton, Dock.Right);
+        _diskUsageButton.Content = Look.Symbol(Look.Sym.DataPie);
+        ToolTip.SetTip(_diskUsageButton, "Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka");
+        _diskUsageButton.Click += (_, _) => ShowDiskUsagePicker();
+        UpdateViewButton();
+        _topmostButton.Click += (_, _) =>
+        {
+            Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
+            ApplyTopmost();
+            ScheduleSave();
+        };
+        ApplyTopmost();
+        // Nazwa programu wyśrodkowana względem okna, jak tytuł w wersji Windows (systemowego paska tytułu na Linuksie
+        // nie zmieniamy - rysuje go menedżer okien). Osobna warstwa nad paskiem, bez łapania kliknięć; chowa się,
+        // gdy weszłaby na zakładki obszarów albo ikony.
+        var title = new TextBlock
+        {
+            Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false, Margin = new Thickness(0, 8, 0, 6),
+        };
+        // Od prawej: ★ (ulubione i synchronizacja), układ paneli, ⚙, sortowanie, zawsze na wierzchu.
         topBar.Children.Add(sidebarToggle);
         topBar.Children.Add(_favoritesButton);
         topBar.Children.Add(_layoutButton);
         topBar.Children.Add(_settingsButton);
         topBar.Children.Add(_sortButton);
-        topBar.Children.Add(title);
-        topBar.Children.Add(new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        topBar.Children.Add(_topmostButton);
+        topBar.Children.Add(_viewButton);
+        topBar.Children.Add(_compareMenuButton);
+        topBar.Children.Add(_compareButton);
+        topBar.Children.Add(_diskUsageButton);
+        var tabsScroll = new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalAlignment = HorizontalAlignment.Left };
+        topBar.Children.Add(tabsScroll);
+        var topArea = new Grid();
+        topArea.Children.Add(topBar);
+        topArea.Children.Add(title);
+        topArea.LayoutUpdated += (_, _) =>
+        {
+            // Wolne miejsce: od prawego brzegu zakładek do najbardziej lewej ikony po prawej.
+            double width = topArea.Bounds.Width;
+            if (width <= 0 || title.Bounds.Width <= 0) return;
+            double left = tabsScroll.TranslatePoint(new Point(tabsScroll.Bounds.Width, 0), topArea)?.X ?? 0;
+            double right = _diskUsageButton.TranslatePoint(new Point(0, 0), topArea)?.X ?? width;
+            double half = title.Bounds.Width / 2 + 12;
+            bool fits = width / 2 - half >= left && width / 2 + half <= right;
+            if (title.Opacity != (fits ? 1 : 0)) title.Opacity = fits ? 1 : 0;
+        };
 
         // ---------------- pasek stanu
         var statusBar = new DockPanel { Margin = new Thickness(12, 3, 12, 7) };
@@ -153,6 +249,21 @@ public sealed partial class MainWindow : Window
         center.ColumnDefinitions.Add(_splitterColumn);
         center.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
 
+        // Okienko podglądu (menu Widok, Alt+P) między panelami a ulubionymi.
+        _previewSplitterColumn = new ColumnDefinition(new GridLength(0));
+        _previewColumn = new ColumnDefinition(new GridLength(0)) { MaxWidth = 900 };
+        center.ColumnDefinitions.Add(_previewSplitterColumn);
+        center.ColumnDefinitions.Add(_previewColumn);
+        _previewSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent, IsVisible = false };
+        _previewSplitter.DragCompleted += (_, _) =>
+        {
+            Cfg.PreviewWidth = Math.Clamp(_previewColumn.ActualWidth, 200, 900);
+            ScheduleSave();
+        };
+        Grid.SetColumn(_previewSplitter, 3);
+        Grid.SetColumn(_previewHost, 4);
+        _previewHost.IsVisible = false;
+
         // Panel ulubionych po prawej (zwijany).
         _favorites = new FavoritesPanel(Cfg);
         _favorites.ConfigChanged += ScheduleSave;
@@ -161,14 +272,14 @@ public sealed partial class MainWindow : Window
         _favoritesColumn = new ColumnDefinition(new GridLength(Cfg.FavoritesWidth)) { MaxWidth = 600 };
         center.ColumnDefinitions.Add(_favoritesSplitterColumn);
         center.ColumnDefinitions.Add(_favoritesColumn);
-        _favoritesSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
-        _favoritesSplitter.DragCompleted += (_, _) =>
+        _favoritesSplitter = new EdgeSplitter { Target = _favoritesColumn };
+        _favoritesSplitter.DragCompleted += () =>
         {
             Cfg.FavoritesWidth = Math.Clamp(_favoritesColumn.ActualWidth, 150, 600);
             ScheduleSave();
         };
-        Grid.SetColumn(_favoritesSplitter, 3);
-        Grid.SetColumn(_favorites, 4);
+        Grid.SetColumn(_favoritesSplitter, 5);
+        Grid.SetColumn(_favorites, 6);
         _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
         _splitter.DragCompleted += (_, _) =>
         {
@@ -180,6 +291,8 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_sidebar);
         center.Children.Add(_splitter);
         center.Children.Add(_workspaceHost);
+        center.Children.Add(_previewSplitter);
+        center.Children.Add(_previewHost);
         center.Children.Add(_favoritesSplitter);
         center.Children.Add(_favorites);
 
@@ -205,8 +318,12 @@ public sealed partial class MainWindow : Window
             Child = toastContent,
         };
         _toast.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_toast, 5);
+        Grid.SetColumnSpan(_toast, 7);
         center.Children.Add(_toast);
+
+        // Karty postępu długich operacji z serwerem (z przyciskiem „Przerwij”), prawy dolny róg.
+        Grid.SetColumnSpan(_progressHost, 7);
+        center.Children.Add(_progressHost);
 
         // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
         var promptContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -225,19 +342,20 @@ public sealed partial class MainWindow : Window
             Child = promptContent,
         };
         _prompt.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_prompt, 5);
+        Grid.SetColumnSpan(_prompt, 7);
         center.Children.Add(_prompt);
 
         var root = new DockPanel();
-        DockPanel.SetDock(topBar, Dock.Top);
+        DockPanel.SetDock(topArea, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
-        root.Children.Add(topBar);
+        root.Children.Add(topArea);
         root.Children.Add(statusBar);
         root.Children.Add(center);
         Content = root;
 
         ApplySidebarVisibility();
         ApplyFavoritesVisibility();
+        ApplyPreviewVisibility();
         RebuildTabs();
         ShowWorkspace();
 
@@ -274,7 +392,7 @@ public sealed partial class MainWindow : Window
             if (_firstOpen)
             {
                 _firstOpen = false;
-                CheckForUpdatesOnStartup();
+                _ = FirstOpenAsync();
             }
         };
     }
@@ -323,6 +441,11 @@ public sealed partial class MainWindow : Window
         _prompt.IsVisible = true;
     }
 
+    readonly StackPanel _progressHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 18) };
+
+    /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
+    public ProgressCard StartProgress(string title, int delayMs = 0) => new(_progressHost, title, delayMs);
+
     void HideToast()
     {
         _toastTimer.Stop();
@@ -358,6 +481,73 @@ public sealed partial class MainWindow : Window
     // =====================================================================
 
     void UpdateSortButton() => _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+
+    void ApplyTopmost()
+    {
+        Topmost = Cfg.AlwaysOnTop;
+        // Otwarte okna programu idą razem z głównym, inaczej panel synchronizacji czy historia byłyby pod nim.
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life)
+            foreach (var w in life.Windows)
+                if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
+        _topmostButton.Content = Look.Symbol(Cfg.AlwaysOnTop ? Look.Sym.PinOff : Look.Sym.Pin);
+        if (Cfg.AlwaysOnTop) _topmostButton.Background = Look.AccentSoft;
+        else _topmostButton.ClearValue(BackgroundProperty);
+        ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)" : "Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)");
+    }
+
+    // =====================================================================
+    // Menu „Widok”: pliki ukryte, rozszerzenia
+    // =====================================================================
+
+    void ShowViewMenu()
+    {
+        var cm = new ContextMenu();
+        void Toggle(string header, string? gesture, bool on, Action click)
+        {
+            var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
+            if (gesture != null) mi.InputGesture = KeyGesture.Parse(gesture);
+            mi.Click += (_, _) => click();
+            cm.Items.Add(mi);
+        }
+        Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle("Pokaż rozszerzenia nazw plików", null, Cfg.ShowExtensions, ToggleExtensions);
+        Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle("Rozmiary folderów", null, Cfg.ShowFolderSizes, ToggleFolderSizes);
+        cm.Open(_viewButton);
+    }
+
+    public void ToggleFolderSizes()
+    {
+        Cfg.ShowFolderSizes = !Cfg.ShowFolderSizes;
+        ScheduleSave();
+        foreach (var pane in _views.Values.SelectMany(v => v.AllPanes.Values)) pane.StartFolderSizes();
+        SetStatus(Cfg.ShowFolderSizes ? "Rozmiary folderów są liczone w tle (F5 liczy od nowa)" : "Rozmiary folderów wyłączone");
+    }
+
+    public void ToggleHidden()
+    {
+        Cfg.ShowHidden = !Cfg.ShowHidden;
+        UpdateViewButton();
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowHidden ? "Pliki ukryte są widoczne (wyszarzone)" : "Pliki ukryte są schowane");
+    }
+
+    public void ToggleExtensions()
+    {
+        Cfg.ShowExtensions = !Cfg.ShowExtensions;
+        FileItem.ShowExtensions = Cfg.ShowExtensions;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowExtensions ? "Rozszerzenia nazw są widoczne" : "Rozszerzenia nazw są schowane");
+    }
+
+    /// <summary>Przycisk „Widok” podświetlony, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
+    void UpdateViewButton()
+    {
+        if (Cfg.ShowHidden) _viewButton.Background = Look.AccentSoft;
+        else _viewButton.ClearValue(BackgroundProperty);
+    }
 
     void ShowSortMenu()
     {
@@ -423,6 +613,12 @@ public sealed partial class MainWindow : Window
 
     void Window_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.P)
+        {
+            TogglePreview();
+            e.Handled = true;
+            return;
+        }
         if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
         bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         bool inText = FocusManager?.GetFocusedElement() is TextBox;
@@ -436,7 +632,10 @@ public sealed partial class MainWindow : Window
         }
         else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
         else if (e.Key == Key.B && shift && !inText) ToggleFavorites();
-        else if (e.Key == Key.Z && !inText) App.Ops.Undo();
+        else if (e.Key == Key.Z && !shift && !inText) App.Ops.Undo();
+        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText) App.Ops.Redo();
+        else if (e.Key == Key.H && !shift && !inText) ToggleHidden();
+        else if (e.Key == Key.A && shift && !inText && (CurrentView?.Active ?? CurrentView?.Panes.FirstOrDefault()) is { } analystPane) analystPane.ToggleAnalystView();
         else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
         else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
         {
@@ -485,11 +684,27 @@ public sealed partial class MainWindow : Window
     void SetActivePane(WorkspaceView view, FilePane? pane)
     {
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
+        if (view.Active != null && view.Active != pane) view.Previous = view.Active;
         view.Active = pane;
         _info.Text = pane?.InfoText ?? "";
+        UpdatePreview();
     }
 
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
+
+    const double PaneMinWidth = 160, PaneMinHeight = 110, SplitterSize = 6;
+
+    static void FitMinSizes(double available, List<ColumnDefinition> defs, int splitters)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, PaneMinWidth);
+        foreach (var d in defs) if (d.MinWidth != min) d.MinWidth = min;
+    }
+
+    static void FitMinSizes(double available, List<RowDefinition> defs, int splitters)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, PaneMinHeight);
+        foreach (var d in defs) if (d.MinHeight != min) d.MinHeight = min;
+    }
 
     WorkspaceView BuildView(Workspace ws, Dictionary<PaneState, FilePane>? reuse)
     {
@@ -512,13 +727,14 @@ public sealed partial class MainWindow : Window
         {
             if (c > 0)
             {
-                root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(6)));
-                var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
-                splitter.DragCompleted += (_, _) => SaveSizes();
+                root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(SplitterSize)));
+                int at = root.ColumnDefinitions.Count - 1;
+                var splitter = new PaneSplitter(root, columns: true, before: at - 1, after: at + 1);
+                splitter.DragCompleted += SaveSizes;
                 Grid.SetColumn(splitter, root.ColumnDefinitions.Count - 1);
                 root.Children.Add(splitter);
             }
-            var cd = new ColumnDefinition(ws.ColumnSizes[c], GridUnitType.Star) { MinWidth = 160 };
+            var cd = new ColumnDefinition(ws.ColumnSizes[c], GridUnitType.Star) { MinWidth = PaneMinWidth };
             root.ColumnDefinitions.Add(cd);
             cols.Add(cd);
 
@@ -532,13 +748,14 @@ public sealed partial class MainWindow : Window
             {
                 if (r > 0)
                 {
-                    colGrid.RowDefinitions.Add(new RowDefinition(new GridLength(6)));
-                    var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.Transparent };
-                    splitter.DragCompleted += (_, _) => SaveSizes();
+                    colGrid.RowDefinitions.Add(new RowDefinition(new GridLength(SplitterSize)));
+                    int at = colGrid.RowDefinitions.Count - 1;
+                    var splitter = new PaneSplitter(colGrid, columns: false, before: at - 1, after: at + 1);
+                    splitter.DragCompleted += SaveSizes;
                     Grid.SetRow(splitter, colGrid.RowDefinitions.Count - 1);
                     colGrid.Children.Add(splitter);
                 }
-                var rd = new RowDefinition(ws.RowSizes[c][r], GridUnitType.Star) { MinHeight = 110 };
+                var rd = new RowDefinition(ws.RowSizes[c][r], GridUnitType.Star) { MinHeight = PaneMinHeight };
                 colGrid.RowDefinitions.Add(rd);
                 rowDefs.Add(rd);
 
@@ -558,6 +775,12 @@ public sealed partial class MainWindow : Window
                 panes.Add(pane);
             }
         }
+
+        // Minimum paneli nie może przekroczyć miejsca (6 kolumn, wąskie okno, otwarte ulubione / podgląd),
+        // inaczej ostatnia kolumna wychodzi poza okno, a podziałki stoją.
+        root.SizeChanged += (_, _) => FitMinSizes(root.Bounds.Width, cols, root.ColumnDefinitions.Count - cols.Count);
+        foreach (var (colGrid, rowDefs) in root.Children.OfType<Grid>().Zip(rows))
+            colGrid.SizeChanged += (_, _) => FitMinSizes(colGrid.Bounds.Height, rowDefs, colGrid.RowDefinitions.Count - rowDefs.Count);
 
         var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
         foreach (var p in panes) view.AllPanes[p.State] = p;
@@ -590,7 +813,11 @@ public sealed partial class MainWindow : Window
         pane.StateChanged += ScheduleSave;
         pane.InfoChanged += p =>
         {
-            if (CurrentView is { } v && v.Active == p) _info.Text = p.InfoText;
+            if (CurrentView is { } v && v.Active == p)
+            {
+                _info.Text = p.InfoText;
+                UpdatePreview();
+            }
         };
         return pane;
     }
@@ -876,7 +1103,7 @@ public sealed partial class MainWindow : Window
         Show();
         Activate();
         Topmost = true;
-        Topmost = false;
+        Topmost = Cfg.AlwaysOnTop;
     }
 
     void OpenInNewWorkspace(string path)
@@ -951,11 +1178,47 @@ public sealed partial class MainWindow : Window
     // Ulubione
     // =====================================================================
 
+    void UpdatePreview()
+    {
+        if (_preview == null || !Cfg.PreviewVisible) return;
+        var pane = CurrentView?.Active;
+        // Plików z serwera nie pobieramy dla samego podglądu.
+        if (pane?.IsRemote == true) _preview.Show(null, 0);
+        else _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
+    }
+
+    public void TogglePreview()
+    {
+        Cfg.PreviewVisible = !Cfg.PreviewVisible;
+        ApplyPreviewVisibility();
+        ScheduleSave();
+    }
+
+    void ApplyPreviewVisibility()
+    {
+        bool visible = Cfg.PreviewVisible;
+        if (visible && _preview == null)
+        {
+            _preview = new PreviewPanel();
+            _preview.CloseRequested += TogglePreview;
+            _previewHost.Content = _preview;
+        }
+        _previewColumn.MinWidth = visible ? 200 : 0;
+        _previewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
+        _previewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        _previewHost.IsVisible = visible;
+        _previewSplitter.IsVisible = visible;
+        UpdatePreview();
+    }
+
     void ApplyFavoritesVisibility()
     {
         bool visible = Cfg.FavoritesVisible;
-        _favoritesColumn.MinWidth = visible ? 150 : 0;
-        _favoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        // Najwęziej tyle, ile rząd ikon nagłówka Synchronizacji (inaczej ikony i napisy wchodzą na siebie).
+        double min = Math.Clamp(_favorites.RequiredWidth, 150, 600);
+        _favoritesSplitter.MinTargetWidth = min;
+        _favoritesColumn.MinWidth = visible ? min : 0;
+        _favoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         _favoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
         _favorites.IsVisible = visible;
         _favoritesSplitter.IsVisible = visible;
@@ -1008,6 +1271,217 @@ public sealed partial class MainWindow : Window
             return;
         mw.BringToFront();
         mw.ShowFileInActivePane(path.Length > 1 ? path.TrimEnd('/') : path);
+    }
+
+    /// <summary>Pojedynczy element tego samego rodzaju zaznaczony w innym panelu tego samego obszaru (dla „Porównaj z…”) albo null.</summary>
+    public static string? OtherPaneSelection(FilePane pane, bool directory)
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw
+            || mw.ViewOf(pane) is not { } view)
+            return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc && !p.IsRemote && p.IsVisible)
+            .Select(p => p.SingleSelected)
+            .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    /// <summary>Przycisk analizy zajętości: wpisana ścieżka z podpowiedziami, foldery paneli, dyski.</summary>
+    void ShowDiskUsagePicker()
+    {
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        void Analyze(string path)
+        {
+            flyout.Hide();
+            DiskUsageWindow.ShowFor(path);
+        }
+        Control Row(string text, string? detail, string path, double? usage = null)
+        {
+            var line = new DockPanel();
+            if (detail != null)
+            {
+                var d = Look.Text(detail, 11, muted: true);
+                d.Margin = new Thickness(12, 0, 0, 0);
+                DockPanel.SetDock(d, Dock.Right);
+                line.Children.Add(d);
+            }
+            line.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 });
+            var content = new StackPanel();
+            content.Children.Add(line);
+            if (usage is double u) content.Children.Add(new ProgressBar { Value = u * 100, Height = 3, MinHeight = 3, Margin = new Thickness(0, 3, 0, 0) });
+            var b = new Border { Child = content, Padding = new Thickness(8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+            ToolTip.SetTip(b, path);
+            b.PointerEntered += (_, _) => b.Background = Look.Hover;
+            b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
+            Look.OnClick(b, () => Analyze(path));
+            return b;
+        }
+        TextBlock Header(string text)
+        {
+            var t = Look.Text(text, 12, bold: true, muted: true);
+            t.Margin = new Thickness(8, 10, 0, 3);
+            return t;
+        }
+
+        var body = new StackPanel { Width = 440 };
+        var box = new TextBox { Watermark = "/ścieżka/do/folderu" };
+        var hints = new StackPanel();
+        box.TextChanged += (_, _) =>
+        {
+            hints.Children.Clear();
+            var text = (box.Text ?? "").Trim().Trim('"');
+            if (text.Length < 2) return;
+            try
+            {
+                string? dir = text.EndsWith('/') ? text : Path.GetDirectoryName(text);
+                string prefix = text.EndsWith('/') ? "" : Path.GetFileName(text);
+                if (dir == null || !Directory.Exists(dir)) return;
+                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", new EnumerationOptions { IgnoreInaccessible = true }).Take(8))
+                    hints.Children.Add(Row(d, null, d));
+            }
+            catch { }
+        };
+        box.KeyDown += (_, ev) =>
+        {
+            if (ev.Key != Key.Enter) return;
+            ev.Handled = true;
+            var p = (box.Text ?? "").Trim().Trim('"');
+            if (Directory.Exists(p)) Analyze(p);
+            else SetStatus("Nie ma takiego folderu: " + p);
+        };
+        body.Children.Add(Header("Ścieżka (Enter analizuje)"));
+        body.Children.Add(box);
+        body.Children.Add(hints);
+
+        var view = CurrentView;
+        var panes = new List<FilePane>();
+        if (view?.Active is { } act) panes.Add(act);
+        if (view != null) panes.AddRange(view.Panes.Where(p => p != view.Active));
+        var seen = new HashSet<string>(PathUtil.Comparer);
+        var open = panes.Where(p => !p.IsThisPc && Directory.Exists(p.State.CurrentPath) && seen.Add(p.State.CurrentPath)).ToList();
+        if (open.Count > 0)
+        {
+            body.Children.Add(Header("Otwarte w panelach"));
+            foreach (var p in open.Take(9))
+                body.Children.Add(Row(PathUtil.DisplayName(p.State.CurrentPath), p == view?.Active ? "aktywny panel" : null, p.State.CurrentPath));
+        }
+        var mounts = Mounts.List().Where(m => m.Total > 0 && !m.Network && !m.Cloud).ToList();
+        if (mounts.Count > 0)
+        {
+            body.Children.Add(Header("Dyski"));
+            foreach (var m in mounts)
+                body.Children.Add(Row($"{m.Name} ({m.Root})", $"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}", m.Root, 1.0 - (double)m.Free / m.Total));
+        }
+        flyout.Content = new ScrollViewer { Content = body, MaxHeight = 640 };
+        flyout.Opened += (_, _) => box.Focus();
+        flyout.ShowAt(_diskUsageButton);
+    }
+
+    static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
+
+    static void ComparePanes(WorkspaceView view, FilePane a, FilePane b)
+    {
+        var (l, r) = view.Panes.IndexOf(a) <= view.Panes.IndexOf(b) ? (a, b) : (b, a);
+        FolderCompareWindow.Open(l.State.CurrentPath, r.State.CurrentPath);
+    }
+
+    /// <summary>
+    /// Przycisk ⇄: dwa panele - od razu; więcej - aktywny panel z panelem aktywnym tuż przed nim
+    /// (klik w jeden panel, w drugi, potem ⇄). Bez poprzedniego panelu: miniatura układu do wyboru.
+    /// </summary>
+    void CompareOpenPanes()
+    {
+        var view = CurrentView;
+        var panes = view?.Panes.Where(Comparable).ToList() ?? new();
+        if (panes.Count < 2)
+        {
+            SetStatus("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)");
+            return;
+        }
+        if (panes.Count == 2)
+        {
+            ComparePanes(view!, panes[0], panes[1]);
+            return;
+        }
+        if (view!.Active is { } a && view.Previous is { } b && a != b && panes.Contains(a) && panes.Contains(b))
+        {
+            ComparePanes(view, a, b);
+            return;
+        }
+        ShowComparePicker(view, view.Active);
+    }
+
+    /// <summary>Miniatura układu paneli: kafelki z nazwami folderów, klik w dwa uruchamia porównanie.</summary>
+    void ShowComparePicker(WorkspaceView view, FilePane? preselected)
+    {
+        var panes = view.Panes.Where(p => p.IsVisible && p.Bounds.Width > 0).ToList();
+        if (panes.Count == 0) return;
+        const double maxW = 340, maxH = 220;
+        double rw = view.Root.Bounds.Width, rh = view.Root.Bounds.Height;
+        double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
+        var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
+        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        FilePane? first = preselected != null && Comparable(preselected) ? preselected : null;
+        var tiles = new Dictionary<FilePane, Border>();
+
+        void Paint()
+        {
+            hint.Text = first == null ? "Wybierz pierwszy panel" : $"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)";
+            foreach (var (p, t) in tiles) t.Background = p == first ? Look.AccentSoft : Look.Card;
+        }
+
+        foreach (var p in panes)
+        {
+            var pos = p.TranslatePoint(new Point(0, 0), view.Root) ?? new Point(0, 0);
+            bool ok = Comparable(p);
+            var tile = new Border
+            {
+                Width = Math.Max(20, p.Bounds.Width * scale - 4),
+                Height = Math.Max(20, p.Bounds.Height * scale - 4),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Look.Stroke,
+                Padding = new Thickness(4),
+                Cursor = ok ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
+                Opacity = ok ? 1 : 0.4,
+                Child = new TextBlock
+                {
+                    Text = p.IsThisPc ? "Ten komputer" : PathUtil.DisplayName(p.State.CurrentPath),
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 11,
+                    FontWeight = p == view.Active ? FontWeight.SemiBold : FontWeight.Normal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                },
+            };
+            ToolTip.SetTip(tile, p.IsThisPc ? "Ten komputer" : p.State.CurrentPath);
+            Canvas.SetLeft(tile, pos.X * scale + 2);
+            Canvas.SetTop(tile, pos.Y * scale + 2);
+            if (ok)
+            {
+                Look.OnClick(tile, () =>
+                {
+                    if (first == null || first == p)
+                    {
+                        first = first == p ? null : p;
+                        Paint();
+                        return;
+                    }
+                    flyout.Hide();
+                    ComparePanes(view, first, p);
+                });
+            }
+            tiles[p] = tile;
+            canvas.Children.Add(tile);
+        }
+        Paint();
+        var body = new StackPanel { Margin = new Thickness(4) };
+        body.Children.Add(hint);
+        body.Children.Add(canvas);
+        flyout.Content = body;
+        flyout.ShowAt(_compareMenuButton);
     }
 
     void ShowFileInActivePane(string file)
@@ -1078,10 +1552,37 @@ public sealed partial class MainWindow : Window
             };
             grid.Children.Add(b);
         }
+        var reset = new Button
+        {
+            Content = "Przywróć domyślne rozmiary paneli",
+            Margin = new Thickness(3, 6, 3, 6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        ToolTip.SetTip(reset, "Równe kolumny i wiersze w bieżącym układzie");
+        reset.Click += (_, _) =>
+        {
+            flyout.Hide();
+            ResetLayoutSizes();
+        };
         var panel = new StackPanel();
         panel.Children.Add(grid);
+        panel.Children.Add(reset);
         panel.Children.Add(Look.Text("Ctrl+Shift+← / → przełącza układy po kolei", 11, muted: true));
         return panel;
+    }
+
+    void ResetLayoutSizes()
+    {
+        var ws = CurrentWorkspace;
+        int activeIndex = CurrentView is { Active: { } a } v ? Math.Max(0, v.Panes.IndexOf(a)) : 0;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        RebuildView(ws);
+        if (CurrentView is { } view && view.Panes.Count > 0)
+            SetActivePane(view, view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)]);
+        ScheduleSave();
+        SetStatus("Przywrócono domyślne rozmiary paneli");
     }
 
     void ApplyTemplate(string id)
@@ -1124,6 +1625,10 @@ public sealed partial class MainWindow : Window
             return mi;
         }
 
+        // Baza hostów na górze i pogrubiona (jak w menu „Hosty”): hasło główne i kopie zapasowe nie mogą umknąć.
+        Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        cm.Items.Add(new Separator());
+
         var theme = new MenuItem { Header = "Motyw" };
         foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })
             Add(theme, label, () =>
@@ -1137,7 +1642,14 @@ public sealed partial class MainWindow : Window
         Add(cm, "Ustaw jako domyślny menedżer plików", () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildHotkeyMenuItem());
+        Add(cm, "Okna otwierania i zapisu…", ShowFileDialogSettings);
+        // Kiedy pokazywać okno postępu kopiowania (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo.
+        Add(cm, "Okno postępu kopiowania…", async () =>
+        {
+            if (await new TransferProgressSettingsWindow(Cfg).ShowDialog<bool>(this)) ScheduleSave();
+        });
         Add(cm, "Własne akcje menu…", EditCustomActions);
+        Add(cm, "Kreator pierwszego uruchomienia…", () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));
 
         var analysis = new MenuItem { Header = "Analiza plików" };
@@ -1175,29 +1687,36 @@ public sealed partial class MainWindow : Window
 
     async Task ToggleDefaultFileManager()
     {
+        bool enable = !DefaultFileManager.IsEnabled;
+        if (enable && !await Dialogs.Confirm(this, "Domyślny menedżer plików",
+                "Foldery otwierane z pulpitu, menu i innych programów (xdg-open)" + (Hotkey.IsSupported ? " oraz Super+E" : "") + " będą otwierać się w Explorer3000.\n\n" +
+                "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
+            return;
+        if (SetDefaultFileManager(enable)) TrySetHotkey(enable);
+    }
+
+    /// <summary>Domyślny menedżer plików (xdg-mime), bez pytania. Wspólne dla menu i okna powitalnego; Super+E osobno.</summary>
+    bool SetDefaultFileManager(bool enable)
+    {
         try
         {
-            if (DefaultFileManager.IsEnabled)
+            if (!enable)
             {
                 DefaultFileManager.Disable(Cfg);
-                TrySetHotkey(false);
                 SetStatus("Przywrócono poprzedni menedżer plików");
             }
             else
             {
-                if (!await Dialogs.Confirm(this, "Domyślny menedżer plików",
-                        "Foldery otwierane z pulpitu, menu i innych programów (xdg-open)" + (Hotkey.IsSupported ? " oraz Super+E" : "") + " będą otwierać się w Explorer3000.\n\n" +
-                        "Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?", "Włącz", "Anuluj"))
-                    return;
                 DefaultFileManager.Enable(Cfg);
-                TrySetHotkey(true);
                 SetStatus("Explorer3000 jest teraz domyślnym menedżerem plików");
             }
             ScheduleSave();
+            return true;
         }
         catch (Exception ex)
         {
             App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
         }
     }
 }

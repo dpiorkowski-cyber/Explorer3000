@@ -41,13 +41,36 @@ public sealed partial class FavoritesPanel : UserControl
         _grid.RowDefinitions.Add(_syncRow);
 
         // Zielona belka nad „Ulubione” jak nad „Synchronizacja” (tu tylko ozdobna, nic nie przesuwa).
+        // Nagłówek: po prawej „nowa grupa”, „zwiń wszystkie”, „rozwiń wszystkie” (jak w „Miejscach”).
+        var favLine = new DockPanel();
+        foreach (var icon in new[]
+                 {
+                     Sidebar.HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllGroups(false)),
+                     Sidebar.HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllGroups(true)),
+                     Sidebar.HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewFavGroup("")),
+                 })
+        {
+            DockPanel.SetDock(icon, Dock.Right);
+            favLine.Children.Add(icon);
+        }
+        favLine.Children.Add(Look.Text("Ulubione", 13, bold: true, muted: true));
         var favHeader = new Border
         {
             Background = Brushes.Transparent,
-            Padding = new Thickness(12, 6, 6, 4),
-            Child = Look.Text("Ulubione", 13, bold: true, muted: true),
+            Padding = new Thickness(12, 6, 8, 4),
+            Child = favLine,
         };
-        AttachDrop(favHeader, 0);
+        favHeader.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(favHeader).Properties.IsRightButtonPressed) return;
+            e.Handled = true;
+            var cm = new ContextMenu();
+            var mi = new MenuItem { Header = "Nowa grupa…" };
+            mi.Click += (_, _) => _ = NewFavGroup("");
+            cm.Items.Add(mi);
+            cm.Open(favHeader);
+        };
+        AttachDrop(favHeader, "", HeaderDrop);
         var favTop = new StackPanel();
         favTop.Children.Add(new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2), Background = Look.Accent });
         favTop.Children.Add(favHeader);
@@ -178,15 +201,32 @@ public sealed partial class FavoritesPanel : UserControl
 
     /// <summary>Wszystko, co widać w wierszach - porównywane, żeby nie przebudowywać panelu bez potrzeby.</summary>
     string Signature() => string.Join("\n", _cfg.Favorites.Select(f =>
-        $"{f.Path}|{f.Name}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}")) + "\n#sync\n" + SyncSignature();
+        $"{f.Path}|{f.Name}|{f.Group}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"))
+        + "\n#groups\n" + string.Join("|", _cfg.FavoriteGroups) + "\n#collapsed\n" + string.Join("|", _cfg.FavoriteGroupsCollapsed)
+        + "\n#sync\n" + SyncSignature();
+
+    const double Indent = 16;
 
     public void Rebuild()
     {
+        FavoritesTree.Normalize(_cfg);
+        SyncTree.Normalize(); // przed podpisem, żeby porządkowanie grup nie wywołało zbędnej przebudowy
         _signature = Signature();
         _rows.Children.Clear();
 
-        for (int i = 0; i < _cfg.Favorites.Count; i++)
-            _rows.Children.Add(MakeRow(_cfg.Favorites[i], i));
+        // Najpierw grupy (z podgrupami i plikami), potem pliki bez grupy - jak foldery przed plikami.
+        void AddNode(GroupNode<FavoriteFile> node, int depth)
+        {
+            foreach (var g in node.Groups)
+            {
+                bool collapsed = FavoritesTree.IsCollapsed(_cfg, g.Path);
+                _rows.Children.Add(MakeGroupRow(g, depth, collapsed));
+                if (!collapsed) AddNode(g, depth + 1);
+            }
+            for (int i = 0; i < node.Items.Count; i++)
+                _rows.Children.Add(MakeRow(node.Items[i], node.Path, i + 1 < node.Items.Count ? node.Items[i + 1] : null, depth));
+        }
+        AddNode(FavoritesTree.Build(_cfg), 0);
 
         var hint = new Border
         {
@@ -203,13 +243,90 @@ public sealed partial class FavoritesPanel : UserControl
                 TextWrapping = TextWrapping.Wrap,
             },
         };
-        AttachDrop(hint, _cfg.Favorites.Count - 1);
+        AttachDrop(hint, "", EndDrop);
         _rows.Children.Add(hint);
 
         RebuildSync();
     }
 
-    Border MakeRow(FavoriteFile fav, int index)
+    /// <summary>Wiersz grupy: kliknięcie zwija / rozwija, prawy klik - menu, można go przeciągać i upuszczać na nim.</summary>
+    Border MakeGroupRow(GroupNode<FavoriteFile> g, int depth, bool collapsed)
+    {
+        var dock = new DockPanel();
+        var chevron = new TextBlock { Text = collapsed ? "▸" : "▾", FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Muted };
+        DockPanel.SetDock(chevron, Dock.Left);
+        dock.Children.Add(chevron);
+        var icon = Look.Icon(Look.FolderGeo, Look.Accent);
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(icon, Dock.Left);
+        dock.Children.Add(icon);
+        var count = new TextBlock { Text = g.Total.ToString(), FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Muted };
+        DockPanel.SetDock(count, Dock.Right);
+        dock.Children.Add(count);
+        dock.Children.Add(new TextBlock { Text = g.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+
+        var row = new Border
+        {
+            Child = dock,
+            Padding = new Thickness(4 + depth * Indent, 5, 6, 5),
+            CornerRadius = new CornerRadius(5),
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(row, $"{g.Path.Replace("/", " › ")}\n{Fmt.Count(g.Total)}\nPrzeciągnij plik albo grupę tutaj, żeby włożyć do grupy");
+        row.PointerEntered += (_, _) => row.Background = Look.Hover;
+        row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
+        AttachDrag(row, "g:" + g.Path, () => ToggleGroup(g.Path), () => ShowGroupMenu(row, g, collapsed));
+        AttachDrop(row, g.Path, (d, y, h) => GroupDrop(g.Path, d, y, h));
+        return row;
+    }
+
+    /// <summary>Wciśnięcie + ruch = przeciąganie (własny format), wciśnięcie + puszczenie = kliknięcie, prawy = menu.</summary>
+    void AttachDrag(Border row, string payload, Action click, Action menu)
+    {
+        bool pressed = false;
+        Point start = default;
+        PointerPressedEventArgs? pressEvent = null;
+        row.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(row).Properties;
+            if (props.IsRightButtonPressed)
+            {
+                e.Handled = true;
+                menu();
+                return;
+            }
+            pressed = props.IsLeftButtonPressed;
+            _pointerDown = pressed;
+            start = e.GetPosition(row);
+            pressEvent = e;
+        };
+        row.PointerMoved += async (_, e) =>
+        {
+            if (!pressed || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || _cfg.Favorites.Count + _cfg.FavoriteGroups.Count < 2) return;
+            var p = e.GetPosition(row);
+            if (Math.Abs(p.X - start.X) < 4 && Math.Abs(p.Y - start.Y) < 4) return;
+            pressed = false; // to przeciąganie, nie kliknięcie
+            _pointerDown = false;
+            // Tylko własny format: upuszczenie ulubionego na panel z folderem nie może przenieść oryginału.
+            if (pressEvent == null) return;
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(ReorderFormat, payload));
+            try { await DragDrop.DoDragDropAsync(pressEvent, data, DragDropEffects.Move); }
+            catch { }
+            finally { pressEvent = null; }
+        };
+        row.PointerReleased += (_, e) =>
+        {
+            _pointerDown = false;
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            click();
+        };
+    }
+
+    Border MakeRow(FavoriteFile fav, string group, FavoriteFile? next, int depth)
     {
         var source = FavoritesStore.SourceOf(fav);
         var name = FavoritesStore.DisplayName(fav);
@@ -272,7 +389,7 @@ public sealed partial class FavoritesPanel : UserControl
         var row = new Border
         {
             Child = dock,
-            Padding = new Thickness(4, 5, 6, 5),
+            Padding = new Thickness(4 + depth * Indent, 5, 6, 5),
             CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
@@ -287,52 +404,16 @@ public sealed partial class FavoritesPanel : UserControl
         row.PointerEntered += (_, _) => row.Background = Look.Hover;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
 
-        bool pressed = false;
-        Point start = default;
-        PointerPressedEventArgs? pressEvent = null;
-        row.PointerPressed += (_, e) =>
-        {
-            var props = e.GetCurrentPoint(row).Properties;
-            if (props.IsRightButtonPressed)
-            {
-                e.Handled = true;
-                ShowMenu(row, fav, index);
-                return;
-            }
-            pressed = props.IsLeftButtonPressed;
-            _pointerDown = pressed;
-            start = e.GetPosition(row);
-            pressEvent = e;
-        };
-        row.PointerMoved += async (_, e) =>
-        {
-            if (!pressed || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed || _cfg.Favorites.Count < 2) return;
-            var p = e.GetPosition(row);
-            if (Math.Abs(p.X - start.X) < 4 && Math.Abs(p.Y - start.Y) < 4) return;
-            pressed = false; // to przeciąganie, nie kliknięcie
-            _pointerDown = false;
-            // Tylko własny format: upuszczenie ulubionego na panel z folderem nie może przenieść oryginału.
-            if (pressEvent == null) return;
-            var data = new DataTransfer();
-            data.Add(DataTransferItem.Create(ReorderFormat, index.ToString()));
-            try { await DragDrop.DoDragDropAsync(pressEvent, data, DragDropEffects.Move); }
-            catch { }
-            finally { pressEvent = null; }
-        };
-        row.PointerReleased += (_, e) =>
-        {
-            _pointerDown = false;
-            if (!pressed) return;
-            pressed = false;
-            e.Handled = true;
-            Open(fav);
-        };
-        AttachDrop(row, index);
+        AttachDrag(row, "f:" + _cfg.Favorites.IndexOf(fav), () => Open(fav), () => ShowMenu(row, fav));
+        AttachDrop(row, group, (d, y, h) => ItemDrop(fav, group, next, d, y, h));
         return row;
     }
 
-    /// <summary>Tylko wewnątrz aplikacji - inne programy nie widzą przeciąganego ulubionego jako pliku.</summary>
-    static readonly DataFormat<string> ReorderFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-favorite-index");
+    /// <summary>
+    /// Tylko wewnątrz aplikacji - inne programy nie widzą przeciąganego ulubionego jako pliku.
+    /// "f:indeks" (plik w _cfg.Favorites) albo "g:ścieżka grupy".
+    /// </summary>
+    static readonly DataFormat<string> ReorderFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-favorite-drag");
 
     // ---------------------------------------------------------- otwieranie
 
@@ -396,7 +477,7 @@ public sealed partial class FavoritesPanel : UserControl
 
     // ---------------------------------------------------------- menu
 
-    void ShowMenu(Control anchor, FavoriteFile fav, int index)
+    void ShowMenu(Control anchor, FavoriteFile fav)
     {
         var cm = new ContextMenu();
         MenuItem Add(string header, Action action, bool enabled = true, bool? isChecked = null)
@@ -436,8 +517,9 @@ public sealed partial class FavoritesPanel : UserControl
                 ConfigChanged?.Invoke();
             }, isChecked: terminal);
         Add("Zmień nazwę wyświetlaną…", () => Rename(fav));
-        Add("Przesuń wyżej", () => Move(index, index - 1), index > 0);
-        Add("Przesuń niżej", () => Move(index, index + 1), index < _cfg.Favorites.Count - 1);
+        Add("Przesuń wyżej", () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
+        Add("Przesuń niżej", () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
+        cm.Items.Add(MoveToGroupMenu(fav));
         cm.Items.Add(new Separator());
         Add(fav.KeepCopy ? "Usuń z ulubionych (i kopię)" : "Usuń z ulubionych", () => Remove(fav));
         cm.Open(anchor);
@@ -473,31 +555,241 @@ public sealed partial class FavoritesPanel : UserControl
         ConfigChanged?.Invoke();
     }
 
-    void Move(int from, int to)
+    void MoveWithin(FavoriteFile fav, int delta)
     {
-        if (!FavoritesStore.Move(_cfg, from, to)) return;
+        if (!FavoritesTree.MoveWithinGroup(_cfg, fav, delta)) return;
+        Changed();
+    }
+
+    void Changed()
+    {
         Rebuild();
         ConfigChanged?.Invoke();
     }
 
+    /// <summary>„Przenieś do grupy ▸” z listą wszystkich grup (wcięte jak w drzewie) i „Bez grupy”.</summary>
+    MenuItem MoveToGroupMenu(FavoriteFile fav)
+    {
+        var parent = new MenuItem { Header = "Przenieś do grupy" };
+        void Item(string header, string group)
+        {
+            // TextBlock, nie tekst: „_” w nazwie grupy nie może zostać skrótem klawiszowym.
+            var mi = new MenuItem
+            {
+                Header = new TextBlock { Text = header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
+                IsEnabled = !fav.Group.Equals(group, StringComparison.OrdinalIgnoreCase),
+            };
+            mi.Click += (_, _) =>
+            {
+                if (FavoritesTree.MoveItem(_cfg, fav, group)) Changed();
+            };
+            parent.Items.Add(mi);
+        }
+        Item("Bez grupy", "");
+        if (_cfg.FavoriteGroups.Count > 0) parent.Items.Add(new Separator());
+        foreach (var g in _cfg.FavoriteGroups)
+            Item(FavoritesTree.LeafOf(g), g);
+        var create = new MenuItem { Header = "Nowa grupa…" };
+        create.Click += async (_, _) =>
+        {
+            if (await NewFavGroup("") is string g && FavoritesTree.MoveItem(_cfg, fav, g)) Changed();
+        };
+        parent.Items.Add(new Separator());
+        parent.Items.Add(create);
+        return parent;
+    }
+
+    void ShowGroupMenu(Control anchor, GroupNode<FavoriteFile> g, bool collapsed)
+    {
+        var cm = new ContextMenu();
+        void Add(string header, Action action)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        Add(collapsed ? "Rozwiń" : "Zwiń", () => ToggleGroup(g.Path));
+        Add("Nowa podgrupa…", () => _ = NewFavGroup(g.Path));
+        Add("Zmień nazwę…", () => RenameFavGroup(g.Path));
+        cm.Items.Add(new Separator());
+        Add(g.Total > 0 ? "Usuń grupę (zawartość zostaje w ulubionych)" : "Usuń grupę", () => DeleteFavGroup(g.Path));
+        cm.Open(anchor);
+    }
+
+    void ToggleGroup(string path)
+    {
+        FavoritesTree.SetCollapsed(_cfg, path, !FavoritesTree.IsCollapsed(_cfg, path));
+        Changed();
+    }
+
+    void SetAllGroups(bool collapsed)
+    {
+        FavoritesTree.SetAllCollapsed(_cfg, collapsed);
+        Changed();
+    }
+
+    /// <summary>Pyta o nazwę i tworzy grupę w <paramref name="parent"/>; zwraca jej ścieżkę albo null.</summary>
+    async Task<string?> NewFavGroup(string parent)
+    {
+        var name = await AskGroupName(parent.Length == 0 ? "Nowa grupa" : "Nowa podgrupa", "");
+        if (name == null) return null;
+        var path = parent.Length == 0 ? name : parent + "/" + name;
+        if (!FavoritesTree.AddGroup(_cfg, path))
+        {
+            App.Ops.Warn($"Grupa „{name}” już tu jest.");
+            return null;
+        }
+        if (parent.Length > 0) FavoritesTree.SetCollapsed(_cfg, parent, false);
+        Changed();
+        return _cfg.FavoriteGroups.FirstOrDefault(x => x.Equals(path, StringComparison.OrdinalIgnoreCase)) ?? path;
+    }
+
+    async void RenameFavGroup(string path)
+    {
+        var name = await AskGroupName("Nazwa grupy", FavoritesTree.LeafOf(path));
+        if (name == null || name == FavoritesTree.LeafOf(path)) return;
+        var parent = FavoritesTree.ParentOf(path);
+        var to = parent.Length == 0 ? name : parent + "/" + name;
+        bool exists = !to.Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                      _cfg.FavoriteGroups.Contains(to, StringComparer.OrdinalIgnoreCase);
+        if (exists && (TopLevel.GetTopLevel(this) is not Window w ||
+                       !await Dialogs.Confirm(w, "Ulubione", $"Grupa „{name}” już tu jest. Połączyć obie grupy?", "Połącz", "Anuluj")))
+            return;
+        if (FavoritesTree.RenameGroup(_cfg, path, to)) Changed();
+    }
+
+    void DeleteFavGroup(string path)
+    {
+        FavoritesTree.DeleteGroup(_cfg, path);
+        var parent = FavoritesTree.ParentOf(path);
+        App.Ops.Status(parent.Length == 0
+            ? $"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość jest teraz bez grupy"
+            : $"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość przeszła do „{FavoritesTree.LeafOf(parent)}”");
+        Changed();
+    }
+
+    /// <summary>Nazwa grupy bez „/” (to separator podgrup); null = anulowano.</summary>
+    async Task<string?> AskGroupName(string title, string current)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window w) return null;
+        while (true)
+        {
+            var name = (await Dialogs.Input(w, title, "Nazwa grupy:", current))?.Trim();
+            if (string.IsNullOrEmpty(name)) return null;
+            if (!name.Contains('/') && !name.Contains('\\')) return name;
+            await Dialogs.Info(w, "Explorer3000", "Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę.");
+            current = name.Replace("/", " ").Replace("\\", " ");
+        }
+    }
+
     // ---------------------------------------------------------- upuszczanie
 
+    enum DropMark { Above, Below, Inside }
+
+    /// <summary>Co zrobi upuszczenie przeciąganego wiersza: znacznik (kreska nad / pod, podświetlenie) i akcja.</summary>
+    sealed record DropPlan(DropMark Mark, Func<bool> Apply, string Status);
+
+    /// <summary>Przeciągany wiersz: plik albo grupa (dokładnie jedno nie-null).</summary>
+    readonly record struct Dragged(FavoriteFile? Item, string? Group);
+
+    Dragged? ParseDrag(string payload)
+    {
+        if (payload.StartsWith("f:") && int.TryParse(payload[2..], out var i) && i >= 0 && i < _cfg.Favorites.Count)
+            return new Dragged(_cfg.Favorites[i], null);
+        if (payload.StartsWith("g:") && payload.Length > 2) return new Dragged(null, payload[2..]);
+        return null;
+    }
+
+    static string GroupLabel(string group) => group.Length == 0 ? "bez grupy" : $"do „{FavoritesTree.LeafOf(group)}”";
+
+    /// <summary>Na pliku: inny plik staje przed nim (górna połowa) albo za nim (dolna); grupa idzie do grupy tego pliku.</summary>
+    DropPlan? ItemDrop(FavoriteFile fav, string group, FavoriteFile? next, Dragged d, double y, double h)
+    {
+        if (d.Item is { } it)
+        {
+            if (ReferenceEquals(it, fav)) return null;
+            bool below = y > h / 2;
+            var before = below ? next : fav;
+            if (ReferenceEquals(before, it)) return null; // już tam jest
+            return new DropPlan(below ? DropMark.Below : DropMark.Above, () => FavoritesTree.MoveItem(_cfg, it, group, before),
+                "Przenieś " + GroupLabel(group));
+        }
+        if (d.Group is { } g && group.Length > 0 && FavoritesTree.CanPlaceGroupInto(g, group) &&
+            !FavoritesTree.ParentOf(g).Equals(group, StringComparison.OrdinalIgnoreCase))
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, group), "Przenieś grupę " + GroupLabel(group));
+        return null;
+    }
+
+    /// <summary>Na grupie: plik do środka; grupa przed (górne 30%), za (dolne 30%) albo do środka jako podgrupa.</summary>
+    DropPlan? GroupDrop(string path, Dragged d, double y, double h)
+    {
+        if (d.Item is { } it)
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, path), "Przenieś " + GroupLabel(path));
+        if (d.Group is not { } g || g.Equals(path, StringComparison.OrdinalIgnoreCase)) return null;
+        if (y < h * 0.3 && FavoritesTree.CanPlaceGroup(g, path))
+            return new DropPlan(DropMark.Above, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: false), "Przestaw grupę");
+        if (y > h * 0.7 && FavoritesTree.CanPlaceGroup(g, path))
+            return new DropPlan(DropMark.Below, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: true), "Przestaw grupę");
+        if (FavoritesTree.CanPlaceGroupInto(g, path))
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, path), "Zrób podgrupę " + GroupLabel(path));
+        return null;
+    }
+
+    /// <summary>Na nagłówku „Ulubione”: plik na początek listy bez grupy, grupa na początek najwyższego poziomu.</summary>
+    DropPlan? HeaderDrop(Dragged d, double y, double h)
+    {
+        if (d.Item is { } it)
+        {
+            var first = _cfg.Favorites.FirstOrDefault(f => f.Group.Length == 0);
+            if (ReferenceEquals(first, it)) return null;
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, "", first), "Przenieś na początek (bez grupy)");
+        }
+        if (d.Group is { } g)
+        {
+            var first = _cfg.FavoriteGroups.FirstOrDefault(x => !x.Contains('/'));
+            if (first == null || first.Equals(g, StringComparison.OrdinalIgnoreCase)) return null;
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroup(_cfg, g, first, after: false), "Przenieś grupę na początek");
+        }
+        return null;
+    }
+
+    /// <summary>Pole pod listą: plik na koniec listy bez grupy, grupa na koniec najwyższego poziomu.</summary>
+    DropPlan? EndDrop(Dragged d, double y, double h)
+    {
+        if (d.Item is { } it)
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, ""), "Przenieś na koniec (bez grupy)");
+        if (d.Group is { } g && FavoritesTree.CanPlaceGroupInto(g, ""))
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, ""), "Przenieś grupę na najwyższy poziom");
+        return null;
+    }
+
     /// <summary>
-    /// Upuszczony plik zostaje dodany do ulubionych (sam plik nie jest ruszany). Przeciągnięty wiersz panelu
-    /// trafia na pozycję <paramref name="targetIndex"/> - kreska pokazuje, gdzie wyląduje.
+    /// Upuszczony plik zostaje dodany do ulubionych w grupie <paramref name="fileGroup"/> (sam plik nie jest ruszany).
+    /// Przeciągnięty wiersz panelu robi to, co mówi <paramref name="plan"/> - kreska albo podświetlenie pokazuje gdzie.
     /// </summary>
-    void AttachDrop(Border zone, int targetIndex)
+    void AttachDrop(Border zone, string fileGroup, Func<Dragged, double, double, DropPlan?> plan)
     {
         DragDrop.SetAllowDrop(zone, true);
         var basePadding = zone.Padding;
 
-        static int? ReorderFrom(DragEventArgs e) =>
-            e.DataTransfer.TryGetValue(ReorderFormat) is { } s && int.TryParse(s, out var i) ? i : null;
+        static bool IsReorder(DragEventArgs e) => e.DataTransfer.TryGetValue(ReorderFormat) != null;
+        DropPlan? PlanFor(DragEventArgs e) =>
+            e.DataTransfer.TryGetValue(ReorderFormat) is { } s && ParseDrag(s) is { } d
+                ? plan(d, e.GetPosition(zone).Y, zone.Bounds.Height)
+                : null;
 
-        void ShowInsert(int from)
+        void ShowMark(DropMark mark)
         {
-            // Kreska nad wierszem przy przesuwaniu w górę, pod nim przy przesuwaniu w dół (bez skoku układu).
-            bool up = from > targetIndex;
+            if (mark == DropMark.Inside)
+            {
+                zone.BorderThickness = new Thickness(0);
+                zone.Padding = basePadding;
+                zone.Background = Look.AccentSoft;
+                return;
+            }
+            // Kreska nad albo pod wierszem (bez skoku układu).
+            bool up = mark == DropMark.Above;
+            zone.Background = Brushes.Transparent;
             zone.BorderBrush = Look.Accent;
             zone.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
             zone.Padding = up
@@ -505,46 +797,56 @@ public sealed partial class FavoritesPanel : UserControl
                 : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
         }
 
-        void HideInsert()
+        void HideMark()
         {
             zone.BorderThickness = new Thickness(0);
             zone.Padding = basePadding;
+            zone.Background = Brushes.Transparent;
         }
 
-        // Zmiana kolejności. Zdarzenia przeciągania w Avalonii tylko się wynurzają (bez tunelowania), więc te
+        // Przestawianie. Zdarzenia przeciągania w Avalonii tylko się wynurzają (bez tunelowania), więc te
         // procedury są dodane przed tymi od dodawania plików i oznaczają zdarzenie jako obsłużone.
         void ReorderOver(object? sender, DragEventArgs e)
         {
-            if (ReorderFrom(e) is not int from) return;
+            if (!IsReorder(e)) return;
             e.Handled = true;
-            bool useful = targetIndex >= 0 && from != targetIndex;
-            e.DragEffects = useful ? DragDropEffects.Move : DragDropEffects.None;
-            if (useful) ShowInsert(from);
-            else HideInsert();
+            var p = PlanFor(e);
+            e.DragEffects = p != null ? DragDropEffects.Move : DragDropEffects.None;
+            if (p != null)
+            {
+                ShowMark(p.Mark);
+                App.Ops.Status(p.Status);
+            }
+            else HideMark();
         }
         zone.AddHandler(DragDrop.DragEnterEvent, ReorderOver);
         zone.AddHandler(DragDrop.DragOverEvent, ReorderOver);
-        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideInsert());
+        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideMark());
         zone.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
-            if (ReorderFrom(e) is not int from) return;
+            if (!IsReorder(e)) return;
             e.Handled = true;
-            HideInsert();
-            e.DragEffects = DragDropEffects.Move;
-            if (targetIndex >= 0 && from != targetIndex)
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => Move(from, targetIndex));
+            HideMark();
+            var p = PlanFor(e);
+            e.DragEffects = p != null ? DragDropEffects.Move : DragDropEffects.None;
+            if (p != null)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (p.Apply()) Changed();
+                });
         });
 
         string[] Files(DragEventArgs e) => FilePane.PathsFrom(e.DataTransfer).Where(File.Exists).Where(p => !IsFavorite(p)).ToArray();
         void Over(object? sender, DragEventArgs e)
         {
-            if (ReorderFrom(e) != null) return; // zmiana kolejności - obsłużona wyżej
+            if (IsReorder(e)) return; // przestawianie - obsłużone wyżej
             var allowed = e.DragEffects;
             var files = Files(e);
             e.DragEffects = files.Length > 0 ? ((allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy) : DragDropEffects.None;
             e.Handled = true;
             zone.Background = files.Length > 0 ? Look.AccentSoft : Brushes.Transparent;
-            if (files.Length > 0) App.Ops.Status(files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj do ulubionych: {Fmt.Count(files.Length)}");
+            var where = fileGroup.Length == 0 ? "" : $" ({GroupLabel(fileGroup)})";
+            if (files.Length > 0) App.Ops.Status((files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj do ulubionych: {Fmt.Count(files.Length)}") + where);
         }
         zone.AddHandler(DragDrop.DragEnterEvent, Over);
         zone.AddHandler(DragDrop.DragOverEvent, Over);
@@ -558,6 +860,12 @@ public sealed partial class FavoritesPanel : UserControl
             if (files.Length == 0) return;
             e.DragEffects = (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
             App.Ops.AddFavorites(files);
+            if (fileGroup.Length == 0) return;
+            bool moved = false;
+            foreach (var f in files)
+                if (FavoritesStore.Find(_cfg, f) is { } fav && fav.Group.Length == 0)
+                    moved |= FavoritesTree.MoveItem(_cfg, fav, fileGroup);
+            if (moved) Changed();
         });
     }
 }

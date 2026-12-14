@@ -1,4 +1,564 @@
-# HANDOFF: dalsze prace (stan na 2026-12-11, wydanie v1.1.0)
+# HANDOFF: dalsze prace (stan na 2026-12-14, faza 1.2 zakończona - wydanie 1.2.0)
+
+## Wydanie 1.2.0 (decyzja właściciela, 2026-12-14)
+
+- Faza 1.2 zamknięta: testy Windows i Mint (A-B, F, G1-G10) zaliczone na experimental.3-5. README zaktualizowane o funkcje 1.2 (hosty SFTP/FTP/FTPS/SSH/RDP/VNC, sejf, klucze SSH, grupy, okno postępu kopiowania, podgląd, porównanie, analiza zajętości, rozmiary folderów, Ctrl+H / Ctrl+Y / Alt+P, okna otwierania i zapisu, kreator, kanał testowy, `bledy.log`), numery wersji w przykładach i w `build.yml` na 1.2.0.
+- Ostatnia zmiana przed wydaniem (prośba właściciela, Mint): nazwa „Explorer3000” na górnym pasku Linuksa wyśrodkowana względem okna (warstwa nad paskiem, bez kliknięć, chowa się, gdy weszłaby na zakładki albo ikony). Systemowego paska tytułu nie zmieniamy - rysuje go menedżer okien (Muffin); własny pasek kosztem przeciągania / przyciągania odradzony.
+- Wydanie: PR `feat/v1.2` → `main`, scalenie i tag `v1.2.0` (robi właściciel albo na jego wyraźne „ok”).
+
+## Backlog na wersję 1.3 (decyzja właściciela)
+
+- Krok 4 fazy 1.2: synchronizacja z lokalizacjami zdalnymi (SFTP/FTP/SMB jako strona pary, kosz `.explorer3000-kosz` na serwerze z czyszczeniem po X dniach - decyzja z fazy 1.2).
+- Odłożone testy ręczne (Windows i Mint): C - hosty, terminal SSH, import Remmina / ssh config / PuTTY (A9), klucze SSH, instalacja klucza na wielu hostach (K6), karta postępu SFTP; D - FTP/FTPS z TrueNAS, wskaźnik postkwantowy, regresja SFTP, sejf (hasło główne, blokada, eksport/import, kopie, `prctl` i okna wyboru plików przy haśle głównym, zapisane hasła przez D-Bus, H4); E - RDP / VNC / WWW / własne rodzaje (Remmina, xfreerdp, vncviewer, gvncviewer, B5: RDP na innym porcie i IPv6).
+- Linux: zapis błędów do `bledy.log` jak na Windows.
+
+## Faza 1.2 (gałąź `feat/v1.2`) - historia
+
+Cel: dyski sieciowe (SMB), SSH/SFTP i FTP przeglądane jak zwykłe foldery, lokalizacje zdalne w synchronizacji.
+
+Decyzje właściciela:
+
+- Usuwanie zdalne: ręczne w panelu jest trwałe (po potwierdzeniu). Synchronizacja przenosi pliki do `.explorer3000-kosz/<data>/` na serwerze i czyści je po X dniach. Tak samo dla dysków sieciowych.
+- Hasła tylko w Menedżerze poświadczeń Windows albo Secret Service (GNOME Keyring), nigdy w `config.json`. Odcisk klucza hosta trzeba potwierdzić przy pierwszym połączeniu. Zmieniony klucz blokuje połączenie z ostrzeżeniem.
+- Biblioteki: SSH.NET i FluentFTP (obie MIT). Zwykłe FTP pokazuje ostrzeżenie.
+- Docelowy serwer: TrueNAS (SMB i SFTP). Testy na serwerach w WSL Ubuntu (openssh-server, vsftpd).
+
+Krok 1 (zrobiony, czeka na test ręczny):
+
+- Pasek boczny ma zwijane sekcje: „Ten komputer”, folder użytkownika, „Chmura” (iCloud, OneDrive, Proton Drive, Google Drive z rejestru), „Sieć” i „WSL i kontenery”. „Przypięte” jest zawsze na dole, z belką i zwijaniem, jak „Synchronizacja” w panelu po prawej.
+- „Sieć” na Windows:
+  - zmapowane dyski (rozłączone są przygaszone, kliknięcie łączy ponownie);
+  - lokalizacje `\\serwer` i `\\serwer\udział`;
+  - mapowanie dysku systemowym oknem;
+  - lista udziałów serwera przez NetShareEnum;
+  - logowanie oknem systemowym przy odmowie dostępu.
+- „Sieć” na Linuksie: gvfs (`gio mount`) z oknem „Połącz z serwerem” i „Odłącz”. W wątku UI nie ma `Directory.Exists` na gvfs.
+- Przycisk „Zawsze na wierzchu” (`AlwaysOnTop`) na lewo od domyślnego sortowania.
+- Panel Synchronizacja:
+  - grupy jako zwijane listy (`SyncJob.Group`, `SyncGroups`, `SyncGroupsCollapsed`); zadanie trafia do grupy przez menu „Przenieś do grupy” albo przeciągnięcie na nagłówek lub zadanie z grupy;
+  - zadania z harmonogramem mają zegar w kolorze akcentu i kropkowane podkreślenie;
+  - nowy „Panel synchronizacji” (ikona kalendarza na lewo od historii) pokazuje zadania z harmonogramem, ostatni wynik i najbliższe uruchomienie (`SyncPlanRow`, `SyncSchedule.NextRun`).
+- Testy Core: harmonogram i grupy 16/16.
+
+Poprawki po testach 1.2a–1.2e (wszystkie zaliczone):
+
+- Kolejność elementów w sekcjach paska (`SidebarOrder`): na Windows przeciąganie i menu, na Linuksie menu „Przesuń wyżej / niżej”.
+- Wyłączony Google Drive pokazuje się jako „(offline)”. Kliknięcie uruchamia GoogleDriveFS.exe (ścieżka z wpisu deinstalacji).
+- Grupy synchronizacji są na górze listy i przesuwa się je przeciąganiem nagłówka. Menu grupy ma „Synchronizuj wszystkie zadania z grupy”.
+- Kolejka zadań (`RunBatch`): zadania idą po kolei bez podglądu, a okna bez błędów zamykają się same (`SyncRunDialog.Finished`, `AutoCloseOnSuccess`).
+- Panel synchronizacji:
+  - pola wyboru;
+  - przyciski „Synchronizuj wszystko” i „Synchronizuj zaznaczone”;
+  - „+” jak w panelu;
+  - podświetlenie wiersza (style `E3GridRowStyle` i `E3GridCellStyle` w App.xaml, także w historii).
+- „Zawsze na wierzchu” obejmuje też okna programu bez właściciela.
+- Linux, sekcja „Chmura”:
+  - wykrywa mounty `fuse.rclone`, google-drive-ocamlfuse, onedriver oraz gvfs `google-drive` i `onedrive`;
+  - wiersz „Jak podłączyć chmurę…” otwiera poradnik `docs/linux-chmura.md`, wbudowany w program jako zasób.
+- Fioletowy przycisk ▶ na nagłówku grupy uruchamia wszystkie jej zadania. Kolejka czeka, aż samozamykające się okno się zamknie (wcześniej otwierały się wszystkie naraz).
+- Zielony „+” w panelu synchronizacji.
+- Ręczne uruchomienie bez zmian też zapisuje status (`RecordUpToDateAsync`). Podgląd anulowany i analiza zatrzymana przez zabezpieczenie nie zapisują.
+- Panel synchronizacji ma kolumny „Ostatnio ręcznie” i „Ostatnio automatycznie” (`SyncStatus.Next`). Dla starszych statusów brakującą datę bierze z historii.
+
+Funkcje eksploratora (testy 1.2f–1.2j zaliczone):
+
+- Przycisk „Widok” (oko): pliki ukryte (Ctrl+H, przygaszone; chronione systemowe zostają schowane) i rozszerzenia nazw.
+- Zmiana nazw wielu plików (`BatchRename`, okno przy F2 na kilku zaznaczonych) i cofanie zmiany nazwy (`Renamer`).
+- Ctrl+Y / Ctrl+Shift+Z ponawia cofniętą zmianę nazwy, usunięcie, przeniesienie i kopiowanie (`Transfer.Redo`).
+- Windows: Ctrl+Z przywraca usunięte także z Kosza (`RecycleBin`, pliki `$I`/`$R`), gdy partia nie czeka już w `.e3000-kosz`.
+- Nagłówek „Miejsca” nad sekcjami paska bocznego.
+- Zmiana nazwy w miejscu: nowy folder, „Nowy → …” z menu Windows (porównanie zawartości folderu przed i po), F2. Linux ma też „Nowy dokument tekstowy”.
+
+- Okienko podglądu (Alt+P, Widok → Okienko podglądu): obraz, tekst do 256 KB, folder z liczbą elementów, inne pliki jako miniatura systemowa (Windows `ShellThumbnail`, Linux miniatury freedesktop z `~/.cache/thumbnails`), pod spodem informacje. Logika w Core `Preview`. Test 1.2l zaliczony na Windows.
+- Linux: okno „Właściwości” (`PropertiesWindow`) z uprawnieniami (właściciel / grupa / pozostali × r/w/x, zapis ósemkowy, `File.SetUnixFileMode`), właścicielem i grupą przez `stat`, rozmiarem folderu liczonym w tle.
+
+Testy na Linuksie: okienko podglądu, okno „Właściwości” i funkcje z tej listy zaliczone na Mincie (experimental.3, test F).
+
+- Porównanie folderów (`FolderCompare` w Core, Windows `FolderCompareDialog`, Linux `FolderCompareWindow`): rozmiar i data (tolerancja 2 s), na życzenie zawartość, filtry i sortowanie. Wejścia: dwa zaznaczone w jednym panelu, element zaznaczony tu z zaznaczonym w drugim panelu, przycisk ⇄ na górnym pasku (dwa panele od razu, więcej: aktywny z poprzednio aktywnym; ▾ obok: miniatura układu, klik w dwa kafelki). Test 1.2p zaliczony na Windows.
+- Windows: panel przy systemowych oknach otwierania i zapisu (`Services/FileDialogBar.cs`). Hak WinEvent poza procesem (bez wstrzykiwania), rozpoznanie okna `#32770` z widokiem folderu i polem nazwy (id 1148 / 1001 / 1152; ponawiane przez 5 s, bo kontrolki powstają po fokusie). Kolumny: sekcje paska bocznego (`Sidebar.PlaceGroups`), Przypięte, „Otwarte w Explorer3000”; odświeżane po powrocie do okna i co sekundę. Klik: ścieżka w pole nazwy + IDOK, potem przywrócona wpisana nazwa. Okno bez aktywacji (`WS_EX_NOACTIVATE`). Wyłączane w ⚙ (`FileDialogBar`). Test 1.2p zaliczony.
+
+- Analiza zajętości (Core `DiskUsage` / `DiskUsageView`, Windows `DiskUsageDialog`, Linux `DiskUsageWindow`): skan wielowątkowy (2-6 wątków, `FileSystemEnumerable` bez otwierania plików), drzewo od największego, procent folderu nadrzędnego na pasku, największe pliki i typy, ścieżka od dysku (ponad folder startu: nowa analiza, też Backspace). Pomija dowiązania, punkty montowania i foldery chmury (OneDrive - decyzja właściciela). Przycisk na górnym pasku (ścieżka z podpowiedziami, panele, dyski).
+- Widok → Rozmiary folderów (`FolderSizes`, `FileItem.FolderSize`): liczone w tle po kolei, pamięć 2 min, F5 od nowa. Test 1.2r zaliczony na Windows.
+- Klik w wiersze paneli (`Click.On` / `Look.OnClick`): tylko wciśnięcie i puszczenie na tym samym elemencie.
+
+- SFTP (krok 2), test 1.2v na Windows zaliczony przez właściciela (logowanie hasłem do WSL, kopiowanie w obie strony, edycja pliku z odesłaniem):
+  - Core: `RemotePath` (adresy `sftp://user@host:port/ścieżka`), `Remote` (sesja SSH.NET na połączenie, hasła przez `ISecretStore`, nieznany klucz hosta sprawdzany osobnym połączeniem bez logowania przed pytaniem o hasło - pytanie w trakcie wymiany kluczy przekraczało limit 20 s; zmieniony klucz blokuje połączenie), `RemoteTransfer` (wysyłanie, pobieranie przez `.e3k-part`, między serwerami, przeniesienie w obrębie serwera = zmiana nazwy, zachowany czas modyfikacji). Połączenia w `AppConfig.RemoteConnections` bez haseł.
+  - Hasła: Windows `CredentialStore` (Menedżer poświadczeń), Linux `SecretToolStore` (`secret-tool`, pakiet libsecret-tools).
+  - Pasek boczny → Sieć: połączenia, „Połączenie SFTP…”, menu (edytuj, rozłącz, zapomnij hasło, zapomnij klucz serwera, usuń). Panel: lista, w górę, F2, Delete (trwale), nowy folder, własne menu kontekstowe; bez analizy, rozmiarów folderów, podglądu, porównania.
+  - Schowek Windows: adresy jako tekst przez Win32 (`Operations.SetClipboardText`; `Clipboard.SetText` z WPF przegrywał z programami czytającymi schowek), lista w aplikacji ważna, dopóki schowek się nie zmienił. Linux: własny format `application/x-explorer3000-remote`.
+  - Przeciąganie z serwera albo na serwer domyślnie kopiuje (Shift przenosi). Pliki otwierane przez kopię w folderze tymczasowym; po zapisie pytanie „na wierzchu” o odesłanie.
+  - Brakuje: cofania Ctrl+Z dla serwera.
+- SFTP (krok 2, reszta, gałąź agenta na bazie `feat/v1.2`), zbudowane na obu systemach, czeka na test ręczny:
+  - Okno „Klucze SSH” (Windows `Dialogs/SshKeysDialog.cs`, Linux `Ui/SshKeysWindow.cs`, logika w Core `SshKeys`). Otwierane z paska: Windows „Dodaj… → Klucze SSH…”, Linux wiersz „Klucze SSH…” pod „Połączenie SFTP…”; na obu z menu połączenia i przyciskiem „Klucze…” obok pliku klucza w oknie połączenia (tam „Użyj tego klucza” wpisuje plik i przełącza na logowanie kluczem).
+  - Lista kluczy prywatnych z `~/.ssh` (`%USERPROFILE%\.ssh`): rodzaj (ED25519, RSA 4096…), komentarz, odcisk SHA256, z hasłem czy bez, które połączenia go używają. Odcisk z pliku `.pub`, a bez niego z nagłówka formatu OpenSSH (jawny także przy kluczu z hasłem).
+  - Nowy klucz ed25519 systemowym `ssh-keygen` (Windows `System32\OpenSSH`, potem PATH). Hasło nie idzie w wierszu poleceń: `SSH_ASKPASS` + `SSH_ASKPASS_REQUIRE=force` i mały skrypt w folderze tymczasowym, który wypisuje zmienną środowiskową procesu (Windows `.cmd` z `chcp 65001` i opóźnionym rozwijaniem, Linux `sh`, katalog 700); skrypt usuwany zaraz potem. Po generowaniu sprawdzamy, że klucz z hasłem naprawdę jest zaszyfrowany. Brak `ssh-keygen`: komunikat, co zainstalować (Klient OpenSSH / `openssh-client`).
+  - Import pliku: kopia do `.ssh` pod tą samą nazwą (z `.pub`, jeśli leży obok), przy zajętej nazwie pytanie: zastąp (z pełną ścieżką nadpisywanego pliku) / inna nazwa / anuluj. Uprawnienia: Linux 600 (folder `.ssh` 700, gdy go tworzymy), Windows ACL bez dziedziczenia tylko dla bieżącego użytkownika (kopia tymczasowa dostaje ACL przed podmianą). PuTTY `.ppk` i klucze publiczne odrzucane z wyjaśnieniem.
+  - Klucz publiczny: kopiuj do schowka albo zapisz `.pub`. Bez pliku `.pub` z nagłówka OpenSSH (bez hasła); stary PEM z hasłem: pytanie o hasło i odczyt przez SSH.NET (zamiast `ssh-keygen -y -P`, żeby hasło nie trafiło do wiersza poleceń).
+  - „Zainstaluj na serwerze…” (jak ssh-copy-id): przez sesję SFTP połączenia (loguje się obecnym sposobem), `~/.ssh` tworzony z 700, `authorized_keys` z 600, bez duplikatu (porównanie typu i treści klucza, z opcjami i innym komentarzem). Potem propozycja przełączenia połączenia na klucz; wtedy zapamiętane hasło konta jest usuwane z magazynu (ten sam wpis trzyma hasło do klucza). „Użyj dla połączenia” robi samo przełączenie.
+  - „Usuń…” z potwierdzeniem z nazwą i ścieżką pliku, do Kosza (Windows SHFileOperation, Linux `Trash`), razem z `.pub`.
+  - Przerywanie: karta postępu w prawym dolnym rogu (Windows `Controls/ProgressCard.cs` w `ProgressHost` w MainWindow.xaml, Linux `Ui/ProgressCard.cs`), z paskiem, bieżącym plikiem i „Przerwij”; kilka operacji = kilka kart. Kopiowanie/przenoszenie z serwerem (też przygotowanie planu), usuwanie z serwera (karta po 0,6 s) i pobieranie przy otwieraniu pliku (karta po 0,7 s, z rozmiarem z `StatAsync`).
+  - `RemoteTransfer.ExecuteAsync` po przerwaniu nie rzuca wyjątku: `RemoteResult.Cancelled`, `Files`, `Incomplete`, `SourcesKept`; wspólne `Summary` i `IncompleteWarning` dla obu aplikacji. Pobieranie: `.e3k-part` znika. Wysyłanie (też serwer → serwer): plik utworzony przez tę operację jest usuwany z serwera (także przy błędzie), zastępowany istniejący zostaje i jest zgłaszany jako możliwie niekompletny. Przeniesienie przerwane nie usuwa żadnych oryginałów. Usuwanie drzewa na serwerze sprawdza token między plikami.
+  - Testy Core (osobny projekt konsolowy, serwer SFTP w WSL): klucze 29/29 (generowanie z hasłem ze znakami `&!%"^|<>` i polskimi literami, odcisk = `ssh-keygen -lf`, klucz publiczny bez `.pub`, PEM RSA z hasłem, ACL po imporcie, PuTTY, duplikaty w authorized_keys), instalacja na serwerze 6/6 (700/600, plik bez końcowego `\n`, duplikat, logowanie nowym kluczem), przerywanie 8/8 (wysyłanie, zastępowanie, pobieranie, przenoszenie, serwer → serwer, sesja działa po przerwaniu, usuwanie drzewa).
+  - Do testu ręcznego na Windows i na Mincie: wygląd okna kluczy i karty postępu, generowanie z hasłem i bez, import (w tym nadpisanie i inna nazwa), kopiowanie klucza publicznego, instalacja na serwerze hasłem i przełączenie na klucz, „Przerwij” przy dużym pliku w obie strony, otwieranie dużego pliku z serwera z przerwaniem. Linux: `ssh-keygen` z askpass na Mincie (OpenSSH ≥ 8.4) i czy okno „Klucze SSH” działa z pękiem kluczy.
+
+- FTP i FTPS (krok 3), gałąź agenta na bazie `feat/v1.2`, czeka na test ręczny (Windows i Mint, także z TrueNAS):
+  - Core: `Remote` to teraz fasada nad warstwą protokołów (`IRemoteProvider`, wybór po `RemoteConnection.Protocol`). Publiczne API bez zmian, reszta aplikacji nic nie wie o protokole. `SftpProvider` (`RemoteSftp.cs`) to dawny kod SSH.NET 1:1. `FtpProvider` (`RemoteFtp.cs`) na FluentFTP 55.1.0 (MIT).
+  - FTP: MLSD, gdy serwer ma MLST w FEAT, inaczej `LIST -a` (a gdy serwer nie zna `-a`, zwykłe `LIST`). Tryb pasywny (EPSV/PASV), nazwy w UTF-8, data modyfikacji przez MFMT (bez MFMT - po cichu bez daty), usuwanie rekurencyjne, przeniesienie w obrębie serwera = RNFR/RNTO. `AsyncFtpClient` nie znosi równoległych operacji, więc pula ma do 2 sesji na połączenie (druga pozwala przeglądać w trakcie kopiowania); działające hasło pula trzyma w pamięci do rozłączenia, żeby druga sesja nie pytała. Sesja bezczynna ponad 30 s jest sprawdzana NOOP-em i w razie potrzeby łączona od nowa.
+  - FTPS jawne (AUTH TLS, port 21) i opcjonalnie niejawne (port 990, pole `FtpsImplicit`). Certyfikat zaufany przez system przechodzi bez pytań i nie jest zapamiętywany (odnawia się). Inny: pytanie `Remote.ConfirmCertificate` (odcisk SHA256 jak z `openssl x509 -fingerprint -sha256`, podmiot, wystawca, ważność, powód), po zgodzie odcisk w `RemoteConnection.CertificateSha256`; zmieniony certyfikat = `CertificateChangedException`, połączenie zablokowane. Pytanie nigdy w wywołaniu zwrotnym TLS: nowy serwer najpierw sonda (samo uzgadnianie TLS, certyfikat odrzucony, bez logowania), więc pytanie o certyfikat jest przed pytaniem o hasło, a hasło nie idzie do niesprawdzonego serwera.
+  - Okno połączenia (oba systemy): protokół SFTP / FTPS / FTP (domyślnie SFTP), port idzie za protokołem (22 / 21 / 990), dopóki użytkownik nie wpisał własnego. Klucz prywatny tylko dla SFTP, „Anonimowo” tylko dla FTP/FTPS (użytkownik `anonymous`, nic nie pytamy i nic nie zapisujemy). Przy FTP pomarańczowe ostrzeżenie o jawnym tekście. Zmiana protokołu, serwera albo portu kasuje zaufany klucz i certyfikat. Pasek boczny: podpowiedź z adresem i rodzajem połączenia, „Zapomnij certyfikat serwera…” dla FTPS, „Zapomnij klucz serwera…” tylko dla SFTP.
+  - Testy agenta (konsola poza repo, bez UI): pyftpdlib na localhost (FTP z MLSD, FTP bez MLSD/MLST/MFMT z limitem bezczynności 8 s, FTPS z samopodpisanym certyfikatem) - lista, wysyłanie i pobieranie z porównaniem treści i daty, nazwy z polskimi znakami, konflikty w `RemoteTransfer` (pomiń / zastąp), przeniesienie, kopia serwer → serwer, usuwanie rekurencyjne, lista w trakcie wysyłania, ponowne połączenie po zamknięciu sesji przez serwer, anonimowo, złe hasło (zapamiętane usunięte, pytanie z błędem), FTPS: odmowa → nic nie zapisane, zgoda → odcisk zapamiętany, inny certyfikat → blokada bez pytań, FTPS na serwer bez TLS → czytelny błąd. Regresja SFTP na WSL: wszystko jak wyżej plus klucz hosta (odmowa, kolejność klucz → hasło, zmieniony klucz → blokada). Wszystko zaliczone.
+  - Nie testowane: certyfikat zaufany przez system (bez pytania), FTPS niejawne (pyftpdlib go nie ma), prawdziwe serwery (vsftpd, ProFTPD w TrueNAS), okna w obu aplikacjach.
+  - Do sprawdzenia ręcznie (Windows i Mint):
+    1. Nowe połączenie: protokół zmienia port 22 → 21 → 990 (FTPS niejawne); własny port zostaje. Przy FTP widać ostrzeżenie; „Klucz prywatny” wyłączony dla FTP/FTPS, „Anonimowo” wyłączone dla SFTP.
+    2. TrueNAS: włączyć usługę FTP (Services → FTP), z TLS (certyfikat domyślny jest samopodpisany). Połączyć FTPS: najpierw okno certyfikatu (porównać odcisk z TrueNAS: Credentials → Certificates), potem hasło. Lista, kopiowanie w obie strony (data modyfikacji), zmiana nazwy, przeniesienie, usunięcie folderu z zawartością, przeglądanie w trakcie kopiowania dużego pliku.
+    3. TrueNAS bez TLS (zwykły FTP) i anonimowo, jeśli włączone.
+    4. Złe hasło z „Zapamiętaj”: pytanie wraca z błędem; po dobrym haśle połączenie działa i pamięta hasło.
+    5. Zostawić połączenie na kilka minut bez ruchu (serwer zamyka sesję), potem odświeżyć panel: ma się połączyć sam.
+    6. Zmienić certyfikat w TrueNAS: połączenie zablokowane z ostrzeżeniem; „Zapomnij certyfikat serwera…” i ponowne zaufanie.
+    7. SFTP bez zmian: połączenie, pytanie o klucz hosta, kopiowanie.
+  - Ryzyka: niektóre serwery (vsftpd z `require_ssl_reuse=YES`, ProFTPD bez `NoSessionReuseRequired`) wymagają wznowienia sesji TLS w kanale danych; .NET robi to na Windows, na Linuksie zależy od OpenSSL. Objaw: logowanie działa, lista nie („522”/błąd TLS kanału danych). Wtedy w TrueNAS zaznaczyć opcję „TLS No Session Reuse Required” albo dodać pakiet FluentFTP.GnuTLS. Daty z `LIST` (serwery bez MLSD) są w czasie serwera, bez strefy.
+
+- Hosty: sekcja w pasku, okno hosta, terminal SSH, import (gałąź agenta „hosty” na bazie `feat/v1.2`), zbudowane na obu systemach, czeka na test ręczny. Launchery RDP/VNC/WWW/własny program i sejf (hasło główne, eksport, kopie) robią osobni agenci - tu są tylko wywołania `HostLaunch` i `HostsVaultUi`.
+  - Migracja: przy starcie `HostsMigration.Run` przenosi `AppConfig.RemoteConnections` do bazy hostów (każde połączenie = host z „Pliki”, SFTP także z „Terminal SSH”). Config jest czyszczony i zapisywany dopiero po udanym zapisie hosts.json; zablokowana baza = migracja po pierwszym odblokowaniu (`Hosts.Changed`). Do tego czasu `Remote.Connections` zwraca też stare połączenia z configu, więc działają. `Remote.ConnectionChanged` zapisuje bazę hostów (stare połączenie: config).
+  - Pasek: nowa zwijana sekcja „Hosty” pod „Sieć” (`AppConfig.SidebarHostsExpanded`); połączenia SFTP/FTP i „Klucze SSH…” zniknęły z „Sieć” (SMB zostaje). Kod w `Sidebar.Hosts.cs` (oba systemy, klasa `partial`). Grupy z `HostEntry.Group` („/” = podgrupa), zwijanie w `CollapsedGroups`, kolejność w `GroupOrder` (menu grupy: przesuń, zmień nazwę, nowy host w grupie). Pole „Szukaj hosta…” (nazwa, adres, użytkownik, grupa, notatki; Esc czyści) przebudowuje tylko listę, więc nie traci fokusu. Wiersz hosta: kropka stanu połączenia plikowego (jak w „Sieć”), podpowiedź z adresem, sposobami i wymianą kluczy. Klik: pliki, bez nich terminal SSH, bez niego pierwszy sposób. Menu hosta: każdy sposób, Edytuj / Duplikuj / Usuń, Klucze SSH, Rozłącz, Zapomnij hasło (do klucza), klucz serwera, certyfikat. Menu nagłówka: Nowy host, import, „Baza hostów…”, „Programy RDP/VNC…”. Zablokowana baza: wiersz „Baza zablokowana - kliknij, aby odblokować”. Zmiany bazy idą przez nowe `HostsStore.Update` (blokada, bo wątki łączenia czytają połączenia równolegle).
+  - Okno hosta (Windows `Dialogs/HostDialogs.cs`, Linux `Ui/HostDialogs.cs`): nazwa, adres, grupa (lista istniejących), użytkownik, plik klucza (Przeglądaj…, Klucze…), notatki, lista sposobów (Dodaj ▾, Edytuj, Usuń, W górę/dół). Okno sposobu: rodzaj, nazwa, port (domyślny z rodzaju), użytkownik; pliki: protokół, FTPS niejawne, logowanie (hasło / klucz hosta / anonimowo), folder startowy, ostrzeżenie FTP; WWW: adres; własny program: program i argumenty `{host} {address} {port} {user} {key}`. `HostEdit.Prepare` przepisuje adres, użytkownika i klucz hosta do połączeń plikowych i kasuje zaufany klucz serwera / certyfikat po zmianie adresu, portu albo protokołu.
+  - Terminal SSH (`SshCommand` w Core, `Services/HostActions.cs` w aplikacjach): Windows - nowa karta Windows Terminal z tytułem hosta (`wt -w 0 new-tab --title …`, średnik jako `\;`), bez wt `System32\OpenSSH\ssh.exe` w nowej konsoli. Linux - pierwszy terminal z listy (x-terminal-emulator rozpoznawany po dowiązaniu, na Mincie gnome-terminal), każdy z własną składnią; ssh w `sh -c` z pauzą po nieudanym połączeniu (kod 255), argumenty przez `"$@"`. Zawsze `ArgumentList`, adres i użytkownik sprawdzane (bez `-` na początku, spacji, znaków sterujących; adres tylko litery, cyfry, `. - _ : %`). Hasła nigdy w wierszu poleceń. „Terminal SSH tutaj” w menu panelu serwera (tylko SFTP): `ssh -t … "cd '<ścieżka>' && exec "$SHELL" -l"` (Windows Terminal: bez cudzysłowów, `exec $SHELL -l`).
+  - Import (`HostImport` w Core): `~/.ssh/config` (Host z kilkoma nazwami, wzorce `*`/`?`/`!` pominięte, ale ich opcje działają jak w ssh - pierwsza wartość wygrywa; HostName z `%h`, User, Port, pierwszy IdentityFile z `~`; Include; Match pominięty; ProxyJump - uwaga), PuTTY na Windows (rejestr HKCU, tylko ssh, nazwy odkodowane z URL, `.ppk` - uwaga, że trzeba wyeksportować), Remmina na Linuksie (`~/.local/share/remmina`, `~/.config/remmina`; SSH/SFTP/RDP/VNC, `server=host:port`, profile tego samego serwera łączone w jeden host; hasła pomijane). Podgląd z polami wyboru, duplikaty przez `HostsBundle.Duplicates/Merge` (pomiń / zastąp / zachowaj oba), grupa „Import”.
+  - Testy agenta (konsola poza repo, 187/187): walidacja i argumenty ssh, cytowanie sprawdzone prawdziwym `sh` w WSL (apostrofy, `$`, `` ` ``, nowe linie, polskie litery), składnia 9 terminali (tilix sprawdzony podziałem w sh), wt.exe; end-to-end `ssh.exe` z kluczem na WSL localhost:22 do folderu `it's a "dir" $x;`id`` (obie wersje polecenia); parsery ssh config / PuTTY / Remmina; drzewo grup, szukanie, przesuwanie i zmiana nazwy grup; `HostEdit`; migracja (zwykła, zablokowana baza, błąd zapisu bazy → config nietknięty).
+  - Nie testowane: żadne okno ani pasek nie były uruchomione (agent nie uruchamia aplikacji, żeby nie zabierać fokusu); wt.exe naprawdę uruchomiony; terminale Linuksa naprawdę uruchomione; prawdziwy rejestr PuTTY i pliki Remminy.
+  - TODO przy scaleniu z gałęzią „launchery”: „Zapomnij hasło” dla sposobu RDP ma wołać `HostLaunch.ForgetRdpPassword(...)` (komentarz w `Sidebar.Hosts.cs` Windows).
+  - Stare okna połączenia (`RemoteConnectionDialog`, `Dialogs.EditConnection`) nie są już nigdzie otwierane - do usunięcia, jeśli nic ich nie potrzebuje.
+  - Do sprawdzenia ręcznie (Windows):
+    1. Start z config.json, w którym są połączenia SFTP/FTP: po starcie są w „Hosty” (SFTP z terminalem SSH), config.json nie ma już `RemoteConnections`, hosts.json je ma; zaufane klucze serwera zostały (brak pytania o odcisk).
+    2. „Sieć” nie ma już połączeń SFTP ani „Połączenie SFTP / FTP…”; SMB działa jak wcześniej.
+    3. Nowy host (z „Nowy host…” i z prawego kliku na „Hosty”): grupa „Klienci/ACME”, pliki SFTP + terminal SSH. Po zapisie otwiera się folder serwera, w pasku są zwijane grupy „Klienci” → „ACME”, zwinięcie przetrwa restart.
+    4. Okno sposobu: protokół zmienia port 22 → 21 → 990 (FTPS niejawne), własny port zostaje; FTP pokazuje ostrzeżenie; „Klucz” nieaktywny bez pliku klucza w hoście i dla FTP/FTPS; „Anonimowo” tylko FTP/FTPS. Zmiana adresu hosta kasuje zaufany klucz serwera (ponowne pytanie o odcisk).
+    5. Szukaj: fragment adresu, użytkownika, notatki; Esc czyści; pisanie nie gubi fokusu.
+    6. Klik w host z plikami otwiera panel, zielona kropka po połączeniu; podpowiedź pokazuje sposoby i wymianę kluczy. Host tylko z terminalem SSH: klik otwiera kartę Windows Terminal z tytułem hosta; bez wt (np. tymczasowo zmieniona nazwa aliasu) - konsola z ssh.exe.
+    7. Menu hosta: Rozłącz, Zapomnij hasło, Zapomnij klucz serwera, Zapomnij certyfikat (FTPS), Duplikuj (otwiera edycję kopii), Usuń (z potwierdzeniem), Klucze SSH (połączenie hosta wybrane).
+    8. W panelu serwera SFTP prawy klik → „Terminal SSH tutaj” w folderze ze spacją i apostrofem: terminal startuje w tym folderze.
+    9. Import z ~/.ssh/config i z PuTTY: podgląd, uwagi (.ppk, ProxyJump), duplikaty przy drugim imporcie (pomiń / zastąp / zachowaj oba), hosty w grupie „Import”.
+    10. Klucze SSH → „Użyj dla połączenia”: host dostaje ten klucz (widać w Edytuj…).
+  - Do sprawdzenia ręcznie (Mint Cinnamon): punkty 1-5, 7 i 10 jak wyżej, oraz:
+    11. Host z terminalem SSH: otwiera się gnome-terminal z tytułem hosta; zły adres → okno czeka na Enter z komunikatem.
+    12. „Terminal SSH tutaj” jak w punkcie 8.
+    13. Import z Remminy (profil SSH i RDP tego samego serwera = jeden host z dwoma sposobami; hasło nie trafia do hosts.json).
+
+Linux: funkcje eksploratora z tej listy zaliczone na Mincie (experimental.3, test F); hosty, SFTP, klucze SSH, FTP/FTPS, sejf i launchery czekają na test (C, D, E w sekcji z 2026-12-14).
+
+**Przed wydaniem 1.2.0 (prośba właściciela):** zaktualizować README o nowe funkcje fazy 1.2 (podgląd, pasek przy oknach otwierania/zapisu, porównanie ⇄, analiza zajętości, rozmiary folderów, SFTP, …).
+
+Testy z osobną konfiguracją: zmienna `EXPLORER3000_CONFIG_DIR` (folder z config.json). Taka instancja ma też własną nazwę pojedynczej instancji, więc nie łączy się z działającą aplikacją. Uwaga: `APPDATA` nic nie daje, bo .NET pyta Windows o folder AppData bezpośrednio.
+
+Scalone do `feat/v1.2` (`3756c91`), czeka na test na Mincie: Linux - Explorer3000 jako okno otwierania i zapisu przez `xdg-desktop-portal` (backend FileChooser) i pasek folderów na X11 dla programów bez portalu.
+
+Następne kroki:
+
+- Krok 2 (reszta): klucze SSH i przerywanie transferów zrobione (wyżej), czekają na test ręczny.
+- Krok 3: FTP i FTPS - zrobione (wyżej), czeka na test ręczny.
+- Krok 4: synchronizacja z lokalizacjami zdalnymi.
+- Hosty (decyzje właściciela): osobna sekcja „Hosty” w pasku bocznym; SSH (terminal), pliki, RDP, VNC (TightVNC, Remmina na Linuksie), WWW, własny program; import z ~/.ssh/config, PuTTY, Remmina; eksport/import bazy i kluczy, opcjonalne hasło główne, szyfrowane kopie z przyciskiem do konfiguratora Synchronizacji. Core gotowy: `HostEntry`, `HostsStore`, `HostsBundle`, `SecureBox` (AES-256-GCM, klucz z hasła Argon2id 64 MiB/3/4).
+  - Ochrona przed innymi procesami użytkownika (zatwierdzone do 1.2): (1) przy haśle głównym hasła serwerów i kluczy w zaszyfrowanej bazie zamiast w Menedżerze poświadczeń / Secret Service; (2) automatyczna blokada po bezczynności (domyślnie 15 min) i przy blokadzie ekranu / uśpieniu, klucz zerowany; (3) sekrety odszyfrowywane tylko na czas połączenia i zerowane; (4) Linux `prctl(PR_SET_DUMPABLE, 0)`.
+  - Na później (nie 1.2): klucze sprzętowe `ed25519-sk` / FIDO2.
+  - Wskaźnik postkwantowy: `RemoteConnection.KeyExchange` (zapisywany po połączeniu SFTP), opis w podpowiedzi połączenia.
+  - Punkty styku (puste, do wypełnienia przez agentów): `App.Hosts` (oba systemy, wczytywane przy starcie, bez migracji), `Services/HostLaunch.cs` (RDP/VNC/WWW/własny program), `Services/HostsVaultUi.cs` (odblokowanie hasłem głównym, okno „Baza hostów”).
+- Poprawki po teście 1.2w (właściciel): kropka stanu połączenia w pasku bocznym (zielona = sesja otwarta, odświeżana co 2 s) i „Połączono / Nie połączono” w podpowiedzi; pasek folderów przy oknach otwierania/zapisu także dla okien samego Explorer3000 (Windows: bez `WINEVENT_SKIPOWNPROCESS`); w oknie „Klucze SSH” przycisk „Przełącz na hasło konta…” (zapomniane hasło do klucza) i wskazówka w pytaniu o hasło do klucza; otwieranie pliku z serwera od 100 MB pyta (rozmiar, folder tymczasowy), za mało miejsca = odmowa (`RemoteOpenGuard`); postęp pobierania/wysyłania najwyżej 10×/s (`Remote.ThrottledProgress`) - wcześniej każde 32 KB szło do wątku UI, przy pliku 7 GB kolejka rosła, okno pokazywało stary stan (~800 MB) i system zwalniał.
+  - „Nowy klucz…” raz narysował się bez etykiet i paska tytułu; nie powtórzyło się (właściciel), w testowym programie zawsze poprawne. Obserwować.
+- Backlog testów ręcznych (Windows, odłożone przez właściciela): C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z listy testów 1.2w, plus Mint dla wszystkiego.
+  - 1.2z (do sprawdzenia): karta postępu przy kopiowaniu dużego pliku z serwera pokazuje postęp na bieżąco (w 1.2y było tylko „Przygotowywanie” - błąd w `ThrottledProgress`, poprawiony i pokryty testem).
+  - Testy A (klucze SSH), B (przerywanie) i poprawki 1.2y: zaliczone przez właściciela.
+- Zatwierdzone przez właściciela: użytkownik RDP może mieć spacje w środku (`HostCommand.CheckUser(allowSpaces)` tylko dla RDP), zmienna `{name}` = nazwa hosta z listy (`{host}`/`{address}` = adres).
+- Agenci „Hostów”: wszystkie trzy gałęzie scalone (launchery `3e57c5e`, sekcja `7de4fd5` + „Zapomnij hasło RDP” `e971461`, sejf `24e52b6`). Przy scalaniu sejfu: zdublowane `HostsStore.Update` - została wersja sejfu (czyści też `Secrets`); w App obu systemów `Remote.Secrets = HostsVaultUi.Install(...)` + połączenia z bazy hostów. Wersja testowa Windows: `e3k-1.2-hosty` (scratchpad), żadne okno nowych funkcji nie było jeszcze otwarte - pełne listy testów w sekcjach agentów niżej.
+  - Testy Hostów na Windows (2026-12-12, wersja testowa z osobną konfiguracją; migracja starego połączenia z config.json sprawdzona przy starcie): A1-A8, A10 zaliczone. A9 (import ~/.ssh/config i PuTTY) - backlog, właściciel nie sprawdzał.
+  - Poprawki po testach A (zaliczone przez właściciela):
+    - Pola tekstowe z `Width` i `HorizontalAlignment.Left` (port w oknie sposobu, „Zostaw najnowszych” w kopiach, port w starym oknie połączenia): szablon WPF-UI przenosi wyrównanie na obramowanie, które kurczyło się do tekstu (41 z 80 px), a reszta pola nie łapała kliknięć. Teraz bez `.Left`, do lewej trzyma poziomy StackPanel.
+    - Domyślny sposób połączenia: `HostMethod.IsDefault` (znacznik w sposobie, bo duplikat i import nadają nowe Id), `HostEdit.DefaultMethod` najpierw go bierze, potem dawna reguła (pliki → terminal → pierwszy). Okno hosta: „★ domyślny” / „★ domyślny (automatycznie)” i przycisk „Domyślny” (ponownie = automatycznie). Menu hosta: domyślny pogrubiony, podmenu „Kliknięcie otwiera” (od 2 sposobów). Podpowiedź: ★ i „(kliknięcie)”.
+    - Nazwy połączeń plikowych przy kilku w jednym hoście (`HostEdit.FileConnectionName`): „host - sposób”, przy tych samych dopisany port, przy tym samym porcie numer (wcześniej dwa identyczne „test” w oknie „Klucze SSH”).
+    - Przeciąganie w sekcji „Hosty” (oba systemy): host na grupę / host = do tej grupy (zwinięta się rozwija), na nagłówek = bez grupy; grupa na grupę: górne 30% przed, dolne 30% za, środek = do środka (podgrupa), także pod innego rodzica (z podgrupami i hostami; ta sama nazwa = scalenie), na nagłówek = najwyższy poziom. Core: `HostsTree.MoveHost`, `PlaceGroup`, `PlaceGroupInto`, `MoveGroupToTop`, `CanPlaceGroup(Into)`. Windows: etykieta przy kursorze, Linux: sama ramka / kreska. Puszczenie po przeciągnięciu nie klika.
+    - Puste grupy zostają (decyzja właściciela): `GroupOrder` jest źródłem istnienia grup (`HostsStore.CleanGroups` już ich nie przycina, `HostsTree.Build` tworzy węzły z `GroupOrder` bez filtra). Menu: „Nowa grupa…” (nagłówek), „Nowa podgrupa…”, „Usuń grupę…” (zawartość poziom wyżej, `HostsTree.DeleteGroup`). Zmiana grupy w oknie hosta zostawia starą grupę pustą.
+    - Zębatka po prawej w nagłówku „Hosty” = to samo menu co prawy klik.
+  - Testy B (launchery) na Windows: B1-B4, B6-B9 zaliczone, B5 (RDP na innym porcie i IPv6) - backlog. Testy C (sejf) na Windows: C1-C5, C7-C9 zaliczone, **C6 (blokada po bezczynności 5 min) - do sprawdzenia**.
+  - Trzy funkcje zrobione przez agentów (2026-12-12, scalone: `d04a599`, `4c5eb01`, `1098852`), zbudowane na obu systemach, testy Core zaliczone także po scaleniu (rodzaje 118/118, hasła 60/60, grupy 35/35). Żadne okno nie było jeszcze otwarte - czekają na test ręczny (listy niżej). Worktree agentów startowały z `main` - każdy agent sam przestawił się na `feat/v1.2`; przy następnych agentach sprawdzić bazę.
+  - **Instalacja klucza na wielu hostach** (Core `Services/SshKeyBatch.cs`: `SshKeyTarget`, `SshKeyPicker`, `SshKeyBatch`; `Remote.ConnectOnceAsync`; Windows `Dialogs/SshKeyInstallDialog.cs`, Linux `Ui/SshKeyInstallWindow.cs`). W „Klucze SSH” zamiast listy połączeń „Zainstaluj na serwerach…”: szukanie, drzewo grup z polami wyboru (stan pośredni), hosty z plikami SFTP albo z samym terminalem SSH (jednorazowe SFTP na porcie SSH, bez zapisu połączenia; FTP/RDP pominięte), instalacja po kolei z wynikiem przy hoście, „Przerwij” (też w trakcie łączenia), hasło „dla pozostałych w tej partii” tylko w pamięci (osobno hasło konta i hasła kluczy), „Przełącz udane na logowanie tym kluczem” (połączenia SFTP z hasłem tylko przy tym samym użytkowniku; usuwa zapamiętane hasło), „Tylko przełącz zaznaczone na ten klucz”. Z menu hosta i z okna hosta ten host zaznaczony; z okna hosta klucz wraca do okna (zapis po „Zapisz”). Klucz serwera dla hosta z samym SSH w `HostMethod.HostKeyAlgorithm/HostKeySha256` sposobu SSH (known_hosts nietknięty), menu hosta „Zapomnij klucz serwera (terminal SSH)…”. Testy: 71/71, end-to-end na WSL (konta testowe usunięte).
+  - **Własne rodzaje połączeń** (Core `Models/HostViewerSettings.cs`: `HostLauncher`, `Launchers`, `VncLauncherId`; `Services/HostLaunchers.cs`: `Resolve`, `IsApproved`, `MigrateLegacyVnc`, `Detect`; `HostMethod.LauncherId/LauncherName`). „Programy połączeń” (dawne „Programy RDP/VNC”): domyślny program VNC + lista rodzajów (nazwa, rodzaj bazowy VNC/RDP/SSH/inne, program, argumenty `{host} {address} {name} {port} {user} {key}`, port), szablony wykrytych programów (Windows TightVNC, RealVNC, UltraVNC, PuTTY, WinSCP; Linux Remmina VNC/RDP, vncviewer, gvncviewer). Okno hosta: rodzaje pod separatorem w „Dodaj ▾”, sposób VNC/RDP z polem „Program”. Decyzje agenta: sposób z rodzajem = `Kind = Custom` + `LauncherId` (bez nowej wartości enum - starsza wersja czyta bazę); zgoda (`LaunchApproval`) zapisana w rodzaju, jedna dla wszystkich hostów, zmiana rodzaju = ponowna zgoda; rodzaj szukany po Id, potem po unikalnej nazwie (baza z innego komputera); dawne „inny program VNC” migrowane do rodzaju z zachowaną zgodą (stare pola zostają); brakujący program = dopisek „(brak programu)”, klik = wyjaśnienie z „Otworzyć Programy połączeń?”. Rodzaje są w config.json (ustawienie komputera), nie w bazie hostów.
+  - **Zapisane hasła** w oknie „Baza hostów” (Core `Services/SavedPasswords.cs`; `ISecretStore.Exists/List`, `SecretEntry`; Windows `CredentialStore` przez `CredRead`/`CredEnumerate("Explorer3000/*")` bez kopiowania haseł; Linux `SecretServiceBus` przez D-Bus - `secret-tool search` wypisuje sekrety, więc odpada). Lista: host z grupą, sposób, użytkownik, miejsce (Menedżer poświadczeń / pęk kluczy / baza z hasłem głównym), sekcje „Hosty”, „Baza hostów” (hasło kopii), „Bez hosta” (osierocone `explorer3000/…`). „Zapomnij zaznaczone…” z potwierdzeniem, RDP przez `HostLaunch.ForgetRdpPassword`, rozłączenie połączeń z tym hasłem (oprócz trwającego kopiowania - komunikat). Bez auto-odświeżania po zapamiętaniu hasła gdzie indziej („Odśwież”). `TERMSRV/…` w „Bez hosta” nie jest usuwany.
+  - Pola wyliczane (`DisplayName`, `KeySecretTarget`, `CredentialTarget`, `RootUri`) mają `[JsonIgnore]` - nie trafiają do hosts.json ani eksportu (właściciel pytał przy C7, czy to nie hasła).
+  - Testy ręczne nowych funkcji (Windows; Mint to samo plus uwagi):
+    - K (klucze): K1 „Klucze SSH” ma „Zainstaluj na serwerach…”; K2 lista z grupami, hosty FTP/RDP pominięte, opis „użytkownik@adres:port · logowanie · pliki SFTP / terminal SSH (jednorazowe SFTP)”; K3 pole grupy zaznacza podgrupy, stan pośredni; K4 szukanie nie gubi zaznaczenia, „Zaznacz/Odznacz widoczne”, Esc; K5 3 hosty, „to samo hasło dla pozostałych”, host z innym hasłem pyta z błędem, wyniki na bieżąco; K6 host z samym terminalem: pytanie o odcisk, bez „Zapamiętaj”, drugi raz bez odcisku, „Zapomnij klucz serwera (terminal SSH)…”; K7 „Przerwij” i zamknięcie okna w trakcie; K8 „Przełącz udane…”: klucz w hoście, hasło znika z Menedżera, logowanie bez hasła; K9 „Tylko przełącz zaznaczone”; K10 z menu hosta host zaznaczony, „Przełącz „host” na hasło konta…”; K11 z okna hosta: klucz wpisany do okna, zapis po „Zapisz”; K12 zablokowana baza najpierw odblokowanie. Mint: okno hasła z pękiem kluczy, wygląd pól wyboru Avalonii.
+    - R (rodzaje): R1 config z dawnym „inny program VNC” → rodzaj, domyślny VNC, bez pytania o zgodę; R2 „Dodaj ▾” w „Programy połączeń”: wykryte „(znaleziono)”, edycja, kolejność, duplikat nazwy = błąd; R3 rodzaj bazowy zmienia port, szablony; R4 „Dodaj ▾” w oknie hosta, rodzaj jako ★, okno zgody (Enter = Anuluj), drugi host bez pytania; R5 VNC host A TightVNC, host B RealVNC; R6 zmiana argumentów rodzaju i „Cofnij wszystkie zgody…” = ponowna zgoda; R7 usunięcie używanego rodzaju: ostrzeżenie, „(brak programu)”, komunikat; R8 eksport/import na czystą konfigurację: „brak programu”, po dodaniu rodzaju o tej nazwie działa; R9 stary „Własny program” działa; R10 wiersz polecenia bez haseł. Mint: Remmina VNC/RDP, vncviewer, `ps -ef`.
+    - H (hasła): H1 hasło SFTP i RDP widoczne z miejscem; H2 zmiana portu → wpis w „Bez hosta”; H3 „Zapomnij zaznaczone” znika z Menedżera (RDP też `TERMSRV/host`); H4 zapomnienie rozłącza (kopiowanie - komunikat); H5 hasło główne: miejsce „baza hostów”, zablokowana = informacja + „Odblokuj…”; H6 hasło kopii w sekcji „Baza hostów”; H7 wygląd, przewijanie, motywy. Mint: pęk kluczy przez D-Bus (brak tekstu „nie podał listy”), zablokowany pęk w Seahorse bez okna odblokowania, bez libsecret-tools informacja.
+  - Ryzyko (Mint): przy haśle głównym proces jest „non-dumpable” (`prctl`), a portal może wtedy odmówić okien wyboru plików poza oknem sejfu (synchronizacja, klucze SSH). Jeśli wyjdzie w teście - owinąć te okna jak w sejfie.
+
+## 2026-12-14: poprawki układów paneli i widoku analityka na Linuksie (po experimental.1)
+
+- Wydanie `v1.2.0-experimental.2` (tag na `feat/v1.2`, na prośbę właściciela) z poprawkami z tej sekcji.
+- Wydanie `v1.2.0-experimental.3` (na prośbę właściciela) z wszystkim niżej: wygląd Linuksa jak Windows, poprawki po testach Minta, grupy w Synchronizacji i Przypiętych, okno postępu kopiowania, okno pierwszego uruchomienia, pasek folderów z kategoriami.
+- Po experimental.3 (testy 1-5 na Windows zaliczone; prośby właściciela):
+  - Okno postępu - kiedy się pokazuje: ⚙ „Okno postępu kopiowania…” (Windows `TransferProgressSettingsDialog`, Linux `TransferProgressSettingsWindow`): według kryteriów (domyślnie; od `TransferProgressMinMb` = 100 MB albo `TransferProgressMinItems` = 50 plików po `Transfer.Measure`, a do tego po 2 s - wolny dysk / sieć), zawsze (od razu), nigdy (pasek stanu i powiadomienie, błędy w osobnym oknie); tam też „zamykaj automatycznie”. Wcześniej jedynym kryterium było 0,5 s czasu.
+  - Kreator pierwszego uruchomienia: sekcja „Kopiowanie” z „Zamykaj okno postępu kopiowania automatycznie po zakończeniu”.
+  - Nagłówek Synchronizacji w dwóch liniach (nazwa, pod nią ikony: rozwiń, zwiń, panel, historia, ustawienia, nowa grupa, +; „Nowa grupa” na lewo od „+”, zwiń / rozwiń zawsze widoczne). Pasek ulubionych nie zwęża się poniżej rzędu ikon (`FavoritesPanel.RequiredWidth` → min kolumny i `EdgeSplitter.MinTargetWidth`); wcześniej napis chował się pod ikonami.
+  - „Przypięte”: ikony rozwiń / zwiń wszystkie grupy i nowa grupa w nagłówku (oba systemy).
+  - Sprawdzone: build obu, render Linux (pasek zapisany na 150 px poszerza się do ~235 px).
+  - **Mint (lokalny .deb `1.2.0~experimental.3+local.9afa63b`): testy G1-G10 zaliczone** - ⚙ „Okno postępu kopiowania…” (tryby według kryteriów / zawsze / nigdy, zapamiętanie), kryteria 100 MB / 50 plików / 2 s, okno postępu (A1: zostaje po zakończeniu, automatyczne zamykanie min. 1,5 s, „tylko teraz”, przerwanie bez `.e3k-part`), sekcja „Kopiowanie” w kreatorze, dwuliniowy nagłówek Synchronizacji, minimalna szerokość paska ulubionych, nagłówek „Przypięte”, „+” w nagłówkach Sieć i Hosty.
+  - Lokalne pakiety testowe: wersja `1.2.0-experimental.3+local.<licznik>.<commit>` (licznik rośnie, bo dpkg porównuje skrót commita jak liczbę: `local.6c…` < `local.9a…`); program widzi się jako experimental.3 i proponuje experimental.4.
+  - Mint, ta sama runda: właściciel zgłosił, że po zmianie ustawień „Uruchom ponownie” nie restartuje programu. To pytanie dotyczyło restartu usługi xdg-desktop-portal (który się udawał - dziennik systemd), nie Explorer3000; potwierdzenie szło tylko na pasek stanu. Teraz `FileDialogsWindow.OfferRestart`: „Explorer3000 nie trzeba uruchamiać ponownie”, przycisk „Odśwież usługę”, po sukcesie powiadomienie (toast); przycisk w oknie: „Odśwież usługę okien wyboru plików”.
+- Okno postępu kopiowania (decyzja właściciela): nie zamyka się samo; po zakończeniu podsumowanie, średnie, błędy i „Zamknij”. „Zamykaj okno postępu automatycznie po zakończeniu” (w oknie i w ⚙, `AppConfig.TransferAutoClose`, domyślnie wyłączone) oraz jednorazowe „Zamknij to okno po zakończeniu (tylko teraz)”; obie tylko przy sukcesie.
+- Okno pierwszego uruchomienia (agent, scalone): `AppConfig.FirstRunDone` (false tylko przy starcie bez config.json; stary config bez pola = true, uszkodzony = true). Windows `Dialogs/FirstRunDialog.cs` + `MainWindow.FirstRun.cs`, Linux `Ui/FirstRunWindow.cs` + `MainWindow.FirstRun.cs`; najpierw ono, potem „Polecane programy” (Windows), sprawdzanie aktualizacji po zamknięciu. Domyślnie zaznaczone: ciemny, aktualizacje, okna otwierania i zapisu (Linux: portal i pasek folderów - decyzja właściciela; Windows: pasek); odznaczone: domyślny menedżer, Super+E / Win+E, praca w tle (zmieniają system). „Zastosuj” tymi samymi metodami co menu ⚙ (wydzielone `SetDefaultExplorer`, `SetRunInBackground`, `SetFileDialogBar`, Linux `SetDefaultFileManager`, `FileDialogsWindow.SetPortalAsync`); „Pomiń” nie rusza systemu. ⚙ → „Kreator pierwszego uruchomienia…”. Na Linuksie niedostępne opcje wyszarzone z powodem (Wayland, brak xdg-desktop-portal, pulpit bez obsługi Super+E). Testy agenta: wykrywanie 7/7; render Linux bez ekranu.
+- Linux: pasek folderów przy oknach innych programów z kategoriami jak w Windows (agent, scalone): `Services/Places.cs` (wspólne źródło sekcji paska bocznego, kolejność użytkownika), kolumny Ten komputer / dom / Chmura / Sieć / Przypięte (podtytuły grup) / Otwarte w Explorer3000, zawijanie i przewijanie, by zostać na ekranie; `FileChooserWindow` (portal) z tymi samymi sekcjami. Render bez ekranu sprawdzony; na Mincie do testu (Muffin, Gedit / Firefox / Vivaldi).
+- Testy na Windows (podziałki, reset rozmiarów, kolumna Rozmiar, pole „godzina różnicy”) - zaliczone przez właściciela.
+- **Testy na Mincie (experimental.3, 2026-12-14, właściciel), lista A-F:**
+  - A (nowe w experimental.3): A2 okno pierwszego uruchomienia, A3 wygląd jak Windows (dialogi, menu, przełączniki, tabele, motyw jasny), A4 grupy w Synchronizacji i Przypiętych, A5 ikony Fluent w nagłówkach i zegar harmonogramu, A6 szerokość paska ulubionych (`EdgeSplitter`), A7 poprawki synchronizacji (termin w oknie edycji, nagłówek „Harmonogram (timery systemd)”, brak osieroconych timerów), A8 kolory w analizie zajętości - zaliczone. **A1 (okno postępu kopiowania: brak samozamykania, podsumowanie, „zamknij tylko teraz”, `TransferAutoClose`, przerwanie dużego pliku) - niezgłoszone, do sprawdzenia.**
+  - B (portal xdg-desktop-portal i pasek folderów z kategoriami, dawny punkt 27): całość zaliczona - Vivaldi / Chrome / Firefox, zapis, okno systemowe, anulowanie, `--portal-wylacz`, pasek folderów (PL/US, Caps Lock, Qt).
+  - F (funkcje Linuksa dotąd tylko zbudowane): okienko podglądu, „Właściwości” z uprawnieniami, porównanie ⇄, analiza zajętości (pomijanie montaży, twarde dowiązania), rozmiary folderów, ukryte / rozszerzenia / zmiana nazw wielu / Ctrl+Z i Ctrl+Y, pasek boczny (sekcje, Chmura, kolejność, „Zawsze na wierzchu”), synchronizacja (kosz na innym dysku, FAT ±1 h, wielkość liter, FIFO, migracja z crona, linger) - zaliczone.
+  - Odłożone na później (decyzja właściciela): C (hosty, terminal SSH, import Remmina / ssh config, klucze SSH, instalacja klucza na wielu hostach, karta postępu SFTP), D (FTP/FTPS z TrueNAS, sejf: hasło główne, blokada, eksport/import, kopie, `prctl` i okna wyboru plików przy haśle głównym, zapisane hasła przez D-Bus), E (RDP / VNC / WWW / własne rodzaje: Remmina, xfreerdp, vncviewer, gvncviewer).
+- Testy na Mincie (experimental.2, lista 1-33): A (układy) i B (analityk) zaliczone; E: 23-26 i 33 zaliczone, 27 (portal / pasek folderów) nie działał - w experimental.3 zaliczony (wyżej), 28-32 (hosty, SFTP, klucze, FTP, sejf) odłożone.
+  - C: zadanie z terminem „co 5 minut” działało, ale w oknie edycji nie było terminu i nie dało się go usunąć. Przyczyna najpewniej: błąd w `SyncScheduler.Apply` po utworzeniu części timerów → terminy wyczyszczone w configu, timery zostały. Poprawione: wycofanie (`Remove`) przy błędzie (oba systemy) i `SyncScheduler.CleanOrphans` przy starcie (Linux: timery, cron i autostart bez zadania albo bez terminu; przy pustej liście zadań nic nie rusza). Sam błąd `Apply` na Mincie nieznany - jeśli wróci, okno ostrzeżenia pokaże komunikat.
+  - Pasek ulubionych: Linux - nie dało się zmienić szerokości, Windows - zwężanie wypychało panele w lewo poza okno. Przyczyna: GridSplitter zmieniał kolumnę podglądu (ukryty = 0 px). Teraz `EdgeSplitter` (oba systemy) zmienia tylko szerokość ulubionych (150-600, panele min. 300 px). Windows sprawdzony przeciąganiem.
+  - Punkt 27 (szczegóły od właściciela): Vivaldi na Mincie, wysyłanie pliku na Google Drive - otwiera się systemowe okno wyboru, bez paska Explorer3000. Do zbadania.
+  - D: w analizie zajętości nazwy czarne na ciemnym tle (konwerter zwracał `UnsetValue` = kolor domyślny, nie dziedziczony). Teraz `Look.TextColor` z motywu; kolumny poszerzone pod nagłówki 14 px. Sprawdzone renderem bez ekranu.
+- Grupy i podgrupy w Synchronizacji i w „Przypiętych” (prośba właściciela: spójnie wszędzie): Core `GroupTree<T>` / `GroupNode<T>` / `Trees.Favorites|Sync|Pinned` (logika z ulubionych, `FavoritesTree` zostaje jako dawne API), `PinnedFolder.Group`, `AppConfig.PinnedGroups(Collapsed)`; testy 20/20.
+  - Interfejs (dwaj agenci w worktree, scalone `c41399d`, `9df68cd`): Synchronizacja - `FavoritesPanel.Sync.cs` (oba systemy) na `Trees.Sync`: wcięte zwijane podgrupy, menu grupy (synchronizuj wszystkie z podgrupami, nowe zadanie, nowa podgrupa, zmień nazwę ze scaleniem, przesuń, usuń - zawartość wyżej), nagłówek: nowa grupa / zwiń / rozwiń wszystkie, przeciąganie zadań i grup (30% przed / za, środek = podgrupa, pole pod listą = koniec bez grupy), „Przenieś do grupy” z drzewa, ▶ grupy = zadania z podgrup; kolumna „Grupa” w panelu synchronizacji „Kopie › Dyski USB”. Przypięte - nowe `Sidebar.Pinned.cs` (oba systemy): drzewo grup, menu nagłówka i grupy, „Przenieś do grupy”, „Przesuń wyżej / niżej” w obrębie grupy, przeciąganie (na Linuksie nowość), folder z panelu upuszczony na grupę przypina się w niej; `FileDialogBar` / `FolderBarWindow` dalej płaska lista.
+  - Linux: ikony w nagłówkach Synchronizacji i Ulubionych oraz zegar harmonogramu jako symbole Fluent (emoji rysowały się jako zastępcze znaki).
+  - Sprawdzone: build obu, render bez ekranu (Linux) z grupami i podgrupami w obu miejscach. Do testu ręcznego: listy od agentów (przeciąganie, menu, scalanie przy zmianie nazwy, stan zwinięcia po restarcie, wąski panel).
+- Okno postępu kopiowania / przenoszenia jak w synchronizacji (prośba właściciela, oba systemy): `Transfer.Measure` + `Execute` z `SyncProgress` (bajty, elementy, Z / Do) i przerywaniem, wspólne `FileCopy` (wydzielone z `SyncEngine`, kopia przez `.e3k-part`), `TransferProgressDialog` (Windows) / `TransferProgressWindow` (Linux) z `SyncProgressPanel`, pokazywane po 0,5 s, zamykane samo. Testy rdzenia 16/16 (Windows i WSL), w tym przerwanie przy 200 MB z nietkniętym zastępowanym plikiem. Okna nie oglądane (test z symulowanym Ctrl+V trafił w przeglądarkę właściciela - przerwany, patrz pamięć).
+- Linux wygląda jak Windows (decyzja właściciela: „jak najbardziej podobnie do wersji Windows”):
+  - Palety Fluent jak WPF-UI: ciemna tło #202020 (było czyste #000000), jasna #F3F3F3; warstwy Alt tej samej barwy.
+  - `Look.ApplyTheme` (przy zmianie motywu): karta `#0DFFFFFF` / `#B3FFFFFF`, ramka, podświetlenie, przygaszony tekst - wartości WPF-UI. Zasoby kontrolek w `App.AddWindowsLook` (przyciski, pola, ComboBox: ControlFillColorDefault, ramka prawie niewidoczna, zaokrąglenie 4 / 8 px, nagłówek tabeli bez tła), nagłówki kolumn 14 px bez pogrubienia.
+  - Ikony z tej samej czcionki co Windows: Fluent UI System Icons Regular (MIT, wyciągnięta z WPF-UI 3.0.5, `Assets/Fonts` + licencja), `Look.Symbol` / `Look.Sym` z kodami jak `SymbolRegular`. Pasek panelu (←, ↑, dom, szukaj, tarcza, odśwież; przyciski 34×32), górny pasek (menu, +, wykres, ⇄, oko, pinezka / PinOff, sortowanie, zębatka, gwiazdka; 40×36), pasek boczny (komputer, dysk, dom, chmura, pinezka przez `Look.Icon`, hosty, „Miejsca”/„Przypięte” 15 px pogrubione, rozwiń/zwiń wszystkie). Folder i pliki zostają kolorowymi kształtami (w Windows to ikony systemu).
+  - Nowy użytkownik: domyślnie ciemny motyw (`AppConfig.ThemeMode = "Dark"`, oba systemy; zapisany config zachowuje wybór).
+  - Sprawdzone renderem bez ekranu (Avalonia.Headless + Skia, program w scratchpadzie uruchamiany w WSL bez DISPLAY - bezpieczne, bez okien): kolory zmierzone z zrzutem Windows (karta #2B2B2B / #2C2C2C, przyciski #373737 / #383838, górny pasek #2D2D2D). Na Mincie do oceny: okna dialogowe, menu, ToggleSwitch/CheckBox, DataGrid zaznaczenie, motyw jasny.
+- Po experimental.2 (uwaga właściciela z Minta): okno „Zadanie synchronizacji” pokazywało „timery systemd / crontab, autostart”. Teraz nagłówek mówi, czego program użyje na tym komputerze („Harmonogram (timery systemd)” albo „(crontab)”), z jednym zdaniem o nadrabianiu i opcji „po wylogowaniu”. Bez wyboru mechanizmu (decyzja: timery lepsze, cron tylko jako zapas). Tylko zbudowane.
+
+- **Podziałki paneli skakały** (3/4/6 kolumn, 3x2, 3x3). Odtworzone automatycznie na Windows: po dojściu kolumny do minimum WPF `GridSplitter` przestawiał cały układ (jedna kolumna rosła, dwie się zapadały, podziałka uciekała od kursora). Do tego przy 6 kolumnach albo wąskim oknie suma minimów (6 × 160) była większa niż miejsce: ostatnia kolumna ucięta, podziałki stały.
+  - Własna podziałka `PaneSplitter` (Windows `Controls/PaneSplitter.cs`, Linux `Ui/PaneSplitter.cs`): przesunięcie od miejsca chwycenia, dwa sąsiednie panele z minimum, pozostałe dokładnie jak były (gwiazdki = piksele). Sprawdzone na Windows: kolumny w 6col i wiersze w 3x3 idą za kursorem, zatrzymują się na minimum, nic innego się nie rusza.
+  - Minimum paneli liczone z miejsca (`LayoutTemplates.FitMin`): 160 / 110, a gdy się nie mieści - połowa równego podziału (min. 48), żeby był luz do przeciągania.
+  - Menu układów: „Przywróć domyślne rozmiary paneli” (równe kolumny i wiersze bieżącego układu, oba systemy).
+  - Windows: DataGrid po zwężeniu panelu zostawiał „Rozmiar” ściśnięty do „..”. `FilePane.UpdateColumns` po zmianie szerokości / zestawu kolumn przestawia szerokości kolumn przez 0 (po ułożeniu, `DispatcherPriority.Loaded`).
+- **Linux, Ctrl+Shift+A**: skrót był tylko na liście plików (nie działał przy fokusie na przycisku, w polu ścieżki, w pasku bocznym). Teraz w `MainWindow.Window_KeyDown` (tunel), dla aktywnego panelu. Drugi powód „nic nie robi” (zobaczone w WSLg): w wąskich panelach (3 kolumny) Nazwa stoi na minimum, Rozmiar jest ściśnięty, a nowe kolumny lądują poza widokiem za poziomym paskiem; przy jednym panelu kolumny analityka widać. Dodane to samo przeliczanie szerokości kolumn co w Windows (`FilePane.UpdateColumns`, `DispatcherPriority.Background`) - **niesprawdzone**.
+  - W WSLg potwierdzone tylko, że przełącznik działa (status „Widok analityka”, kolumny przy szerokim panelu). Skrót przy fokusie poza listą, podziałki i reset na Linuksie - **niesprawdzone** (test przerwany: komputer właściciela się zawiesił podczas testu w WSLg; nie powtarzać automatycznego przełączania okien WSLg ↔ Windows przez `SetForegroundWindow` + `xdotool`).
+- Test Linuksa w WSLg: do WSL doinstalowane `libice6 libsm6 libfontconfig1 xdotool` (root), kopia programu w `~/e3k-test` z `System.Globalization.Invariant: true` w runtimeconfig (brak libicu), konfiguracja `~/e3k-cfg`, skrypt `~/e3k-run.sh`.
+- Do sprawdzenia ręcznie (Windows): przeciąganie podziałek w 3/4/6 kolumnach, 3x2, 3x3 (z otwartymi ulubionymi i podglądem, w wąskim oknie), „Przywróć domyślne rozmiary paneli”, kolumna Rozmiar po zwężeniu panelu. Mint: to samo plus Ctrl+Shift+A z fokusem na liście, przycisku, polu ścieżki i pasku bocznym, kolumny analityka w 3 kolumnach (poziomy pasek, Rozmiar nie ściśnięty).
+- Analiza zajętości i synchronizacja na Linuksie (przegląd kodu, bez uruchamiania):
+  - Analiza: wątki 2-6, `FileSystemEnumerable`; dowiązania pominięte; inne systemy plików pominięte przez `st_dev` z `stat`/`lstat` (jak `du -x`: /proc, /sys, /run, gvfs, USB, /mnt/c, osobna /home przy skanie „/”). `stat` przez P/Invoke tylko x64/arm64. Rozmiar = `st_size`, zajęte = `st_blocks*512`; **twarde dowiązania liczone wielokrotnie** (Timeshift, flatpak pokażą więcej niż `du`). Martwy montaż NFS/SMB może zablokować wątek na `lstat`.
+  - Synchronizacja: rozmiar + data z tolerancją 2 s, nazwy z rozróżnianiem wielkości liter (Ordinal). Dowiązania pomijane, zagnieżdżone montaże przechodzone (brak `st_dev`). Kopia przez `.e3sync.tmp`, zachowany czas i tryb Unix (błąd trybu po cichu, np. vfat); bez właściciela, xattr, czasów folderów. Usuwane i nadpisane do kosza freedesktop, na innym dysku `<mount>/.Trash-UID`. Harmonogram przez crontab użytkownika (`# explorer3000-sync:<id>`, wymaga pakietu cron, pominięte uruchomienia nie są nadrabiane) i autostart `.desktop` dla „przy logowaniu”. Bez lokalizacji zdalnych (krok 4).
+  - **Poprawione (decyzja właściciela: wszystkie 7, przegląd całości po zrobieniu):**
+    1. Kosz: Linux najpierw `$topdir/.Trash/$uid` (folder admina z bitem sticky, nie dowiązanie), potem `.Trash-$uid`. Gdy kosz systemu odmówi (oba systemy), synchronizacja przenosi do `<folder pary>/.explorer3000-kosz/<rrrr-mm-dd>/<ścieżka>` (Core `Sync/SyncBin.cs`, czyszczone po 30 dniach przy następnym użyciu; skan pomija ten folder w korzeniu pary; dziennik: „(do .explorer3000-kosz - kosz systemu odmówił)”).
+    2. FIFO, gniazda, urządzenia (Linux): pomijane przy skanie (`stat` tylko dla plików o rozmiarze 0), wpis „Pominięto (plik specjalny…)” w dzienniku, bez błędu.
+    3. Wielkość liter (Linux): przed planem próba w folderze docelowym (`FileSystems.IsCaseSensitive`: próbny plik, a bez prawa zapisu typ systemu plików), przy obustronnej też w lewym. Nazwy różniące się tylko wielkością liter = konflikt „zmień nazwę jednej z nich”, zawartość takich folderów pominięta.
+    4. Pełna godzina różnicy = ten sam plik (±2 s, ten sam rozmiar): zawsze dla par na FAT/exFAT (Windows `DriveFormat`, Linux typ z mountinfo), dla innych opcja zadania `SyncJob.IgnoreHourShift` („Różnica dokładnie o godzinę to ten sam plik” w oknie zadania na obu systemach).
+    5. Harmonogram Linux: timery systemd użytkownika (`~/.config/systemd/user/explorer3000-sync-<id>.service` + `-<n>.timer`, `OnCalendar`, `Persistent=true` = przegapiony termin raz po starcie, jak `StartWhenAvailable` na Windows), cron tylko bez systemd użytkownika. Przy starcie programu zadania z crona przenoszone na timery (`SyncScheduler.MigrateFromCron`). Timery użytkownika działają, gdy użytkownik jest zalogowany; „Ustawienia synchronizacji” (⚙ w panelu, Linux) mają pole „Synchronizuj z harmonogramu także po wylogowaniu” = `loginctl enable-linger` / `disable-linger` (decyzja właściciela; ustawienie systemu, nie config; widoczne tylko przy systemd użytkownika). W WSL odczyt działa, a przełączenie system odrzuca („No such device or address” - brak sesji logind), błąd pokazany w oknie; na Mincie do sprawdzenia.
+    6. Analiza zajętości: twarde dowiązania liczone raz (urządzenie + i-węzeł, `HardLinkDuplicates`); przy ponownym skanie gałęzi od zera.
+    7. Analiza zajętości: punkty montowania z `/proc/self/mountinfo` pomijane po ścieżce, bez czytania atrybutów (martwy NFS/SMB nie blokuje wątku).
+    - `UnixNative.StatInfo` ma teraz `Dev`, `Ino`, `Links`, `Mode` (układ x64 i arm64 opisany w kodzie). Nowy Core `FileSystems` (mountinfo, `IsFat`, `IsCaseSensitive`).
+    - Testy (konsola w scratchpadzie, poza repo): Windows 26/26 (mountinfo, `SyncBin`, kosz odmawia → kosz synchronizacji, godzina); WSL 43/43, w tym prawdziwe FIFO (bez zawieszenia), twarde dowiązania, skan `/mnt` 0,07 s bez wchodzenia w `/mnt/c`, obraz vfat (rozpoznanie FAT, wielkość liter, kolizje, automatyczna godzina); timery systemd w WSL 9/9 (tworzenie, zmiana, usunięcie, `systemd-analyze calendar` dla wszystkich rodzajów terminów). W WSL doinstalowany `dosfstools`.
+    - Niesprawdzone: `.Trash/$uid` z prawdziwym folderem admina, okno zadania z nowym polem (oba systemy), migracja z crona na prawdziwym crontabie, Mint.
+  - Ryzyka do testu na Mincie (przed poprawkami): (1) dysk z katalogiem głównym bez prawa zapisu (np. `/mnt/backup` roota) - brak `.Trash-UID` i brak powrotu do kosza w domu → każde nadpisanie/usunięcie kończy się błędem (`Trash.cs:52,64`, `SyncEngine.cs:676`); (2) cel exFAT/NTFS z plikami różniącymi się wielkością liter - kopiowanie w kółko; (3) FIFO/gniazda traktowane jak pliki - możliwe zawieszenie kopii (`SyncEngine.cs:550,778`); (4) pendrive FAT używany też w Windows - brak tolerancji ±1 h; (5) powiadomienie z crona bez zalogowanej sesji.
+
+## 2026-12-12: poprawki po testach, kanał testowy, grupy ulubionych (Windows przetestowane, Linux tylko zbudowany)
+
+- Wyniki testów właściciela (Windows): K1, K8, K11, K12, C6, RDP ze spacją w użytkowniku, R1-R4, R6, R7, H1, H5, klucze serwerów 1-4 - zaliczone. **Backlog:** H4, K6, B5, A9.
+- Linux: testy zrobią testerzy na wydaniu `v1.2.0-experimental.1` (decyzja właściciela).
+- Wydane `v1.2.0-experimental.1` (prerelease, CI zielone). Zaliczone przez właściciela na Windows: G1-G7 (grupy ulubionych), ikony zwiń / rozwiń w „Miejscach”, instalacja wersji testowej na 1.1.0 (konfiguracja zostaje) i „Wróć na oficjalne wydanie…” (ostrzeżenie, kopia konfiguracji, instalacja 1.1.0).
+- Użytkownicy 1.1.0 nie widzą przycisku „Pobierz wersję testową…” (jest dopiero w 1.2), a 1.1.0 pyta tylko o `/releases/latest`, więc wersji testowej nie dostaną przypadkiem. Testerzy instalują ją raz ręcznie ze strony wydania, potem dostają kolejne testowe same.
+- Zaliczone też: 1.2z (postęp przy kopiowaniu dużego pliku z serwera), R5, R8-R10, H2, H3, H6, H7.
+- Zostało na Windows (backlog właściciela): H4, K6, B5, A9 oraz C (FTP/FTPS z TrueNAS), D (wskaźnik postkwantowy), E (regresja SFTP) z 1.2w.
+- Klucze serwerów: z menu hosta do „Edytuj…” → „Klucze serwerów…” (Core `HostEdit.TrustedServerKeys`, `TrustedServerKey`). Dwie sekcje: klucze Explorer3000 (zapomnienie przy „Zapisz”) i „Terminal SSH (known_hosts systemu)” przez `ssh-keygen -l -F` / `-R` (`SshCommand.KnownHostKeys`, `ForgetKnownHost`, nazwa `[host]:port` poza portem 22; usuwanie od razu).
+- „Zapisane hasła” to osobne okno (Windows `Dialogs/SavedPasswordsDialog.cs`, Linux `Ui/SavedPasswordsWindow.cs`), otwierane przyciskiem w „Baza hostów”: grupowanie po hoście z liczbą haseł (`SavedPasswords.ByHost`, `CountText`, `AddressOf`), adres z portem, „Żaden host nie ma zapisanego hasła”, hasło kopii w sekcji „Kopie zapasowe bazy hostów”.
+- Terminal SSH: pole „Logowanie” (klucz / hasło) w sposobie (`HostMethod.PasswordLogin` → `-o PubkeyAuthentication=no`, bez `-i`). Hasło wpisuje się w terminalu, program go nie zna ani nie zapisuje.
+- Menu hosta: „Zapomnij hasło do klucza prywatnego (SFTP)”. „Baza hostów: hasło główne, kopie zapasowe…” pogrubiona na górze menu „Hosty” i „Ustawienia” (`HostsVaultUi.MenuHeader`).
+- K1 (okno instalacji klucza): hosty nie są zwijane, linia z adresem docelowym zawsze widoczna; zwijają się tylko grupy.
+- Nagłówek „Miejsca”: ikony „rozwiń / zwiń wszystkie sekcje” po prawej (`Sidebar.SetAllSections`).
+- **Kanał testowy** (decyzje: tag `v1.2.0-experimental.N`, prerelease; powrót = obniżenie wersji z kopią konfiguracji i ostrzeżeniem):
+  - Core `Updates`: lista wydań (`/releases`), `CurrentExperimental` z InformationalVersion, `UseExperimental(cfg)` = `cfg.ExperimentalUpdates ?? (bieżąca jest testowa)`, `PickStable` proponuje powrót z wersji testowej, `PickExperimental`, `BackupConfigBeforeDowngrade` (folder `<config>-kopia-przed-<wersja>-<data>`, bez `Ulubione`).
+  - Ustawienia → Aktualizacje: „Pobierz wersję testową…” i „Wróć na oficjalne wydanie…”. Windows: instalator przy obniżaniu bez `/SUPPRESSMSGBOXES`; Linux: `apt --allow-downgrades`.
+  - `release.yml`: tag `vX.Y.Z` albo `vX.Y.Z-experimental.N`, wersja przed `-` musi się zgadzać z `<Version>` w csproj, wydanie testowe = prerelease o nazwie „Explorer3000 experimental_vX.Y.Z #N”. `build-linux.sh`: wersja deb `1.2.0~experimental.1` (niższa niż 1.2.0, wyższa niż 1.1.0 - sprawdzone dpkg), AUR pomijany dla wersji z `-`.
+  - `<Version>` w obu csproj = 1.2.0.
+- **Grupy w „Ulubionych”** (oba systemy; Core `Services/FavoritesTree.cs`, `AppConfig.FavoriteGroups` / `FavoriteGroupsCollapsed`, `FavoriteFile.Group` ze „/” dla podgrup). Puste grupy zostają. Nagłówek: nowa grupa, zwiń / rozwiń wszystkie (prawy klik też „Nowa grupa…”). Przeciąganie: plik na grupę = do grupy, na plik = przed / za nim, na nagłówek = na początek bez grupy, pod listę = na koniec bez grupy; grupa na grupę: górne 30% przed, dolne 30% za, środek = podgrupa; pod listę = najwyższy poziom. Plik z panelu upuszczony na grupę trafia do niej. Menu grupy: zwiń, nowa podgrupa, zmień nazwę (ta sama nazwa = pytanie o scalenie), usuń (zawartość poziom wyżej). Menu pliku: „Przesuń wyżej / niżej” w obrębie grupy, „Przenieś do grupy ▸”. Testy Core 33/33.
+- Testy Core w scratchpadzie (poza repo) po wszystkich zmianach: 35/35, 60/60, 118/118, 61/61 (klucze serwerów, known_hosts z prawdziwym `ssh-keygen`, kanał testowy, kopia przed obniżeniem), 33/33 (grupy ulubionych).
+- Następny krok właściciela: tag `v1.2.0-experimental.1` na `feat/v1.2`. Przed wydaniem 1.2.0: README.
+
+## Hosty: sejf (hasło główne, eksport/import, kopie, ochrona), gałąź agenta na bazie `feat/v1.2`
+
+Zbudowane na obu systemach (0 błędów), testy Core zaliczone. Okien nie uruchamiano - czeka na test ręczny.
+
+- Core:
+  - `VaultSecretStore : ISecretStore` (`Services/HostsVault.cs`) to teraz `Remote.Secrets` w obu aplikacjach (`HostsVaultUi.Install(systemowy magazyn)` w `SetupRemote`). Bez hasła głównego przepuszcza do magazynu systemu. Z hasłem głównym hasła są w `hosts.e3k`, a nie w Menedżerze poświadczeń / Secret Service.
+  - Zablokowana baza: `UnlockHook` pyta o hasło główne z wątku łączenia. Z wątku UI nie pyta: `Get` zwraca null, a `Set` rzuca wyjątek (nic nie wycieka do magazynu systemu). Kilka wątków naraz pokazuje jedno okno, a po anulowaniu przez 3 s już nie pyta.
+  - `HostsStore`: hasła w osobnym słowniku (`HostsDatabase.Secrets` tylko w pliku; `Database.Secrets` zawsze null). Każde hasło jest dodatkowo zaszyfrowane osobno kluczem z hasła głównego, więc w pamięci są tylko szyfrogramy, a jawne hasło powstaje na czas jednego `GetSecret`.
+  - Nowe w `HostsStore`: `SetSecret(s)`, `DeleteSecret`, `CheckPassword`, `Update(Action<HostsDatabase>)`, `SetAsideEncrypted` („nie pamiętam hasła”: plik odłożony jako `hosts.e3k.odlozona-data`, pusta jawna baza), zdarzenie `Locking` (przed wyczyszczeniem) i `EventContext`. Gdy `EventContext` jest ustawiony, `Changed` przychodzi zawsze w wątku UI, z innego wątku przez Post.
+  - `SetPassword` przeszyfrowuje hasła nowym kluczem.
+  - Przeniesienie haseł: `EnablePassword` przenosi z magazynu systemu do bazy i dopiero po udanym zapisie usuwa w systemie. Cele: hosty, `Remote.Connections` i hasło kopii. `DisablePassword` przenosi z powrotem; gdy coś się nie zapisze (np. brak secret-tool), wszystko jest cofane i aplikacja pyta.
+  - `HostsBundle`:
+    - jawny JSON i paczka zawsze bez pola `Secrets`;
+    - `RestoreSecrets` zapisuje tylko cele należące do hostów z paczki (`TargetsOf`), więc obca paczka nie nadpisze innych wpisów ani hasła kopii;
+    - przy „pomiń” i „zachowaj oba” istniejące hasła zostają;
+    - `RemapSecretTargets` - hasło do klucza idzie za nową ścieżką klucza;
+    - `KeyConflicts`;
+    - klucze po imporcie dostają uprawnienia tylko dla właściciela (`SshKeys.RestrictPermissions`, Windows ACL).
+  - `HostsVault.Apply`: klucze → ścieżki → scalenie → hasła.
+  - `HostsBackupScheduler`:
+    - kopia przy starcie (przy haśle głównym po pierwszym odblokowaniu) i/lub co dobę;
+    - zablokowana albo pusta baza nie robi kopii, więc pusta kopia nie wypycha dobrych;
+    - brak hasła kopii jest zgłaszany raz na uruchomienie.
+  - `AutoLock`: blokada po bezczynności; trwające kopiowanie (`Remote.AnyTransferRunning`, `Remote.IsBusy(c)`) ją odsuwa.
+  - Ustawienia w `AppConfig.HostsVault` (`HostsVaultSettings`). Hasło kopii jest w `Remote.Secrets` pod `Explorer3000/hosts-backup`, przy haśle głównym w bazie.
+- Aplikacje: `Services/HostsVaultUi.cs` (`EnsureUnlockedAsync`, Windows `Show` / Linux `ShowAsync`, `LockNow`, `ForgotPassword`). Okna: Windows `Dialogs/HostsVaultDialogs.cs`, Linux `Ui/HostsVaultWindow.cs`. Okno „Baza hostów” jest niemodalne i zawiera:
+  - stan bazy;
+  - hasło główne: ustaw, zmień, usuń, zablokuj, odblokuj, nie pamiętam;
+  - „Blokuj po bezczynności”;
+  - eksport JSON i .e3kbak (opcja „wszystkie klucze z .ssh”);
+  - import z podglądem;
+  - kopie zapasowe: folder, przy starcie, co dobę, ile zostawić, hasło kopii, „Zrób kopię teraz”, lista z „Przywróć”, „Synchronizuj folder kopii…”.
+
+  „Synchronizuj folder kopii…” woła istniejące `App.Ops.AddToSync(folder)`, więc nowy hak nie był potrzebny. Okno pytania o hasło serwera pokazuje „Zapamiętaj w bazie hostów”, gdy jest hasło główne.
+- Blokada: zerowany klucz, czyszczona baza i hasła. Wyzwalacze:
+  - Windows: `SessionSwitch` (SessionLock / rozłączenie) i `PowerModeChanged` (Suspend);
+  - Linux (Tmds.DBus.Protocol, jak portal): `ActiveChanged(true)` z org.cinnamon / org.freedesktop / org.gnome / org.mate .ScreenSaver, `login1.Session.Lock` i `PrepareForSleep(true)`;
+  - bezczynność: klawiatura i mysz w oknach programu albo użycie hasła z bazy, sprawdzane co 30 s.
+
+  Decyzja: połączenia, które w tej sesji wzięły hasło z bazy, są rozłączane (SSH.NET i pula FTP trzymają hasło w pamięci), oprócz tych z trwającym kopiowaniem.
+- Pamięć: ograniczenie .NET - zwrócone hasło (string) jest niezmienne i nie da się go pewnie wyzerować, zostaje do sprzątnięcia przez GC. SSH.NET i FluentFTP i tak biorą string. Bufory bajtów są zerowane.
+- Linux `prctl(PR_SET_DUMPABLE, 0)` (`ProcessHardening`):
+  - **Włączane tylko przy haśle głównym** (przy starcie i po ustawieniu hasła). Bez niego hasła są w Secret Service, który każdy proces użytkownika może zapytać wprost, więc ochrona nic by nie dała.
+  - Powód: xdg-desktop-portal otwiera `/proc/<pid>/root` wołającego i dla procesu niezrzucalnego dostaje EACCES, więc odrzuca okna wyboru plików.
+  - W oknie „Baza hostów” wybór plików idzie przez `ProcessHardening.AllowPortalAsync` (na czas okna proces jest zwykły). Inne okna wyboru w programie (synchronizacja, klucze SSH, plik klucza) nie są owinięte. Jeśli test na Mincie pokaże, że nie działają przy haśle głównym, trzeba je owinąć tak samo.
+- Testy Core (konsola poza repo, foldery tymczasowe, testowy magazyn haseł): 118/118. Obejmują:
+  - tryb jawny i zaszyfrowany;
+  - przeniesienie w obie strony (z błędami i cofaniem);
+  - pytanie z wątku w tle / UI / wielu wątków / anulowanie;
+  - 12 wątków z blokowaniem co 30 ms;
+  - zmianę hasła;
+  - eksport i import ze wszystkimi politykami, konfliktami kluczy i obcą paczką;
+  - kopie i przycinanie;
+  - automatyczną blokadę na sztucznym zegarze;
+  - odłożenie bazy i `Changed` przez kontekst UI.
+- Do sprawdzenia ręcznie (Windows i Mint):
+  1. Bez hasła głównego: zapamiętać hasło SFTP, otworzyć „Baza hostów” (stan, liczba hostów, ścieżka).
+  2. „Ustaw hasło główne…”: krótkie hasło daje pomarańczowe ostrzeżenie, różne hasła dają błąd. Po ustawieniu: komunikat o przeniesionych hasłach, wpis `explorer3000/...` znika z Menedżera poświadczeń (Mint: `secret-tool search explorer3000-target ...` / Seahorse), w folderze konfiguracji jest `hosts.e3k`, a `hosts.json` nie ma.
+  3. Restart: hosty zablokowane. Pierwsze użycie pyta o hasło; złe hasło pokazuje komunikat i pozwala spróbować znowu; „Nie pamiętam hasła…” daje wyjaśnienie i odłożenie pliku (sprawdzić na kopii konfiguracji).
+  4. Połączenie SFTP z zablokowaną bazą pyta o hasło główne, potem łączy bez pytania o hasło serwera.
+  5. Win+L / blokada ekranu w Cinnamon / uśpienie: baza zablokowana, połączenie rozłączone (kropka w pasku), w pasku stanu komunikat. Trwające kopiowanie dużego pliku nie jest przerywane.
+  6. „Blokuj po bezczynności” 5 min: bez ruchu w programie baza się blokuje, a z ruchem nie.
+  7. Zmiana hasła głównego (złe obecne = błąd); usunięcie (hasła wracają do Menedżera / pęku kluczy, `hosts.json` bez haseł). Mint bez libsecret-tools: pytanie „usunąć mimo to”.
+  8. Eksport JSON (otworzyć w edytorze: brak haseł). Eksport .e3kbak z innym hasłem, import na drugim komputerze albo w czystej konfiguracji (`EXPLORER3000_CONFIG_DIR`): podgląd, duplikaty, konflikt klucza (nadpisz / nowa nazwa), podsumowanie, klucze w `.ssh` z uprawnieniami 600 / ACL.
+  9. Kopie: folder, hasło kopii, „Zrób kopię teraz”, lista, „Przywróć zaznaczoną…” (bez pytania o hasło, gdy pasuje zapamiętane), ograniczenie do N kopii, „Synchronizuj folder kopii…” otwiera kreator z folderem po lewej.
+  10. Mint: przy haśle głównym `cat /proc/$(pgrep -f Explorer3000)/environ` i `gdb -p` odmawiają dostępu, a bez hasła głównego działają. Okna wyboru plików w „Baza hostów” działają; **sprawdzić też okna wyboru w synchronizacji i w „Klucze SSH”** (zob. wyżej).
+
+## Linux: okno otwierania i zapisu (portal) i pasek folderów
+
+Cel właściciela: gdy program na Linuksie otwiera okno wyboru pliku (np. „Prześlij plik” w przeglądarce), ma się pokazać Explorer3000. Gdy się nie da, wystarczy szybki dostęp do folderów Explorer3000. Dwie części, obie opcjonalne (domyślnie wyłączone).
+
+### Plan
+
+**Część 1: backend `xdg-desktop-portal` FileChooser.** Programy korzystające z portalu wywołują `org.freedesktop.portal.FileChooser`. `xdg-desktop-portal` (dalej xdp) przekazuje wywołanie do backendu `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`, `SaveFiles`, sygnatura `osssa{sv}` → `ua{sv}`), wybranego w `portals.conf`.
+
+Fakty sprawdzone w źródłach xdp (1.14.4, 1.18.4, 1.20.0, 1.20.1, main) i w pakietach:
+
+- Mint 21 (Ubuntu 22.04) ma xdp 1.14.4: bez `portals.conf`. Backend wybiera klucz `UseIn` w pliku `.portal`. Plik `.portal` bez `UseIn` 1.14 odrzuca (ostrzeżenie w logu, nic się nie dzieje).
+- Mint 22.x ma w repozytorium „backport” xdp 1.20.0 (Ubuntu 24.04 sam ma 1.18.4). Mint Cinnamon: `/usr/share/xdg-desktop-portal/x-cinnamon-portals.conf` = `default=xapp;gtk;`. `xapp` nie ma FileChoosera, więc dziś okna rysuje `gtk`.
+- Pliki `.portal` w katalogu użytkownika (`~/.local/share/xdg-desktop-portal/portals`) xdp czyta dopiero od 1.20.1. Wcześniej tylko z `/usr/share/xdg-desktop-portal/portals`, więc na Mincie 22 potrzebny jest plik systemowy: instaluje go `.deb` i AUR, a przy tar.gz program proponuje `pkexec`.
+- `portals.conf` (od 1.17): pierwszy znaleziony plik zastępuje całą resztę (do 1.20.x). Kolejność: `~/.config/xdg-desktop-portal/`, `XDG_CONFIG_DIRS`, `/etc`, `XDG_DATA_HOME`, `XDG_DATA_DIRS`, `/usr/share`. W każdym katalogu najpierw `<pulpit małymi literami>-portals.conf`, potem `portals.conf`.
+- Wybór backendu dzieje się raz, przy starcie xdp, tylko na podstawie plików `.portal`. Nie ma zapasowego backendu w trakcie pracy: gdy wybrany padnie, program dostaje odpowiedź 2 (Chrome wtedy pokazuje swoje okno GTK). Zmiana działa dopiero po restarcie xdp (`systemctl --user restart xdg-desktop-portal`) albo ponownym zalogowaniu.
+- Lista `explorer3000;gtk` jest niebezpieczna w 1.18: xdp 1.18 ignoruje kolejność i sortuje backendy (najpierw pasujący `UseIn`, potem nazwa). W GNOME `gtk` ma `UseIn=gnome` i wygrałby z nami. Dlatego zapisujemy samo `org.freedesktop.impl.portal.FileChooser=explorer3000`. Gdy naszego pliku `.portal` nie ma (odinstalowany pakiet), xdp sam schodzi do `default=…`, potem do `UseIn`, a na końcu do `gtk`. Tak jest w 1.18 i w 1.20.
+- xdp tworzy pośrednika do backendu bez flagi `DO_NOT_AUTO_START` i z wczytaniem właściwości (`GetAll`) synchronicznie przy swoim starcie. Backend musi więc szybko zająć nazwę i odpowiedzieć na `Properties`, zanim wystartuje interfejs.
+
+Decyzje:
+
+- **Model procesu:** osobny proces `explorer3000 --portal`, uruchamiany przez D-Bus (plik `.service`, nazwa `org.freedesktop.impl.portal.desktop.explorer3000`). Działa bez uruchomionego Explorer3000. Awaria okna wyboru nie zabiera otwartego eksploratora (i odwrotnie). Najpierw zajmuje nazwę na szynie i odpowiada na `Properties` / `Introspect`, dopiero potem startuje Avalonię. Po 10 minutach bez okna sam się kończy, a następne wywołanie uruchamia go ponownie.
+  - Okno w zasobnikowej instancji odrzucone: musiałaby działać zawsze, a jej awaria zostawiałaby bez okna wyboru.
+- **Biblioteka D-Bus:** `Tmds.DBus.Protocol` 0.94.1. Avalonia (`Avalonia.FreeDesktop`) już ją dociąga, więc nie ma nowej zależności. Niski poziom (`IPathMethodHandler`, `MessageWriter`, `Reader`) wystarcza.
+- **Logika bez D-Bus w Core** (`Services/Portal`, testowalna na Windows):
+  - parsowanie i walidacja opcji (`FileChooserRequest`);
+  - filtry glob i MIME (`FileFilterMatcher`, `MimeGlobs` z `/usr/share/mime/globs2`);
+  - adresy `file://` (`FileUri`);
+  - edycja `portals.conf` (`PortalsConf`);
+  - wersja xdp i co ona umie (`XdpVersion`);
+  - rozpoznawanie okien wyboru pliku dla paska (`FileDialogDetector`);
+  - mapowanie znaków na keysymy X11 (`X11Keys`).
+- **Okno wyboru** (`Ui/FileChooserWindow.cs`):
+  - lista plików w stylu panelu: kolumny Nazwa / Data modyfikacji / Typ / Rozmiar, sortowanie jak w Explorer3000 (`SortPrefs`), pliki ukryte jak w ustawieniach, Ctrl+H, pole szukania;
+  - pole ścieżki, ← ↑, filtr typu pliku z `filters`, pole „Nazwa” przy zapisie, tryby „wiele plików” i „folder”, `choices` jako pola wyboru i listy, etykieta przycisku z `accept_label`, potwierdzenie nadpisania, Anuluj;
+  - po lewej miejsca: „Otwarte w Explorer3000” (foldery paneli z `config.json`, bieżący obszar najpierw), „Przypięte”, „Ulubione” (pliki, tylko przy otwieraniu), folder domowy z podfolderami XDG, dyski i udziały.
+  - Własny pasek zamiast klasy `Sidebar`: `Sidebar` i `FilePane` są związane z głównym oknem (`App.Ops`, przenoszenie plików, zapis konfiguracji). Proces portalu nie może zapisywać `config.json`, żeby nie ścigać się z działającym eksploratorem. Swoje dane (ostatni folder ogólnie i dla programu, rozmiar okna) trzyma w `~/.config/Explorer3000/portal.json`.
+  - Start w `current_folder` / folderze `current_file`, potem w ostatnim folderze tego programu, potem ostatnim w ogóle, potem w Pobranych.
+  - Okno jest ustawiane jako podrzędne (`WM_TRANSIENT_FOR`) wobec okna programu z `parent_window` = `x11:<XID>` i wyśrodkowane nad nim. Przy `wayland:` tylko wyśrodkowane.
+- **Zapasowe okno systemowe:** przycisk „Okno systemowe” w oknie wyboru przekazuje to samo wywołanie do `org.freedesktop.impl.portal.desktop.gtk` (o ile jest zainstalowany) i oddaje jego odpowiedź, także `Close`. Tak samo dzieje się automatycznie, gdy:
+  - nie da się otworzyć okna (brak ekranu, błąd Avalonii);
+  - dwa poprzednie okna skończyły się awarią procesu (znacznik w `portal.json`).
+- **Przełącznik** (⚙ → „Okna otwierania i zapisu” → okno z opisem i stanem): „Używaj Explorer3000 jako okna otwierania i zapisu plików”.
+  - Włączenie:
+    - plik `.service` w `~/.local/share/dbus-1/services`, gdy nie ma systemowego z pakietu albo wskazuje inny program;
+    - plik `.portal` użytkownika przy xdp ≥ 1.20.1 i braku systemowego, inaczej przycisk „Zainstaluj plik portalu (pkexec)” z poleceniem do skopiowania;
+    - wpis w `portals.conf`.
+  - Wpis w `portals.conf`: gdy obowiązujący plik jest w `~/.config/xdg-desktop-portal`, edytujemy go: najpierw kopia `.explorer3000-kopia`, poprzednia wartość klucza zapisana w komentarzu. Gdy obowiązuje plik systemowy, tworzymy `~/.config/xdg-desktop-portal/<pulpit>-portals.conf` jako kopię systemowego z naszą linią (bez kopii zostałaby utracona reszta ustawień, np. `default=xapp;gtk;` i `Secret`).
+  - Wyłączenie: plik utworzony przez nas jest usuwany, w edytowanym wraca poprzednia wartość. Usuwamy też nasze pliki `.service` i `.portal` użytkownika (rozpoznawane po komentarzu `# Explorer3000`). Pliki z pakietu zostają, ale bez wpisu w `portals.conf` nic nie robią.
+  - Po zmianie: przycisk „Uruchom ponownie usługę portalu” (`systemctl --user restart xdg-desktop-portal.service`, stałe argumenty).
+  - xdp < 1.17 (Mint 21): `portals.conf` nie działa. Włączenie instaluje przez `pkexec` osobny plik `/usr/share/xdg-desktop-portal/portals/explorer3000-mint21.portal` z `UseIn=<pulpit>`, a wyłączenie go usuwa.
+  - Awaryjnie z terminala: `explorer3000 --portal-wylacz`, a w ostateczności usunięcie jednej linii z pliku `portals.conf` (ścieżkę pokazuje okno ustawień i `--diag`).
+- **Pakiety:**
+  - `.deb` instaluje `/usr/share/xdg-desktop-portal/portals/explorer3000.portal` (bez `UseIn`, więc 1.14 go pomija, a 1.17+ używa tylko na życzenie z `portals.conf`) i `/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service`;
+  - AUR instaluje to samo z archiwum (`explorer3000/portal/`);
+  - tar.gz ma te pliki w `portal/`, a okno ustawień wyjaśnia, co zrobić.
+- **Bezpieczeństwo:**
+  - każda opcja jest sprawdzana co do typu i rozmiaru (limity na liczbę filtrów, wzorców, wyborów i długość napisów, ścieżki tylko bezwzględne i istniejące, nazwy bez `/`);
+  - nieznane i błędne klucze są pomijane;
+  - wynik zawiera tylko to, co użytkownik wybrał, jako `file://`;
+  - żaden napis od programu wołającego nie trafia do powłoki ani do `Process`.
+
+**Część 2: pasek folderów przy oknach rysowanych przez programy (tylko X11).** Starsze programy GTK3/Qt bez portalu rysują własne okno, którego nie da się podmienić.
+
+- Gdzie działa: w procesie zasobnikowym / głównym (zna foldery otwartych paneli na żywo), tylko gdy włączone „Pasek folderów przy oknach otwierania i zapisu (X11)”. W sesji Wayland (`XDG_SESSION_TYPE=wayland` albo `WAYLAND_DISPLAY`) pozycja jest nieaktywna z wyjaśnieniem.
+- Obserwacja: osobne połączenie libX11 (P/Invoke, bez xdotool) w osobnym wątku. `PropertyNotify` `_NET_ACTIVE_WINDOW` na oknie głównym ekranu, dla aktywnego okna:
+  - typ `_NET_WM_WINDOW_TYPE`;
+  - `WM_WINDOW_ROLE`;
+  - `WM_CLASS`;
+  - tytuł;
+  - `WM_TRANSIENT_FOR`;
+  - położenie.
+  Własne okna (PID) są pomijane.
+- Rozpoznanie (ostrożne, `FileDialogDetector`):
+  - pewne: GTK3 `WM_WINDOW_ROLE=GtkFileChooserDialog`;
+  - z heurystyki: okno typu DIALOG (albo z `WM_TRANSIENT_FOR`) z tytułem z listy („Otwórz”, „Zapisz”, „Zapisz jako”, „Wybierz plik”, „Prześlij plik”, „Open”, „Save”, „Save As”, „File Upload”, „Open File”, „Select File”…), z dopasowaniem całego tytułu albo jego początku, a nie dowolnego słowa;
+  - nigdy własne okna.
+- Pasek: małe okno bez ramki obok okna dialogowego (z prawej, a gdy brak miejsca, z lewej), zawsze na wierzchu, bez zabierania fokusu przy pokazaniu. Zawiera foldery otwarte w panelach (bieżący obszar najpierw) i przypięte, do 12 pozycji, oraz ✕ (ukryj dla tego okna). Znika, gdy okno dialogowe zniknie albo aktywne stanie się inne okno (poza samym paskiem).
+- Klik:
+  - GTK (rozpoznane po roli): sprawdzamy, że okno dalej istnieje i ma tę samą rolę i tytuł. Aktywujemy je (`_NET_ACTIVE_WINDOW`, źródło 2) i czekamy, aż naprawdę będzie aktywne (do 0,6 s). Potem XTest: Ctrl+L, Ctrl+A, ścieżka z `/` na końcu, Enter. Znaki spoza układu klawiatury (np. polskie litery bez AltGr) idą przez chwilowe przypisanie wolnego klawisza, jak w xdotool.
+  - Przed każdą porcją znaków sprawdzamy, czy aktywne okno to dalej ten dialog. Jeśli nie, przerywamy.
+  - Okna rozpoznane tylko z tytułu (Qt/KDE i inne): bez wysyłania klawiszy (nie wiadomo, które pole ma fokus, a Enter na liście mógłby wybrać plik). Klik kopiuje ścieżkę do schowka z podpowiedzią „wklej w polu nazwy”.
+  - Klawisze idą tylko po kliknięciu w pasek i tylko do tego samego okna.
+
+Kroki: 1) Core i program testowy, 2) serwer D-Bus i test na prawdziwej szynie w WSL, 3) okno wyboru, 4) przełącznik i pakiety, 5) pasek X11, 6) pomoc i HANDOFF.
+
+### Zrobione (gałąź agenta, na bazie `feat/v1.2`), czeka na test ręczny na Mincie
+
+Pliki:
+
+- Core `Services/Portal`: `FileChooserRequest` (z `PosixPath`), `FileUri`, `FileFilterMatcher` (z `Glob`, `MimeGlobs`), `PortalsConf` (z `XdpVersion`, `PortalFiles`), `FileDialogDetector` (z `X11Keys`, `OpenFolders`), `PortalState` (`portal.json`: ostatni folder ogólnie i dla programu, rozmiar okna, licznik awarii). `AppConfig.FolderBarEnabled`.
+- Linux `Services/Portal`:
+  - `PortalService`: serwer D-Bus na `Tmds.DBus.Protocol`, obiekty Request, przekazywanie do gtk;
+  - `DbusValues`: odczyt i zapis wartości D-Bus według sygnatury, bez `VariantValue`;
+  - `PortalHost`: proces `--portal`, dziennik `~/.cache/Explorer3000/portal.log`, koniec po 10 min bezczynności, tryb bezpieczny po 2 awariach w ciągu doby;
+  - `PortalSetup`: stan, włączanie i wyłączanie, `pkexec install`, restart xdp.
+- Linux `Services/X11`: `Xlib` (P/Invoke libX11 i libXtst), `FolderBarWatcher` (wątek z własnym połączeniem X, pisanie przez XTest w bieżącej grupie XKB, znaki spoza układu przez chwilowe przypisanie wolnego klawisza).
+- Linux `Ui`: `FileChooserWindow`, `FileDialogsWindow` (⚙ → „Okna otwierania i zapisu…”), `FolderBarWindow`, `MainWindow.FileDialogs.cs`.
+- W plikach wspólnych tylko dopiski:
+  - `Program.cs`: `--portal`, `--portal-wylacz`, stan portalu w `--diag`;
+  - `App.cs`: gałąź trybu portalu;
+  - `MainWindow.cs`: jedna pozycja menu;
+  - `MainWindow.Background.cs`: start paska;
+  - `HelpContent.cs`: temat Linux „Okna otwierania i zapisu”.
+- Pakiety: `packaging/linux/portal/` (`explorer3000.portal`, plik `.service` z `/usr/bin/explorer3000 --portal`, `README.txt` dla tar.gz). `build-linux.sh` kopiuje je do archiwum i instaluje w `.deb` (`/usr/share/xdg-desktop-portal/portals`, `/usr/share/dbus-1/services`), PKGBUILD tak samo. `.deb` poleca `libxtst6`, AUR ma `libxtst` w optdepends.
+
+Ważne przy dalszej pracy:
+
+- Wyjątek z `IPathMethodHandler.HandleMethodAsync` zrywa całe połączenie z szyną (Tmds), dlatego każda obsługa jest w try/catch.
+- `gdbus call` przed wywołaniem pyta o Introspect: bez odpowiedzi połączenie padało.
+- `gdbus` z glib w Ubuntu 26.04 wysyła śmieci dla literału `b'…'` dłuższego niż kilka bajtów (widać w `dbus-monitor`). W testach ścieżki idą jako `[byte 0x…]`.
+
+Jak sprawdzone (wszystko poza repo, w `scratchpad/portaltest`):
+
+- Logika Core: 101/101 (parser opcji z limitami i złymi typami, `file://`, glob i MIME na prawdziwym `globs2` z WSL, `portals.conf` w obie strony, wersje xdp, rozpoznawanie okien, `PortalState`).
+- Prawdziwa szyna D-Bus w WSL (`dbus-run-session`, aktywacja przez plik `.service`, `gdbus`), 20/20:
+  - Introspect, GetAll, Ping;
+  - OpenFile z filtrami, wyborami i folderem; SaveFile; SaveFiles;
+  - anulowanie, `Request.Close` w trakcie okna, usunięcie obiektu Request po odpowiedzi;
+  - przekazanie do udawanego backendu gtk (przycisk i wyjątek okna), razem z `ay` i wyborami;
+  - złe opcje pominięte, zła sygnatura daje błąd.
+- `PortalSetup` na fałszywym katalogu domowym w WSL (zmienne XDG, `X-Cinnamon`), 26/26:
+  - nowy `~/.config/xdg-desktop-portal/x-cinnamon-portals.conf` jako kopia systemowego, z zachowanymi `default=xapp;gtk;` i `Secret`;
+  - edycja własnego `portals.conf` z kopią i przywróceniem bajt w bajt;
+  - plik z pustym `[preferred]` zastąpiony i przywrócony z kopii;
+  - usługa z pakietu nie jest dublowana, a przy zepsutej powstaje własna.
+- Brak ekranu (`XOpenDisplay failed`): usługa działa dalej i odpowiada 2, bez awarii procesu.
+- Prawdziwy Explorer3000 (`--portal`, publikacja linux-x64) w Xvfb w WSL, aktywowany przez D-Bus, sterowany xdotool, 15/15:
+  - OpenFile z filtrem PNG, wyborem i nieistniejącym rodzicem `x11:` (BadWindow nie przerywa): dwuklik zwraca plik, wybory i bieżący filtr;
+  - wiele plików (Ctrl+A, „Otwórz”);
+  - SaveFile: pytanie „Plik już istnieje”, anulowanie; nowa nazwa w podanym folderze;
+  - wybór folderu, SaveFiles, `Request.Close` zamyka okno;
+  - `portal.json` zapisany, a `config.json` nietknięty.
+  - Xvfb i xdotool rozpakowane z `apt-get download` do `/tmp`, bez instalacji w systemie. `xkbcomp` podany przez prywatną przestrzeń montowania (`unshare`).
+  - Wpisywanie tekstu przez XTest nie dociera do pól Avalonii w gołym Xvfb bez menedżera okien i lokalizacji; skróty (Ctrl+L, Ctrl+A, Enter, Escape) działają. Pisanie w polach sprawdzić ręcznie.
+- Znaleziony błąd: bez `~/.config` `GetFolderPath(ApplicationData)` zwraca pusty napis i ścieżka była względna (proces z D-Bus pisał w katalogu roboczym). `PortalState` używa `DoNotVerify`. `ConfigService.Dir` ma ten sam problem (poza zakresem tej zmiany, na prawdziwym pulpicie `~/.config` istnieje).
+- Build Linux i Windows: 0 błędów.
+
+Do sprawdzenia ręcznie na Mincie 22 (xdp 1.20.0, Cinnamon, X11), najlepiej z `.deb`:
+
+1. ⚙ → „Okna otwierania i zapisu…”: stan pokazuje wersję xdp i plik `/usr/share/xdg-desktop-portal/x-cinnamon-portals.conf`. Włącz, zgódź się na restart usługi. Powstaje `~/.config/xdg-desktop-portal/x-cinnamon-portals.conf` z `default=xapp;gtk;` i naszą linią.
+2. Chrome / Chromium: „Prześlij plik” na dowolnej stronie. Pokazuje się okno Explorer3000 nad przeglądarką, z folderami paneli, przypiętymi i ulubionymi po lewej. Sprawdź wybór pliku, kilku plików (Ctrl / Shift), filtr typu, Ctrl+H, Ctrl+L, wpisanie ścieżki, wstecz / w górę.
+3. Chrome: „Zapisz stronę jako”: nazwa zaznaczona bez rozszerzenia, pytanie o zastąpienie, zapis w wybranym folderze.
+4. Firefox z `widget.use-xdg-desktop-portal.file-picker = 1`: to samo, a do tego pole wyboru albo lista z `choices`, jeśli się pojawi.
+5. „Okno systemowe” w oknie Explorer3000 otwiera zwykłe okno GTK, a jego wynik trafia do programu.
+6. Zamknij okno ✕ i Escape: program dostaje anulowanie. Drugie okno otwiera się w ostatnim folderze tego programu.
+7. `explorer3000 --portal-wylacz` w terminalu przywraca okna GTK (po restarcie usługi, który robi samo polecenie).
+8. Wyłączenie w ustawieniach: plik w `~/.config/xdg-desktop-portal` znika, okna znowu są systemowe.
+9. Wersja tar.gz: przycisk „Zainstaluj plik portalu (pkexec)” (Mint 22 ma xdp < 1.20.1).
+10. Pasek folderów (⚙ → to samo okno, druga opcja), X11:
+    - okno GTK3 „Otwórz” (np. gedit / xed → Otwórz, LibreOffice z oknami GTK): pasek z prawej strony okna, klik przełącza folder;
+    - sprawdź ścieżkę z polskimi literami oraz układ PL i drugi układ (np. US);
+    - przy zapisie przełączenie folderu czyści pole nazwy (tak działa GTK po Enter na ścieżce);
+    - okno Qt / KDE: pasek kopiuje ścieżkę do schowka;
+    - pasek nie zabiera fokusu przy pokazaniu i znika po zamknięciu okna;
+    - ✕ chowa go dla tego okna;
+    - Caps Lock: zamiast pisania kopiuje ścieżkę.
+11. Mint 21 (xdp 1.14, jeśli ktoś ma): włączenie instaluje przez pkexec `explorer3000-mint21.portal` z `UseIn`; sprawdzić, czy xdp go wybiera.
+
+Ryzyka i ograniczenia:
+
+- Wybór backendu w xdp 1.14 przy kilku plikach z pasującym `UseIn` (Mint 21) nie jest sprawdzony.
+- Firefox domyślnie nie używa portalu poza Flatpakiem. Okna GTK3 bez `GTK_USE_PORTAL=1` też nie, dla nich jest pasek.
+- XTest w GTK zależy od skrótu Ctrl+L. Jeśli okno ma fokus w polu wyszukiwania, Ctrl+L i tak otwiera pole ścieżki, ale nie jest to sprawdzone na wszystkich wersjach GTK3.
+
+## Hosty: uruchamianie RDP, VNC, WWW i własnego programu (agent „launchery”)
+
+Pliki: Core `Services/HostCommand.cs` (budowanie poleceń, walidacja, `LaunchApproval`, `HostTools`), `Models/HostViewerSettings.cs` (`AppConfig.HostViewers`), `HostMethod.ApprovedCommandHash`; Windows `Services/HostLaunch.cs` (+ `RdpCredential`), `Dialogs/HostLaunchDialogs.cs`; Linux `Services/HostLaunch.cs`, `Ui/HostLaunchDialogs.cs`. Pasek boczny woła tylko `HostLaunch.CanLaunch / LaunchAsync / ShowSettings(Async)`.
+
+Polecenia (zawsze bez powłoki, `ProcessStartInfo.ArgumentList`):
+
+- RDP Windows: `mstsc.exe /v:host:port`. Hasło z `Remote.Secrets` (cel `host.SecretTarget(m)`) zapisywane przed połączeniem przez `CredWrite` jako `TERMSRV/host` (typ domenowy, trwałość „sesja logowania”). Bez zapamiętanego hasła i bez istniejącego `TERMSRV/host` małe okno: „Zapamiętaj hasło” albo niech pyta mstsc (odmowa pamiętana do końca sesji programu). Nigdy `cmdkey /pass:`.
+- RDP Linux: `remmina -c rdp://user@host:port` (użytkownik zakodowany %XX; Remmina pyta o hasło); bez Remminy `xfreerdp3|xfreerdp /v:host:port /u:user /from-stdin /cert:tofu` (FreeRDP 2: `/cert-tofu`), hasło + nowa linia na stdin, nigdy `/p:`. Wersję `xfreerdp` sprawdza `xfreerdp /version`. Gdy xfreerdp skończy się błędem w ciągu 20 s, okno z końcem jego komunikatów.
+- VNC Windows: `tvnviewer.exe host::port` (Program Files / (x86) albo wskazany), albo inny program z szablonem (domyślnie `{host}::{port}`); okno ustawień podpowiada wykryte RealVNC, UltraVNC, TigerVNC.
+- VNC Linux: `remmina -c vnc://user@host:port`, potem `vncviewer host::port`, potem `gvncviewer host:ekran` (tylko porty 5900-5999), albo inny program.
+- WWW: `method.Url` (bez schematu = `https://`) albo `https://adres[:port]/` (http dla 80); tylko http/https; Windows ShellExecute adresu, Linux `xdg-open`.
+- Własny program: szablon dzielony na argumenty (spacje, `"…"` / `'…'`, podwojony cudzysłów = znak), potem podstawienie `{host}` = `{address}` = adres, `{port}`, `{user}`, `{key}` w każdym argumencie (jedno przejście). Argument, który był samą zmienną i wyszedł pusty, znika. Program szukany w PATH bez bieżącego folderu. Dla `.bat`/`.cmd` użyte wartości nie mogą mieć znaków `&|<>^%!"()`.
+- Inny program w metodzie RDP/VNC (`HostMethod.Program`) też jest traktowany jak własny program (domyślne argumenty `/v:{host}:{port}` albo `{host}::{port}`).
+
+Bezpieczeństwo:
+
+- Walidacja: adres bez „-” na początku, bez spacji i znaków sterujących, tylko litery/cyfry/`.-_` albo poprawny IPv6; użytkownik bez „-” na początku, spacji, znaków sterujących i `"'`$;&|<>(){}[]*?!%^~#,=/:`; port 1-65535; klucz bez „-” na początku i cudzysłowu.
+- Zgoda na program z bazy hostów: okno z programem (pełna ścieżka), argumentami po jednym w wierszu i szablonem; domyślny przycisk „Anuluj”. `ApprovedCommandHash` = HMAC-SHA256(rodzaj, program, szablon) kluczem z pliku `launch-approval.key` w folderze konfiguracji (Linux prawa 600). Baza od kogoś innego niesie jego skrót, który tu nie pasuje, więc i tak pyta. „Cofnij wszystkie zgody…” w ustawieniach usuwa klucz.
+- Sekrety nie trafiają do config.json, hosts.json, plików tymczasowych ani argumentów.
+
+Testy automatyczne: konsola poza repo (204 sprawdzenia `HostCommand`/`LaunchApproval`/`HostTools`: polecenia, walidacja, `-oProxyCommand=calc`, wartości ze spacjami i cudzysłowami, próby wyjścia z cudzysłowu w szablonie, URL-e `file:`/`javascript:`, HMAC z innym kluczem). Żadnego okna ani programu nie uruchomiono.
+
+Test ręczny, Windows (osobna konfiguracja: `EXPLORER3000_CONFIG_DIR`):
+
+1. Hosty → ustawienia programów połączeń: mstsc „wbudowany”, TightVNC „znaleziono w …” albo „nie znaleziono” z podpowiedzią i przyciskiem strony pobierania; „Wskaż tvnviewer.exe…”, „Inny program” z Przeglądaj, wykryte RealVNC/UltraVNC jako przyciski. Zapis i ponowne otwarcie zachowuje wybór.
+2. RDP z użytkownikiem, bez hasła: okno „Pulpit zdalny”; bez „Zapamiętaj” mstsc pyta sam; ponowne kliknięcie w tej sesji już nie pyta. Z „Zapamiętaj”: łączy bez pytania; w Menedżerze poświadczeń jest `Explorer3000/rdp/…` (ogólne) i `TERMSRV/host` (Poświadczenia systemu Windows). Po wylogowaniu `TERMSRV/host` znika, a następne połączenie zapisuje je znowu.
+3. Menedżer zadań → Szczegóły → kolumna „Wiersz polecenia” dla mstsc: tylko `/v:host:port`, bez hasła.
+4. RDP na inny port (np. 13389) i adres IPv6.
+5. VNC z TightVNC (host::port, przeglądarka pyta o hasło); po przełączeniu na RealVNC/UltraVNC - ten sam host.
+6. WWW: bez adresu (`https://adres/`), port 80 (http), port 8443, własny adres `nas.lan/ui`; adres `file:///C:/Windows` - komunikat o http/https.
+7. Własny program (np. `putty.exe`, argumenty `-ssh {user}@{host} -P {port}`): pierwsze kliknięcie pokazuje okno zgody (Enter = Anuluj); po „Uruchom” następne bez pytania; po zmianie argumentów w edytorze hosta znowu pyta. Restart programu: nie pyta.
+8. Import bazy z innego komputera z własnym programem i `ApprovedCommandHash`: pyta mimo zapisanego skrótu.
+9. Host z adresem `-oProxyCommand=calc` albo użytkownikiem ze spacją: czytelny komunikat, nic się nie uruchamia.
+
+Test ręczny, Mint:
+
+1. Programy połączeń: stan Remminy (z wtyczkami RDP/VNC albo podpowiedź `remmina-plugin-rdp`/`-vnc`), FreeRDP, vncviewer, gvncviewer.
+2. RDP przez Remminę: `rdp://user@host:port`, Remmina pyta o hasło. Użytkownik `DOMENA\jan` - sprawdzić, czy Remmina odczytuje `%5C` (ryzyko niżej).
+3. RDP przez xfreerdp (tryb „xfreerdp” w ustawieniach): pytanie o hasło z „Zapamiętaj” (wymaga libsecret-tools), połączenie; `ps -ef | grep freerdp` - brak hasła w argumentach. Złe hasło: okno z błędem xfreerdp. Mint 21: `xfreerdp` 2.x (`/cert-tofu`), Mint 22: `xfreerdp3` jeśli jest freerdp3-x11.
+4. VNC przez Remminę, potem bez Remminy przez vncviewer (TigerVNC), gvncviewer na porcie 5901.
+5. WWW przez xdg-open. Własny program z oknem zgody: program graficzny, np. `firefox` z argumentami `https://{host}:{port}/` (ssh nie nadaje się: potrzebuje terminala).
+
+Ryzyka i pytania:
+
+- Remmina i użytkownik z `\` albo `@`: kodujemy %XX; nie sprawdzone, czy każda wersja Remminy to dekoduje.
+- xfreerdp z `/cert:tofu` ufa certyfikatowi przy pierwszym połączeniu bez pytania (pytanie w konsoli czytałoby hasło ze stdin). Zmieniony certyfikat = odmowa i okno z błędem.
+- Windows: Credential Guard może blokować zapisane poświadczenia dla RDP („nie można użyć zapisanych poświadczeń”) - wtedy mstsc pyta sam.
+- Walidacja użytkownika (bez spacji) odrzuca konta Windows typu „Jan Kowalski” - decyzja właściciela z planu; do zmiany, jeśli przeszkadza przy RDP (tam użytkownik nie idzie w argumentach).
+- `{host}` i `{address}` dają to samo (adres); jeśli `{host}` miał być nazwą wyświetlaną, zmienić w `HostCommand.Values`.
+- Import paczki (`HostsBundle.RestoreSecrets`) zapisuje dowolne cele z paczki; warto ograniczyć do celów hostów z paczki (zakres agenta „sejf”). Klucz zgód nie jest w magazynie sekretów, więc paczka go nie podmieni.
+- „Zapomnij hasło” w pasku bocznym dla RDP na Windows powinno wołać `HostLaunch.ForgetRdpPassword` (usuwa też `TERMSRV/host`).
 
 ## Stan
 
@@ -143,9 +703,7 @@ Wszystkie cztery rodzaje sprawdzone też w obu kierunkach na prawdziwych foldera
 
 ## Pomysły na przyszłość (niezaplanowane, do decyzji właściciela)
 
-1. **Zbiorcza zmiana nazw:** wzorzec typu `Zdjęcie_{n}` albo zamiana fragmentu nazwy w zaznaczonych plikach.
-2. **Porównanie dwóch folderów** w sąsiednich panelach, z zaznaczeniem różnic (brakujące, nowsze, inny rozmiar).
-3. Synchronizacja, jeśli okaże się potrzebne: wersjonowanie zamiast kosza (folder z datą), timer `systemd --user` zamiast crona (nadrabia przegapione uruchomienia), filtr „uwzględnij” z FFS.
+1. Synchronizacja, jeśli okaże się potrzebne: wersjonowanie zamiast kosza (folder z datą), timer `systemd --user` zamiast crona (nadrabia przegapione uruchomienia), filtr „uwzględnij” z FFS.
 
 ## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
 

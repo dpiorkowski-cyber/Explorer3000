@@ -25,6 +25,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         public required List<FilePane> Panes { get; init; }
         public FilePane? Active { get; set; }
 
+        /// <summary>Panel aktywny przed obecnym (przycisk ⇄ porównuje te dwa).</summary>
+        public FilePane? Previous { get; set; }
+
         /// <summary>Wszystkie panele obszaru, także odłożone przy zmianie na mniejszy układ.</summary>
         public Dictionary<PaneState, FilePane> AllPanes { get; } = new();
     }
@@ -78,6 +81,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _favorites.ConfigChanged += ScheduleSave;
         _favorites.ShowInFolderRequested += ShowFileInActivePane;
         FavoritesHost.Content = _favorites;
+        FavoritesSplitter.Target = FavoritesColumn;
+        FavoritesSplitter.DragCompleted += FavoritesSplitter_DragCompleted;
         ApplyFavoritesVisibility();
         // Powrót do okna: plik mógł zniknąć albo się zmienić (kopia zapasowa do odświeżenia).
         Activated += (_, _) =>
@@ -87,6 +92,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
         BuildSortButton();
+        ApplyTopmost();
+        UpdateViewButton();
+        ApplyPreviewVisibility();
 
         _deviceTimer.Tick += (_, _) =>
         {
@@ -143,6 +151,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var args = Environment.GetCommandLineArgs();
             bool requested = args.Any(a => a.Equals("--polecane", StringComparison.OrdinalIgnoreCase));
             bool declined = args.Any(a => a.Equals("--bez-polecanych", StringComparison.OrdinalIgnoreCase));
+            bool showRecommended = false;
             if (declined && !Cfg.RecommendedShown)
             {
                 Cfg.RecommendedShown = true;
@@ -152,9 +161,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 Cfg.RecommendedShown = true;
                 ScheduleSave();
-                Dispatcher.InvokeAsync(ShowRecommended, DispatcherPriority.ApplicationIdle);
+                showRecommended = true;
             }
-            CheckForUpdatesOnStartup();
+            if (Cfg.FirstRunDone && !showRecommended)
+            {
+                CheckForUpdatesOnStartup();
+                return;
+            }
+            // Nowa instalacja: najpierw okno powitalne, potem polecane programy; aktualizacje dopiero po nich,
+            // żeby wybór „Sprawdzaj aktualizacje” z okna powitalnego już obowiązywał.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!Cfg.FirstRunDone) ShowFirstRun(firstRun: true);
+                if (showRecommended) ShowRecommended();
+                CheckForUpdatesOnStartup();
+            }, DispatcherPriority.ApplicationIdle);
         };
     }
 
@@ -295,6 +316,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         PromptBar.Visibility = Visibility.Visible;
     }
 
+    /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
+    public ProgressCard StartProgress(string title, int delayMs = 0) => new(ProgressHost, title, delayMs);
+
     void HideToast()
     {
         _toastTimer.Stop();
@@ -339,6 +363,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // Alt+P: okienko podglądu (jak w Eksploratorze). Alt przychodzi jako Key.System.
+        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key == Key.System && e.SystemKey == Key.P)
+        {
+            TogglePreview();
+            e.Handled = true;
+            return;
+        }
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
         int n = Cfg.Workspaces.Count;
 
@@ -363,9 +394,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ToggleFavorites();
             e.Handled = true;
         }
-        else if (e.Key == Key.Z && !inText)
+        else if (e.Key == Key.Z && !shift && !inText)
         {
             App.Ops.Undo();
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText)
+        {
+            App.Ops.Redo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.H && !shift && !inText)
+        {
+            ToggleHidden();
             e.Handled = true;
         }
         else if (e.Key == Key.Tab)
@@ -423,8 +464,69 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void SetActivePane(WorkspaceView view, FilePane? pane)
     {
         foreach (var p in view.Panes) p.IsActivePane = p == pane;
+        if (view.Active != null && view.Active != pane) view.Previous = view.Active;
         view.Active = pane;
         InfoText.Text = pane?.InfoText ?? "";
+        UpdatePreview();
+    }
+
+    // =====================================================================
+    // Okienko podglądu
+    // =====================================================================
+
+    PreviewPanel? _preview;
+
+    void UpdatePreview()
+    {
+        if (_preview == null || !Cfg.PreviewVisible) return;
+        var pane = CurrentView?.Active;
+        // Plików z serwera nie pobieramy dla samego podglądu.
+        if (pane?.IsRemote == true) _preview.Show(null, 0);
+        else _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
+    }
+
+    public void TogglePreview()
+    {
+        Cfg.PreviewVisible = !Cfg.PreviewVisible;
+        ApplyPreviewVisibility();
+        ScheduleSave();
+    }
+
+    void ApplyPreviewVisibility()
+    {
+        bool visible = Cfg.PreviewVisible;
+        if (visible && _preview == null)
+        {
+            _preview = new PreviewPanel();
+            _preview.CloseRequested += TogglePreview;
+            PreviewHost.Content = _preview;
+        }
+        PreviewColumn.MinWidth = visible ? 200 : 0;
+        PreviewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
+        PreviewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
+        PreviewHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        PreviewSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePreview();
+    }
+
+    void PreviewSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        Cfg.PreviewWidth = Math.Clamp(PreviewColumn.ActualWidth, 200, 900);
+        ScheduleSave();
+    }
+
+    const double PaneMinWidth = 160, PaneMinHeight = 110, SplitterSize = 6;
+
+    static void FitMinSizes(double available, List<ColumnDefinition> defs, int splitters, double preferred)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, preferred);
+        foreach (var d in defs) if (d.MinWidth != min) d.MinWidth = min;
+    }
+
+    static void FitMinSizes(double available, List<RowDefinition> defs, int splitters, double preferred)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, preferred);
+        foreach (var d in defs) if (d.MinHeight != min) d.MinHeight = min;
     }
 
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
@@ -454,23 +556,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (c > 0)
             {
-                root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-                var splitter = new GridSplitter
-                {
-                    Width = 6,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    ResizeDirection = GridResizeDirection.Columns,
-                    ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-                    Background = Brushes.Transparent,
-                    Cursor = Cursors.SizeWE,
-                };
-                splitter.DragCompleted += (_, _) => SaveSizes();
+                root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SplitterSize) });
+                int at = root.ColumnDefinitions.Count - 1;
+                var splitter = new PaneSplitter(root, columns: true, before: at - 1, after: at + 1);
+                splitter.DragCompleted += SaveSizes;
                 Grid.SetColumn(splitter, root.ColumnDefinitions.Count - 1);
                 root.Children.Add(splitter);
             }
 
-            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = 160 };
+            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = PaneMinWidth };
             root.ColumnDefinitions.Add(cd);
             colDefs.Add(cd);
 
@@ -484,23 +578,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 if (r > 0)
                 {
-                    colGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
-                    var splitter = new GridSplitter
-                    {
-                        Height = 6,
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        VerticalAlignment = VerticalAlignment.Stretch,
-                        ResizeDirection = GridResizeDirection.Rows,
-                        ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-                        Background = Brushes.Transparent,
-                        Cursor = Cursors.SizeNS,
-                    };
-                    splitter.DragCompleted += (_, _) => SaveSizes();
+                    colGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(SplitterSize) });
+                    int at = colGrid.RowDefinitions.Count - 1;
+                    var splitter = new PaneSplitter(colGrid, columns: false, before: at - 1, after: at + 1);
+                    splitter.DragCompleted += SaveSizes;
                     Grid.SetRow(splitter, colGrid.RowDefinitions.Count - 1);
                     colGrid.Children.Add(splitter);
                 }
 
-                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = 110 };
+                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = PaneMinHeight };
                 colGrid.RowDefinitions.Add(rd);
                 rows.Add(rd);
 
@@ -520,6 +606,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 panes.Add(pane);
             }
         }
+
+        // Minimalna szerokość / wysokość paneli nie może przekroczyć miejsca. Inaczej (6 kolumn, wąskie okno,
+        // otwarte ulubione lub podgląd) suma minimów wychodzi poza okno: ostatnia kolumna jest ucięta,
+        // a podziałki skaczą albo stoją, bo Grid ustawia kolumny inaczej, niż liczy GridSplitter.
+        root.SizeChanged += (_, _) => FitMinSizes(root.ActualWidth, colDefs, root.ColumnDefinitions.Count - colDefs.Count, PaneMinWidth);
+        foreach (var (colGrid, rows) in root.Children.OfType<Grid>().Zip(rowDefs))
+            colGrid.SizeChanged += (_, _) => FitMinSizes(colGrid.ActualHeight, rows, colGrid.RowDefinitions.Count - rows.Count, PaneMinHeight);
 
         var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
         foreach (var p in panes) view.AllPanes[p.State] = p;
@@ -554,7 +647,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         pane.StateChanged += ScheduleSave;
         pane.InfoChanged += p =>
         {
-            if (CurrentView is { } v && v.Active == p) InfoText.Text = p.InfoText;
+            if (CurrentView is { } v && v.Active == p)
+            {
+                InfoText.Text = p.InfoText;
+                UpdatePreview();
+            }
         };
         return pane;
     }
@@ -953,7 +1050,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             retry.Start();
         }
         Topmost = true;
-        Topmost = false;
+        Topmost = Cfg.AlwaysOnTop;
         Focus();
     }
 
@@ -1016,23 +1113,33 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void ToggleDefaultExplorer(MenuItem item)
     {
+        if (!DefaultExplorer.IsEnabled)
+        {
+            var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
+                      "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
+                      "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
+            if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            {
+                item.IsChecked = false;
+                return;
+            }
+        }
+        SetDefaultExplorer(!DefaultExplorer.IsEnabled);
+        item.IsChecked = DefaultExplorer.IsEnabled;
+    }
+
+    /// <summary>Włącza / wyłącza domyślny eksplorator (z Win+E), bez pytania. Wspólne dla menu i okna powitalnego.</summary>
+    void SetDefaultExplorer(bool enable)
+    {
         try
         {
-            if (DefaultExplorer.IsEnabled)
+            if (!enable)
             {
                 DefaultExplorer.Disable();
                 SetStatus("Przywrócono Eksplorator Windows jako domyślny");
             }
             else
             {
-                var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
-                          "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
-                          "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
-                if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-                {
-                    item.IsChecked = false;
-                    return;
-                }
                 DefaultExplorer.Enable(Environment.ProcessPath ?? "");
                 SetStatus(Cfg.RunInBackground
                     ? "Explorer3000 jest teraz domyślnym eksploratorem"
@@ -1043,7 +1150,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
         }
-        item.IsChecked = DefaultExplorer.IsEnabled;
         UpdateWinEHook();
     }
 
@@ -1079,8 +1185,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void ApplyFavoritesVisibility()
     {
         bool visible = Cfg.FavoritesVisible;
-        FavoritesColumn.MinWidth = visible ? 150 : 0;
-        FavoritesColumn.Width = visible ? new GridLength(Cfg.FavoritesWidth) : new GridLength(0);
+        // Najwęziej tyle, ile rząd ikon nagłówka Synchronizacji (inaczej ikony i napisy wchodzą na siebie).
+        double min = Math.Clamp(_favorites.RequiredWidth, 150, 600);
+        FavoritesSplitter.MinTargetWidth = min;
+        FavoritesColumn.MinWidth = visible ? min : 0;
+        FavoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         FavoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
         FavoritesHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         FavoritesSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -1151,7 +1260,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         cm.IsOpen = true;
     }
 
-    void FavoritesSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    void FavoritesSplitter_DragCompleted()
     {
         Cfg.FavoritesWidth = Math.Clamp(FavoritesColumn.ActualWidth, 150, 600);
         ScheduleSave();
@@ -1185,6 +1294,81 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
+    // =====================================================================
+    // Menu „Widok”: pliki ukryte, rozszerzenia
+    // =====================================================================
+
+    void ViewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var cm = new ContextMenu { PlacementTarget = ViewButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        MenuItem Toggle(string header, string gesture, bool on, Action click)
+        {
+            var mi = new MenuItem { Header = header, InputGestureText = gesture, IsCheckable = true, IsChecked = on };
+            mi.Click += (_, _) => click();
+            cm.Items.Add(mi);
+            return mi;
+        }
+        Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle("Pokaż rozszerzenia nazw plików", "", Cfg.ShowExtensions, ToggleExtensions);
+        Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle("Rozmiary folderów", "", Cfg.ShowFolderSizes, ToggleFolderSizes);
+        cm.IsOpen = true;
+    }
+
+    public void ToggleFolderSizes()
+    {
+        Cfg.ShowFolderSizes = !Cfg.ShowFolderSizes;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.StartFolderSizes();
+        SetStatus(Cfg.ShowFolderSizes ? "Rozmiary folderów są liczone w tle (F5 liczy od nowa)" : "Rozmiary folderów wyłączone");
+    }
+
+    public void ToggleHidden()
+    {
+        Cfg.ShowHidden = !Cfg.ShowHidden;
+        UpdateViewButton();
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowHidden ? "Pliki ukryte są widoczne (wyszarzone)" : "Pliki ukryte są schowane");
+    }
+
+    public void ToggleExtensions()
+    {
+        Cfg.ShowExtensions = !Cfg.ShowExtensions;
+        FileItem.ShowExtensions = Cfg.ShowExtensions;
+        ScheduleSave();
+        foreach (var pane in EveryPane) pane.Refresh();
+        SetStatus(Cfg.ShowExtensions ? "Rozszerzenia nazw są widoczne" : "Rozszerzenia nazw są schowane");
+    }
+
+    /// <summary>Przycisk „Widok” w kolorze zaznaczenia, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
+    void UpdateViewButton()
+    {
+        if (Cfg.ShowHidden) ViewButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");
+        else ViewButton.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
+    }
+
+    void TopmostButton_Click(object sender, RoutedEventArgs e)
+    {
+        Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
+        ApplyTopmost();
+        ScheduleSave();
+    }
+
+    /// <summary>„Zawsze na wierzchu”: okno nad innymi programami, przycisk w kolorze akcentu, gdy włączone.</summary>
+    void ApplyTopmost()
+    {
+        Topmost = Cfg.AlwaysOnTop;
+        // Otwarte okna programu idą razem z głównym, inaczej panel synchronizacji czy historia byłyby pod nim.
+        foreach (var w in Application.Current.Windows.OfType<Window>())
+            if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
+        TopmostIcon.Symbol = Cfg.AlwaysOnTop ? Wpf.Ui.Controls.SymbolRegular.PinOff24 : Wpf.Ui.Controls.SymbolRegular.Pin24;
+        TopmostIcon.Filled = Cfg.AlwaysOnTop;
+        if (Cfg.AlwaysOnTop) TopmostButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");
+        else TopmostButton.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
+        TopmostButton.ToolTip = Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, żeby wyłączyć)" : "Zawsze na wierzchu";
+    }
+
     /// <summary>
     /// Pokazuje plik albo folder w aktywnym panelu Explorer3000 (z okien synchronizacji, raportu i historii),
     /// zamiast w Eksploratorze Windows. Element, którego już nie ma: sam folder nadrzędny.
@@ -1194,6 +1378,260 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (Application.Current?.MainWindow is not MainWindow mw) return;
         mw.BringToFront();
         mw.ShowFileInActivePane(path.TrimEnd('\\'));
+    }
+
+    /// <summary>
+    /// Pojedynczy element tego samego rodzaju (folder albo plik) zaznaczony w innym panelu tego samego obszaru
+    /// (dla „Porównaj z zaznaczonym w drugim panelu”) albo null.
+    /// </summary>
+    public static string? OtherPaneSelection(FilePane pane, bool directory)
+    {
+        if (Application.Current?.MainWindow is not MainWindow mw || mw.ViewOf(pane) is not { } view) return null;
+        return view.Panes
+            .Where(p => p != pane && !p.IsThisPc && !p.IsRemote && p.IsVisible)
+            .Select(p => p.SingleSelected)
+            .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    /// <summary>
+    /// Przycisk analizy zajętości: aktywny panel, pozostałe panele, dyski z zajętością albo wpisana ścieżka
+    /// (z podpowiedziami podfolderów w trakcie pisania).
+    /// </summary>
+    void DiskUsageButton_Click(object sender, RoutedEventArgs e)
+    {
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = DiskUsageButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+        };
+        void Analyze(string path)
+        {
+            popup.IsOpen = false;
+            DiskUsageDialog.ShowFor(path);
+        }
+        FrameworkElement Row(ImageSource? icon, string text, string? detail, string path, double? usage = null)
+        {
+            var name = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
+            var line = new DockPanel();
+            var img = new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(img, Dock.Left);
+            line.Children.Add(img);
+            if (detail != null)
+            {
+                var d = new TextBlock { Text = detail, Opacity = 0.6, FontSize = 11, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(d, Dock.Right);
+                line.Children.Add(d);
+            }
+            line.Children.Add(name);
+            var content = new StackPanel();
+            content.Children.Add(line);
+            if (usage is double u)
+            {
+                var bar = new ProgressBar { Value = u * 100, Height = 3, Margin = new Thickness(24, 3, 0, 0) };
+                content.Children.Add(bar);
+            }
+            var b = new Border { Child = content, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = path };
+            b.MouseEnter += (_, _) => b.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
+            Services.Click.On(b, () => Analyze(path));
+            return b;
+        }
+        TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12, Opacity = 0.7, Margin = new Thickness(8, 10, 0, 3) };
+
+        var body = new StackPanel { Width = 440, Margin = new Thickness(8) };
+
+        // Wpisana ścieżka z podpowiedziami.
+        var box = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 0, 0, 4) };
+        var hintsList = new StackPanel();
+        void ShowHints()
+        {
+            hintsList.Children.Clear();
+            var text = box.Text.Trim().Trim('"');
+            if (text.Length < 2) return;
+            try
+            {
+                string? dir = text.EndsWith('\\') ? text : Path.GetDirectoryName(text);
+                string prefix = text.EndsWith('\\') ? "" : Path.GetFileName(text);
+                if (dir == null || !Directory.Exists(dir)) return;
+                var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
+                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", opts).Take(8))
+                    hintsList.Children.Add(Row(ShellPathIcons.Get(d), d, null, d));
+            }
+            catch { }
+        }
+        box.TextChanged += (_, _) => ShowHints();
+        box.KeyDown += (_, ev) =>
+        {
+            if (ev.Key != Key.Enter) return;
+            ev.Handled = true;
+            var p = box.Text.Trim().Trim('"');
+            if (Directory.Exists(p)) Analyze(p);
+            else SetStatus("Nie ma takiego folderu: " + p);
+        };
+        body.Children.Add(Header("Ścieżka (Enter analizuje)"));
+        body.Children.Add(box);
+        body.Children.Add(hintsList);
+
+        // Foldery otwarte w panelach, aktywny pierwszy.
+        var view = CurrentView;
+        var panes = new List<FilePane>();
+        if (view?.Active is { } act) panes.Add(act);
+        if (view != null) panes.AddRange(view.Panes.Where(p => p != view.Active));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var open = panes.Where(p => !p.IsThisPc && Directory.Exists(p.State.CurrentPath) && seen.Add(p.State.CurrentPath)).ToList();
+        if (open.Count > 0)
+        {
+            body.Children.Add(Header("Otwarte w panelach"));
+            foreach (var p in open.Take(9))
+                body.Children.Add(Row(ShellPathIcons.Get(p.State.CurrentPath), PathUtil.DisplayName(p.State.CurrentPath),
+                    p == view?.Active ? "aktywny panel" : null, p.State.CurrentPath));
+        }
+
+        // Dyski z zajętością.
+        var drives = DriveList.Get().Where(d => !d.Locked && d.Total > 0).ToList();
+        if (drives.Count > 0)
+        {
+            body.Children.Add(Header("Dyski"));
+            foreach (var d in drives)
+                body.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, $"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}", d.Root, 1.0 - (double)d.Free / d.Total));
+        }
+
+        var border = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        border.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        popup.Child = border;
+        popup.Opened += (_, _) => box.Focus();
+        popup.IsOpen = true;
+    }
+
+    static bool Comparable(FilePane p) => !p.IsThisPc && p.IsVisible && Directory.Exists(p.State.CurrentPath);
+
+    static void ComparePanes(FilePane a, FilePane b) => FolderCompareDialog.Open(a.State.CurrentPath, b.State.CurrentPath);
+
+    /// <summary>
+    /// Przycisk ⇄: dwa panele - od razu; więcej - aktywny panel z panelem aktywnym tuż przed nim
+    /// (klik w jeden panel, w drugi, potem ⇄). Bez poprzedniego panelu: miniatura układu do wyboru.
+    /// </summary>
+    void CompareButton_Click(object sender, RoutedEventArgs e)
+    {
+        var view = CurrentView;
+        var panes = view?.Panes.Where(Comparable).ToList() ?? new();
+        if (panes.Count < 2)
+        {
+            SetStatus("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)");
+            return;
+        }
+        if (panes.Count == 2)
+        {
+            ComparePanes(panes[0], panes[1]);
+            return;
+        }
+        if (view!.Active is { } a && view.Previous is { } b && a != b && panes.Contains(a) && panes.Contains(b))
+        {
+            // Lewy / górny panel po lewej stronie porównania.
+            var (l, r) = view.Panes.IndexOf(a) <= view.Panes.IndexOf(b) ? (a, b) : (b, a);
+            ComparePanes(l, r);
+            return;
+        }
+        ShowComparePicker(view, view.Active);
+    }
+
+    void CompareMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentView is { } view) ShowComparePicker(view, null);
+    }
+
+    /// <summary>Miniatura układu paneli: kafelki z nazwami folderów, klik w dwa uruchamia porównanie.</summary>
+    void ShowComparePicker(WorkspaceView view, FilePane? preselected)
+    {
+        var panes = view.Panes.Where(p => p.IsVisible && p.ActualWidth > 0).ToList();
+        if (panes.Count == 0) return;
+        const double maxW = 340, maxH = 220;
+        double rw = view.Root.ActualWidth, rh = view.Root.ActualHeight;
+        double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
+        var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
+        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = CompareMenuButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+        };
+        FilePane? first = preselected != null && Comparable(preselected) ? preselected : null;
+        var tiles = new Dictionary<FilePane, Border>();
+
+        void Paint()
+        {
+            hint.Text = first == null ? "Wybierz pierwszy panel" : $"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)";
+            foreach (var (p, t) in tiles)
+            {
+                if (p == first) t.SetResourceReference(Border.BackgroundProperty, "SystemAccentColorPrimaryBrush");
+                else t.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+            }
+        }
+
+        foreach (var p in panes)
+        {
+            var pos = p.TranslatePoint(new Point(0, 0), view.Root);
+            bool ok = Comparable(p);
+            var tile = new Border
+            {
+                Width = Math.Max(20, p.ActualWidth * scale - 4),
+                Height = Math.Max(20, p.ActualHeight * scale - 4),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4),
+                Cursor = ok ? Cursors.Hand : Cursors.Arrow,
+                Opacity = ok ? 1 : 0.4,
+                ToolTip = p.IsThisPc ? "Ten komputer" : p.State.CurrentPath,
+                Child = new TextBlock
+                {
+                    Text = p.IsThisPc ? "Ten komputer" : PathUtil.DisplayName(p.State.CurrentPath),
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontSize = 11,
+                    FontWeight = p == view.Active ? FontWeights.SemiBold : FontWeights.Normal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                },
+            };
+            tile.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+            Canvas.SetLeft(tile, pos.X * scale + 2);
+            Canvas.SetTop(tile, pos.Y * scale + 2);
+            if (ok)
+            {
+                Services.Click.On(tile, () =>
+                {
+                    if (first == null || first == p)
+                    {
+                        first = first == p ? null : p;
+                        Paint();
+                        return;
+                    }
+                    popup.IsOpen = false;
+                    var (l, r) = view.Panes.IndexOf(first) <= view.Panes.IndexOf(p) ? (first, p) : (p, first);
+                    ComparePanes(l, r);
+                });
+            }
+            tiles[p] = tile;
+            canvas.Children.Add(tile);
+        }
+        Paint();
+
+        var body = new StackPanel { Margin = new Thickness(12) };
+        body.Children.Add(hint);
+        body.Children.Add(canvas);
+        var border = new Border { Child = body, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        border.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        popup.Child = border;
+        popup.IsOpen = true;
     }
 
     void ShowFileInActivePane(string file)
@@ -1290,8 +1728,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
 
+        var reset = new Button
+        {
+            Content = "Przywróć domyślne rozmiary paneli",
+            ToolTip = "Równe kolumny i wiersze w bieżącym układzie",
+            Margin = new Thickness(3, 6, 3, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        reset.Click += (_, _) =>
+        {
+            if (_layoutPopup != null) _layoutPopup.IsOpen = false;
+            ResetLayoutSizes();
+        };
+
         var panel = new StackPanel();
         panel.Children.Add(grid);
+        panel.Children.Add(reset);
         panel.Children.Add(hint);
 
         var border = new Border
@@ -1313,6 +1765,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Child = border,
         };
         _layoutPopup.IsOpen = true;
+    }
+
+    void ResetLayoutSizes()
+    {
+        var ws = CurrentWorkspace;
+        int activeIndex = CurrentView is { Active: { } a } v ? Math.Max(0, v.Panes.IndexOf(a)) : 0;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        RebuildView(ws);
+        if (CurrentView is { } view && view.Panes.Count > 0)
+            SetActivePane(view, view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)]);
+        ScheduleSave();
+        SetStatus("Przywrócono domyślne rozmiary paneli");
     }
 
     void ApplyTemplate(string templateId)
@@ -1345,6 +1810,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void Settings_Click(object sender, RoutedEventArgs e)
     {
         var cm = new ContextMenu { PlacementTarget = SettingsButton, Placement = PlacementMode.Bottom };
+        // Baza hostów na górze i pogrubiona (jak w menu „Hosty”): hasło główne i kopie zapasowe nie mogą umknąć.
+        var vault = new MenuItem { Header = HostsVaultUi.MenuHeader, FontWeight = FontWeights.SemiBold };
+        vault.Click += (_, _) => HostsVaultUi.Show(this);
+        cm.Items.Add(vault);
+        cm.Items.Add(new Separator());
         cm.Items.Add(new MenuItem { Header = "Motyw", IsEnabled = false });
 
         foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })
@@ -1365,6 +1835,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
         cm.Items.Add(asDefault);
         cm.Items.Add(BuildBackgroundMenuItem());
+        cm.Items.Add(BuildFileDialogBarMenuItem());
+        var transferProgress = new MenuItem
+        {
+            Header = "Okno postępu kopiowania…",
+            ToolTip = "Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo",
+        };
+        transferProgress.Click += (_, _) =>
+        {
+            if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) ScheduleSave();
+        };
+        cm.Items.Add(transferProgress);
 
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
@@ -1398,6 +1879,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         analysis.Items.Add(removable);
         cm.Items.Add(analysis);
 
+        var firstRun = new MenuItem { Header = "Kreator pierwszego uruchomienia…" };
+        firstRun.Click += (_, _) => ShowFirstRun(firstRun: false);
+        cm.Items.Add(firstRun);
         var recommended = new MenuItem { Header = "Polecane programy…" };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);

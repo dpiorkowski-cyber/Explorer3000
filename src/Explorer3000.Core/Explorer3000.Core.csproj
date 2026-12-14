@@ -9,5 +9,10 @@
     <RootNamespace>Explorer3000</RootNamespace>
     <AssemblyName>Explorer3000.Core</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+    <PackageReference Include="FluentFTP" Version="55.1.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
 
 </Project>

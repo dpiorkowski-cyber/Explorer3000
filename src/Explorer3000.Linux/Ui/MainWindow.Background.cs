@@ -14,7 +14,11 @@ public sealed partial class MainWindow
     bool _hiddenHintShown;
 
     /// <summary>Wywoływane raz po utworzeniu okna (także gdy startuje ukryte z --w-tle).</summary>
-    public void StartBackgroundServices() => ApplyBackgroundMode();
+    public void StartBackgroundServices()
+    {
+        ApplyBackgroundMode();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
+    }
 
     void ApplyBackgroundMode()
     {
@@ -101,25 +105,29 @@ public sealed partial class MainWindow
         };
         ToolTip.SetTip(item, "Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\n" +
                              "W GNOME ikona wymaga rozszerzenia AppIndicator.");
-        item.Click += (_, _) =>
-        {
-            bool enable = !Cfg.RunInBackground;
-            try
-            {
-                Autostart.Set(enable);
-                Cfg.RunInBackground = enable;
-                ScheduleSave();
-                ApplyBackgroundMode();
-                SetStatus(enable
-                    ? "Explorer3000 będzie działał w tle i startował razem z pulpitem"
-                    : "Praca w tle wyłączona");
-            }
-            catch (Exception ex)
-            {
-                App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
-            }
-        };
+        item.Click += (_, _) => SetRunInBackground(!Cfg.RunInBackground);
         return item;
+    }
+
+    /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
+    bool SetRunInBackground(bool enable)
+    {
+        try
+        {
+            Autostart.Set(enable);
+            Cfg.RunInBackground = enable;
+            ScheduleSave();
+            ApplyBackgroundMode();
+            SetStatus(enable
+                ? "Explorer3000 będzie działał w tle i startował razem z pulpitem"
+                : "Praca w tle wyłączona");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
+        }
     }
 
     MenuItem BuildHotkeyMenuItem()

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -24,6 +25,8 @@ public class DialogWindow : Window
         CanResize = false;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        // „Zawsze na wierzchu”: okna bez właściciela (synchronizacja, raport) inaczej chowałyby się pod głównym.
+        Topmost = App.Config?.AlwaysOnTop == true;
         var dock = new DockPanel();
         DockPanel.SetDock(Footer, Dock.Bottom);
         dock.Children.Add(Footer);
@@ -35,7 +38,7 @@ public class DialogWindow : Window
         };
     }
 
-    protected Button AddButton(string text, Action onClick, bool primary = false)
+    public Button AddButton(string text, Action onClick, bool primary = false)
     {
         var b = new Button { Content = text, MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
         if (primary)
@@ -63,6 +66,303 @@ public static class Dialogs
         w.Footer.Children.Add(yesBtn);
         w.Footer.Children.Add(noBtn);
         return await w.ShowDialog<bool>(owner);
+    }
+
+    /// <summary>Kilka przycisków; zwraca indeks wybranego albo -1 (Esc / zamknięcie).</summary>
+    public static async Task<int> Choose(Window owner, string title, string text, params string[] options)
+    {
+        var w = new DialogWindow(title, 500);
+        AddText(w, text);
+        int chosen = -1;
+        for (int i = 0; i < options.Length; i++)
+        {
+            int index = i;
+            var b = new Button { Content = options[i], MinWidth = 90 };
+            if (i == 0) b.Classes.Add("accent");
+            b.Click += (_, _) =>
+            {
+                chosen = index;
+                w.Close(true);
+            };
+            w.Footer.Children.Add(b);
+        }
+        await w.ShowDialog<bool>(owner);
+        return chosen;
+    }
+
+    // ---------------------------------------------------------- połączenia SFTP / FTP / FTPS
+
+    static Grid Form(out Action<string, Control, Control?> row)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("130,*,Auto") };
+        row = (label, control, extra) =>
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4), Opacity = 0.75 };
+            control.Margin = new Thickness(0, 3);
+            Grid.SetRow(l, r);
+            Grid.SetRow(control, r);
+            Grid.SetColumn(control, 1);
+            grid.Children.Add(l);
+            grid.Children.Add(control);
+            if (extra != null)
+            {
+                extra.Margin = new Thickness(6, 3, 0, 3);
+                Grid.SetRow(extra, r);
+                Grid.SetColumn(extra, 2);
+                grid.Children.Add(extra);
+            }
+        };
+        return grid;
+    }
+
+    /// <summary>Nowe albo edytowane połączenie (SFTP, FTPS, FTP); null = anulowano. Hasła tu nie ma: pyta o nie pierwsze połączenie.</summary>
+    public static async Task<RemoteConnection?> EditConnection(Window owner, RemoteConnection connection, bool isNew)
+    {
+        var c = connection.Clone();
+        var w = new DialogWindow(isNew ? "Nowe połączenie z serwerem" : "Połączenie z serwerem", 560);
+        RemoteProtocol[] protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
+        var name = new TextBox { Text = c.Name };
+        var protocol = new ComboBox
+        {
+            ItemsSource = new[] { "SFTP (SSH)", "FTPS (FTP z szyfrowaniem TLS)", "FTP (bez szyfrowania)" },
+            SelectedIndex = Array.IndexOf(protocols, c.Protocol), HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var implicitTls = new CheckBox { Content = "FTPS niejawne (TLS od razu, zwykle port 990)", IsChecked = c.FtpsImplicit, Margin = new Thickness(0, 4, 0, 0) };
+        var host = new TextBox { Text = c.Host };
+        var port = new TextBox { Text = c.Port.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
+        var user = new TextBox { Text = c.User };
+        // Pozycje w kolejności RemoteAuth: hasło, klucz (tylko SFTP), anonimowo (tylko FTP/FTPS).
+        var authItems = new[] { new ComboBoxItem { Content = "Hasło" }, new ComboBoxItem { Content = "Klucz prywatny (plik)" }, new ComboBoxItem { Content = "Anonimowo (bez hasła)" } };
+        var auth = new ComboBox { ItemsSource = authItems, SelectedIndex = (int)c.Auth, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var key = new TextBox { Text = c.KeyPath ?? "" };
+        var browse = new Button { Content = "Przeglądaj…" };
+        var keysButton = new Button { Content = "Klucze…", Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(keysButton, "Klucze SSH: nowy, import, eksport, instalacja na serwerze");
+        var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        keyButtons.Children.Add(browse);
+        keyButtons.Children.Add(keysButton);
+        var start = new TextBox { Text = c.StartPath };
+        var grid = Form(out var row);
+        row("Nazwa", name, null);
+        row("Protokół", new StackPanel { Children = { protocol, implicitTls } }, null);
+        row("Serwer", host, null);
+        row("Port", port, null);
+        row("Użytkownik", user, null);
+        row("Logowanie", auth, null);
+        row("Plik klucza", key, keyButtons);
+        row("Folder startowy", start, null);
+        var ftpWarning = new TextBlock
+        {
+            Text = "FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. " +
+                   "Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange,
+        };
+        RemoteProtocol Protocol() => protocols[Math.Max(0, protocol.SelectedIndex)];
+
+        // Port idzie za protokołem, dopóki użytkownik nie wpisał własnego.
+        var portFor = (c.Protocol, c.FtpsImplicit);
+        void FollowPort()
+        {
+            var now = (Protocol(), Protocol() == RemoteProtocol.Ftps && implicitTls.IsChecked == true);
+            if ((port.Text ?? "").Trim() == RemoteConnection.DefaultPort(portFor.Item1, portFor.Item2).ToString())
+                port.Text = RemoteConnection.DefaultPort(now.Item1, now.Item2).ToString();
+            portFor = now;
+        }
+        string userBeforeAnonymous = c.Auth == RemoteAuth.Anonymous ? "" : c.User;
+        void UpdateKey()
+        {
+            key.IsEnabled = browse.IsEnabled = auth.SelectedIndex == 1;
+            // Anonimowo: użytkownik „anonymous”, bez hasła.
+            bool anonymous = auth.SelectedIndex == 2;
+            if (anonymous && user.IsEnabled)
+            {
+                if (user.Text != "anonymous") userBeforeAnonymous = user.Text ?? "";
+                user.Text = "anonymous";
+            }
+            else if (!anonymous && !user.IsEnabled)
+            {
+                user.Text = userBeforeAnonymous;
+            }
+            user.IsEnabled = !anonymous;
+        }
+        void UpdateProtocol()
+        {
+            bool sftp = Protocol() == RemoteProtocol.Sftp;
+            keysButton.IsEnabled = sftp;
+            authItems[1].IsEnabled = sftp;
+            authItems[2].IsEnabled = !sftp;
+            if (auth.SelectedIndex < 0 || !authItems[auth.SelectedIndex].IsEnabled) auth.SelectedIndex = 0;
+            implicitTls.IsVisible = Protocol() == RemoteProtocol.Ftps;
+            ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
+        }
+        protocol.SelectionChanged += (_, _) =>
+        {
+            UpdateProtocol();
+            FollowPort();
+        };
+        implicitTls.IsCheckedChanged += (_, _) => FollowPort();
+        auth.SelectionChanged += (_, _) => UpdateKey();
+        UpdateProtocol();
+        UpdateKey();
+        browse.Click += async (_, _) =>
+        {
+            var storage = w.StorageProvider;
+            var ssh = Path.Combine(KnownPaths.Profile, ".ssh");
+            var opts = new FilePickerOpenOptions { Title = "Wybierz klucz prywatny" };
+            if (Directory.Exists(ssh)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(ssh);
+            var files = await storage.OpenFilePickerAsync(opts);
+            if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) key.Text = p;
+        };
+        // Wybór klucza z listy (albo nowy / zaimportowany): ustawia logowanie kluczem i plik.
+        keysButton.Click += async (_, _) =>
+        {
+            var current = (key.Text ?? "").Trim();
+            var keys = new SshKeysWindow(App.Hosts.IsLocked ? null : App.Hosts.Database.HostOf(c)?.Id, pick: true, selectPath: current.Length > 0 ? current : null);
+            await keys.ShowDialog<bool>(w);
+            if (keys.SelectedKeyPath == null) return;
+            auth.SelectedIndex = 1;
+            key.Text = keys.SelectedKeyPath;
+        };
+        w.Body.Children.Add(grid);
+        w.Body.Children.Add(ftpWarning);
+        var help = new TextBlock
+        {
+            Text = "Hasło (albo hasło do klucza) podasz przy pierwszym połączeniu; możesz je zapamiętać w pęku kluczy systemu (Secret Service). " +
+                   "Plik konfiguracji nie zawiera haseł. Folder startowy pusty = katalog domowy.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        };
+        w.Body.Children.Add(help);
+        string? trusted = c.HostKeySha256 != null ? $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}"
+            : c.CertificateSha256 != null ? $"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}" : null;
+        if (trusted != null)
+            w.Body.Children.Add(new TextBlock { Text = trusted, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
+        var error = new TextBlock { Foreground = Brushes.IndianRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        w.Body.Children.Add(error);
+        bool saved = false;
+        w.AddButton("Zapisz", () =>
+        {
+            string h = (host.Text ?? "").Trim(), u = (user.Text ?? "").Trim();
+            string? problem = h.Length == 0 || u.Length == 0 ? "Podaj serwer i użytkownika."
+                : !int.TryParse((port.Text ?? "").Trim(), out int p) || p is < 1 or > 65535 ? "Port musi być liczbą od 1 do 65535."
+                : auth.SelectedIndex == 1 && !File.Exists((key.Text ?? "").Trim()) ? "Wskaż istniejący plik klucza prywatnego."
+                : null;
+            if (problem != null)
+            {
+                error.Text = problem;
+                error.IsVisible = true;
+                return;
+            }
+            int portValue = int.Parse(port.Text!.Trim());
+            var proto = Protocol();
+            bool implicitValue = proto == RemoteProtocol.Ftps && implicitTls.IsChecked == true;
+            if (!string.Equals(h, c.Host, StringComparison.OrdinalIgnoreCase) || portValue != c.Port || proto != c.Protocol || implicitValue != c.FtpsImplicit)
+            {
+                c.HostKeyAlgorithm = null; // inny adres albo protokół: zaufany klucz (certyfikat) dotyczył starego serwera
+                c.HostKeySha256 = null;
+                c.CertificateSha256 = null;
+                c.KeyExchange = null;
+            }
+            c.Name = (name.Text ?? "").Trim();
+            c.Protocol = proto;
+            c.FtpsImplicit = implicitValue;
+            c.Host = h;
+            c.Port = portValue;
+            c.User = u;
+            c.Auth = (RemoteAuth)Math.Max(0, auth.SelectedIndex);
+            c.KeyPath = c.Auth == RemoteAuth.Key ? key.Text!.Trim() : null;
+            var s = (start.Text ?? "").Trim();
+            c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
+            saved = true;
+            w.Close(true);
+        }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        w.Opened += (_, _) => (string.IsNullOrEmpty(host.Text) ? host : name).Focus();
+        await w.ShowDialog<bool>(owner);
+        return saved ? c : null;
+    }
+
+    /// <summary>Pierwsze połączenie: odcisk klucza serwera do porównania. True = ufam.</summary>
+    public static async Task<bool> TrustHostKey(Window owner, HostKeyQuestion q)
+    {
+        var w = new DialogWindow("Nieznany serwer", 600);
+        AddText(w, $"Łączysz się pierwszy raz z {q.Connection.Host}:{q.Connection.Port}. Sprawdź, czy odcisk klucza zgadza się z kluczem serwera, zanim mu zaufasz.");
+        w.Body.Children.Add(new TextBox { Text = $"{q.Algorithm}\n{q.Sha256}", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace") });
+        w.Body.Children.Add(new TextBlock
+        {
+            Text = "Na serwerze: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (albo _rsa_, _ecdsa_). Po zaufaniu odcisk zostaje zapamiętany; " +
+                   "jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        });
+        bool trust = false;
+        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        await w.ShowDialog<bool>(owner);
+        return trust;
+    }
+
+    /// <summary>FTPS: certyfikat, któremu system nie ufa (np. samopodpisany na NAS-ie). True = ufam.</summary>
+    public static async Task<bool> TrustCertificate(Window owner, CertificateQuestion q)
+    {
+        var w = new DialogWindow("Niezaufany certyfikat", 640);
+        AddText(w, $"Certyfikat serwera {q.Connection.Host}:{q.Connection.Port}: {q.Problem}. " +
+                   "Sprawdź, czy odcisk zgadza się z certyfikatem na serwerze, zanim mu zaufasz.");
+        w.Body.Children.Add(new TextBox
+        {
+            Text = $"SHA256: {q.Sha256}\nPodmiot: {q.Subject}\nWystawca: {q.Issuer}\nWażny: {q.NotBefore:d} – {q.NotAfter:d}",
+            IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace"),
+        });
+        w.Body.Children.Add(new TextBlock
+        {
+            Text = "Na serwerze: openssl x509 -noout -fingerprint -sha256 -in certyfikat.pem (w TrueNAS: Credentials → Certificates). " +
+                   "Po zaufaniu odcisk zostaje zapamiętany; jeśli serwer kiedyś pokaże inny certyfikat, połączenie zostanie zablokowane.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
+        });
+        bool trust = false;
+        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        await w.ShowDialog<bool>(owner);
+        return trust;
+    }
+
+    /// <summary>Hasło do konta albo do klucza; null = anulowano.</summary>
+    public static async Task<SecretAnswer?> AskSecret(Window owner, SecretQuestion q, bool canRemember)
+    {
+        var c = q.Connection;
+        var w = new DialogWindow(q.ForKey ? "Hasło do klucza" : "Hasło", 460);
+        AddText(w, q.ForKey ? $"Hasło do klucza {Path.GetFileName(c.KeyPath)} ({c.User}@{c.Host})" : $"Hasło dla {c.User}@{c.Host}");
+        if (q.Error != null) w.Body.Children.Add(new TextBlock { Text = q.Error, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap });
+        var box = new TextBox { PasswordChar = '•' };
+        w.Body.Children.Add(box);
+        bool vault = App.Hosts?.IsEncrypted == true; // przy haśle głównym hasło idzie do zaszyfrowanej bazy, secret-tool niepotrzebny
+        var remember = new CheckBox
+        {
+            Content = vault ? "Zapamiętaj w bazie hostów (zaszyfrowanej hasłem głównym)"
+                : canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
+            IsEnabled = canRemember || vault,
+        };
+        if (q.CanRemember) w.Body.Children.Add(remember);
+        // Instalacja klucza na wielu hostach: hasło tylko w pamięci, do końca tej partii.
+        var batch = new CheckBox
+        {
+            Content = q.ForKey ? "Użyj tego samego hasła do klucza dla pozostałych hostów w tej partii"
+                : "Użyj tego samego hasła dla pozostałych hostów w tej partii",
+        };
+        ToolTip.SetTip(batch, "Hasło zostaje tylko w pamięci do końca instalacji i nie jest nigdzie zapisywane. Gdy nie pasuje, program zapyta o hasło dla tego hosta.");
+        if (q.OfferBatch) w.Body.Children.Add(batch);
+        if (q.ForKey)
+            w.Body.Children.Add(Look.Text("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”.", 12, muted: true));
+        SecretAnswer? answer = null;
+        w.AddButton("Połącz", () =>
+        {
+            answer = new SecretAnswer(box.Text ?? "", q.CanRemember && remember.IsChecked == true, q.OfferBatch && batch.IsChecked == true);
+            w.Close(true);
+        }, primary: true);
+        w.AddButton("Anuluj", () => w.Close(false));
+        w.Opened += (_, _) => box.Focus();
+        await w.ShowDialog<bool>(owner);
+        return answer;
     }
 
     public static async Task Info(Window owner, string title, string text)

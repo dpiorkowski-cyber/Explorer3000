@@ -1,0 +1,5 @@
+# Explorer3000: okno otwierania i zapisu plików (backend xdg-desktop-portal)
+# Bez UseIn: używany tylko wtedy, gdy portals.conf wskaże explorer3000 (włącza to Explorer3000 w ustawieniach).
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.explorer3000
+Interfaces=org.freedesktop.impl.portal.FileChooser;

@@ -11,6 +11,35 @@ public sealed class SyncStatus
     public bool Ok { get; set; }
     public string Summary { get; set; } = "";
     public bool Scheduled { get; set; }
+
+    /// <summary>Ostatnie uruchomienie ręczne (z panelu) i automatyczne (z harmonogramu) - osobno, do Panelu synchronizacji.</summary>
+    public DateTime? LastManualUtc { get; set; }
+    public bool? LastManualOk { get; set; }
+    public DateTime? LastScheduledUtc { get; set; }
+    public bool? LastScheduledOk { get; set; }
+
+    /// <summary>
+    /// Status po nowym uruchomieniu. Data drugiego rodzaju uruchomień (ręczne / z harmonogramu) przechodzi
+    /// z poprzedniego statusu; status sprzed tego podziału zna tylko ostatnie uruchomienie i jego rodzaj.
+    /// </summary>
+    public static SyncStatus Next(SyncStatus? prev, DateTime nowUtc, bool ok, string summary, bool scheduled)
+    {
+        DateTime? prevManual = prev?.LastManualUtc ?? (prev is { Scheduled: false, LastManualUtc: null, LastScheduledUtc: null } ? prev.LastRunUtc : null);
+        bool? prevManualOk = prev?.LastManualOk ?? (prev is { Scheduled: false, LastManualUtc: null, LastScheduledUtc: null } ? prev.Ok : null);
+        DateTime? prevAuto = prev?.LastScheduledUtc ?? (prev is { Scheduled: true, LastManualUtc: null, LastScheduledUtc: null } ? prev.LastRunUtc : null);
+        bool? prevAutoOk = prev?.LastScheduledOk ?? (prev is { Scheduled: true, LastManualUtc: null, LastScheduledUtc: null } ? prev.Ok : null);
+        return new SyncStatus
+        {
+            LastRunUtc = nowUtc,
+            Ok = ok,
+            Summary = summary,
+            Scheduled = scheduled,
+            LastManualUtc = scheduled ? prevManual : nowUtc,
+            LastManualOk = scheduled ? prevManualOk : ok,
+            LastScheduledUtc = scheduled ? nowUtc : prevAuto,
+            LastScheduledOk = scheduled ? ok : prevAutoOk,
+        };
+    }
 }
 
 /// <summary>
@@ -108,7 +137,7 @@ public static class SyncRunner
         try
         {
             Directory.CreateDirectory(SyncEngine.StateDir);
-            var status = new SyncStatus { LastRunUtc = DateTime.UtcNow, Ok = result.Ok, Summary = result.Summary(), Scheduled = scheduled };
+            var status = SyncStatus.Next(LoadStatus(job), DateTime.UtcNow, result.Ok, result.Summary(), scheduled);
             File.WriteAllText(StatusFile(job), JsonSerializer.Serialize(status));
 
             var log = LogFile(job);
