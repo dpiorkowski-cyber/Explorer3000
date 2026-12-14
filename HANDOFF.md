@@ -180,6 +180,8 @@ Następne kroki:
 ## 2026-12-14: poprawki układów paneli i widoku analityka na Linuksie (po experimental.1)
 
 - Wydanie `v1.2.0-experimental.2` (tag na `feat/v1.2`, na prośbę właściciela) z poprawkami z tej sekcji.
+- Testy na Windows (podziałki, reset rozmiarów, kolumna Rozmiar, pole „godzina różnicy”) - zaliczone przez właściciela.
+- Linux, ciemny motyw (uwaga właściciela: „kompletnie czarne tło”): paleta Fluent Dark w `App.Initialize` ma tło jak WPF-UI na Windows - `RegionColor`/`AltHigh` #202020, warstwy Alt tej samej barwy z przezroczystością (było #000000). Tylko zbudowane, wygląd do oceny na Mincie (menu, okna dialogowe, pola tekstowe, DataGrid).
 - Po experimental.2 (uwaga właściciela z Minta): okno „Zadanie synchronizacji” pokazywało „timery systemd / crontab, autostart”. Teraz nagłówek mówi, czego program użyje na tym komputerze („Harmonogram (timery systemd)” albo „(crontab)”), z jednym zdaniem o nadrabianiu i opcji „po wylogowaniu”. Bez wyboru mechanizmu (decyzja: timery lepsze, cron tylko jako zapas). Tylko zbudowane.
 
 - **Podziałki paneli skakały** (3/4/6 kolumn, 3x2, 3x3). Odtworzone automatycznie na Windows: po dojściu kolumny do minimum WPF `GridSplitter` przestawiał cały układ (jedna kolumna rosła, dwie się zapadały, podziałka uciekała od kursora). Do tego przy 6 kolumnach albo wąskim oknie suma minimów (6 × 160) była większa niż miejsce: ostatnia kolumna ucięta, podziałki stały.

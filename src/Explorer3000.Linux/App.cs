@@ -29,7 +29,18 @@ public sealed class App : Application
             Palettes =
             {
                 [ThemeVariant.Light] = new ColorPaletteResources { Accent = accent },
-                [ThemeVariant.Dark] = new ColorPaletteResources { Accent = accentDark },
+                // Ciemny jak w wersji Windows (WPF-UI: tło aplikacji #202020). Fluent w Avalonii ma tu czystą czerń
+                // (AltHigh #000000) - za ostry kontrast z kartami paneli. Warstwy „Alt” to ta sama barwa z przezroczystością.
+                [ThemeVariant.Dark] = new ColorPaletteResources
+                {
+                    Accent = accentDark,
+                    RegionColor = Color.Parse("#202020"),
+                    AltHigh = Color.Parse("#FF202020"),
+                    AltMediumHigh = Color.Parse("#CC202020"),
+                    AltMedium = Color.Parse("#99202020"),
+                    AltMediumLow = Color.Parse("#66202020"),
+                    AltLow = Color.Parse("#33202020"),
+                },
             },
         });
         Styles.Add(new StyleInclude(new Uri("avares://explorer3000/"))
