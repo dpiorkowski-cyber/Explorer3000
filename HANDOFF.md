@@ -180,6 +180,7 @@ Następne kroki:
 ## 2026-12-14: poprawki układów paneli i widoku analityka na Linuksie (po experimental.1)
 
 - Wydanie `v1.2.0-experimental.2` (tag na `feat/v1.2`, na prośbę właściciela) z poprawkami z tej sekcji.
+- Po experimental.2 (uwaga właściciela z Minta): okno „Zadanie synchronizacji” pokazywało „timery systemd / crontab, autostart”. Teraz nagłówek mówi, czego program użyje na tym komputerze („Harmonogram (timery systemd)” albo „(crontab)”), z jednym zdaniem o nadrabianiu i opcji „po wylogowaniu”. Bez wyboru mechanizmu (decyzja: timery lepsze, cron tylko jako zapas). Tylko zbudowane.
 
 - **Podziałki paneli skakały** (3/4/6 kolumn, 3x2, 3x3). Odtworzone automatycznie na Windows: po dojściu kolumny do minimum WPF `GridSplitter` przestawiał cały układ (jedna kolumna rosła, dwie się zapadały, podziałka uciekała od kursora). Do tego przy 6 kolumnach albo wąskim oknie suma minimów (6 × 160) była większa niż miejsce: ostatnia kolumna ucięta, podziałki stały.
   - Własna podziałka `PaneSplitter` (Windows `Controls/PaneSplitter.cs`, Linux `Ui/PaneSplitter.cs`): przesunięcie od miejsca chwycenia, dwa sąsiednie panele z minimum, pozostałe dokładnie jak były (gwiazdki = piksele). Sprawdzone na Windows: kolumny w 6col i wiersze w 3x3 idą za kursorem, zatrzymują się na minimum, nic innego się nie rusza.

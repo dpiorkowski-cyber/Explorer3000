@@ -85,7 +85,13 @@ public sealed class SyncJobWindow : DialogWindow
         ToolTip.SetTip(_hourShift, "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
         Body.Children.Add(_hourShift);
 
-        Body.Children.Add(Header("Harmonogram (timery systemd użytkownika / crontab, autostart)"));
+        // Nagłówek mówi, czego program faktycznie użyje na tym komputerze (cron tylko bez systemd użytkownika).
+        Body.Children.Add(Header(SyncScheduler.SystemdAvailable() ? "Harmonogram (timery systemd)" : "Harmonogram (crontab)"));
+        var how = Look.Text(SyncScheduler.SystemdAvailable()
+            ? "Termin przegapiony, bo komputer był wyłączony, wykona się raz po włączeniu. „Przy logowaniu”: autostart pulpitu. Po wylogowaniu - opcja w ⚙ Ustawieniach synchronizacji."
+            : "Brak systemd użytkownika: terminy przez crontab (przegapione, gdy komputer był wyłączony, nie są nadrabiane). „Przy logowaniu”: autostart pulpitu.", 12, muted: true);
+        how.TextWrapping = TextWrapping.Wrap;
+        Body.Children.Add(how);
         Body.Children.Add(_noSchedule);
         Body.Children.Add(_schedules);
         foreach (var s in src.Schedules) AddSchedule(s);
