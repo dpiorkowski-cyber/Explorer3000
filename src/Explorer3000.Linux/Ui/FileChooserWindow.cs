@@ -264,11 +264,23 @@ public sealed class FileChooserWindow : Window
             Header("OTWARTE W EXPLORER3000");
             foreach (var p in open) Place(PathUtil.DisplayName(p), p, Look.FolderGeo, FolderBrush);
         }
-        var pinned = OpenFolders.Pinned(_cfg, Directory.Exists);
-        if (pinned.Count > 0)
+        if (Places.Pinned(_cfg, Directory.Exists) is { } pinned)
         {
             Header("PRZYPIĘTE");
-            foreach (var (p, name) in pinned) Place(name, p, Look.PinGeo, Look.Accent);
+            string sub = "";
+            foreach (var p in pinned.Items)
+            {
+                // Grupa przypiętych jako mały podtytuł nad jej pierwszym folderem („Praca › Klienci”).
+                if (p.Sub != sub && (sub = p.Sub).Length > 0)
+                {
+                    var t = Look.Text(sub, 11, muted: true);
+                    t.TextWrapping = TextWrapping.NoWrap;
+                    t.TextTrimming = TextTrimming.CharacterEllipsis;
+                    t.Margin = new Thickness(10, 4, 4, 1);
+                    _places.Children.Add(t);
+                }
+                Place(p.Name, p.Path, Look.PinGeo, Look.Accent);
+            }
         }
         if (_r.Mode == ChooserMode.Open && !_r.Directory)
         {
@@ -283,30 +295,33 @@ public sealed class FileChooserWindow : Window
             }
         }
 
-        Header("MIEJSCA");
-        Place("Folder domowy", KnownPaths.Profile, Look.HomeGeo, Look.Muted);
-        foreach (var (key, label) in new[]
-                 {
-                     ("XDG_DESKTOP_DIR", "Pulpit"), ("XDG_DOCUMENTS_DIR", "Dokumenty"), ("XDG_DOWNLOAD_DIR", "Pobrane"),
-                     ("XDG_PICTURES_DIR", "Obrazy"), ("XDG_MUSIC_DIR", "Muzyka"), ("XDG_VIDEOS_DIR", "Wideo"),
-                 })
-        {
-            var p = KnownPaths.XdgUserDir(key);
-            if (p != null && p != KnownPaths.Profile) Place(PathUtil.DisplayName(p), p, Look.FolderGeo, FolderBrush);
-        }
-
+        // Sekcje jak w pasku bocznym Explorer3000: Ten komputer, katalog domowy, Chmura, Sieć.
+        List<MountInfo> mounts = new();
+        List<GvfsMount> gvfs = new();
         try
         {
-            var mounts = Mounts.List();
-            if (mounts.Count > 0)
-            {
-                Header("DYSKI I UDZIAŁY");
-                foreach (var m in mounts) Place(m.Name, m.Root, m.Cloud ? Look.CloudGeo : Look.DriveGeo, Look.Muted);
-            }
+            mounts = Mounts.List();
+            gvfs = Gvfs.List();
         }
         catch
         {
             // lista dysków jest dodatkiem
+        }
+        foreach (var g in Places.Sections(_cfg, mounts, gvfs))
+        {
+            Header(g.Title.ToUpper());
+            foreach (var p in g.Items)
+            {
+                var (icon, brush) = p.Kind switch
+                {
+                    PlaceKind.Home => (Look.HomeGeo, Look.Muted),
+                    PlaceKind.UserDir => (Look.FolderGeo, FolderBrush),
+                    PlaceKind.Cloud => (Look.CloudGeo, Look.Accent),
+                    PlaceKind.Network => (Look.DriveGeo, Look.Accent),
+                    _ => (Look.DriveGeo, Look.Muted),
+                };
+                Place(p.Name, p.Path, icon, brush);
+            }
         }
     }
 

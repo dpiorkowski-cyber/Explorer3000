@@ -316,17 +316,8 @@ public sealed partial class Sidebar : UserControl
         _rows.Children.Add(home);
         if (homeOpen)
         {
-            var dirs = new[]
-            {
-                KnownPaths.Downloads,
-                KnownPaths.XdgUserDir("XDG_DESKTOP_DIR") ?? KnownPaths.Desktop,
-                KnownPaths.XdgUserDir("XDG_DOCUMENTS_DIR") ?? KnownPaths.Documents,
-                KnownPaths.XdgUserDir("XDG_PICTURES_DIR") ?? KnownPaths.Pictures,
-                KnownPaths.XdgUserDir("XDG_MUSIC_DIR") ?? KnownPaths.Music,
-                KnownPaths.XdgUserDir("XDG_VIDEOS_DIR") ?? KnownPaths.Videos,
-                Path.Combine(KnownPaths.Profile, ".config"),
-            };
-            AddSection("user", dirs.Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct().Select(dir => (dir, (Func<Border>)(() =>
+            // Ta sama lista co w pasku przy oknach otwierania / zapisu (Places).
+            AddSection("user", Places.UserDirs(includeConfig: true).Select(dir => (dir, (Func<Border>)(() =>
             {
                 var name = PathUtil.DisplayName(dir);
                 var row = MakeRow(1, name, Look.Icon(Look.FolderGeo, Look.BrushFor(new FileItem { Name = name, FullPath = dir, IsDirectory = true })), null, null, dir);
