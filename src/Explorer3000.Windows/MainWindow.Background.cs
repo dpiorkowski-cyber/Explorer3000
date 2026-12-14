@@ -73,12 +73,7 @@ public partial class MainWindow
             IsChecked = Cfg.FileDialogBar,
             ToolTip = "Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle).",
         };
-        item.Click += (_, _) =>
-        {
-            Cfg.FileDialogBar = item.IsChecked;
-            ScheduleSave();
-            UpdateFileDialogBar();
-        };
+        item.Click += (_, _) => SetFileDialogBar(item.IsChecked);
         return item;
     }
 
@@ -153,22 +148,37 @@ public partial class MainWindow
         };
         item.Click += (_, _) =>
         {
-            try
-            {
-                Autostart.Set(item.IsChecked);
-                Cfg.RunInBackground = item.IsChecked;
-                ScheduleSave();
-                ApplyBackgroundMode();
-                SetStatus(item.IsChecked
-                    ? "Explorer3000 będzie działał w tle i startował z Windows"
-                    : "Praca w tle wyłączona");
-            }
-            catch (Exception ex)
-            {
-                item.IsChecked = Cfg.RunInBackground;
-                App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
-            }
+            SetRunInBackground(item.IsChecked);
+            item.IsChecked = Cfg.RunInBackground;
         };
         return item;
+    }
+
+    /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
+    bool SetRunInBackground(bool enable)
+    {
+        try
+        {
+            Autostart.Set(enable);
+            Cfg.RunInBackground = enable;
+            ScheduleSave();
+            ApplyBackgroundMode();
+            SetStatus(enable
+                ? "Explorer3000 będzie działał w tle i startował z Windows"
+                : "Praca w tle wyłączona");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            return false;
+        }
+    }
+
+    void SetFileDialogBar(bool enable)
+    {
+        Cfg.FileDialogBar = enable;
+        ScheduleSave();
+        UpdateFileDialogBar();
     }
 }
