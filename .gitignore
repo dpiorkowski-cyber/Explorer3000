@@ -5,3 +5,7 @@ obj/
 *.suo
 publish/
 dist/
+
+# Claude Code: lokalne (worktree agentów, ustawienia maszyny); polecenia projektu w .claude/commands są w repo
+.claude/worktrees/
+.claude/settings.local.json
