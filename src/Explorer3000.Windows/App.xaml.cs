@@ -16,25 +16,22 @@ public partial class App : Application
     public static bool IsExiting { get; set; }
 
     /// <summary>Dopisuje wyjątek z pełnym śladem do <c>bledy.log</c> w folderze konfiguracji; zwraca ścieżkę (null przy błędzie zapisu).</summary>
-    public static string? LogError(Exception ex)
-    {
-        try
-        {
-            var path = System.IO.Path.Combine(ConfigService.Dir, "bledy.log");
-            System.IO.Directory.CreateDirectory(ConfigService.Dir);
-            var info = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-            System.IO.File.AppendAllText(path, $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (wersja {info}) =====\n{ex}\n\n");
-            return path;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    public static string? LogError(Exception ex) => ErrorLog.Write(ex);
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Błędy poza wątkiem okna: ślad do bledy.log (proces może się i tak zakończyć, ale zostaje zapis).
+        AppDomain.CurrentDomain.UnhandledException += (_, a) =>
+        {
+            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, "wątek w tle");
+        };
+        TaskScheduler.UnobservedTaskException += (_, a) =>
+        {
+            ErrorLog.Write(a.Exception, "nieobserwowane zadanie");
+            a.SetObserved();
+        };
 
         DispatcherUnhandledException += (_, args) =>
         {
