@@ -52,8 +52,33 @@ public static class SyncScheduler
 
     static bool? _systemd;
 
+    /// <summary>
+    /// „Linger” systemd: menedżer usług użytkownika działa także bez zalogowania (od startu komputera), więc timery
+    /// synchronizacji uruchamiają się po wylogowaniu. Null: nie da się sprawdzić (brak loginctl / systemd).
+    /// </summary>
+    public static bool? LingerEnabled()
+    {
+        if (!SystemdAvailable() || Desktop.Which("loginctl") == null) return null;
+        var output = Desktop.Capture("loginctl", "show-user", Environment.UserName, "-p", "Linger");
+        if (output == null) return null;
+        return output.Trim().Equals("Linger=yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Włącza / wyłącza „linger” dla bieżącego użytkownika (polkit zwykle pozwala bez hasła dla siebie).</summary>
+    public static void SetLinger(bool on)
+    {
+        var psi = new ProcessStartInfo("loginctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add(on ? "enable-linger" : "disable-linger");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić loginctl.");
+        p.StandardOutput.ReadToEnd();
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit(60_000);
+        if (p.ExitCode != 0) throw new InvalidOperationException("loginctl: " + (err.Trim().Length > 0 ? err.Trim() : $"kod {p.ExitCode}"));
+        if (LingerEnabled() != on) throw new InvalidOperationException("System nie zmienił ustawienia (brak uprawnień?).");
+    }
+
     /// <summary>Działa systemd użytkownika (Mint, Ubuntu, Fedora…): <c>systemctl --user</c> odpowiada.</summary>
-    static bool SystemdAvailable()
+    public static bool SystemdAvailable()
     {
         if (_systemd is bool known) return known;
         bool ok = false;

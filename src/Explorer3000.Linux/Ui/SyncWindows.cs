@@ -364,11 +364,31 @@ public sealed class SyncSettingsWindow : DialogWindow
             Body.Children.Add(grid);
             _boxes[i] = box;
         }
+        // Harmonogram po wylogowaniu: timery systemd użytkownika działają tylko z jego menedżerem usług.
+        _linger = SyncScheduler.LingerEnabled();
+        if (_linger is bool linger)
+        {
+            var title = Look.Text("Harmonogram", 14, bold: true);
+            title.Margin = new Thickness(0, 12, 0, 0);
+            Body.Children.Add(title);
+            _lingerBox.IsChecked = linger;
+            _lingerBox.Content = "Synchronizuj z harmonogramu także po wylogowaniu";
+            Body.Children.Add(_lingerBox);
+            var lingerHelp = Look.Text("Zaplanowane synchronizacje działają jako timery systemd użytkownika, czyli tylko wtedy, gdy jesteś zalogowany. " +
+                "Ta opcja (loginctl enable-linger) uruchamia je od startu komputera, także bez logowania. Ustawienie systemu, nie programu. " +
+                "Po wylogowaniu nie ma pulpitu: brak powiadomień, a pliki z dysków podłączanych przy logowaniu (np. pendrive, gvfs) mogą być niedostępne.", 12, muted: true);
+            lingerHelp.TextWrapping = TextWrapping.Wrap;
+            Body.Children.Add(lingerHelp);
+        }
+
         _error.Foreground = Brushes.IndianRed;
         Body.Children.Add(_error);
         AddButton("Zapisz", Save, primary: true);
         AddButton("Anuluj", () => Close(false));
     }
+
+    readonly CheckBox _lingerBox = new();
+    readonly bool? _linger;
 
     void Save()
     {
@@ -378,6 +398,18 @@ public sealed class SyncSettingsWindow : DialogWindow
         {
             _error.Text = "Podaj pełną ścieżkę: " + bad;
             return;
+        }
+        if (_linger is bool before && _lingerBox.IsChecked == true != before)
+        {
+            try
+            {
+                SyncScheduler.SetLinger(_lingerBox.IsChecked == true);
+            }
+            catch (Exception ex)
+            {
+                _error.Text = "Nie udało się zmienić ustawienia „po wylogowaniu”: " + ex.Message;
+                return;
+            }
         }
         Targets = list.Distinct().ToList();
         Close(true);
