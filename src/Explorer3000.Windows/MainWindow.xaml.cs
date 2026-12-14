@@ -1811,6 +1811,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         cm.Items.Add(asDefault);
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildFileDialogBarMenuItem());
+        var autoClose = new MenuItem
+        {
+            Header = "Zamykaj okno postępu kopiowania automatycznie",
+            IsCheckable = true,
+            IsChecked = Cfg.TransferAutoClose,
+            ToolTip = "Po zakończeniu bez błędów okno kopiowania / przenoszenia znika samo (bez tego zostaje z podsumowaniem)",
+        };
+        autoClose.Click += (_, _) =>
+        {
+            Cfg.TransferAutoClose = autoClose.IsChecked;
+            ScheduleSave();
+        };
+        cm.Items.Add(autoClose);
 
         var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);

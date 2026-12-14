@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Explorer3000.Models;
 using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Linux.Ui;
@@ -7,24 +9,31 @@ namespace Explorer3000.Linux.Ui;
 /// <summary>
 /// Postęp kopiowania / przenoszenia (Ctrl+V, przeciąganie) - jak okno synchronizacji (jak w wersji Windows):
 /// dane i elementy z prędkością i wykresem, czas do końca, bieżący plik „Z / Do”, „Przerwij”. Pojawia się dopiero,
-/// gdy operacja trwa dłużej niż chwilę, i zamyka się samo po zakończeniu.
+/// gdy operacja trwa dłużej niż chwilę. Po zakończeniu zostaje z podsumowaniem, chyba że włączono „Zamykaj okno
+/// postępu automatycznie” (tu albo w ustawieniach; <see cref="AppConfig.TransferAutoClose"/>) albo jednorazowe zamknięcie.
 /// </summary>
 public sealed class TransferProgressWindow : DialogWindow
 {
+    readonly AppConfig _cfg;
+    readonly Action _save;
     readonly TextBlock _title;
     readonly TextBlock _info = Look.Text("", 13, muted: true);
     readonly ProgressBar _bar = new() { Height = 6, MinHeight = 6, IsIndeterminate = true };
     readonly SyncProgressPanel _progress = new() { IsVisible = false };
-    readonly Button _cancel;
+    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu" };
+    readonly CheckBox _closeOnce = new() { Content = "Zamknij to okno po zakończeniu (tylko teraz)" };
+    readonly Button _button;
     readonly CancellationTokenSource _cts = new();
     readonly string _noun;
     bool _running = true;
 
     public CancellationToken Token => _cts.Token;
 
-    public TransferProgressWindow(string noun, string what, string target) : base($"{noun}: {what} → {target}", 900)
+    public TransferProgressWindow(string noun, string what, string target, AppConfig cfg, Action save) : base($"{noun}: {what} → {target}", 900)
     {
         _noun = noun;
+        _cfg = cfg;
+        _save = save;
         ShowInTaskbar = true;
         _title = Look.Text($"{noun}: liczenie danych…", 15, bold: true);
         _info.Text = $"{what} → {target}";
@@ -32,11 +41,34 @@ public sealed class TransferProgressWindow : DialogWindow
         Body.Children.Add(_info);
         Body.Children.Add(_bar);
         Body.Children.Add(_progress);
-        _cancel = AddButton("Przerwij", () => { });
-        _cancel.Click += (_, _) =>
+
+        _autoClose.IsChecked = cfg.TransferAutoClose;
+        ToolTip.SetTip(_autoClose, "To samo ustawienie jest w ⚙ Ustawieniach");
+        ToolTip.SetTip(_closeOnce, "Tylko ta operacja - ustawienie się nie zmienia");
+        // Jednorazowo: przy stałym „zamykaj” zbędne - wyłączone.
+        void SyncOnce() => _closeOnce.IsEnabled = _autoClose.IsChecked != true;
+        _autoClose.IsCheckedChanged += (_, _) =>
         {
-            _cancel.IsEnabled = false;
-            _cancel.Content = "Przerywanie…";
+            _cfg.TransferAutoClose = _autoClose.IsChecked == true;
+            _save();
+            SyncOnce();
+        };
+        SyncOnce();
+        var checks = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
+        checks.Children.Add(_autoClose);
+        checks.Children.Add(_closeOnce);
+        Body.Children.Add(checks);
+
+        _button = AddButton("Przerwij", () => { });
+        _button.Click += (_, _) =>
+        {
+            if (!_running)
+            {
+                Close();
+                return;
+            }
+            _button.IsEnabled = false;
+            _button.Content = "Przerywanie…";
             _cts.Cancel();
         };
         // Zamknięcie okna (też Esc) w trakcie = przerwanie; okno zamknie się po zatrzymaniu.
@@ -65,11 +97,32 @@ public sealed class TransferProgressWindow : DialogWindow
         if (p.Current.Length > 0) _info.Text = p.Describe();
     }
 
-    /// <summary>Koniec: zatrzymuje zegar i zamyka okno.</summary>
-    public void Done()
+    /// <summary>
+    /// Koniec. Bez błędów i z „zamykaj automatycznie” (stale albo jednorazowo) - okno znika; inaczej zostaje
+    /// z podsumowaniem i „Zamknij”. Zwraca true, gdy okno zostaje (błędy są już w nim).
+    /// </summary>
+    public bool Done(string summary, bool ok, long bytes, int items, TimeSpan duration, IReadOnlyList<string> errors)
     {
         _running = false;
-        _progress.Stop();
-        if (IsVisible) Close();
+        // Ostatni raport postępu mógł przyjść już po zakończeniu - przy sukcesie paski wprost na komplet.
+        if (ok) _progress.Report(new SyncProgress(bytes, bytes, items, items, ""));
+        _progress.Finish(bytes, items, duration);
+        if (!IsVisible) return false; // okno się nie pokazało (szybka operacja)
+        if (ok && (_cfg.TransferAutoClose || _closeOnce.IsChecked == true))
+        {
+            Close();
+            return false;
+        }
+        _bar.IsVisible = false;
+        _progress.IsVisible = true;
+        _title.Text = summary;
+        if (!ok) _title.Foreground = Look.Alert;
+        _info.Text = errors.Count == 0 ? "Gotowe." : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? $"\n… i {errors.Count - 12} więcej" : "");
+        _button.Content = "Zamknij";
+        _button.IsEnabled = true;
+        _button.IsDefault = true;
+        _closeOnce.IsVisible = false;
+        Activate();
+        return true;
     }
 }

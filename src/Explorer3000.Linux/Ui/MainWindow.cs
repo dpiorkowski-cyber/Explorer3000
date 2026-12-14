@@ -1619,6 +1619,12 @@ public sealed partial class MainWindow : Window
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildHotkeyMenuItem());
         Add(cm, "Okna otwierania i zapisu…", ShowFileDialogSettings);
+        // Po zakończeniu bez błędów okno kopiowania / przenoszenia znika samo (bez tego zostaje z podsumowaniem).
+        Add(cm, "Zamykaj okno postępu kopiowania automatycznie", () =>
+        {
+            Cfg.TransferAutoClose = !Cfg.TransferAutoClose;
+            ScheduleSave();
+        }, Cfg.TransferAutoClose);
         Add(cm, "Własne akcje menu…", EditCustomActions);
         Add(cm, "Polecane programy…", () => new RecommendedWindow().ShowDialog(this));
 

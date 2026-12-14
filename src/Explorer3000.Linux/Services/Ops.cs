@@ -80,7 +80,7 @@ public sealed class Ops
 
         // Okno postępu jak w synchronizacji; pokazuje się dopiero po pół sekundy (szybkie kopie bez mrugania).
         string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('/'))}”" : Fmt.Count(sources.Count);
-        var progressWindow = new TransferProgressWindow(noun, what, PathUtil.DisplayName(plan.TargetDir));
+        var progressWindow = new TransferProgressWindow(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, Save);
         bool finished = false;
         var showTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         showTimer.Tick += (_, _) =>
@@ -111,7 +111,6 @@ public sealed class Ops
         {
             finished = true;
             showTimer.Stop();
-            progressWindow.Done();
         }
 
         var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
@@ -128,7 +127,9 @@ public sealed class Ops
         }
         Status(summary);
         _w.RefreshVisiblePanes();
-        if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+        // Okno postępu zostaje z podsumowaniem (i błędami), chyba że zamyka się samo; gdy się nie pokazało - osobne okno z błędami.
+        bool shown = progressWindow.Done(summary, result.Errors.Count == 0 && !result.Cancelled, result.Bytes, result.Done, result.Duration, result.Errors);
+        if (result.Errors.Count > 0 && !shown) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
     }
 
     /// <summary>

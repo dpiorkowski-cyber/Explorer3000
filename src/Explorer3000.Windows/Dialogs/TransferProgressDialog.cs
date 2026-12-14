@@ -1,32 +1,42 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using Explorer3000.Models;
 using Explorer3000.Services.Sync;
 using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace Explorer3000.Dialogs;
 
 /// <summary>
 /// Postęp kopiowania / przenoszenia (Ctrl+V, przeciąganie) - wygląda jak okno synchronizacji: dane i elementy
-/// z prędkością i wykresem, czas do końca, bieżący plik „Z / Do”, „Przerwij”. Okno pojawia się dopiero, gdy
-/// operacja trwa dłużej niż chwilę (szybkie kopie nie mrugają oknem) i zamyka się samo po zakończeniu.
+/// z prędkością i wykresem, czas do końca, bieżący plik „Z / Do”, „Przerwij”. Pojawia się dopiero, gdy operacja
+/// trwa dłużej niż chwilę (szybkie kopie nie mrugają oknem). Po zakończeniu zostaje z podsumowaniem, chyba że
+/// włączono „Zamykaj okno postępu automatycznie” (tu albo w ustawieniach; <see cref="AppConfig.TransferAutoClose"/>).
 /// </summary>
 public sealed class TransferProgressDialog : DialogBase
 {
+    readonly AppConfig _cfg;
+    readonly Action _save;
     readonly TextBlock _title;
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0), IsIndeterminate = true };
     readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
-    readonly Button _cancel = new() { Content = "Przerwij", MinWidth = 110 };
+    readonly Button _button = new() { Content = "Przerwij", MinWidth = 110 };
+    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu", VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _closeOnce = new() { Content = "Zamknij to okno po zakończeniu (tylko teraz)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
     readonly CancellationTokenSource _cts = new();
     readonly string _noun;
     bool _running = true;
 
     public CancellationToken Token => _cts.Token;
 
-    public TransferProgressDialog(string noun, string what, string target) : base($"{noun}: {what} → {target}", 900)
+    public TransferProgressDialog(string noun, string what, string target, AppConfig cfg, Action save) : base($"{noun}: {what} → {target}", 900)
     {
         _noun = noun;
+        _cfg = cfg;
+        _save = save;
         SizeToContent = SizeToContent.Height;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -37,21 +47,45 @@ public sealed class TransferProgressDialog : DialogBase
         _info = Label($"{what} → {target}", secondary: true, size: 13);
         _info.Margin = new Thickness(0, 6, 0, 0);
 
-        _cancel.Click += (_, _) =>
+        _button.Click += (_, _) =>
         {
-            _cancel.IsEnabled = false;
-            _cancel.Content = "Przerywanie…";
+            if (!_running)
+            {
+                Close();
+                return;
+            }
+            _button.IsEnabled = false;
+            _button.Content = "Przerywanie…";
             _cts.Cancel();
         };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        buttons.Children.Add(_cancel);
+        _autoClose.IsChecked = cfg.TransferAutoClose;
+        _autoClose.ToolTip = "To samo ustawienie jest w ⚙ Ustawieniach";
+        _autoClose.Click += (_, _) =>
+        {
+            _cfg.TransferAutoClose = _autoClose.IsChecked == true;
+            _save();
+        };
+
+        // Jednorazowo: tylko ta operacja, bez zmiany ustawienia (przy stałym „zamykaj” zbędne - wyłączone).
+        _closeOnce.ToolTip = "Tylko ta operacja - ustawienie się nie zmienia";
+        void SyncOnce() => _closeOnce.IsEnabled = _autoClose.IsChecked != true;
+        _autoClose.Click += (_, _) => SyncOnce();
+        SyncOnce();
+        var checks = new StackPanel();
+        checks.Children.Add(_autoClose);
+        checks.Children.Add(_closeOnce);
+        var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0), LastChildFill = false };
+        DockPanel.SetDock(checks, Dock.Left);
+        DockPanel.SetDock(_button, Dock.Right);
+        footer.Children.Add(checks);
+        footer.Children.Add(_button);
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(_title);
         body.Children.Add(_info);
         body.Children.Add(_bar);
         body.Children.Add(_progress);
-        body.Children.Add(buttons);
+        body.Children.Add(footer);
         SetBody(body);
 
         // Zamknięcie okna w trakcie = przerwanie (zamknie się po zatrzymaniu).
@@ -80,11 +114,32 @@ public sealed class TransferProgressDialog : DialogBase
         if (p.Current.Length > 0) _info.Text = p.Describe();
     }
 
-    /// <summary>Koniec: zatrzymuje zegar i zamyka okno.</summary>
-    public void Done()
+    /// <summary>
+    /// Koniec. Bez błędów i z „zamykaj automatycznie” - okno znika; inaczej zostaje z podsumowaniem i „Zamknij”.
+    /// Zwraca true, gdy okno zostaje (wtedy błędy są już w nim, osobne okno z błędami niepotrzebne).
+    /// </summary>
+    public bool Done(string summary, bool ok, long bytes, int items, TimeSpan duration, IReadOnlyList<string> errors)
     {
         _running = false;
-        _progress.Stop();
-        if (IsLoaded) Close();
+        // Ostatni raport postępu mógł przyjść już po zakończeniu - przy sukcesie paski wprost na komplet.
+        if (ok) _progress.Report(new SyncProgress(bytes, bytes, items, items, ""));
+        _progress.Finish(bytes, items, duration);
+        if (!IsLoaded) return false; // okno się nie pokazało (szybka operacja)
+        if (ok && (_cfg.TransferAutoClose || _closeOnce.IsChecked == true))
+        {
+            Close();
+            return false;
+        }
+        _bar.Visibility = Visibility.Collapsed;
+        _progress.Visibility = Visibility.Visible;
+        _title.Text = summary;
+        if (!ok) _title.Foreground = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+        _info.Text = errors.Count == 0 ? "Gotowe." : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? $"\n… i {errors.Count - 12} więcej" : "");
+        _button.Content = "Zamknij";
+        _button.IsEnabled = true;
+        _button.IsDefault = true;
+        _closeOnce.Visibility = Visibility.Collapsed;
+        Activate();
+        return true;
     }
 }

@@ -78,7 +78,7 @@ public sealed class Operations
 
         // Okno postępu jak w synchronizacji; pokazuje się dopiero po pół sekundy (szybkie kopie bez mrugania).
         string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('\\', '/'))}”" : Fmt.Count(sources.Count);
-        var progressDlg = new Dialogs.TransferProgressDialog(noun, what, PathUtil.DisplayName(plan.TargetDir)) { Owner = _w };
+        var progressDlg = new Dialogs.TransferProgressDialog(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, _w.ScheduleSave) { Owner = _w };
         bool finished = false;
         var showTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         showTimer.Tick += (_, _) =>
@@ -109,7 +109,6 @@ public sealed class Operations
         {
             finished = true;
             showTimer.Stop();
-            progressDlg.Done();
         }
 
         string past = isMove ? "Przeniesiono" : "Skopiowano";
@@ -127,7 +126,9 @@ public sealed class Operations
         Status(summary);
         _w.RefreshVisiblePanes();
 
-        if (result.Errors.Count > 0)
+        // Okno postępu zostaje z podsumowaniem (i błędami), chyba że zamyka się samo; gdy się nie pokazało - osobne okno z błędami.
+        bool shown = progressDlg.Done(summary, result.Errors.Count == 0 && !result.Cancelled, result.Bytes, result.Done, result.Duration, result.Errors);
+        if (result.Errors.Count > 0 && !shown)
             ShowErrors($"{noun} zakończone z błędami:", result.Errors);
     }
 
