@@ -18,6 +18,24 @@ public abstract class DialogBase : FluentWindow
         WindowBackdropType = WindowBackdropType.Mica;
         // „Zawsze na wierzchu”: okna bez właściciela (panel, historia, synchronizacja) inaczej chowałyby się pod głównym.
         Topmost = App.Config?.AlwaysOnTop == true;
+        ContentRendered += (_, _) => _rendered = true;
+    }
+
+    bool _rendered, _closeWhenRendered;
+
+    /// <summary>
+    /// Zamknięcie okna, które pokazało się, ale jeszcze się nie narysowało (np. okno postępu szybkiej kopii), czeka
+    /// na pierwsze narysowanie. Inaczej pasek tytułu WPF-UI w ContentRendered pyta o uchwyt zamkniętego już okna
+    /// i rzuca „Wartość zero parametru Hwnd nie jest prawidłowa”.
+    /// </summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel || _rendered || !IsVisible) return;
+        e.Cancel = true;
+        if (_closeWhenRendered) return;
+        _closeWhenRendered = true;
+        ContentRendered += (_, _) => Dispatcher.BeginInvoke(Close);
     }
 
     protected void SetBody(UIElement body)

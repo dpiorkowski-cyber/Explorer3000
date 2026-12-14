@@ -124,7 +124,9 @@ public sealed class TransferProgressDialog : DialogBase
         // Ostatni raport postępu mógł przyjść już po zakończeniu - przy sukcesie paski wprost na komplet.
         if (ok) _progress.Report(new SyncProgress(bytes, bytes, items, items, ""));
         _progress.Finish(bytes, items, duration);
-        if (!IsLoaded) return false; // okno się nie pokazało (szybka operacja)
+        // Okno się nie pokazało (szybka operacja). IsVisible, nie IsLoaded: okno w trakcie pokazywania nie jest
+        // jeszcze załadowane, a zostałoby otwarte na zawsze.
+        if (!IsVisible) return false;
         if (ok && (_cfg.TransferAutoClose || _closeOnce.IsChecked == true))
         {
             Close();
