@@ -675,6 +675,9 @@ public partial class FilePane : UserControl
     /// Widoczność kolumn: wybrane dla bieżącego widoku (zwykły / analityka). W zwykłym widoku wąski panel
     /// chowa mniej ważne kolumny. "Ten komputer" pokazuje tylko nazwę, typ i wolne miejsce.
     /// </summary>
+    double _columnsWidth;
+    bool _refitPending;
+
     void UpdateColumns()
     {
         if (Files.Columns.Count < 4) return;
@@ -682,6 +685,8 @@ public partial class FilePane : UserControl
         bool pc = IsThisPc;
         bool analyst = State.AnalystView;
         var visible = State.GetActiveColumns();
+        bool changed = w != _columnsWidth;
+        _columnsWidth = w;
 
         foreach (var col in Files.Columns)
         {
@@ -702,7 +707,9 @@ public partial class FilePane : UserControl
                 if (key == "Type" && w < 560) show = false;
                 if (key == "Size" && w < 300) show = false;
             }
-            col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (col.Visibility != visibility) changed = true;
+            col.Visibility = visibility;
             if (key == "Name")
             {
                 var wanted = (DataTemplate)Resources[pc ? "DriveNameTemplate" : "NameTemplate"];
@@ -713,6 +720,25 @@ public partial class FilePane : UserControl
                 col.Width = new DataGridLength(pc ? 175 : 82);
                 col.Header = pc ? "Wolne miejsce" : "Rozmiar";
             }
+        }
+
+        // DataGrid przy zwężaniu ściska kolumny o stałej szerokości (Rozmiar zostaje jako "..") i potem już ich
+        // nie przywraca, a ustawienie tej samej szerokości nic nie zmienia. Przestawienie przez 0 wymusza przeliczenie.
+        // Po ułożeniu: w SizeChanged panelu DataGrid ma jeszcze starą szerokość i liczyłby z niej.
+        if (changed && !_refitPending)
+        {
+            _refitPending = true;
+            Dispatcher.InvokeAsync(() =>
+            {
+                _refitPending = false;
+                foreach (var col in Files.Columns)
+                {
+                    if (col.Visibility != Visibility.Visible) continue;
+                    var width = col.Width;
+                    col.Width = new DataGridLength(0);
+                    col.Width = new DataGridLength(width.Value, width.UnitType);
+                }
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         AnalystButton.BorderThickness = new Thickness(analyst ? 2 : 1);

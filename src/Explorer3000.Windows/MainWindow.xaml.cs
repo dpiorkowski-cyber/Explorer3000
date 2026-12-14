@@ -500,6 +500,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ScheduleSave();
     }
 
+    const double PaneMinWidth = 160, PaneMinHeight = 110, SplitterSize = 6;
+
+    static void FitMinSizes(double available, List<ColumnDefinition> defs, int splitters, double preferred)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, preferred);
+        foreach (var d in defs) if (d.MinWidth != min) d.MinWidth = min;
+    }
+
+    static void FitMinSizes(double available, List<RowDefinition> defs, int splitters, double preferred)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, preferred);
+        foreach (var d in defs) if (d.MinHeight != min) d.MinHeight = min;
+    }
+
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
 
     /// <summary>
@@ -527,23 +541,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (c > 0)
             {
-                root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-                var splitter = new GridSplitter
-                {
-                    Width = 6,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    ResizeDirection = GridResizeDirection.Columns,
-                    ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-                    Background = Brushes.Transparent,
-                    Cursor = Cursors.SizeWE,
-                };
-                splitter.DragCompleted += (_, _) => SaveSizes();
+                root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SplitterSize) });
+                int at = root.ColumnDefinitions.Count - 1;
+                var splitter = new PaneSplitter(root, columns: true, before: at - 1, after: at + 1);
+                splitter.DragCompleted += SaveSizes;
                 Grid.SetColumn(splitter, root.ColumnDefinitions.Count - 1);
                 root.Children.Add(splitter);
             }
 
-            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = 160 };
+            var cd = new ColumnDefinition { Width = new GridLength(ws.ColumnSizes[c], GridUnitType.Star), MinWidth = PaneMinWidth };
             root.ColumnDefinitions.Add(cd);
             colDefs.Add(cd);
 
@@ -557,23 +563,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 if (r > 0)
                 {
-                    colGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
-                    var splitter = new GridSplitter
-                    {
-                        Height = 6,
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        VerticalAlignment = VerticalAlignment.Stretch,
-                        ResizeDirection = GridResizeDirection.Rows,
-                        ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-                        Background = Brushes.Transparent,
-                        Cursor = Cursors.SizeNS,
-                    };
-                    splitter.DragCompleted += (_, _) => SaveSizes();
+                    colGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(SplitterSize) });
+                    int at = colGrid.RowDefinitions.Count - 1;
+                    var splitter = new PaneSplitter(colGrid, columns: false, before: at - 1, after: at + 1);
+                    splitter.DragCompleted += SaveSizes;
                     Grid.SetRow(splitter, colGrid.RowDefinitions.Count - 1);
                     colGrid.Children.Add(splitter);
                 }
 
-                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = 110 };
+                var rd = new RowDefinition { Height = new GridLength(ws.RowSizes[c][r], GridUnitType.Star), MinHeight = PaneMinHeight };
                 colGrid.RowDefinitions.Add(rd);
                 rows.Add(rd);
 
@@ -593,6 +591,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 panes.Add(pane);
             }
         }
+
+        // Minimalna szerokość / wysokość paneli nie może przekroczyć miejsca. Inaczej (6 kolumn, wąskie okno,
+        // otwarte ulubione lub podgląd) suma minimów wychodzi poza okno: ostatnia kolumna jest ucięta,
+        // a podziałki skaczą albo stoją, bo Grid ustawia kolumny inaczej, niż liczy GridSplitter.
+        root.SizeChanged += (_, _) => FitMinSizes(root.ActualWidth, colDefs, root.ColumnDefinitions.Count - colDefs.Count, PaneMinWidth);
+        foreach (var (colGrid, rows) in root.Children.OfType<Grid>().Zip(rowDefs))
+            colGrid.SizeChanged += (_, _) => FitMinSizes(colGrid.ActualHeight, rows, colGrid.RowDefinitions.Count - rows.Count, PaneMinHeight);
 
         var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
         foreach (var p in panes) view.AllPanes[p.State] = p;
@@ -1696,8 +1701,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
 
+        var reset = new Button
+        {
+            Content = "Przywróć domyślne rozmiary paneli",
+            ToolTip = "Równe kolumny i wiersze w bieżącym układzie",
+            Margin = new Thickness(3, 6, 3, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        reset.Click += (_, _) =>
+        {
+            if (_layoutPopup != null) _layoutPopup.IsOpen = false;
+            ResetLayoutSizes();
+        };
+
         var panel = new StackPanel();
         panel.Children.Add(grid);
+        panel.Children.Add(reset);
         panel.Children.Add(hint);
 
         var border = new Border
@@ -1719,6 +1738,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Child = border,
         };
         _layoutPopup.IsOpen = true;
+    }
+
+    void ResetLayoutSizes()
+    {
+        var ws = CurrentWorkspace;
+        int activeIndex = CurrentView is { Active: { } a } v ? Math.Max(0, v.Panes.IndexOf(a)) : 0;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        RebuildView(ws);
+        if (CurrentView is { } view && view.Panes.Count > 0)
+            SetActivePane(view, view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)]);
+        ScheduleSave();
+        SetStatus("Przywrócono domyślne rozmiary paneli");
     }
 
     void ApplyTemplate(string templateId)

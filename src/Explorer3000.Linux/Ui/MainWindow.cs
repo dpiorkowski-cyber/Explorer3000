@@ -575,6 +575,7 @@ public sealed partial class MainWindow : Window
         else if (e.Key == Key.Z && !shift && !inText) App.Ops.Undo();
         else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText) App.Ops.Redo();
         else if (e.Key == Key.H && !shift && !inText) ToggleHidden();
+        else if (e.Key == Key.A && shift && !inText && (CurrentView?.Active ?? CurrentView?.Panes.FirstOrDefault()) is { } analystPane) analystPane.ToggleAnalystView();
         else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
         else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
         {
@@ -631,6 +632,20 @@ public sealed partial class MainWindow : Window
 
     WorkspaceView? ViewOf(FilePane pane) => _views.Values.FirstOrDefault(v => v.Panes.Contains(pane));
 
+    const double PaneMinWidth = 160, PaneMinHeight = 110, SplitterSize = 6;
+
+    static void FitMinSizes(double available, List<ColumnDefinition> defs, int splitters)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, PaneMinWidth);
+        foreach (var d in defs) if (d.MinWidth != min) d.MinWidth = min;
+    }
+
+    static void FitMinSizes(double available, List<RowDefinition> defs, int splitters)
+    {
+        double min = LayoutTemplates.FitMin(available, defs.Count, splitters * SplitterSize, PaneMinHeight);
+        foreach (var d in defs) if (d.MinHeight != min) d.MinHeight = min;
+    }
+
     WorkspaceView BuildView(Workspace ws, Dictionary<PaneState, FilePane>? reuse)
     {
         ws.Normalize();
@@ -652,13 +667,14 @@ public sealed partial class MainWindow : Window
         {
             if (c > 0)
             {
-                root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(6)));
-                var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
-                splitter.DragCompleted += (_, _) => SaveSizes();
+                root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(SplitterSize)));
+                int at = root.ColumnDefinitions.Count - 1;
+                var splitter = new PaneSplitter(root, columns: true, before: at - 1, after: at + 1);
+                splitter.DragCompleted += SaveSizes;
                 Grid.SetColumn(splitter, root.ColumnDefinitions.Count - 1);
                 root.Children.Add(splitter);
             }
-            var cd = new ColumnDefinition(ws.ColumnSizes[c], GridUnitType.Star) { MinWidth = 160 };
+            var cd = new ColumnDefinition(ws.ColumnSizes[c], GridUnitType.Star) { MinWidth = PaneMinWidth };
             root.ColumnDefinitions.Add(cd);
             cols.Add(cd);
 
@@ -672,13 +688,14 @@ public sealed partial class MainWindow : Window
             {
                 if (r > 0)
                 {
-                    colGrid.RowDefinitions.Add(new RowDefinition(new GridLength(6)));
-                    var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.Transparent };
-                    splitter.DragCompleted += (_, _) => SaveSizes();
+                    colGrid.RowDefinitions.Add(new RowDefinition(new GridLength(SplitterSize)));
+                    int at = colGrid.RowDefinitions.Count - 1;
+                    var splitter = new PaneSplitter(colGrid, columns: false, before: at - 1, after: at + 1);
+                    splitter.DragCompleted += SaveSizes;
                     Grid.SetRow(splitter, colGrid.RowDefinitions.Count - 1);
                     colGrid.Children.Add(splitter);
                 }
-                var rd = new RowDefinition(ws.RowSizes[c][r], GridUnitType.Star) { MinHeight = 110 };
+                var rd = new RowDefinition(ws.RowSizes[c][r], GridUnitType.Star) { MinHeight = PaneMinHeight };
                 colGrid.RowDefinitions.Add(rd);
                 rowDefs.Add(rd);
 
@@ -698,6 +715,12 @@ public sealed partial class MainWindow : Window
                 panes.Add(pane);
             }
         }
+
+        // Minimum paneli nie może przekroczyć miejsca (6 kolumn, wąskie okno, otwarte ulubione / podgląd),
+        // inaczej ostatnia kolumna wychodzi poza okno, a podziałki stoją.
+        root.SizeChanged += (_, _) => FitMinSizes(root.Bounds.Width, cols, root.ColumnDefinitions.Count - cols.Count);
+        foreach (var (colGrid, rowDefs) in root.Children.OfType<Grid>().Zip(rows))
+            colGrid.SizeChanged += (_, _) => FitMinSizes(colGrid.Bounds.Height, rowDefs, colGrid.RowDefinitions.Count - rowDefs.Count);
 
         var view = new WorkspaceView { Root = root, Panes = panes, Active = panes.FirstOrDefault() };
         foreach (var p in panes) view.AllPanes[p.State] = p;
@@ -1466,10 +1489,37 @@ public sealed partial class MainWindow : Window
             };
             grid.Children.Add(b);
         }
+        var reset = new Button
+        {
+            Content = "Przywróć domyślne rozmiary paneli",
+            Margin = new Thickness(3, 6, 3, 6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        ToolTip.SetTip(reset, "Równe kolumny i wiersze w bieżącym układzie");
+        reset.Click += (_, _) =>
+        {
+            flyout.Hide();
+            ResetLayoutSizes();
+        };
         var panel = new StackPanel();
         panel.Children.Add(grid);
+        panel.Children.Add(reset);
         panel.Children.Add(Look.Text("Ctrl+Shift+← / → przełącza układy po kolei", 11, muted: true));
         return panel;
+    }
+
+    void ResetLayoutSizes()
+    {
+        var ws = CurrentWorkspace;
+        int activeIndex = CurrentView is { Active: { } a } v ? Math.Max(0, v.Panes.IndexOf(a)) : 0;
+        ws.ColumnSizes.Clear();
+        ws.RowSizes.Clear();
+        RebuildView(ws);
+        if (CurrentView is { } view && view.Panes.Count > 0)
+            SetActivePane(view, view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)]);
+        ScheduleSave();
+        SetStatus("Przywrócono domyślne rozmiary paneli");
     }
 
     void ApplyTemplate(string id)

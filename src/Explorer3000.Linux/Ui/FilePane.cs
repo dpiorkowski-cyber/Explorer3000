@@ -477,6 +477,8 @@ public sealed partial class FilePane : UserControl
         bool pc = IsThisPc;
         var visible = State.GetActiveColumns();
         double w = Bounds.Width;
+        bool changed = w != _columnsWidth;
+        _columnsWidth = w;
         foreach (var (col, key) in _keys)
         {
             bool show = key switch
@@ -491,6 +493,7 @@ public sealed partial class FilePane : UserControl
                 if (key == "Modified" && w < 430) show = false;
                 if (key == "Type" && w < 560) show = false;
             }
+            if (col.IsVisible != show) changed = true;
             col.IsVisible = show;
             if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 95);
             var header = key == "Size" && pc ? "Wolne miejsce" : _headers[col];
@@ -512,7 +515,29 @@ public sealed partial class FilePane : UserControl
             else col.Header = header;
         }
         _analystButton.BorderBrush = State.AnalystView ? Look.Accent : null;
+
+        // DataGrid nie przelicza szerokości po zmianie zestawu kolumn ani szerokości panelu: Nazwa zostaje
+        // przy starej szerokości, Rozmiar jest ściśnięty, a nowe kolumny (widok analityka) lądują poza widokiem.
+        // Przestawienie szerokości przez 0 po ułożeniu wymusza przeliczenie (jak w wersji Windows).
+        if (changed && !_refitPending)
+        {
+            _refitPending = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _refitPending = false;
+                foreach (var col in _grid.Columns)
+                {
+                    if (!col.IsVisible) continue;
+                    var width = col.Width;
+                    col.Width = new DataGridLength(0);
+                    col.Width = new DataGridLength(width.Value, width.UnitType);
+                }
+            }, DispatcherPriority.Background);
+        }
     }
+
+    double _columnsWidth;
+    bool _refitPending;
 
 
     // =====================================================================
@@ -1069,7 +1094,8 @@ public sealed partial class FilePane : UserControl
         }
     }
 
-    void ToggleAnalystView()
+    /// <summary>Ctrl+Shift+A obsługuje okno (działa przy fokusie gdziekolwiek, nie tylko na liście).</summary>
+    public void ToggleAnalystView()
     {
         if (IsThisPc) return;
         State.AnalystView = !State.AnalystView;
@@ -1284,7 +1310,6 @@ public sealed partial class FilePane : UserControl
             case Key.F2 when files: _ = RenameSelected(); break;
             case Key.Delete when files: _ = App.Ops.DeleteAsync(SelectedPaths, permanent: shift); break;
             case Key.F when ctrl && !shift: ShowSearch(""); break;
-            case Key.A when ctrl && shift: ToggleAnalystView(); break;
             case Key.C when ctrl && shift: CopyPathsAsText(); break;
             case Key.C when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: false); break;
             case Key.X when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: true); break;

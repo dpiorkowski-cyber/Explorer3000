@@ -362,6 +362,19 @@ public static class LayoutTemplates
     public static int IndexOf(string? id) => Math.Max(0, Array.FindIndex(All, t => t.Id == id));
 
     public static LayoutTemplate Get(string? id) => All.FirstOrDefault(t => t.Id == id) ?? All[1];
+
+    /// <summary>
+    /// Minimalny rozmiar panelu przy <paramref name="count"/> panelach i podziałkach w <paramref name="available"/>:
+    /// <paramref name="preferred"/>, jeśli tyle się mieści. Gdy nie, połowa równego podziału (ale nie mniej niż 48),
+    /// żeby wszystkie panele były w oknie, a podziałki miały luz (minimum = równy podział blokuje przeciąganie).
+    /// </summary>
+    public static double FitMin(double available, int count, double splitters, double preferred)
+    {
+        if (count <= 0 || available <= 0 || double.IsNaN(available) || double.IsInfinity(available)) return preferred;
+        double fit = Math.Floor((available - splitters) / count) - 1;
+        if (fit >= preferred) return preferred;
+        return Math.Clamp(Math.Max(Math.Floor(fit / 2), 48), 0, Math.Max(fit, 0));
+    }
 }
 
 public sealed class PinnedFolder
