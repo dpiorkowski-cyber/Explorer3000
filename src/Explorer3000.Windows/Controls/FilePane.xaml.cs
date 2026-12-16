@@ -81,15 +81,16 @@ public partial class FilePane : UserControl
         Files.SelectionChanged += (_, _) => InfoChanged?.Invoke(this);
         Files.PreviewKeyDown += Files_PreviewKeyDown;
         InitInlineRename();
-        Files.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
-        Files.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
-        Files.PreviewMouseMove += Files_PreviewMouseMove;
+        // Na obramowaniu wokół listy (tunel przechodzi przez nie do listy): odstęp zachowuje się jak puste miejsce.
+        FilesHost.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
+        FilesHost.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
+        FilesHost.PreviewMouseMove += Files_PreviewMouseMove;
         Files.LostMouseCapture += (_, _) =>
         {
             if (_marquee && Mouse.Captured != Files) EndMarquee();
         };
-        Files.PreviewMouseRightButtonDown += Files_PreviewMouseRightButtonDown;
-        Files.PreviewMouseRightButtonUp += Files_PreviewMouseRightButtonUp;
+        FilesHost.PreviewMouseRightButtonDown += Files_PreviewMouseRightButtonDown;
+        FilesHost.PreviewMouseRightButtonUp += Files_PreviewMouseRightButtonUp;
 
         PreviewMouseDown += (_, e) =>
         {

@@ -86,7 +86,10 @@
                             TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
             </DockPanel>
 
-            <local:FileGrid x:Name="Files" Grid.Row="2" Margin="4,0,4,4"
+            <!-- Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
+                 Tło Transparent łapie kliknięcia; obsługa myszy listy jest podpięta do tego obramowania. -->
+            <Border x:Name="FilesHost" Grid.Row="2" Margin="4,0,4,4" Padding="8,2,8,16" Background="Transparent">
+            <local:FileGrid x:Name="Files"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       SelectionMode="Extended" SelectionUnit="FullRow"
                       HeadersVisibility="Column" GridLinesVisibility="None"
@@ -223,6 +226,7 @@
                     <DataGridTextColumn Header="Entropia" Binding="{Binding A.EntropyText}" Width="72" SortMemberPath="Entropy" Visibility="Collapsed" />
                 </local:FileGrid.Columns>
             </local:FileGrid>
+            </Border>
 
             <TextBlock x:Name="ErrorText" Grid.Row="2" Visibility="Collapsed" TextWrapping="Wrap"
                        Margin="24" TextAlignment="Center"
@@ -230,7 +234,7 @@
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
             <!-- Prostokąt zaznaczania (przytrzymanie LPM i przeciągnięcie) - ten sam układ co lista -->
-            <Canvas Grid.Row="2" Margin="4,0,4,4" IsHitTestVisible="False" ClipToBounds="True">
+            <Canvas x:Name="MarqueeCanvas" Grid.Row="2" IsHitTestVisible="False" ClipToBounds="True">
                 <Rectangle x:Name="MarqueeRect" Visibility="Collapsed" StrokeThickness="1"
                            Stroke="{DynamicResource E3AccentBrush}" Fill="{DynamicResource E3SelectionBrush}" Opacity="0.6" />
             </Canvas>

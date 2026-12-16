@@ -227,7 +227,15 @@ public sealed partial class FilePane : UserControl
             RowHeight = 28,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
+        };
+        // Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
+        // Obsługa myszy listy jest na tym obramowaniu (tunel przechodzi przez nie), więc odstęp działa jak puste miejsce.
+        var gridHost = new Border
+        {
+            Background = Brushes.Transparent,
             Margin = new Thickness(4, 0, 4, 4),
+            Padding = new Thickness(8, 2, 8, 16),
+            Child = _grid,
         };
         BuildColumns();
         // Wycięte (Ctrl+X): wyszarzone do wklejenia. Folder, do którego trafią przeciągane pliki: podświetlony.
@@ -251,9 +259,9 @@ public sealed partial class FilePane : UserControl
             if (NeedsAnalysis && e.Row.DataContext is FileItem f && _analysisCts != null)
                 AnalysisWorker.Instance.Enqueue(f, false, _analysisCts.Token, Post);
         };
-        _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
-        _grid.AddHandler(PointerMovedEvent, Grid_PointerMoved, RoutingStrategies.Tunnel);
-        _grid.AddHandler(PointerReleasedEvent, Grid_PointerReleased, RoutingStrategies.Tunnel);
+        gridHost.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
+        gridHost.AddHandler(PointerMovedEvent, Grid_PointerMoved, RoutingStrategies.Tunnel);
+        gridHost.AddHandler(PointerReleasedEvent, Grid_PointerReleased, RoutingStrategies.Tunnel);
         _grid.AddHandler(KeyDownEvent, Grid_KeyDown, RoutingStrategies.Tunnel);
         _grid.AddHandler(TextInputEvent, Grid_TextInput, RoutingStrategies.Tunnel);
 
@@ -276,13 +284,13 @@ public sealed partial class FilePane : UserControl
 
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         Grid.SetRow(_searchBar, 1);
-        Grid.SetRow(_grid, 2);
+        Grid.SetRow(gridHost, 2);
         Grid.SetRow(_error, 2);
         Grid.SetRowSpan(_overlay, 3);
         Grid.SetRowSpan(_renameCanvas, 3);
         body.Children.Add(header);
         body.Children.Add(_searchBar);
-        body.Children.Add(_grid);
+        body.Children.Add(gridHost);
         body.Children.Add(_error);
         body.Children.Add(_renameCanvas);
         body.Children.Add(_overlay);
