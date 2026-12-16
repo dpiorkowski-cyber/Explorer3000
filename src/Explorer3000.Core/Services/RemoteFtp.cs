@@ -324,7 +324,8 @@ internal sealed class FtpProvider : IRemoteProvider
                 if (pool.Secret == secret) pool.Secret = null;
                 else if (fromStore && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
-                error = L.T("Serwer odrzucił hasło. Spróbuj jeszcze raz.");
+                // Port w komunikacie: pomyłka portu (inny serwer, który nie zna tego konta) widać od razu.
+                error = L.T($"Serwer odrzucił hasło ({c.Host}:{c.Port}). Spróbuj jeszcze raz.");
             }
             catch (Exception) when (check.Changed != null)
             {

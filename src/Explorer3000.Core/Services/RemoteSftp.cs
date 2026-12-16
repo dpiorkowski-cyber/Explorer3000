@@ -138,9 +138,12 @@ internal sealed class SftpProvider : IRemoteProvider
                 // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
                 if (fromStore && secret != null && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
+                // Z jakim serwerem rozmawialiśmy (port i jego powitanie): pomyłka portu - np. inny serwer SSH,
+                // który nie zna tego konta - widać ją od razu.
+                var server = info.ServerVersion is { Length: > 0 } v ? $"{c.Host}:{c.Port}, {v}" : $"{c.Host}:{c.Port}";
                 error = c.Auth == RemoteAuth.Key && !needSecret
-                    ? L.T($"Serwer odrzucił klucz: {ex.Message}")
-                    : L.T("Serwer odrzucił hasło. Spróbuj jeszcze raz.");
+                    ? L.T($"Serwer odrzucił klucz ({server}): {ex.Message}")
+                    : L.T($"Serwer odrzucił hasło ({server}). Spróbuj jeszcze raz.");
                 if (!needSecret) throw new InvalidOperationException(error, ex);
             }
             catch (SshConnectionException) when (changed != null)
