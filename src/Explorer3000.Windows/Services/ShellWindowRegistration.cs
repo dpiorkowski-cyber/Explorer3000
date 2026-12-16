@@ -177,6 +177,19 @@ public sealed class ShellWindowRegistration : IDisposable
     static List<byte[]> AlternatePidls(string folder, byte[] main)
     {
         var list = new List<byte[]>();
+        // Ścieżka przez „Ten komputer\C:\…” (IShellFolder::ParseDisplayName pulpitu, ILCreateFromPath) - tak buduje
+        // folder Chromium (Chrome, Vivaldi, Edge); dla folderów profilu różni się od SHParseDisplayName.
+        var il = ILCreateFromPathW(folder);
+        if (il != IntPtr.Zero)
+        {
+            try
+            {
+                var bytes = new byte[ILGetSize(il)];
+                Marshal.Copy(il, bytes, 0, bytes.Length);
+                if (!bytes.AsSpan().SequenceEqual(main)) list.Add(bytes);
+            }
+            finally { ILFree(il); }
+        }
         foreach (var id in KnownFolders)
         {
             var g = id;
@@ -649,6 +662,12 @@ public sealed class ShellWindowRegistration : IDisposable
 
     [DllImport("shell32.dll")]
     static extern uint ILGetSize(IntPtr pidl);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr ILCreateFromPathW(string path);
+
+    [DllImport("shell32.dll")]
+    static extern void ILFree(IntPtr pidl);
 
     [DllImport("shell32.dll")]
     static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
