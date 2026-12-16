@@ -180,7 +180,7 @@ public static class ShellContextMenu
                     case MenuEntryKind.AnalystGroup:
                         if (!analystAttached && ShellNative.GetMenuItemCount(analyst) > 0)
                         {
-                            ShellNative.AppendMenu(menu, ShellNative.MF_POPUP, unchecked((UIntPtr)(ulong)(long)analyst), "Akcje analityka");
+                            ShellNative.AppendMenu(menu, ShellNative.MF_POPUP, unchecked((UIntPtr)(ulong)(long)analyst), L.T("Akcje analityka"));
                             analystAttached = true;
                         }
                         break;
@@ -191,7 +191,7 @@ public static class ShellContextMenu
                             ShellNative.CleanSeparators(native);
                             if (ShellNative.GetMenuItemCount(native) > 0)
                             {
-                                ShellNative.AppendMenu(menu, ShellNative.MF_POPUP, unchecked((UIntPtr)(ulong)(long)native), "Wszystkie opcje Windows");
+                                ShellNative.AppendMenu(menu, ShellNative.MF_POPUP, unchecked((UIntPtr)(ulong)(long)native), L.T("Wszystkie opcje Windows"));
                                 nativeAttached = true;
                             }
                         }
@@ -200,7 +200,7 @@ public static class ShellContextMenu
             }
 
             ShellNative.AppendMenu(menu, ShellNative.MF_SEPARATOR, UIntPtr.Zero, null);
-            AddItem(menu, "Dostosuj to menu…", () => MenuActions.OpenMenuEditor(owner));
+            AddItem(menu, L.T("Dostosuj to menu…"), () => MenuActions.OpenMenuEditor(owner));
             ShellNative.CleanSeparators(menu);
 
             // --- pokaż
@@ -227,7 +227,7 @@ public static class ShellContextMenu
                 // „Nowy → …” (dokument tekstowy, folder): po utworzeniu od razu wpisywanie nazwy, jak w Eksploratorze.
                 var top = TopLabelContaining(menu, (uint)cmd) ?? (native != IntPtr.Zero ? TopLabelContaining(native, (uint)cmd) : null);
                 bool fromNew = !t.IsThisPc && top is not null &&
-                               (top.Equals("Nowy", StringComparison.CurrentCultureIgnoreCase) || top.Equals("New", StringComparison.OrdinalIgnoreCase));
+                               (top.Equals("Nowy", StringComparison.CurrentCultureIgnoreCase) || top.Equals("New", StringComparison.OrdinalIgnoreCase)); // i18n: bez tłumaczenia (etykieta z natywnego menu Windows)
                 var before = fromNew ? FilePane.Snapshot(t.Pane.State.CurrentPath) : null;
                 if (!MenuActions.HandleNativeVerb(verb, t))
                     InvokeNative(_cm, offset, hwnd, t, pt);
@@ -428,7 +428,7 @@ public static class ShellContextMenu
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Polecenie Windows nie powiodło się:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Polecenie Windows nie powiodło się:\n{ex.Message}"));
         }
     }
 }

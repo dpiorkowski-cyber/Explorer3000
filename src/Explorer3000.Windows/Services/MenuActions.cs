@@ -16,7 +16,7 @@ public readonly record struct MenuAction(string Label, Action Run, bool Enabled 
 /// <summary>Implementacje pozycji menu: nasze, dodatkowe i własne akcje użytkownika.</summary>
 public static class MenuActions
 {
-    static string L(string id)
+    static string BuiltinLabel(string id)
     {
         var (label, gesture) = MenuCatalog.Builtins[id];
         return gesture.Length > 0 ? $"{label}\t{gesture}" : label;
@@ -37,45 +37,45 @@ public static class MenuActions
         switch (id)
         {
             case "open" when items:
-                return new MenuAction(L(id), pane.OpenSelected);
+                return new MenuAction(BuiltinLabel(id), pane.OpenSelected);
             case "cut" when items && files:
-                return new MenuAction(L(id), () => App.Ops.CopyToClipboard(t.Paths, cut: true));
+                return new MenuAction(BuiltinLabel(id), () => App.Ops.CopyToClipboard(t.Paths, cut: true));
             case "copy" when items && files:
-                return new MenuAction(L(id), () => App.Ops.CopyToClipboard(t.Paths, cut: false));
+                return new MenuAction(BuiltinLabel(id), () => App.Ops.CopyToClipboard(t.Paths, cut: false));
             case "paste" when files:
-                return new MenuAction(L(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
+                return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
             case "rename" when t.Single != null && files:
-                return new MenuAction(L(id), pane.RenameSelected);
+                return new MenuAction(BuiltinLabel(id), pane.RenameSelected);
             case "rename" when t.Items.Count > 1 && files && !t.Items.Any(i => i.IsDrive):
-                return new MenuAction($"Zmień nazwy ({t.Items.Count})…\tF2", pane.RenameSelected);
+                return new MenuAction(L.T($"Zmień nazwy ({t.Items.Count})…\tF2"), pane.RenameSelected);
             case "delete" when items && files:
-                return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
+                return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
             case "deletePermanent" when items && files:
-                return new MenuAction(L(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: true));
+                return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: true));
             case "copyPath":
-                return new MenuAction(items && t.Items.Count > 1 ? "Kopiuj ścieżki\tCtrl+Shift+C" : L(id), pane.CopyPathsAsText);
+                return new MenuAction(items && t.Items.Count > 1 ? L.T("Kopiuj ścieżki\tCtrl+Shift+C") : BuiltinLabel(id), pane.CopyPathsAsText);
             case "pin" when t.FolderTarget is string folder:
                 return App.Ops.IsPinned(folder)
-                    ? new MenuAction("Odepnij z paska", () => App.Ops.Unpin(folder))
-                    : new MenuAction(items ? "Przypnij do paska" : "Przypnij ten folder do paska", () => App.Ops.Pin(folder));
+                    ? new MenuAction(L.T("Odepnij z paska"), () => App.Ops.Unpin(folder))
+                    : new MenuAction(items ? L.T("Przypnij do paska") : L.T("Przypnij ten folder do paska"), () => App.Ops.Pin(folder));
             case "favorite" when files && t.Items.Any(i => !i.IsDirectory && !i.IsDrive):
             {
                 // Ulubione to pliki - foldery przypina się na pasku bocznym.
                 var favFiles = t.Items.Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
                 return favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])
-                    ? new MenuAction("Usuń z ulubionych", () => App.Ops.RemoveFavorite(favFiles[0]))
-                    : new MenuAction("Dodaj do ulubionych\tCtrl+D", () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
+                    ? new MenuAction(L.T("Usuń z ulubionych"), () => App.Ops.RemoveFavorite(favFiles[0]))
+                    : new MenuAction(L.T("Dodaj do ulubionych\tCtrl+D"), () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
             }
             case "addSync" when t.FolderTarget is string syncFolder && Directory.Exists(syncFolder):
-                return new MenuAction(L(id), () => App.Ops.AddToSync(syncFolder));
+                return new MenuAction(BuiltinLabel(id), () => App.Ops.AddToSync(syncFolder));
             case "newFolder" when files:
-                return new MenuAction(L(id), pane.NewFolder);
+                return new MenuAction(BuiltinLabel(id), pane.NewFolder);
             case "refresh" when !items:
-                return new MenuAction(L(id), pane.Refresh);
+                return new MenuAction(BuiltinLabel(id), pane.Refresh);
             case "setHome" when !items && files:
-                return new MenuAction(L(id), pane.SetCurrentAsHome);
+                return new MenuAction(BuiltinLabel(id), pane.SetCurrentAsHome);
             case "showInExplorer":
-                return new MenuAction(L(id), pane.ShowInWindowsExplorer);
+                return new MenuAction(BuiltinLabel(id), pane.ShowInWindowsExplorer);
         }
         return null;
     }
@@ -141,7 +141,7 @@ public static class MenuActions
                 if (t.Items.Count == 2) return new MenuAction(X(id), () => FolderCompareDialog.Open(t.Items[0].FullPath, t.Items[1].FullPath));
                 var other = MainWindow.OtherPaneSelection(t.Pane, single!.IsDirectory);
                 if (other == null || PathUtil.SamePath(other, single.FullPath)) return null;
-                return new MenuAction($"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…", () => FolderCompareDialog.Open(single.FullPath, other));
+                return new MenuAction(L.T($"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…"), () => FolderCompareDialog.Open(single.FullPath, other));
             }
             case "diskUsage":
             {
@@ -180,7 +180,7 @@ public static class MenuActions
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
         catch (Exception ex)
         {
-            App.Ops.Warn($"Nie udało się uruchomić {Path.GetFileName(program)}:\n{ex.Message}");
+            App.Ops.Warn(L.T($"Nie udało się uruchomić {Path.GetFileName(program)}:\n{ex.Message}"));
         }
     }
 
@@ -192,7 +192,7 @@ public static class MenuActions
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się otworzyć adresu:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się otworzyć adresu:\n{ex.Message}"));
         }
     }
 
@@ -210,7 +210,7 @@ public static class MenuActions
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się otworzyć terminala:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się otworzyć terminala:\n{ex.Message}"));
         }
     }
 
@@ -224,7 +224,7 @@ public static class MenuActions
         var dest = Path.Combine(dir, baseName + ".zip");
         if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
 
-        App.Ops.Status($"Tworzę {Path.GetFileName(dest)}…");
+        App.Ops.Status(L.T($"Tworzę {Path.GetFileName(dest)}…"));
         try
         {
             await Task.Run(() =>
@@ -244,13 +244,13 @@ public static class MenuActions
                     }
                 }
             });
-            App.Ops.Status($"Utworzono {Path.GetFileName(dest)}");
+            App.Ops.Status(L.T($"Utworzono {Path.GetFileName(dest)}"));
         }
         catch (Exception ex)
         {
             try { File.Delete(dest); } catch { }
-            App.Ops.Status("Gotowe");
-            App.Ops.Warn("Nie udało się utworzyć archiwum:\n" + ex.Message);
+            App.Ops.Status(L.T("Gotowe"));
+            App.Ops.Warn(L.T($"Nie udało się utworzyć archiwum:\n{ex.Message}"));
         }
     }
 
@@ -260,17 +260,17 @@ public static class MenuActions
         {
             var dest = Path.Combine(t.Folder, Path.GetFileNameWithoutExtension(zipPath));
             if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
-            App.Ops.Status($"Rozpakowuję {Path.GetFileName(zipPath)}…");
+            App.Ops.Status(L.T($"Rozpakowuję {Path.GetFileName(zipPath)}…"));
             try
             {
                 // ExtractToDirectory blokuje ścieżki wychodzące poza folder docelowy (zip slip).
                 await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
-                App.Ops.Status($"Rozpakowano do {Path.GetFileName(dest)}");
+                App.Ops.Status(L.T($"Rozpakowano do {Path.GetFileName(dest)}"));
             }
             catch (Exception ex)
             {
-                App.Ops.Status("Gotowe");
-                App.Ops.Warn($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}");
+                App.Ops.Status(L.T("Gotowe"));
+                App.Ops.Warn(L.T($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}"));
             }
         }
     }
@@ -279,13 +279,13 @@ public static class MenuActions
 
     static void ShowHashes(string path, Window owner)
     {
-        var dlg = new InfoDialog("Hash pliku", Path.GetFileName(path)) { Owner = owner };
-        var sha256 = dlg.AddRow("SHA-256", "liczę…");
-        var sha1 = dlg.AddRow("SHA-1", "liczę…");
-        var md5 = dlg.AddRow("MD5", "liczę…");
-        var entropy = dlg.AddRow("Entropia", "liczę…", copyable: false);
+        var dlg = new InfoDialog(L.T("Hash pliku"), Path.GetFileName(path)) { Owner = owner };
+        var sha256 = dlg.AddRow("SHA-256", L.T("liczę…"));
+        var sha1 = dlg.AddRow("SHA-1", L.T("liczę…"));
+        var md5 = dlg.AddRow("MD5", L.T("liczę…"));
+        var entropy = dlg.AddRow(L.T("Entropia"), L.T("liczę…"), copyable: false);
         string? hash = null;
-        dlg.AddButton("Sprawdź w VirusTotal", () =>
+        dlg.AddButton(L.T("Sprawdź w VirusTotal"), () =>
         {
             if (hash != null) OpenUrl("https://www.virustotal.com/gui/file/" + hash);
         });
@@ -294,14 +294,14 @@ public static class MenuActions
             var r = await AnalysisWorker.Instance.AnalyzeNowAsync(path);
             if (r.Hash != HashState.Done)
             {
-                sha256.Text = sha1.Text = md5.Text = entropy.Text = "błąd odczytu pliku";
+                sha256.Text = sha1.Text = md5.Text = entropy.Text = L.T("błąd odczytu pliku");
                 return;
             }
             hash = r.Sha256;
             sha256.Text = r.Sha256 ?? "";
             sha1.Text = r.Sha1 ?? "";
             md5.Text = r.Md5 ?? "";
-            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? "  (wysoka: plik spakowany lub zaszyfrowany?)" : "") : "";
+            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? L.T("  (wysoka: plik spakowany lub zaszyfrowany?)") : "") : "";
         };
         dlg.Show();
     }
@@ -311,33 +311,33 @@ public static class MenuActions
         var sha = item.A is { Hash: HashState.Done, Sha256: string s } ? s : null;
         if (sha == null)
         {
-            App.Ops.Status($"Liczę SHA-256 dla {item.Name}…");
+            App.Ops.Status(L.T($"Liczę SHA-256 dla {item.Name}…"));
             var r = await AnalysisWorker.Instance.AnalyzeNowAsync(item.FullPath);
             sha = r.Sha256;
         }
         if (sha == null)
         {
-            App.Ops.Warn("Nie udało się policzyć hasha pliku.");
+            App.Ops.Warn(L.T("Nie udało się policzyć hasha pliku."));
             return;
         }
-        App.Ops.Status("Otwieram VirusTotal (wysłany tylko hash)");
+        App.Ops.Status(L.T("Otwieram VirusTotal (wysłany tylko hash)"));
         OpenUrl("https://www.virustotal.com/gui/file/" + sha);
     }
 
     static void ShowSignature(string path, Window owner)
     {
-        var dlg = new InfoDialog("Podpis cyfrowy", Path.GetFileName(path)) { Owner = owner };
-        var status = dlg.AddRow("Stan", "sprawdzam…", copyable: false);
-        var signer = dlg.AddRow("Podpisał", "");
-        var kind = dlg.AddRow("Rodzaj", "", copyable: false);
-        var chain = dlg.AddRow("Łańcuch", "", multiline: true);
-        dlg.AddNote("Sprawdzanie odwołanych certyfikatów korzysta tylko z lokalnej pamięci Windows, bez zapytań do internetu.");
+        var dlg = new InfoDialog(L.T("Podpis cyfrowy"), Path.GetFileName(path)) { Owner = owner };
+        var status = dlg.AddRow(L.T("Stan"), L.T("sprawdzam…"), copyable: false);
+        var signer = dlg.AddRow(L.T("Podpisał"), "");
+        var kind = dlg.AddRow(L.T("Rodzaj"), "", copyable: false);
+        var chain = dlg.AddRow(L.T("Łańcuch"), "", multiline: true);
+        dlg.AddNote(L.T("Sprawdzanie odwołanych certyfikatów korzysta tylko z lokalnej pamięci Windows, bez zapytań do internetu."));
         dlg.Loaded += async (_, _) =>
         {
             var sig = await Task.Run(() => Analyzer.VerifySignature(path));
             status.Text = sig.Status;
             signer.Text = sig.Signer ?? "";
-            kind.Text = !sig.Valid && sig.Signer == null ? "" : sig.Catalog ? "Podpis katalogowy Windows (plik systemowy)" : "Podpis osadzony w pliku (Authenticode)";
+            kind.Text = !sig.Valid && sig.Signer == null ? "" : sig.Catalog ? L.T("Podpis katalogowy Windows (plik systemowy)") : L.T("Podpis osadzony w pliku (Authenticode)");
             chain.Text = string.Join(Environment.NewLine, sig.Chain.Select((c, i) => new string(' ', i * 2) + c));
         };
         dlg.Show();
@@ -349,30 +349,30 @@ public static class MenuActions
         var dlg = new InfoDialog("Mark-of-the-Web", Path.GetFileName(path)) { Owner = owner };
         if (raw == null)
         {
-            dlg.AddRow("Stan", "Brak znacznika: plik nie jest oznaczony jako pobrany z internetu.", copyable: false);
+            dlg.AddRow(L.T("Stan"), L.T("Brak znacznika: plik nie jest oznaczony jako pobrany z internetu."), copyable: false);
         }
         else
         {
             var (zone, host, referrer) = Analyzer.ReadMotw(path);
-            dlg.AddRow("Strefa", zone is int z ? $"{z} - {Analyzer.ZoneName(z)}" : "brak", copyable: false);
-            dlg.AddRow("Pobrano z (HostUrl)", host ?? "");
-            dlg.AddRow("Strona źródłowa (ReferrerUrl)", referrer ?? "");
+            dlg.AddRow(L.T("Strefa"), zone is int z ? $"{z} - {Analyzer.ZoneName(z)}" : L.T("brak"), copyable: false);
+            dlg.AddRow(L.T("Pobrano z (HostUrl)"), host ?? "");
+            dlg.AddRow(L.T("Strona źródłowa (ReferrerUrl)"), referrer ?? "");
             dlg.AddRow("Zone.Identifier", raw.Trim(), multiline: true);
-            dlg.AddButton("Odblokuj (usuń znacznik)", () =>
+            dlg.AddButton(L.T("Odblokuj (usuń znacznik)"), () =>
             {
-                if (MessageBox.Show(dlg, "Usunąć Mark-of-the-Web?\n\nWindows przestanie ostrzegać przy otwieraniu tego pliku, a SmartScreen i Office nie potraktują go jako pobranego z internetu.",
-                        "Odblokuj plik", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                if (MessageBox.Show(dlg, L.T("Usunąć Mark-of-the-Web?\n\nWindows przestanie ostrzegać przy otwieraniu tego pliku, a SmartScreen i Office nie potraktują go jako pobranego z internetu."),
+                        L.T("Odblokuj plik"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                     return;
                 try
                 {
                     Analyzer.RemoveMotw(path);
                     dlg.Close();
                     pane.Refresh();
-                    App.Ops.Status($"Odblokowano {Path.GetFileName(path)}");
+                    App.Ops.Status(L.T($"Odblokowano {Path.GetFileName(path)}"));
                 }
                 catch (Exception ex)
                 {
-                    App.Ops.Warn("Nie udało się usunąć znacznika:\n" + ex.Message);
+                    App.Ops.Warn(L.T($"Nie udało się usunąć znacznika:\n{ex.Message}"));
                 }
             });
         }
@@ -382,13 +382,13 @@ public static class MenuActions
     static void ShowAds(string path, Window owner)
     {
         var streams = Analyzer.ListStreams(path);
-        var dlg = new InfoDialog("Alternatywne strumienie danych", Path.GetFileName(path)) { Owner = owner };
+        var dlg = new InfoDialog(L.T("Alternatywne strumienie danych"), Path.GetFileName(path)) { Owner = owner };
         if (streams.Count == 0)
-            dlg.AddRow("Strumienie", "Brak - plik ma tylko główny strumień danych.", copyable: false);
+            dlg.AddRow(L.T("Strumienie"), L.T("Brak - plik ma tylko główny strumień danych."), copyable: false);
         foreach (var (name, size) in streams)
             dlg.AddRow(name, $"{Fmt.Size(size)} ({size:N0} B)", copyable: false);
         if (streams.Count > 0)
-            dlg.AddNote("Odczyt strumienia w PowerShellu: Get-Content -Path \"plik\" -Stream NAZWA");
+            dlg.AddNote(L.T("Odczyt strumienia w PowerShellu: Get-Content -Path \"plik\" -Stream NAZWA"));
         dlg.Show();
     }
 
@@ -422,7 +422,7 @@ public static class MenuActions
         if (a.Confirm)
         {
             var what = targets.Count == 1 ? Path.GetFileName(targets[0].TrimEnd('\\')) : Fmt.Count(targets.Count);
-            if (MessageBox.Show(owner, $"Uruchomić „{a.Name}” dla: {what}?", "Własna akcja",
+            if (MessageBox.Show(owner, L.T($"Uruchomić „{a.Name}” dla: {what}?"), L.T("Własna akcja"),
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
         }
@@ -459,7 +459,7 @@ public static class MenuActions
             }
             catch (Exception ex)
             {
-                App.Ops.Warn($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}");
+                App.Ops.Warn(L.T($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}"));
                 return;
             }
         }
@@ -495,22 +495,22 @@ public static class MenuActions
         App.Ops.SaveConfig();
         if (n < MenuConfig.SuggestAfterUses) return;
 
-        App.Ops.Prompt($"Często używasz „{label}” z „Wszystkie opcje Windows”. Dodać do menu?",
-            ("Tak", () =>
+        App.Ops.Prompt(L.T($"Często używasz „{label}” z „Wszystkie opcje Windows”. Dodać do menu?"),
+            (L.T("Tak"), () =>
             {
                 int at = m.Entries.FindLastIndex(e => e.Kind == MenuEntryKind.Windows);
                 if (at < 0) at = m.Entries.FindIndex(e => e.Kind == MenuEntryKind.Extra) - 1;
                 m.Entries.Insert(Math.Clamp(at + 1, 0, m.Entries.Count), new MenuEntry { Kind = MenuEntryKind.Windows, Id = label });
                 m.WindowsUsage.Remove(label);
                 App.Ops.SaveConfig();
-                App.Ops.Status($"Dodano „{label}” do menu");
+                App.Ops.Status(L.T($"Dodano „{label}” do menu"));
             }),
-            ("Nie teraz", () =>
+            (L.T("Nie teraz"), () =>
             {
                 m.WindowsUsage[label] = 0;
                 App.Ops.SaveConfig();
             }),
-            ("Nigdy", () =>
+            (L.T("Nigdy"), () =>
             {
                 m.WindowsNever.Add(label);
                 m.WindowsUsage.Remove(label);
@@ -525,7 +525,7 @@ public static class MenuActions
         App.Config.Menu = dlg.Result;
         App.Config.Menu.Normalize();
         App.Ops.SaveConfig();
-        App.Ops.Status("Zapisano menu kontekstowe");
+        App.Ops.Status(L.T("Zapisano menu kontekstowe"));
     }
 }
 

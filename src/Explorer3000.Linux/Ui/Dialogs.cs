@@ -54,12 +54,12 @@ public class DialogWindow : Window
 
 public static class Dialogs
 {
-    public static async Task<bool> Confirm(Window owner, string title, string text, string yes = "Tak", string no = "Nie")
+    public static async Task<bool> Confirm(Window owner, string title, string text, string? yes = null, string? no = null)
     {
         var w = new DialogWindow(title, 480);
         AddText(w, text);
-        var yesBtn = new Button { Content = yes, MinWidth = 90 };
-        var noBtn = new Button { Content = no, MinWidth = 90, IsDefault = true };
+        var yesBtn = new Button { Content = yes ?? L.T("Tak"), MinWidth = 90 };
+        var noBtn = new Button { Content = no ?? L.T("Nie"), MinWidth = 90, IsDefault = true };
         yesBtn.Classes.Add("accent");
         yesBtn.Click += (_, _) => w.Close(true);
         noBtn.Click += (_, _) => w.Close(false);
@@ -121,42 +121,41 @@ public static class Dialogs
     public static async Task<RemoteConnection?> EditConnection(Window owner, RemoteConnection connection, bool isNew)
     {
         var c = connection.Clone();
-        var w = new DialogWindow(isNew ? "Nowe połączenie z serwerem" : "Połączenie z serwerem", 560);
+        var w = new DialogWindow(isNew ? L.T("Nowe połączenie z serwerem") : L.T("Połączenie z serwerem"), 560);
         RemoteProtocol[] protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
         var name = new TextBox { Text = c.Name };
         var protocol = new ComboBox
         {
-            ItemsSource = new[] { "SFTP (SSH)", "FTPS (FTP z szyfrowaniem TLS)", "FTP (bez szyfrowania)" },
+            ItemsSource = new[] { "SFTP (SSH)", L.T("FTPS (FTP z szyfrowaniem TLS)"), L.T("FTP (bez szyfrowania)") },
             SelectedIndex = Array.IndexOf(protocols, c.Protocol), HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var implicitTls = new CheckBox { Content = "FTPS niejawne (TLS od razu, zwykle port 990)", IsChecked = c.FtpsImplicit, Margin = new Thickness(0, 4, 0, 0) };
+        var implicitTls = new CheckBox { Content = L.T("FTPS niejawne (TLS od razu, zwykle port 990)"), IsChecked = c.FtpsImplicit, Margin = new Thickness(0, 4, 0, 0) };
         var host = new TextBox { Text = c.Host };
         var port = new TextBox { Text = c.Port.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         var user = new TextBox { Text = c.User };
         // Pozycje w kolejności RemoteAuth: hasło, klucz (tylko SFTP), anonimowo (tylko FTP/FTPS).
-        var authItems = new[] { new ComboBoxItem { Content = "Hasło" }, new ComboBoxItem { Content = "Klucz prywatny (plik)" }, new ComboBoxItem { Content = "Anonimowo (bez hasła)" } };
+        var authItems = new[] { new ComboBoxItem { Content = L.T("Hasło") }, new ComboBoxItem { Content = L.T("Klucz prywatny (plik)") }, new ComboBoxItem { Content = L.T("Anonimowo (bez hasła)") } };
         var auth = new ComboBox { ItemsSource = authItems, SelectedIndex = (int)c.Auth, HorizontalAlignment = HorizontalAlignment.Stretch };
         var key = new TextBox { Text = c.KeyPath ?? "" };
-        var browse = new Button { Content = "Przeglądaj…" };
-        var keysButton = new Button { Content = "Klucze…", Margin = new Thickness(6, 0, 0, 0) };
-        ToolTip.SetTip(keysButton, "Klucze SSH: nowy, import, eksport, instalacja na serwerze");
+        var browse = new Button { Content = L.T("Przeglądaj…") };
+        var keysButton = new Button { Content = L.T("Klucze…"), Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(keysButton, L.T("Klucze SSH: nowy, import, eksport, instalacja na serwerze"));
         var keyButtons = new StackPanel { Orientation = Orientation.Horizontal };
         keyButtons.Children.Add(browse);
         keyButtons.Children.Add(keysButton);
         var start = new TextBox { Text = c.StartPath };
         var grid = Form(out var row);
-        row("Nazwa", name, null);
-        row("Protokół", new StackPanel { Children = { protocol, implicitTls } }, null);
-        row("Serwer", host, null);
-        row("Port", port, null);
-        row("Użytkownik", user, null);
-        row("Logowanie", auth, null);
-        row("Plik klucza", key, keyButtons);
-        row("Folder startowy", start, null);
+        row(L.T("Nazwa"), name, null);
+        row(L.T("Protokół"), new StackPanel { Children = { protocol, implicitTls } }, null);
+        row(L.T("Serwer"), host, null);
+        row(L.T("Port"), port, null);
+        row(L.T("Użytkownik"), user, null);
+        row(L.T("Logowanie"), auth, null);
+        row(L.T("Plik klucza"), key, keyButtons);
+        row(L.T("Folder startowy"), start, null);
         var ftpWarning = new TextBlock
         {
-            Text = "FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. " +
-                   "Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP.",
+            Text = L.T("FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange,
         };
         RemoteProtocol Protocol() => protocols[Math.Max(0, protocol.SelectedIndex)];
@@ -210,7 +209,7 @@ public static class Dialogs
         {
             var storage = w.StorageProvider;
             var ssh = Path.Combine(KnownPaths.Profile, ".ssh");
-            var opts = new FilePickerOpenOptions { Title = "Wybierz klucz prywatny" };
+            var opts = new FilePickerOpenOptions { Title = L.T("Wybierz klucz prywatny") };
             if (Directory.Exists(ssh)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(ssh);
             var files = await storage.OpenFilePickerAsync(opts);
             if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) key.Text = p;
@@ -229,24 +228,23 @@ public static class Dialogs
         w.Body.Children.Add(ftpWarning);
         var help = new TextBlock
         {
-            Text = "Hasło (albo hasło do klucza) podasz przy pierwszym połączeniu; możesz je zapamiętać w pęku kluczy systemu (Secret Service). " +
-                   "Plik konfiguracji nie zawiera haseł. Folder startowy pusty = katalog domowy.",
+            Text = L.T("Hasło (albo hasło do klucza) podasz przy pierwszym połączeniu; możesz je zapamiętać w pęku kluczy systemu (Secret Service). Plik konfiguracji nie zawiera haseł. Folder startowy pusty = katalog domowy."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
         };
         w.Body.Children.Add(help);
-        string? trusted = c.HostKeySha256 != null ? $"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}"
-            : c.CertificateSha256 != null ? $"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}" : null;
+        string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
+            : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null)
             w.Body.Children.Add(new TextBlock { Text = trusted, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
         var error = new TextBlock { Foreground = Brushes.IndianRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
         w.Body.Children.Add(error);
         bool saved = false;
-        w.AddButton("Zapisz", () =>
+        w.AddButton(L.T("Zapisz"), () =>
         {
             string h = (host.Text ?? "").Trim(), u = (user.Text ?? "").Trim();
-            string? problem = h.Length == 0 || u.Length == 0 ? "Podaj serwer i użytkownika."
-                : !int.TryParse((port.Text ?? "").Trim(), out int p) || p is < 1 or > 65535 ? "Port musi być liczbą od 1 do 65535."
-                : auth.SelectedIndex == 1 && !File.Exists((key.Text ?? "").Trim()) ? "Wskaż istniejący plik klucza prywatnego."
+            string? problem = h.Length == 0 || u.Length == 0 ? L.T("Podaj serwer i użytkownika.")
+                : !int.TryParse((port.Text ?? "").Trim(), out int p) || p is < 1 or > 65535 ? L.T("Port musi być liczbą od 1 do 65535.")
+                : auth.SelectedIndex == 1 && !File.Exists((key.Text ?? "").Trim()) ? L.T("Wskaż istniejący plik klucza prywatnego.")
                 : null;
             if (problem != null)
             {
@@ -277,7 +275,7 @@ public static class Dialogs
             saved = true;
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) => (string.IsNullOrEmpty(host.Text) ? host : name).Focus();
         await w.ShowDialog<bool>(owner);
         return saved ? c : null;
@@ -286,18 +284,17 @@ public static class Dialogs
     /// <summary>Pierwsze połączenie: odcisk klucza serwera do porównania. True = ufam.</summary>
     public static async Task<bool> TrustHostKey(Window owner, HostKeyQuestion q)
     {
-        var w = new DialogWindow("Nieznany serwer", 600);
-        AddText(w, $"Łączysz się pierwszy raz z {q.Connection.Host}:{q.Connection.Port}. Sprawdź, czy odcisk klucza zgadza się z kluczem serwera, zanim mu zaufasz.");
+        var w = new DialogWindow(L.T("Nieznany serwer"), 600);
+        AddText(w, L.T($"Łączysz się pierwszy raz z {q.Connection.Host}:{q.Connection.Port}. Sprawdź, czy odcisk klucza zgadza się z kluczem serwera, zanim mu zaufasz."));
         w.Body.Children.Add(new TextBox { Text = $"{q.Algorithm}\n{q.Sha256}", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace") });
         w.Body.Children.Add(new TextBlock
         {
-            Text = "Na serwerze: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (albo _rsa_, _ecdsa_). Po zaufaniu odcisk zostaje zapamiętany; " +
-                   "jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane.",
+            Text = L.T("Na serwerze: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (albo _rsa_, _ecdsa_). Po zaufaniu odcisk zostaje zapamiętany; jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
         });
         bool trust = false;
-        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Ufam, połącz"), () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         return trust;
     }
@@ -305,23 +302,22 @@ public static class Dialogs
     /// <summary>FTPS: certyfikat, któremu system nie ufa (np. samopodpisany na NAS-ie). True = ufam.</summary>
     public static async Task<bool> TrustCertificate(Window owner, CertificateQuestion q)
     {
-        var w = new DialogWindow("Niezaufany certyfikat", 640);
-        AddText(w, $"Certyfikat serwera {q.Connection.Host}:{q.Connection.Port}: {q.Problem}. " +
-                   "Sprawdź, czy odcisk zgadza się z certyfikatem na serwerze, zanim mu zaufasz.");
+        var w = new DialogWindow(L.T("Niezaufany certyfikat"), 640);
+        AddText(w, L.T($"Certyfikat serwera {q.Connection.Host}:{q.Connection.Port}: {q.Problem}. ") +
+                   L.T("Sprawdź, czy odcisk zgadza się z certyfikatem na serwerze, zanim mu zaufasz."));
         w.Body.Children.Add(new TextBox
         {
-            Text = $"SHA256: {q.Sha256}\nPodmiot: {q.Subject}\nWystawca: {q.Issuer}\nWażny: {q.NotBefore:d} – {q.NotAfter:d}",
+            Text = L.T($"SHA256: {q.Sha256}\nPodmiot: {q.Subject}\nWystawca: {q.Issuer}\nWażny: {q.NotBefore:d} – {q.NotAfter:d}"),
             IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace"),
         });
         w.Body.Children.Add(new TextBlock
         {
-            Text = "Na serwerze: openssl x509 -noout -fingerprint -sha256 -in certyfikat.pem (w TrueNAS: Credentials → Certificates). " +
-                   "Po zaufaniu odcisk zostaje zapamiętany; jeśli serwer kiedyś pokaże inny certyfikat, połączenie zostanie zablokowane.",
+            Text = L.T("Na serwerze: openssl x509 -noout -fingerprint -sha256 -in certyfikat.pem (w TrueNAS: Credentials → Certificates). Po zaufaniu odcisk zostaje zapamiętany; jeśli serwer kiedyś pokaże inny certyfikat, połączenie zostanie zablokowane."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7,
         });
         bool trust = false;
-        w.AddButton("Ufam, połącz", () => { trust = true; w.Close(true); }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Ufam, połącz"), () => { trust = true; w.Close(true); }, primary: true);
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         return trust;
     }
@@ -330,36 +326,36 @@ public static class Dialogs
     public static async Task<SecretAnswer?> AskSecret(Window owner, SecretQuestion q, bool canRemember)
     {
         var c = q.Connection;
-        var w = new DialogWindow(q.ForKey ? "Hasło do klucza" : "Hasło", 460);
-        AddText(w, q.ForKey ? $"Hasło do klucza {Path.GetFileName(c.KeyPath)} ({c.User}@{c.Host})" : $"Hasło dla {c.User}@{c.Host}");
+        var w = new DialogWindow(q.ForKey ? L.T("Hasło do klucza") : L.T("Hasło"), 460);
+        AddText(w, q.ForKey ? L.T($"Hasło do klucza {Path.GetFileName(c.KeyPath)} ({c.User}@{c.Host})") : L.T($"Hasło dla {c.User}@{c.Host}"));
         if (q.Error != null) w.Body.Children.Add(new TextBlock { Text = q.Error, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap });
         var box = new TextBox { PasswordChar = '•' };
         w.Body.Children.Add(box);
         bool vault = App.Hosts?.IsEncrypted == true; // przy haśle głównym hasło idzie do zaszyfrowanej bazy, secret-tool niepotrzebny
         var remember = new CheckBox
         {
-            Content = vault ? "Zapamiętaj w bazie hostów (zaszyfrowanej hasłem głównym)"
-                : canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
+            Content = vault ? L.T("Zapamiętaj w bazie hostów (zaszyfrowanej hasłem głównym)")
+                : canRemember ? L.T("Zapamiętaj w pęku kluczy systemu") : L.T("Zapamiętaj (wymaga pakietu libsecret-tools)"),
             IsEnabled = canRemember || vault,
         };
         if (q.CanRemember) w.Body.Children.Add(remember);
         // Instalacja klucza na wielu hostach: hasło tylko w pamięci, do końca tej partii.
         var batch = new CheckBox
         {
-            Content = q.ForKey ? "Użyj tego samego hasła do klucza dla pozostałych hostów w tej partii"
-                : "Użyj tego samego hasła dla pozostałych hostów w tej partii",
+            Content = q.ForKey ? L.T("Użyj tego samego hasła do klucza dla pozostałych hostów w tej partii")
+                : L.T("Użyj tego samego hasła dla pozostałych hostów w tej partii"),
         };
-        ToolTip.SetTip(batch, "Hasło zostaje tylko w pamięci do końca instalacji i nie jest nigdzie zapisywane. Gdy nie pasuje, program zapyta o hasło dla tego hosta.");
+        ToolTip.SetTip(batch, L.T("Hasło zostaje tylko w pamięci do końca instalacji i nie jest nigdzie zapisywane. Gdy nie pasuje, program zapyta o hasło dla tego hosta."));
         if (q.OfferBatch) w.Body.Children.Add(batch);
         if (q.ForKey)
-            w.Body.Children.Add(Look.Text("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”.", 12, muted: true));
+            w.Body.Children.Add(Look.Text(L.T("Nie pamiętasz hasła do klucza? Anuluj, a potem prawy klik na hoście (sekcja „Hosty”) → „Klucze SSH…” → „Przełącz na hasło konta…”."), 12, muted: true));
         SecretAnswer? answer = null;
-        w.AddButton("Połącz", () =>
+        w.AddButton(L.T("Połącz"), () =>
         {
             answer = new SecretAnswer(box.Text ?? "", q.CanRemember && remember.IsChecked == true, q.OfferBatch && batch.IsChecked == true);
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) => box.Focus();
         await w.ShowDialog<bool>(owner);
         return answer;
@@ -389,7 +385,7 @@ public static class Dialogs
             result = box.Text;
             w.Close(true);
         };
-        var cancel = new Button { Content = "Anuluj", MinWidth = 90 };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 90 };
         cancel.Click += (_, _) => w.Close(false);
         w.Footer.Children.Add(ok);
         w.Footer.Children.Add(cancel);
@@ -407,12 +403,12 @@ public static class Dialogs
     /// <summary>Konflikty nazw dla całej operacji. Zwraca false przy anulowaniu.</summary>
     public static async Task<bool> Conflicts(Window owner, List<TransferStep> conflicts, int total, string targetDir)
     {
-        var w = new DialogWindow("Pliki już istnieją", 860);
+        var w = new DialogWindow(L.T("Pliki już istnieją"), 860);
         AddText(w, conflicts.Count == 1
-            ? "1 plik już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania."
-            : $"{conflicts.Count} plików z {total} już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania.");
+            ? L.T("1 plik już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania.")
+            : L.T($"{conflicts.Count} plików z {total} już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania."));
 
-        string[] options = { "Zastąp", "Pomiń", "Zachowaj oba" };
+        string[] options = { L.T("Zastąp"), L.T("Pomiń"), L.T("Zachowaj oba") };
         var combos = new List<(TransferStep Step, ComboBox Box)>();
         var list = new StackPanel { Spacing = 4 };
         foreach (var step in conflicts.Take(500))
@@ -420,8 +416,8 @@ public static class Dialogs
             bool newer = step.SourceModified > step.DestModified;
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,200,150") };
             var name = new TextBlock { Text = Path.GetRelativePath(targetDir, step.Dest), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            var src = Look.Text($"{step.SourceModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.SourceSize)}{(newer ? " · nowszy" : "")}", 12, muted: true);
-            var dst = Look.Text($"{step.DestModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.DestSize)}{(!newer && step.DestModified > step.SourceModified ? " · nowszy" : "")}", 12, muted: true);
+            var src = Look.Text($"{step.SourceModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.SourceSize)}{(newer ? L.T(" · nowszy") : "")}", 12, muted: true);
+            var dst = Look.Text($"{step.DestModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.DestSize)}{(!newer && step.DestModified > step.SourceModified ? L.T(" · nowszy") : "")}", 12, muted: true);
             var combo = new ComboBox { ItemsSource = options, SelectedIndex = (int)step.Choice, HorizontalAlignment = HorizontalAlignment.Stretch };
             Grid.SetColumn(src, 1);
             Grid.SetColumn(dst, 2);
@@ -434,10 +430,10 @@ public static class Dialogs
             combos.Add((step, combo));
         }
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,200,150") };
-        header.Children.Add(Look.Text("Plik", 12, bold: true));
-        var h1 = Look.Text("Przenoszony / kopiowany", 12, bold: true);
-        var h2 = Look.Text("Istniejący w celu", 12, bold: true);
-        var h3 = Look.Text("Akcja", 12, bold: true);
+        header.Children.Add(Look.Text(L.T("Plik"), 12, bold: true));
+        var h1 = Look.Text(L.T("Przenoszony / kopiowany"), 12, bold: true);
+        var h2 = Look.Text(L.T("Istniejący w celu"), 12, bold: true);
+        var h3 = Look.Text(L.T("Akcja"), 12, bold: true);
         Grid.SetColumn(h1, 1);
         Grid.SetColumn(h2, 2);
         Grid.SetColumn(h3, 3);
@@ -453,16 +449,16 @@ public static class Dialogs
         }
 
         var bulk = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        bulk.Children.Add(Look.Text("Dla wszystkich:  ", 13));
-        bulk.Children.Add(SmallButton("Zastąp tylko starsze", () => SetAll(s => s.SourceModified > s.DestModified ? ConflictChoice.Replace : ConflictChoice.Skip)));
-        bulk.Children.Add(SmallButton("Zastąp wszystkie", () => SetAll(_ => ConflictChoice.Replace)));
-        bulk.Children.Add(SmallButton("Pomiń wszystkie", () => SetAll(_ => ConflictChoice.Skip)));
-        bulk.Children.Add(SmallButton("Zachowaj oba", () => SetAll(_ => ConflictChoice.KeepBoth)));
+        bulk.Children.Add(Look.Text(L.T("Dla wszystkich:  "), 13));
+        bulk.Children.Add(SmallButton(L.T("Zastąp tylko starsze"), () => SetAll(s => s.SourceModified > s.DestModified ? ConflictChoice.Replace : ConflictChoice.Skip)));
+        bulk.Children.Add(SmallButton(L.T("Zastąp wszystkie"), () => SetAll(_ => ConflictChoice.Replace)));
+        bulk.Children.Add(SmallButton(L.T("Pomiń wszystkie"), () => SetAll(_ => ConflictChoice.Skip)));
+        bulk.Children.Add(SmallButton(L.T("Zachowaj oba"), () => SetAll(_ => ConflictChoice.KeepBoth)));
         w.Body.Children.Add(bulk);
         if (conflicts.Count > 500)
-            w.Body.Children.Add(Look.Text($"Pokazano 500 z {conflicts.Count}; pozostałe dostaną wybór z przycisków „Dla wszystkich”.", 12, muted: true));
+            w.Body.Children.Add(Look.Text(L.T($"Pokazano 500 z {conflicts.Count}; pozostałe dostaną wybór z przycisków „Dla wszystkich”."), 12, muted: true));
 
-        var ok = new Button { Content = "Wykonaj", MinWidth = 110, IsDefault = true };
+        var ok = new Button { Content = L.T("Wykonaj"), MinWidth = 110, IsDefault = true };
         ok.Classes.Add("accent");
         ConflictChoice? bulkChoice = null;
         ok.Click += (_, _) =>
@@ -473,7 +469,7 @@ public static class Dialogs
             foreach (var s in conflicts.Skip(500)) s.Choice = bulkChoice.Value;
             w.Close(true);
         };
-        var cancel = new Button { Content = "Anuluj", MinWidth = 90 };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 90 };
         cancel.Click += (_, _) => w.Close(false);
         w.Footer.Children.Add(ok);
         w.Footer.Children.Add(cancel);
@@ -502,7 +498,7 @@ public sealed class InfoWindow : DialogWindow
         Body.Children.Add(Look.Text(subtitle, 15, bold: true));
         Body.Children.Add(_rows);
         Body.Children.Add(_actions);
-        AddButton("Zamknij", () => Close(), primary: true);
+        AddButton(L.T("Zamknij"), () => Close(), primary: true);
     }
 
     public TextBox AddRow(string label, string value, bool copyable = true, bool multiline = false)
@@ -527,7 +523,7 @@ public sealed class InfoWindow : DialogWindow
         _rows.Children.Add(v);
         if (copyable)
         {
-            var copy = new Button { Content = "Kopiuj", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+            var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
             copy.Click += async (_, _) =>
             {
                 var clip = GetTopLevel(this)?.Clipboard;
@@ -556,20 +552,20 @@ public sealed class CustomActionsWindow : DialogWindow
     readonly MenuConfig _menu;
     readonly ListBox _list = new() { Height = 260 };
 
-    public CustomActionsWindow(MenuConfig menu) : base("Własne akcje menu", 640)
+    public CustomActionsWindow(MenuConfig menu) : base(L.T("Własne akcje menu"), 640)
     {
         _menu = menu;
-        Body.Children.Add(Look.Text("Akcje pojawiają się w menu pod prawym klikiem. Zmienne: {path}, {paths}, {dir}, {name}, {nameNoExt}, {ext}.", 13, muted: true));
+        Body.Children.Add(Look.Text(L.T("Akcje pojawiają się w menu pod prawym klikiem. Zmienne: {path}, {paths}, {dir}, {name}, {nameNoExt}, {ext}."), 13, muted: true));
         Body.Children.Add(_list);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        buttons.Children.Add(Look.Button("Dodaj…", async () => await Edit(null)));
-        buttons.Children.Add(Look.Button("Edytuj…", async () => await Edit(_list.SelectedIndex)));
-        buttons.Children.Add(Look.Button("Usuń", Remove));
-        buttons.Children.Add(Look.Button("W górę", () => Move(-1)));
-        buttons.Children.Add(Look.Button("W dół", () => Move(1)));
+        buttons.Children.Add(Look.Button(L.T("Dodaj…"), async () => await Edit(null)));
+        buttons.Children.Add(Look.Button(L.T("Edytuj…"), async () => await Edit(_list.SelectedIndex)));
+        buttons.Children.Add(Look.Button(L.T("Usuń"), Remove));
+        buttons.Children.Add(Look.Button(L.T("W górę"), () => Move(-1)));
+        buttons.Children.Add(Look.Button(L.T("W dół"), () => Move(1)));
         Body.Children.Add(buttons);
-        AddButton("Zapisz", () => Close(true), primary: true);
-        AddButton("Anuluj", () => Close(false));
+        AddButton(L.T("Zapisz"), () => Close(true), primary: true);
+        AddButton(L.T("Anuluj"), () => Close(false));
         _list.DoubleTapped += async (_, _) => await Edit(_list.SelectedIndex);
         Refresh(0);
     }
@@ -621,25 +617,25 @@ public sealed class CustomActionsWindow : DialogWindow
 public sealed class CustomActionWindow : DialogWindow
 {
     static readonly (string Id, string Label)[] Applies =
-        { ("files", "Pliki"), ("folders", "Foldery"), ("both", "Pliki i foldery"), ("background", "Puste miejsce w folderze") };
+        { ("files", L.T("Pliki")), ("folders", L.T("Foldery")), ("both", L.T("Pliki i foldery")), ("background", L.T("Puste miejsce w folderze")) };
     static readonly (string Id, string Label)[] Multi =
-        { ("each", "Osobno dla każdego zaznaczonego"), ("once", "Raz dla wszystkich ({paths})") };
+        { ("each", L.T("Osobno dla każdego zaznaczonego")), ("once", L.T("Raz dla wszystkich ({paths})")) };
 
     public CustomAction Result { get; }
 
-    public CustomActionWindow(CustomAction action) : base("Własna akcja", 640)
+    public CustomActionWindow(CustomAction action) : base(L.T("Własna akcja"), 640)
     {
         Result = action;
         var name = new TextBox { Text = action.Name };
-        var program = new TextBox { Text = action.Program, PlaceholderText = "np. code, /usr/bin/python3, bash" };
+        var program = new TextBox { Text = action.Program, PlaceholderText = L.T("np. code, /usr/bin/python3, bash") };
         var args = new TextBox { Text = action.Arguments };
         var wd = new TextBox { Text = action.WorkingDirectory };
-        var exts = new TextBox { Text = action.Extensions, PlaceholderText = ".sh;.py (puste = wszystkie)" };
+        var exts = new TextBox { Text = action.Extensions, PlaceholderText = L.T(".sh;.py (puste = wszystkie)") };
         var applies = new ComboBox { ItemsSource = Applies.Select(a => a.Label).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(Applies, a => a.Id == action.AppliesTo)), HorizontalAlignment = HorizontalAlignment.Stretch };
         var multi = new ComboBox { ItemsSource = Multi.Select(a => a.Label).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(Multi, a => a.Id == action.MultiMode)), HorizontalAlignment = HorizontalAlignment.Stretch };
-        var admin = new CheckBox { Content = "Uruchom jako administrator (pkexec)", IsChecked = action.RunAsAdmin };
-        var terminal = new CheckBox { Content = "Uruchom w terminalu (zobaczysz wynik)", IsChecked = !action.HideWindow };
-        var confirm = new CheckBox { Content = "Zapytaj przed uruchomieniem", IsChecked = action.Confirm };
+        var admin = new CheckBox { Content = L.T("Uruchom jako administrator (pkexec)"), IsChecked = action.RunAsAdmin };
+        var terminal = new CheckBox { Content = L.T("Uruchom w terminalu (zobaczysz wynik)"), IsChecked = !action.HideWindow };
+        var confirm = new CheckBox { Content = L.T("Zapytaj przed uruchomieniem"), IsChecked = action.Confirm };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*") };
         void Row(string label, Control c)
@@ -654,20 +650,20 @@ public sealed class CustomActionWindow : DialogWindow
             grid.Children.Add(l);
             grid.Children.Add(c);
         }
-        Row("Nazwa w menu", name);
-        Row("Program", program);
-        Row("Argumenty", args);
-        Row("Folder roboczy", wd);
-        Row("Pokazuj dla", applies);
-        Row("Tylko rozszerzenia", exts);
-        Row("Wiele zaznaczonych", multi);
+        Row(L.T("Nazwa w menu"), name);
+        Row(L.T("Program"), program);
+        Row(L.T("Argumenty"), args);
+        Row(L.T("Folder roboczy"), wd);
+        Row(L.T("Pokazuj dla"), applies);
+        Row(L.T("Tylko rozszerzenia"), exts);
+        Row(L.T("Wiele zaznaczonych"), multi);
         Body.Children.Add(grid);
         Body.Children.Add(admin);
         Body.Children.Add(terminal);
         Body.Children.Add(confirm);
 
         var examples = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        examples.Children.Add(Look.Text("Przykłady:", 12, muted: true));
+        examples.Children.Add(Look.Text(L.T("Przykłady:"), 12, muted: true));
         void Example(string label, string n, string p, string a, int ap, bool term)
         {
             var btn = new Button { Content = label, Padding = new Thickness(6, 2), FontSize = 12 };
@@ -681,12 +677,12 @@ public sealed class CustomActionWindow : DialogWindow
                 terminal.IsChecked = term;
             };
         }
-        Example("VS Code", "Otwórz w VS Code", "code", "\"{path}\"", 2, false);
-        Example("file / strings", "Co to za plik?", "bash", "-c \"file '{path}'; echo; strings -n 8 '{path}' | head -50\"", 0, true);
+        Example("VS Code", L.T("Otwórz w VS Code"), "code", "\"{path}\"", 2, false);
+        Example("file / strings", L.T("Co to za plik?"), "bash", "-c \"file '{path}'; echo; strings -n 8 '{path}' | head -50\"", 0, true);
         Example("sha256sum", "sha256sum", "sha256sum", "{paths}", 0, true);
         Body.Children.Add(examples);
 
-        AddButton("Zapisz", () =>
+        AddButton(L.T("Zapisz"), () =>
         {
             if (string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(program.Text)) return;
             Result.Name = name.Text.Trim();
@@ -701,6 +697,6 @@ public sealed class CustomActionWindow : DialogWindow
             Result.Confirm = confirm.IsChecked == true;
             Close(true);
         }, primary: true);
-        AddButton("Anuluj", () => Close(false));
+        AddButton(L.T("Anuluj"), () => Close(false));
     }
 }

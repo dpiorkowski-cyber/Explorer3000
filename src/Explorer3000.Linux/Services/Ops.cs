@@ -48,11 +48,11 @@ public sealed class Ops
         }
         if (!Directory.Exists(targetDir))
         {
-            Warn("Folder docelowy nie istnieje.");
+            Warn(L.T("Folder docelowy nie istnieje."));
             return;
         }
-        string noun = isMove ? "Przenoszenie" : "Kopiowanie";
-        Status($"{noun}: przygotowanie...");
+        string noun = isMove ? L.T("Przenoszenie") : L.T("Kopiowanie");
+        Status(L.T($"{noun}: przygotowanie..."));
 
         TransferPlan plan;
         try
@@ -61,27 +61,27 @@ public sealed class Ops
         }
         catch (Exception ex)
         {
-            Status("Gotowe");
+            Status(L.T("Gotowe"));
             Warn(ex.Message);
             return;
         }
         if (plan.Steps.Count == 0)
         {
-            Status("Nic do zrobienia");
+            Status(L.T("Nic do zrobienia"));
             return;
         }
 
         var conflicts = plan.Steps.Where(s => s.IsConflict).ToList();
         if (conflicts.Count > 0 && !await Dialogs.Conflicts(_w, conflicts, plan.Steps.Count, plan.TargetDir))
         {
-            Status("Anulowano");
+            Status(L.T("Anulowano"));
             return;
         }
 
         // Okno postępu jak w synchronizacji. Kiedy się pokazuje - ⚙ „Okno postępu kopiowania…”: zawsze, nigdy albo
         // według kryteriów (rozmiar / liczba plików po policzeniu, a przy wolnym dysku po 2 s).
         var mode = App.Config.TransferProgress;
-        string what = sources.Count == 1 ? $"„{Path.GetFileName(sources[0].TrimEnd('/'))}”" : Fmt.Count(sources.Count);
+        string what = sources.Count == 1 ? L.T($"„{Path.GetFileName(sources[0].TrimEnd('/'))}”") : Fmt.Count(sources.Count);
         var progressWindow = new TransferProgressWindow(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, Save);
         bool finished = false;
         void ShowProgress()
@@ -121,23 +121,23 @@ public sealed class Ops
             showTimer.Stop();
         }
 
-        var summary = $"{(isMove ? "Przeniesiono" : "Skopiowano")} {Fmt.Count(result.Done)}";
+        var summary = isMove ? L.T($"Przeniesiono {Fmt.Count(result.Done)}") : L.T($"Skopiowano {Fmt.Count(result.Done)}");
         if (result.Bytes > 0) summary += $" ({Fmt.Size(result.Bytes)})";
-        if (result.Skipped > 0) summary += $", pominięto {result.Skipped}";
-        if (result.Errors.Count > 0) summary += $", błędy: {result.Errors.Count}";
-        if (result.Cancelled) summary = "Przerwano: " + summary;
+        if (result.Skipped > 0) summary += L.T($", pominięto {result.Skipped}");
+        if (result.Errors.Count > 0) summary += L.T($", błędy: {result.Errors.Count}");
+        if (result.Cancelled) summary = L.T($"Przerwano: {summary}");
         if (result.Completed.Count > 0)
         {
             var targetName = PathUtil.DisplayName(plan.TargetDir);
             PushUndo(new TransferUndo(isMove, result.Completed, targetName));
-            _w.ShowToast($"{summary} → {targetName}", "Cofnij", Undo);
-            summary += " (Ctrl+Z cofa)";
+            _w.ShowToast($"{summary} → {targetName}", L.T("Cofnij"), Undo);
+            summary += L.T(" (Ctrl+Z cofa)");
         }
         Status(summary);
         _w.RefreshVisiblePanes();
         // Okno postępu zostaje z podsumowaniem (i błędami), chyba że zamyka się samo; gdy się nie pokazało - osobne okno z błędami.
         bool shown = progressWindow.Done(summary, result.Errors.Count == 0 && !result.Cancelled, result.Bytes, result.Done, result.Duration, result.Errors);
-        if (result.Errors.Count > 0 && !shown) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+        if (result.Errors.Count > 0 && !shown) ShowErrors(L.T($"{noun} zakończone z błędami:"), result.Errors);
     }
 
     /// <summary>
@@ -146,33 +146,33 @@ public sealed class Ops
     /// </summary>
     async Task TransferRemoteAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
-        string noun = isMove ? "Przenoszenie" : "Kopiowanie";
+        string noun = isMove ? L.T("Przenoszenie") : L.T("Kopiowanie");
         string targetName = PathUtil.DisplayName(targetDir);
-        Status($"{noun}: przygotowanie...");
+        Status(L.T($"{noun}: przygotowanie..."));
         // Karta z „Przerwij” już na czas przygotowania: przeglądanie dużego drzewa na serwerze też trwa.
         using var card = _w.StartProgress($"{noun} → {targetName}");
-        card.Report("Przygotowanie…", null);
+        card.Report(L.T("Przygotowanie…"), null);
         RemotePlan plan;
         try
         {
             if (!RemotePath.IsRemote(targetDir) && !Directory.Exists(targetDir))
-                throw new InvalidOperationException("Folder docelowy nie istnieje.");
+                throw new InvalidOperationException(L.T("Folder docelowy nie istnieje."));
             plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, card.Token);
         }
         catch (OperationCanceledException)
         {
-            Status("Anulowano");
+            Status(L.T("Anulowano"));
             return;
         }
         catch (Exception ex)
         {
-            Status("Gotowe");
+            Status(L.T("Gotowe"));
             Warn(ex.Message);
             return;
         }
         if (plan.Steps.Count == 0)
         {
-            Status("Nic do zrobienia");
+            Status(L.T("Nic do zrobienia"));
             return;
         }
 
@@ -180,11 +180,11 @@ public sealed class Ops
         if (plan.Conflicts > 0)
         {
             var choice = await Dialogs.Choose(_w, noun,
-                $"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}.",
-                "Zastąp", "Pomiń istniejące", "Anuluj");
+                L.T($"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}."),
+                L.T("Zastąp"), L.T("Pomiń istniejące"), L.T("Anuluj"));
             if (choice is not (0 or 1) || card.Token.IsCancellationRequested)
             {
-                Status("Anulowano");
+                Status(L.T("Anulowano"));
                 return;
             }
             overwrite = choice == 0;
@@ -195,8 +195,8 @@ public sealed class Ops
         {
             if (finished) return;
             var pct = p.Total > 0 ? $" {p.Bytes * 100 / p.Total}%" : "";
-            Status($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})");
-            card.Report($"{p.Name} · {Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)}{pct}", p.Total > 0 ? (double)p.Bytes / p.Total : null);
+            Status(L.T($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})"));
+            card.Report(L.T($"{p.Name} · {Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)}{pct}"), p.Total > 0 ? (double)p.Bytes / p.Total : null);
         });
         async Task DeleteLocal(IReadOnlyList<string> paths)
         {
@@ -209,7 +209,7 @@ public sealed class Ops
                     catch (Exception ex) { errors.Add($"{Path.GetFileName(p)}: {ex.Message}"); }
                 }
             });
-            if (errors.Count > 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowErrors("Skopiowano, ale nie udało się przenieść oryginałów do kosza:", errors));
+            if (errors.Count > 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowErrors(L.T("Skopiowano, ale nie udało się przenieść oryginałów do kosza:"), errors));
         }
 
         RemoteResult result;
@@ -220,8 +220,8 @@ public sealed class Ops
         catch (Exception ex)
         {
             finished = true;
-            Status("Przerwano");
-            Warn($"{noun} przerwane:\n{ex.Message}");
+            Status(L.T("Przerwano"));
+            Warn(L.T($"{noun} przerwane:\n{ex.Message}"));
             _w.RefreshVisiblePanes();
             return;
         }
@@ -232,20 +232,20 @@ public sealed class Ops
         if (result.Cancelled) _w.ShowToast(summary, null, null);
         _w.RefreshVisiblePanes();
         if (RemoteTransfer.IncompleteWarning(result) is { } warning) Warn(warning);
-        if (result.Errors.Count > 0) ShowErrors($"{noun} zakończone z błędami:", result.Errors);
+        if (result.Errors.Count > 0) ShowErrors(L.T($"{noun} zakończone z błędami:"), result.Errors);
     }
 
     /// <summary>Na serwerze nie ma kosza: zawsze trwałe usunięcie, po potwierdzeniu.</summary>
     async Task DeleteRemoteAsync(IReadOnlyList<string> paths)
     {
-        string what = paths.Count == 1 ? $"„{RemotePath.Name(paths[0])}”" : Fmt.Count(paths.Count);
-        if (!await Dialogs.Confirm(_w, "Usuwanie", $"Usunąć {what} z serwera?\n\nNa serwerze nie ma kosza - tego nie da się cofnąć.", "Usuń", "Anuluj"))
+        string what = paths.Count == 1 ? L.T($"„{RemotePath.Name(paths[0])}”") : Fmt.Count(paths.Count);
+        if (!await Dialogs.Confirm(_w, L.T("Usuwanie"), L.T($"Usunąć {what} z serwera?\n\nNa serwerze nie ma kosza - tego nie da się cofnąć."), L.T("Usuń"), L.T("Anuluj")))
             return;
-        Status("Usuwanie...");
+        Status(L.T("Usuwanie..."));
         var errors = new List<string>();
         int deleted = 0;
         bool cancelled = false;
-        using (var card = _w.StartProgress("Usuwanie z serwera", delayMs: 600))
+        using (var card = _w.StartProgress(L.T("Usuwanie z serwera"), delayMs: 600))
         {
             foreach (var p in paths)
             {
@@ -263,10 +263,10 @@ public sealed class Ops
                 catch (Exception ex) { errors.Add($"{RemotePath.Name(p)}: {ex.Message}"); }
             }
         }
-        Status(cancelled ? $"Usuwanie przerwane: usunięto {deleted} z {Fmt.Count(paths.Count)} (przerwany folder mógł zostać usunięty częściowo)"
-            : errors.Count == 0 ? $"Usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+        Status(cancelled ? L.T($"Usuwanie przerwane: usunięto {deleted} z {Fmt.Count(paths.Count)} (przerwany folder mógł zostać usunięty częściowo)")
+            : errors.Count == 0 ? L.T($"Usunięto {what}") : L.T($"Usuwanie zakończone, błędy: {errors.Count}"));
         _w.RefreshVisiblePanes();
-        if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+        if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się usunąć:"), errors);
     }
 
     // ---------------------------------------------------------- schowek
@@ -281,7 +281,7 @@ public sealed class Ops
     {
         if (paths.Count == 0) return;
         SetClipboardFiles(paths, cut);
-        Status(cut ? $"Wycięto {Fmt.Count(paths.Count)}" : $"Skopiowano do schowka {Fmt.Count(paths.Count)}");
+        Status(cut ? L.T($"Wycięto {Fmt.Count(paths.Count)}") : L.T($"Skopiowano do schowka {Fmt.Count(paths.Count)}"));
         try
         {
             if (SystemClipboard is not { } clip) { }
@@ -354,7 +354,7 @@ public sealed class Ops
         await SyncFromSystemClipboard();
         if (ClipboardPaths.Count == 0)
         {
-            Status("W schowku nie ma plików");
+            Status(L.T("W schowku nie ma plików"));
             return;
         }
         var files = ClipboardPaths.ToList();
@@ -382,17 +382,17 @@ public sealed class Ops
             await DeleteRemoteAsync(paths);
             return;
         }
-        string what = paths.Count == 1 ? $"„{Path.GetFileName(paths[0])}”" : Fmt.Count(paths.Count);
+        string what = paths.Count == 1 ? L.T($"„{Path.GetFileName(paths[0])}”") : Fmt.Count(paths.Count);
 
         if (permanent)
         {
-            if (!await Dialogs.Confirm(_w, "Usuwanie", $"Trwale usunąć {what}?\n\nTej operacji nie da się cofnąć.", "Usuń trwale", "Anuluj"))
+            if (!await Dialogs.Confirm(_w, L.T("Usuwanie"), L.T($"Trwale usunąć {what}?\n\nTej operacji nie da się cofnąć."), L.T("Usuń trwale"), L.T("Anuluj")))
                 return;
-            Status("Usuwanie...");
+            Status(L.T("Usuwanie..."));
             var errors = await Task.Run(() => DeletePermanently(paths));
-            Status(errors.Count == 0 ? $"Trwale usunięto {what}" : $"Usuwanie zakończone, błędy: {errors.Count}");
+            Status(errors.Count == 0 ? L.T($"Trwale usunięto {what}") : L.T($"Usuwanie zakończone, błędy: {errors.Count}"));
             _w.RefreshVisiblePanes();
-            if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+            if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się usunąć:"), errors);
             return;
         }
 
@@ -419,22 +419,22 @@ public sealed class Ops
         {
             // Kosz freedesktop trzyma pliki bez limitu czasu, więc każde usunięcie na stosie da się cofnąć.
             PushUndo(new TrashUndo(entries));
-            var text = entries.Count == 1 && paths.Count == 1 ? $"Przeniesiono do kosza {what}" : $"Przeniesiono do kosza {Fmt.Count(entries.Count)}";
-            _w.ShowToast(text, "Cofnij", Undo);
-            Status(text + " (Ctrl+Z cofa)");
+            var text = entries.Count == 1 && paths.Count == 1 ? L.T($"Przeniesiono do kosza {what}") : L.T($"Przeniesiono do kosza {Fmt.Count(entries.Count)}");
+            _w.ShowToast(text, L.T("Cofnij"), Undo);
+            Status(text + L.T(" (Ctrl+Z cofa)"));
         }
         _w.RefreshVisiblePanes();
 
         if (failed.Count > 0)
         {
             // Np. dysk bez możliwości utworzenia kosza: zaproponuj usunięcie trwałe.
-            if (await Dialogs.Confirm(_w, "Nie można przenieść do kosza",
-                    "Nie udało się przenieść do kosza:\n\n" + string.Join("\n", messages.Take(10)) + "\n\nUsunąć te elementy trwale?",
-                    "Usuń trwale", "Zostaw"))
+            if (await Dialogs.Confirm(_w, L.T("Nie można przenieść do kosza"),
+                    L.T($"Nie udało się przenieść do kosza:\n\n{string.Join("\n", messages.Take(10))}\n\nUsunąć te elementy trwale?"),
+                    L.T("Usuń trwale"), L.T("Zostaw")))
             {
                 var errors = await Task.Run(() => DeletePermanently(failed));
                 _w.RefreshVisiblePanes();
-                if (errors.Count > 0) ShowErrors("Nie wszystko udało się usunąć:", errors);
+                if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się usunąć:"), errors);
             }
         }
     }
@@ -450,13 +450,13 @@ public sealed class Ops
         {
             PushUndo(new RenameUndo(result.Done));
             var text = result.Done.Count == 1
-                ? $"Zmieniono nazwę na „{Path.GetFileName(result.Done[0].To)}”"
-                : $"Zmieniono nazwy: {Fmt.Count(result.Done.Count)}";
-            _w.ShowToast(text, "Cofnij", Undo);
-            Status(text + " (Ctrl+Z cofa)");
+                ? L.T($"Zmieniono nazwę na „{Path.GetFileName(result.Done[0].To)}”")
+                : L.T($"Zmieniono nazwy: {Fmt.Count(result.Done.Count)}");
+            _w.ShowToast(text, L.T("Cofnij"), Undo);
+            Status(text + L.T(" (Ctrl+Z cofa)"));
         }
         _w.RefreshVisiblePanes();
-        if (result.Errors.Count > 0) ShowErrors("Nie wszystkie nazwy udało się zmienić:", result.Errors);
+        if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystkie nazwy udało się zmienić:"), result.Errors);
         return result.Done.Count;
     }
 
@@ -497,7 +497,7 @@ public sealed class Ops
     {
         if (_redo.Count == 0)
         {
-            Status("Nie ma czego ponowić");
+            Status(L.T("Nie ma czego ponowić"));
             return;
         }
         var entry = _redo[^1];
@@ -515,16 +515,16 @@ public sealed class Ops
                     break;
                 case TransferRedo t:
                 {
-                    Status(t.IsMove ? "Ponawianie przeniesienia..." : "Ponawianie kopiowania...");
+                    Status(t.IsMove ? L.T("Ponawianie przeniesienia...") : L.T("Ponawianie kopiowania..."));
                     var result = await Task.Run(() => Transfer.Redo(t.IsMove, t.Steps));
                     if (result.Completed.Count > 0) PushUndo(new TransferUndo(t.IsMove, result.Completed, t.TargetName));
-                    var text = (t.IsMove ? $"Ponowiono przeniesienie do „{t.TargetName}”: " : $"Ponowiono kopiowanie do „{t.TargetName}”: ")
+                    var text = (t.IsMove ? L.T($"Ponowiono przeniesienie do „{t.TargetName}”: ") : L.T($"Ponowiono kopiowanie do „{t.TargetName}”: "))
                                + Fmt.Count(result.Done);
-                    if (result.Skipped > 0) text += $", pominięto {result.Skipped} (cel już zajęty)";
-                    _w.ShowToast(text, "Cofnij", Undo);
-                    Status(text + " (Ctrl+Z cofa)");
+                    if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (cel już zajęty)");
+                    _w.ShowToast(text, L.T("Cofnij"), Undo);
+                    Status(text + L.T(" (Ctrl+Z cofa)"));
                     _w.RefreshVisiblePanes();
-                    if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się ponowić:", result.Errors);
+                    if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się ponowić:"), result.Errors);
                     break;
                 }
             }
@@ -540,7 +540,7 @@ public sealed class Ops
     {
         if (_undo.Count == 0)
         {
-            Status("Nie ma czego cofnąć");
+            Status(L.T("Nie ma czego cofnąć"));
             return;
         }
         var entry = _undo[^1];
@@ -554,12 +554,12 @@ public sealed class Ops
                 // Cofnięte kroki to odwrócone oryginały - ponowienie robi je jeszcze raz w pierwotną stronę.
                 if (result.Done.Count > 0) PushRedo(new RenameRedo(result.Done.Select(s => new RenameStep(s.To, s.From)).ToList()));
                 var text = r.Done.Count == 1
-                    ? $"Cofnięto zmianę nazwy: „{Path.GetFileName(r.Done[0].From)}”"
-                    : $"Cofnięto zmianę nazw: {Fmt.Count(result.Done.Count)}";
-                _w.ShowToast(text, "Ponów", Redo);
+                    ? L.T($"Cofnięto zmianę nazwy: „{Path.GetFileName(r.Done[0].From)}”")
+                    : L.T($"Cofnięto zmianę nazw: {Fmt.Count(result.Done.Count)}");
+                _w.ShowToast(text, L.T("Ponów"), Redo);
                 Status(text + " (Ctrl+Y ponawia)");
                 _w.RefreshVisiblePanes();
-                if (result.Errors.Count > 0) ShowErrors("Nie wszystkie nazwy udało się przywrócić:", result.Errors);
+                if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystkie nazwy udało się przywrócić:"), result.Errors);
                 break;
             }
             case TrashUndo t:
@@ -579,25 +579,25 @@ public sealed class Ops
                 }
                 int ok = restored.Count;
                 if (ok > 0) PushRedo(new DeleteRedo(restored));
-                _w.ShowToast($"Przywrócono {Fmt.Count(ok)}", ok > 0 ? "Ponów" : null, ok > 0 ? Redo : null);
-                Status($"Przywrócono {Fmt.Count(ok)} (Ctrl+Y ponawia usunięcie)");
+                _w.ShowToast(L.T($"Przywrócono {Fmt.Count(ok)}"), ok > 0 ? L.T("Ponów") : null, ok > 0 ? Redo : null);
+                Status(L.T($"Przywrócono {Fmt.Count(ok)} (Ctrl+Y ponawia usunięcie)"));
                 _w.RefreshVisiblePanes();
-                if (errors.Count > 0) ShowErrors("Nie wszystko udało się przywrócić:", errors);
+                if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się przywrócić:"), errors);
                 break;
             }
             case TransferUndo t:
             {
-                Status(t.IsMove ? "Cofanie przeniesienia..." : "Cofanie kopiowania...");
+                Status(t.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
                 var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
                 if (result.Completed.Count > 0) PushRedo(new TransferRedo(t.IsMove, result.Completed, t.TargetName));
                 var text = t.IsMove
-                    ? $"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce"
-                    : $"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii";
-                if (result.Skipped > 0) text += $", pominięto {result.Skipped} (zastąpiły istniejące pliki)";
-                _w.ShowToast(text, result.Completed.Count > 0 ? "Ponów" : null, result.Completed.Count > 0 ? Redo : null);
+                    ? L.T($"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce")
+                    : L.T($"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii");
+                if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (zastąpiły istniejące pliki)");
+                _w.ShowToast(text, result.Completed.Count > 0 ? L.T("Ponów") : null, result.Completed.Count > 0 ? Redo : null);
                 Status(text);
                 _w.RefreshVisiblePanes();
-                if (result.Errors.Count > 0) ShowErrors("Nie wszystko udało się cofnąć:", result.Errors);
+                if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się cofnąć:"), result.Errors);
                 break;
             }
         }
@@ -632,7 +632,7 @@ public sealed class Ops
             : PathUtil.DisplayName(dir);
         var dest = Path.Combine(dir, baseName + ".zip");
         if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
-        Status($"Tworzę {Path.GetFileName(dest)}…");
+        Status(L.T($"Tworzę {Path.GetFileName(dest)}…"));
         try
         {
             await Task.Run(() =>
@@ -652,13 +652,13 @@ public sealed class Ops
                     }
                 }
             });
-            Status($"Utworzono {Path.GetFileName(dest)}");
+            Status(L.T($"Utworzono {Path.GetFileName(dest)}"));
         }
         catch (Exception ex)
         {
             try { File.Delete(dest); } catch { }
-            Status("Gotowe");
-            Warn("Nie udało się utworzyć archiwum:\n" + ex.Message);
+            Status(L.T("Gotowe"));
+            Warn(L.T($"Nie udało się utworzyć archiwum:\n{ex.Message}"));
         }
         _w.RefreshVisiblePanes();
     }
@@ -669,16 +669,16 @@ public sealed class Ops
         {
             var dest = Path.Combine(dir, Path.GetFileNameWithoutExtension(zipPath));
             if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
-            Status($"Rozpakowuję {Path.GetFileName(zipPath)}…");
+            Status(L.T($"Rozpakowuję {Path.GetFileName(zipPath)}…"));
             try
             {
                 await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
-                Status($"Rozpakowano do {Path.GetFileName(dest)}");
+                Status(L.T($"Rozpakowano do {Path.GetFileName(dest)}"));
             }
             catch (Exception ex)
             {
-                Status("Gotowe");
-                Warn($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}");
+                Status(L.T("Gotowe"));
+                Warn(L.T($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}"));
             }
         }
         _w.RefreshVisiblePanes();
@@ -688,13 +688,13 @@ public sealed class Ops
 
     public void ShowHashes(string path)
     {
-        var w = new InfoWindow("Hash pliku", Path.GetFileName(path));
-        var sha256 = w.AddRow("SHA-256", "liczę…");
-        var sha1 = w.AddRow("SHA-1", "liczę…");
-        var md5 = w.AddRow("MD5", "liczę…");
-        var entropy = w.AddRow("Entropia", "liczę…", copyable: false);
+        var w = new InfoWindow(L.T("Hash pliku"), Path.GetFileName(path));
+        var sha256 = w.AddRow("SHA-256", L.T("liczę…"));
+        var sha1 = w.AddRow("SHA-1", L.T("liczę…"));
+        var md5 = w.AddRow("MD5", L.T("liczę…"));
+        var entropy = w.AddRow(L.T("Entropia"), L.T("liczę…"), copyable: false);
         string? hash = null;
-        w.AddAction("Sprawdź w VirusTotal", () =>
+        w.AddAction(L.T("Sprawdź w VirusTotal"), () =>
         {
             if (hash != null) Desktop.OpenUrl("https://www.virustotal.com/gui/file/" + hash);
         });
@@ -703,14 +703,14 @@ public sealed class Ops
             var r = await AnalysisWorker.Instance.AnalyzeNowAsync(path);
             if (r.Hash != HashState.Done)
             {
-                sha256.Text = sha1.Text = md5.Text = entropy.Text = "błąd odczytu pliku";
+                sha256.Text = sha1.Text = md5.Text = entropy.Text = L.T("błąd odczytu pliku");
                 return;
             }
             hash = r.Sha256;
             sha256.Text = r.Sha256;
             sha1.Text = r.Sha1;
             md5.Text = r.Md5;
-            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? "  (wysoka: plik spakowany lub zaszyfrowany?)" : "") : "";
+            entropy.Text = r.Entropy is double e ? $"{e:0.000} / 8" + (e > 7.2 ? L.T("  (wysoka: plik spakowany lub zaszyfrowany?)") : "") : "";
         };
         w.Show(_w);
     }
@@ -720,35 +720,35 @@ public sealed class Ops
         var sha = item.A is { Hash: HashState.Done, Sha256: string s } ? s : null;
         if (sha == null)
         {
-            Status($"Liczę SHA-256 dla {item.Name}…");
+            Status(L.T($"Liczę SHA-256 dla {item.Name}…"));
             sha = (await AnalysisWorker.Instance.AnalyzeNowAsync(item.FullPath)).Sha256;
         }
         if (sha == null)
         {
-            Warn("Nie udało się policzyć hasha pliku.");
+            Warn(L.T("Nie udało się policzyć hasha pliku."));
             return;
         }
-        Status("Otwieram VirusTotal (wysłany tylko hash)");
+        Status(L.T("Otwieram VirusTotal (wysłany tylko hash)"));
         Desktop.OpenUrl("https://www.virustotal.com/gui/file/" + sha);
     }
 
     /// <summary>Pochodzenie pliku: atrybuty, które przeglądarki ustawiają przy pobieraniu (odpowiednik Mark-of-the-Web).</summary>
     public void ShowOrigin(string path)
     {
-        var w = new InfoWindow("Pochodzenie pliku", Path.GetFileName(path));
+        var w = new InfoWindow(L.T("Pochodzenie pliku"), Path.GetFileName(path));
         var origin = XAttr.Get(path, "user.xdg.origin.url");
         var referrer = XAttr.Get(path, "user.xdg.referrer.url");
         if (origin == null && referrer == null)
         {
-            w.AddRow("Stan", "Brak informacji o pochodzeniu (plik nie ma atrybutów user.xdg.origin.url).", copyable: false);
+            w.AddRow(L.T("Stan"), L.T("Brak informacji o pochodzeniu (plik nie ma atrybutów user.xdg.origin.url)."), copyable: false);
         }
         else
         {
-            w.AddRow("Pobrano z", origin ?? "");
-            w.AddRow("Strona źródłowa", referrer ?? "");
-            w.AddAction("Usuń informację o pochodzeniu", async () =>
+            w.AddRow(L.T("Pobrano z"), origin ?? "");
+            w.AddRow(L.T("Strona źródłowa"), referrer ?? "");
+            w.AddAction(L.T("Usuń informację o pochodzeniu"), async () =>
             {
-                if (!await Dialogs.Confirm(w, "Pochodzenie pliku", "Usunąć atrybuty user.xdg.origin.url i user.xdg.referrer.url?", "Usuń", "Anuluj"))
+                if (!await Dialogs.Confirm(w, L.T("Pochodzenie pliku"), L.T("Usunąć atrybuty user.xdg.origin.url i user.xdg.referrer.url?"), L.T("Usuń"), L.T("Anuluj")))
                     return;
                 XAttr.Remove(path, "user.xdg.origin.url");
                 XAttr.Remove(path, "user.xdg.referrer.url");
@@ -756,17 +756,17 @@ public sealed class Ops
                 _w.RefreshVisiblePanes();
             });
         }
-        w.AddNote("Chrome, Chromium i Firefox zapisują adres pobrania w rozszerzonych atrybutach pliku (xattr). Kopiowanie na pendrive z FAT32 je usuwa.");
+        w.AddNote(L.T("Chrome, Chromium i Firefox zapisują adres pobrania w rozszerzonych atrybutach pliku (xattr). Kopiowanie na pendrive z FAT32 je usuwa."));
         w.Show(_w);
     }
 
     public void ShowXattrs(string path)
     {
-        var w = new InfoWindow("Rozszerzone atrybuty (xattr)", Path.GetFileName(path));
+        var w = new InfoWindow(L.T("Rozszerzone atrybuty (xattr)"), Path.GetFileName(path));
         var names = XAttr.Names(path);
-        if (names.Count == 0) w.AddRow("Atrybuty", "Brak rozszerzonych atrybutów.", copyable: false);
+        if (names.Count == 0) w.AddRow(L.T("Atrybuty"), L.T("Brak rozszerzonych atrybutów."), copyable: false);
         foreach (var n in names) w.AddRow(n, XAttr.Get(path, n) ?? "(dane binarne)");
-        w.AddNote("Linuksowy odpowiednik alternatywnych strumieni danych NTFS. Odczyt w terminalu: getfattr -d \"plik\"");
+        w.AddNote(L.T("Linuksowy odpowiednik alternatywnych strumieni danych NTFS. Odczyt w terminalu: getfattr -d \"plik\""));
         w.Show(_w);
     }
 
@@ -793,7 +793,7 @@ public sealed class Ops
         if (a.Confirm)
         {
             var what = targets.Count == 1 ? Path.GetFileName(targets[0].TrimEnd('/')) : Fmt.Count(targets.Count);
-            if (!await Dialogs.Confirm(_w, "Własna akcja", $"Uruchomić „{a.Name}” dla: {what}?")) return;
+            if (!await Dialogs.Confirm(_w, L.T("Własna akcja"), L.T($"Uruchomić „{a.Name}” dla: {what}?"))) return;
         }
         var batches = a.MultiMode == "once" ? new List<List<string>> { targets } : targets.Select(p => new List<string> { p }).ToList();
         foreach (var batch in batches)
@@ -812,7 +812,7 @@ public sealed class Ops
                 if (!a.HideWindow && Desktop.TerminalName != null)
                 {
                     // W terminalu, z pauzą na końcu, żeby było widać wynik.
-                    var command = $"{QuoteSh(program)} {args}; echo; read -n1 -r -p 'Naciśnij dowolny klawisz…'";
+                    var command = $"{QuoteSh(program)} {args}; echo; read -n1 -r -p {QuoteSh(L.T("Naciśnij dowolny klawisz…"))}";
                     Desktop.RunInTerminal(command, wd);
                 }
                 else
@@ -822,7 +822,7 @@ public sealed class Ops
             }
             catch (Exception ex)
             {
-                Warn($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}");
+                Warn(L.T($"Akcja „{a.Name}” nie uruchomiła się:\n{ex.Message}\n\nProgram: {program}\nArgumenty: {args}"));
                 return;
             }
         }
@@ -846,7 +846,7 @@ public sealed class Ops
     void ShowErrors(string header, List<string> errors)
     {
         var lines = errors.Take(15).ToList();
-        if (errors.Count > 15) lines.Add($"...i {errors.Count - 15} więcej");
+        if (errors.Count > 15) lines.Add(L.T($"...i {errors.Count - 15} więcej"));
         Warn(header + "\n\n" + string.Join("\n", lines));
     }
 }

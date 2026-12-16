@@ -71,7 +71,7 @@ public sealed class DeleteService
             {
                 var p = PathUtil.Normalize(raw);
                 var dir = Path.GetDirectoryName(p)
-                          ?? throw new IOException("Nie można usunąć katalogu głównego dysku.");
+                          ?? throw new IOException(L.T("Nie można usunąć katalogu głównego dysku."));
                 var staging = Directory.CreateDirectory(Path.Combine(dir, StagingName));
                 staging.Attributes |= FileAttributes.Hidden;
                 var target = Path.Combine(staging.FullName, Guid.NewGuid().ToString("N")[..8] + "_" + Path.GetFileName(p));
