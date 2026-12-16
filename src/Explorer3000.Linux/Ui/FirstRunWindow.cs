@@ -26,7 +26,11 @@ public sealed class FirstRunWindow : DialogWindow
     readonly CheckBox _folderBar;
     readonly CheckBox _transferAutoClose;
 
-    public string ThemeMode => Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
+    readonly ComboBox _language;
+    readonly (string Setting, string Label)[] _languages = MainWindow.LanguageChoices();
+
+    public string Language => _languages[Math.Max(0, _language.SelectedIndex)].Setting;
+    public string ThemeMode =>Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
     public bool CheckUpdates => _updates.IsChecked == true;
     public bool DefaultFileManagerOn => _defaultFm.IsChecked == true;
     public bool RunInBackground => _background.IsChecked == true;
@@ -45,6 +49,14 @@ public sealed class FirstRunWindow : DialogWindow
         var cfg = App.Config;
         if (firstRun) Body.Children.Add(Look.Text("Witaj w Explorer3000", 20, bold: true));
         Body.Children.Add(Look.Text("Wybierz podstawowe ustawienia. Wszystko zmienisz później w ⚙ Ustawienia (także to okno: „Kreator pierwszego uruchomienia…”).", 13, muted: true));
+
+        // Język na samej górze i w obu językach: ktoś, kto nie zna bieżącego, musi go znaleźć.
+        Body.Children.Add(Section(Look.Sym.Eye, "Język / Language")); // i18n: bez tłumaczenia
+        _language = new ComboBox { Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var (_, label) in _languages) _language.Items.Add(label);
+        _language.SelectedIndex = Math.Max(0, Array.FindIndex(_languages, x => x.Setting == cfg.Language));
+        Body.Children.Add(_language);
+        Body.Children.Add(Look.Text(L.T("Zmiana języka uruchamia program ponownie."), 12, muted: true));
 
         Body.Children.Add(Section(Look.Sym.Eye, "Wygląd"));
         var themes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };

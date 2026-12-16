@@ -18,6 +18,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        ConfigService.InitLanguage(); // przed pierwszym tekstem, także w trybach bez okna (portal, --sync, wiersz poleceń)
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
         // Błędy poza wątkiem okna (także w trybach bez okna: --sync, portal): ślad do bledy.log, jak na Windows.
@@ -108,6 +109,7 @@ public static class Program
             }
         }
 
+        args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
         BackgroundStart = Has(AppFlags.Background);
         StartupPath = SingleInstance.ExtractPath(args);
         if (!SingleInstance.TryBecomePrimary())

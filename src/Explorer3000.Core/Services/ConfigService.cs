@@ -27,6 +27,26 @@ public static class ConfigService
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // polskie znaki bez ą
     };
 
+    /// <summary>
+    /// Ustawia język interfejsu z config.json (samo pole „Language”, bez wczytywania reszty), zanim cokolwiek
+    /// pokaże tekst - także w trybach bez okna (synchronizacja z harmonogramu, portal, wiersz poleceń).
+    /// </summary>
+    public static void InitLanguage()
+    {
+        string? setting = null;
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
+                if (doc.RootElement.TryGetProperty(nameof(AppConfig.Language), out var v) && v.ValueKind == JsonValueKind.String)
+                    setting = v.GetString();
+            }
+        }
+        catch { } // uszkodzony plik: język systemu
+        L.Init(setting);
+    }
+
     public static AppConfig Load()
     {
         try

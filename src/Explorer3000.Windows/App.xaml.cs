@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -18,13 +18,10 @@ public partial class App : Application
     /// <summary>Dopisuje wyjątek z pełnym śladem do <c>bledy.log</c> w folderze konfiguracji; zwraca ścieżkę (null przy błędzie zapisu).</summary>
     public static string? LogError(Exception ex) => ErrorLog.Write(ex);
 
-    /// <summary>Ponowne uruchomienie (zmiana języka): <c>--po-restarcie &lt;pid&gt;</c> - poczekaj, aż stary proces się zakończy.</summary>
-    public const string RestartFlag = "--po-restarcie";
-
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        L.Init(null); // do wczytania konfiguracji język systemu (komunikaty błędów, domyślny obszar roboczy)
+        ConfigService.InitLanguage(); // przed pierwszym tekstem, także w trybach bez okna
 
         // Błędy poza wątkiem okna: ślad do bledy.log (proces może się i tak zakończyć, ale zostaje zapis).
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
@@ -47,16 +44,7 @@ public partial class App : Application
         };
 
         var args = e.Args;
-        int restart = Array.FindIndex(args, a => a == RestartFlag);
-        if (restart >= 0)
-        {
-            if (restart + 1 < args.Length && int.TryParse(args[restart + 1], out var pid))
-            {
-                try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(20000); }
-                catch { } // już się zakończył
-            }
-            args = args.Where((_, i) => i != restart && i != restart + 1).ToArray();
-        }
+        args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
         // Tryby bez okna (wywoływane z instalatora).
@@ -105,7 +93,6 @@ public partial class App : Application
         }
 
         Config = ConfigService.Load();
-        L.Init(Config.Language);
         Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
 

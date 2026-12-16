@@ -50,13 +50,7 @@ public partial class MainWindow
     /// <summary>Uruchamia program od nowa: nowy proces czeka na koniec tego (jedna instancja), ten zapisuje stan i kończy.</summary>
     void RestartApplication()
     {
-        try
-        {
-            var psi = new ProcessStartInfo(Environment.ProcessPath ?? "Explorer3000.exe") { UseShellExecute = false };
-            psi.ArgumentList.Add(App.RestartFlag);
-            psi.ArgumentList.Add(Environment.ProcessId.ToString());
-            Process.Start(psi);
-        }
+        try { SingleInstance.StartReplacement(); }
         catch (Exception ex)
         {
             MessageBox.Show(this, L.T($"Nie udało się uruchomić programu ponownie: {ex.Message}"), "Explorer3000",

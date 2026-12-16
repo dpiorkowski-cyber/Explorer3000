@@ -110,6 +110,32 @@ public static class SingleInstance
     }
 
     /// <summary>Ścieżka z linii poleceń. Explorer przekazuje "C:\" jako "C:\"" - naprawiamy. Obsługuje też file:// z menedżerów plików Linuxa.</summary>
+    /// <summary>Ponowne uruchomienie (zmiana języka): <c>--po-restarcie &lt;pid&gt;</c> - nowy proces czeka na koniec starego.</summary>
+    public const string RestartFlag = "--po-restarcie";
+
+    /// <summary>Gdy w argumentach jest <see cref="RestartFlag"/>: czeka (do 20 s) na koniec poprzedniego procesu i zwraca argumenty bez tej flagi.</summary>
+    public static string[] WaitForPreviousInstance(string[] args)
+    {
+        int i = Array.IndexOf(args, RestartFlag);
+        if (i < 0) return args;
+        if (i + 1 < args.Length && int.TryParse(args[i + 1], out var pid))
+        {
+            try { System.Diagnostics.Process.GetProcessById(pid).WaitForExit(20000); }
+            catch { } // już się zakończył
+        }
+        return args.Where((_, k) => k != i && k != i + 1).ToArray();
+    }
+
+    /// <summary>Uruchamia ten program od nowa (nowy proces poczeka na koniec bieżącego); bieżący ma się potem zakończyć.</summary>
+    public static void StartReplacement()
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu.")))
+        { UseShellExecute = false };
+        psi.ArgumentList.Add(RestartFlag);
+        psi.ArgumentList.Add(Environment.ProcessId.ToString());
+        System.Diagnostics.Process.Start(psi);
+    }
+
     public static string? ExtractPath(IEnumerable<string> args)
     {
         foreach (var raw in args)

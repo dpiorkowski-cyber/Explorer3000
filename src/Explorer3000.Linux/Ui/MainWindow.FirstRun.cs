@@ -53,5 +53,7 @@ public sealed partial class MainWindow
         // Na końcu: może pytać o hasło (pkexec) i o restart usługi portalu.
         if (w.PortalOn is bool portal && portal != w.PortalWasEnabled)
             await FileDialogsWindow.SetPortalAsync(this, this, portal);
+        // Zmiana języka uruchamia program ponownie (przy pierwszym starcie bez pytania - właśnie go wybrano).
+        if (w.Language != Cfg.Language) await SetLanguageAsync(w.Language, ask: !firstRun);
     }
 }

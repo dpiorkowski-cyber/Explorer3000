@@ -1638,6 +1638,7 @@ public sealed partial class MainWindow : Window
                 ScheduleSave();
             }, Cfg.ThemeMode == mode);
         cm.Items.Add(theme);
+        cm.Items.Add(BuildLanguageMenuItem());
 
         Add(cm, "Ustaw jako domyślny menedżer plików", () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
         cm.Items.Add(BuildBackgroundMenuItem());

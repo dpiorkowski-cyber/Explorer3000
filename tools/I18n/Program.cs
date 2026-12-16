@@ -74,7 +74,7 @@ static class Program
             "wrap" => Wrap(Files(rest)),
             "review" => Review(Files(rest)),
             "missing" => Missing(rest[0], Files(rest.Skip(1).ToArray())),
-            "check" => Check(),
+            "check" => Check(rest),
             "keys" => PrintKeys(Files(rest)),
             _ => 2,
         };
@@ -355,14 +355,16 @@ static class Program
 
     static readonly Regex Hole = new(@"(?<!\{)\{(\d+)(?:[,:][^}]*)?\}");
 
-    static int Check()
+    /// <summary>Bez argumentów cały src/; z plikami / folderami raport BRAK / NIEOWINIĘTE tylko dla nich (klucze z całego src/).</summary>
+    static int Check(string[] only)
     {
         var files = Files(new[] { "src" });
+        var mine = only.Length == 0 ? files.ToHashSet() : Files(only).ToHashSet();
         var keys = files.SelectMany(KeysOf).ToList();
         var all = LoadAll();
         int problems = 0;
 
-        foreach (var g in keys.GroupBy(k => k.Text))
+        foreach (var g in keys.Where(k => mine.Contains(k.File)).GroupBy(k => k.Text))
         {
             var k = g.First();
             if (!all.TryGetValue(k.Text, out var e)) { Console.WriteLine($"BRAK {k.File}:{k.Line}: {Short(k.Text)}"); problems++; continue; }
@@ -375,11 +377,11 @@ static class Program
         }
 
         var used = keys.Select(k => k.Text).ToHashSet();
-        foreach (var (k, (f, _)) in all.Where(x => !used.Contains(x.Key)))
+        foreach (var (k, (f, _)) in all.Where(x => only.Length == 0 && !used.Contains(x.Key)))
             Console.WriteLine($"NIEUŻYWANE {f}: {Short(k)}");
 
         int unwrapped = 0;
-        foreach (var f in files.Where(f => f.EndsWith(".cs")))
+        foreach (var f in files.Where(f => f.EndsWith(".cs") && mine.Contains(f)))
         {
             var root = CSharpSyntaxTree.ParseText(File.ReadAllText(f), path: f).GetRoot();
             foreach (var n in root.DescendantNodes())

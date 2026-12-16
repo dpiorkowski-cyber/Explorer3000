@@ -1,0 +1,18 @@
+{
+  "Nie znam ścieżki programu.": "Cannot find the program's path.",
+  "Jak w systemie": "Same as system",
+  "Nie udało się uruchomić programu ponownie: {0}": "Could not restart the program: {0}",
+  "Zmiana języka uruchamia program ponownie.": "Changing the language restarts the program.",
+  "Tak": "Yes",
+  "Nie": "No",
+  "OK": "OK",
+  "Anuluj": "Cancel",
+  "Zamknij": "Close",
+  "Zastosuj": "Apply",
+  "Zapisz": "Save",
+  "Pomiń": "Skip",
+  "Usuń": "Delete",
+  "Edytuj…": "Edit…",
+  "Dalej": "Next",
+  "Wstecz": "Back"
+}
