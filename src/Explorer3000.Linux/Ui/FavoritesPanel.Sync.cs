@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -349,7 +349,7 @@ public sealed partial class FavoritesPanel
         var tree = SyncTree;
         bool exists = !to.Equals(path, StringComparison.CurrentCultureIgnoreCase) && tree.HasGroup(to);
         if (exists && (DialogOwner is not Window w ||
-                       !await Dialogs.Confirm(w, L.T("Synchronizacja"), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"), L.T("Połącz"), L.T("Anuluj"))))
+                       !await Dialogs.Confirm(w, L.T("Synchronizacja"), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"), L.T("Połącz grupy"), L.T("Anuluj"))))
             return;
         if (tree.RenameGroup(path, to)) Changed();
     }

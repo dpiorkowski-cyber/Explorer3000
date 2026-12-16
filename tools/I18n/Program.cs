@@ -332,15 +332,28 @@ static class Program
     static readonly JsonSerializerOptions ReadOpts = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
     static readonly JsonSerializerOptions WriteOpts = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    static Dictionary<string, (string File, string Value)> LoadAll()
+    static readonly string[] Platforms = { "windows", "linux" };
+
+    /// <summary>Słownik tak, jak widzi go L na danym systemie: najpierw en/&lt;system&gt;/, potem wspólne.
+    /// Bez systemu: wszystkie pliki (wspólne i obu systemów).</summary>
+    static Dictionary<string, (string File, string Value)> LoadAll(string? platform = null)
     {
         var all = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
         if (!Directory.Exists(DictDir)) return all;
-        foreach (var f in Directory.EnumerateFiles(DictDir, "*.json").Order())
+        var dirs = platform != null ? new[] { platform } : Platforms;
+        var files = dirs.Select(d => Path.Combine(DictDir, d)).Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.json").Order())
+            .Concat(Directory.EnumerateFiles(DictDir, "*.json").Order());
+        foreach (var f in files)
             foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(f), ReadOpts) ?? new())
-                all.TryAdd(k, (Path.GetFileName(f), v));
+                all.TryAdd(k, (Path.GetRelativePath(DictDir, f).Replace('\\', '/'), v));
         return all;
     }
+
+    /// <summary>Na których systemach działa kod z pliku (Core i narzędzia: na obu).</summary>
+    static string[] PlatformsOf(string file) =>
+        file.Contains("Explorer3000.Windows") ? new[] { "windows" } :
+        file.Contains("Explorer3000.Linux") ? new[] { "linux" } : Platforms;
 
     static int Missing(string dictFile, List<string> files)
     {
@@ -366,12 +379,15 @@ static class Program
         var mine = only.Length == 0 ? files.ToHashSet() : Files(only).ToHashSet();
         var keys = files.SelectMany(KeysOf).ToList();
         var all = LoadAll();
+        var byPlatform = Platforms.ToDictionary(p => p, p => LoadAll(p));
         int problems = 0;
 
-        foreach (var g in keys.Where(k => mine.Contains(k.File)).GroupBy(k => k.Text))
+        foreach (var g in keys.Where(k => mine.Contains(k.File))
+                     .SelectMany(k => PlatformsOf(k.File).Select(p => (k, p)))
+                     .GroupBy(x => (x.k.Text, x.p), x => x.k))
         {
             var k = g.First();
-            if (!all.TryGetValue(k.Text, out var e)) { Console.WriteLine($"BRAK {k.File}:{k.Line}: {Short(k.Text)}"); problems++; continue; }
+            if (!byPlatform[g.Key.p].TryGetValue(k.Text, out var e)) { Console.WriteLine($"BRAK ({g.Key.p}) {k.File}:{k.Line}: {Short(k.Text)}"); problems++; continue; }
             if (string.IsNullOrWhiteSpace(e.Value)) { Console.WriteLine($"PUSTE {e.File}: {Short(k.Text)}"); problems++; continue; }
             var a = Hole.Matches(k.Text).Select(m => m.Groups[1].Value).Distinct().Order();
             var b = Hole.Matches(e.Value).Select(m => m.Groups[1].Value).Distinct().Order();

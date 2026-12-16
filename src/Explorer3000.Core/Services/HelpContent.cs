@@ -149,7 +149,7 @@ public static class HelpContent
     public static IReadOnlyList<(string Keys, string Action)> Shortcuts { get; } = new[]
     {
         (L.T("Enter / dwuklik"), L.T("Otwórz")),
-        ("Backspace, Alt+↑", L.T("W górę")),
+        ("Backspace, Alt+↑", L.T("Do folderu nadrzędnego")),
         (L.T("Alt+←, boczny przycisk myszy"), L.T("Wstecz")),
         ("Ctrl+C / Ctrl+X / Ctrl+V", L.T("Kopiuj / wytnij / wklej")),
         ("Ctrl+Shift+C", L.T("Kopiuj ścieżkę jako tekst")),

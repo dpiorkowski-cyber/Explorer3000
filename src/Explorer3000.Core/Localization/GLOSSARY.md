@@ -4,6 +4,11 @@ Kluczem w słowniku jest polski tekst z kodu (`L.T("…")`), wartością tekst a
 (jeden na obszar programu, ładowane wszystkie; ten sam klucz w dwóch plikach - wygrywa pierwszy alfabetycznie,
 więc tłumaczenia wspólnych napisów trzymaj w `common.json`).
 
+Gdy tłumaczenie zależy od systemu (np. „Ten komputer”: This PC / Computer, „Dysk lokalny”: Local Disk / Local drive),
+wpis idzie do `en/windows/*.json` i `en/linux/*.json`. Te pliki są ładowane tylko na swoim systemie i przed wspólnymi.
+`tools/I18n check` sprawdza plik z projektu Windows ze słownikiem Windows, plik Linuksa ze słownikiem Linuksa, a plik z Core z oboma.
+Ten sam polski tekst ma jedno tłumaczenie. Jeśli znaczenia się różnią, zmień polski tekst (np. „Połącz” / „Połącz grupy”).
+
 ## Zasady
 
 - Styl jak w Windows 11 / GNOME po angielsku: krótko, rzeczowo, bez wykrzykników. Przyciski i pozycje menu
