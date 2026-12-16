@@ -222,5 +222,20 @@
   "Odczyt": "Read",
   "Pusty plik.": "The file is empty.",
   "Połącz grupy": "Merge groups",
-  "Do folderu nadrzędnego": "Up to the parent folder"
+  "Do folderu nadrzędnego": "Up to the parent folder",
+  "Folder domowy": "Home folder",
+  "Nieprawidłowa nazwa folderu.": "Invalid folder name.",
+  "„{0}” już istnieje.": "\"{0}\" already exists.",
+  "Wybierz": "Select",
+  "Nowy folder…": "New folder…",
+  "Folder nadrzędny": "Parent folder",
+  "Ścieżka folderu albo adres serwera (sftp://…); Enter przechodzi": "Folder path or server address (sftp://…); press Enter to go",
+  "Ścieżka folderu; Enter przechodzi": "Folder path; press Enter to go",
+  "Łączę z {0}…": "Connecting to {0}…",
+  "Brak podfolderów.": "No subfolders.",
+  "Brak uprawnień do tego folderu.": "You don't have permission to open this folder.",
+  "Taki folder nie istnieje.": "This folder doesn't exist.",
+  "Nazwa folderu:": "Folder name:",
+  "Nie udało się utworzyć folderu: {0}": "Couldn't create the folder: {0}",
+  "Zamień lewy i prawy folder miejscami": "Swap the left and right folders"
 }

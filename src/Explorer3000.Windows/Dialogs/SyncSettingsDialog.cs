@@ -46,9 +46,7 @@ public sealed class SyncSettingsDialog : DialogBase
             var browse = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder") };
             browse.Click += (_, _) =>
             {
-                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Domyślny katalog kopii") };
-                if (Directory.Exists(box.Text)) dlg.InitialDirectory = box.Text;
-                if (dlg.ShowDialog(this) == true) box.Text = dlg.FolderName;
+                if (FolderPickerDialog.Pick(this, L.T("Domyślny katalog kopii"), box.Text) is { } folder) box.Text = folder;
             };
             Grid.SetColumn(box, 1);
             Grid.SetColumn(browse, 2);

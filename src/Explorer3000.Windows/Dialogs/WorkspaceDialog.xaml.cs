@@ -79,9 +79,7 @@ public partial class WorkspaceDialog : Wpf.Ui.Controls.FluentWindow
 
     void Pick(TextBox box)
     {
-        var dlg = new OpenFolderDialog { Title = L.T("Wybierz folder domowy panelu") };
-        if (Directory.Exists(box.Text)) dlg.InitialDirectory = box.Text;
-        if (dlg.ShowDialog(this) == true) box.Text = dlg.FolderName;
+        if (FolderPickerDialog.Pick(this, L.T("Wybierz folder domowy panelu"), box.Text) is { } folder) box.Text = folder;
     }
 
     void Ok_Click(object sender, RoutedEventArgs e)

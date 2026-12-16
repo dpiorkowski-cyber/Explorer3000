@@ -339,8 +339,7 @@ public sealed class MenuEditorDialog : DialogBase
         string? path;
         if (folder)
         {
-            var dlg = new OpenFolderDialog { Title = background ? L.T("Wybierz folder (menu pustego miejsca)") : L.T("Wybierz przykładowy folder") };
-            path = dlg.ShowDialog(this) == true ? dlg.FolderName : null;
+            path = FolderPickerDialog.Pick(this, background ? L.T("Wybierz folder (menu pustego miejsca)") : L.T("Wybierz przykładowy folder"));
         }
         else
         {

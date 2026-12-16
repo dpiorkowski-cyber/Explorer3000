@@ -736,10 +736,8 @@ public sealed class HostsVaultDialog : DialogBase
 
     void PickFolder()
     {
-        var dlg = new OpenFolderDialog { Title = L.T("Folder kopii zapasowych bazy hostów") };
-        if (!string.IsNullOrEmpty(S.BackupFolder) && Directory.Exists(S.BackupFolder)) dlg.InitialDirectory = S.BackupFolder;
-        if (dlg.ShowDialog(this) != true) return;
-        S.BackupFolder = dlg.FolderName;
+        if (FolderPickerDialog.Pick(this, L.T("Folder kopii zapasowych bazy hostów"), S.BackupFolder) is not { } folder) return;
+        S.BackupFolder = folder;
         App.Ops.SaveConfig();
         Refresh();
     }

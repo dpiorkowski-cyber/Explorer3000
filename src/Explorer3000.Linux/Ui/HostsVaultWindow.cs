@@ -669,8 +669,7 @@ public sealed class HostsVaultWindow : DialogWindow
 
     async Task PickFolderAsync()
     {
-        var picked = await ProcessHardening.AllowPortalAsync(() => StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = L.T("Folder kopii zapasowych bazy hostów") }));
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if (await FolderPickerWindow.PickAsync(this, L.T("Folder kopii zapasowych bazy hostów"), S.BackupFolder) is not { } path) return;
         S.BackupFolder = path;
         App.Ops.Save();
         Refresh();

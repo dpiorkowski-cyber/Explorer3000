@@ -81,7 +81,7 @@ public static class Look
         return sp;
     }
 
-    static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
+    public static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
     static readonly IBrush FileBrush = new SolidColorBrush(Color.Parse("#9AA3AD"));
     static readonly IBrush ImageBrush = new SolidColorBrush(Color.Parse("#9B6BD3"));
     static readonly IBrush ArchiveBrush = new SolidColorBrush(Color.Parse("#C9852B"));

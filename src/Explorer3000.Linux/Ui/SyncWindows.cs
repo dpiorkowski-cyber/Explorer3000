@@ -206,64 +206,15 @@ public sealed class SyncJobWindow : DialogWindow
             target.Text = folder;
             if (string.IsNullOrWhiteSpace(_name.Text) && target == l) _name.Text = SyncRunner.FolderName(folder);
         }
-        async Task BrowseDisk(TextBox target)
+        // Własne okno wyboru: dyski, znane foldery, przypięte i serwery z Hostów.
+        Button Browse(TextBox target) => Look.Button("…", async () =>
         {
-            var storage = GetTopLevel(this)?.StorageProvider;
-            if (storage == null) return;
-            var opts = new FolderPickerOpenOptions { Title = L.T("Wybierz folder"), AllowMultiple = false };
-            if (Directory.Exists(target.Text)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(target.Text!);
-            var picked = await storage.OpenFolderPickerAsync(opts);
-            var path = picked.FirstOrDefault()?.TryGetLocalPath();
-            if (path != null) Picked(target, path);
-        }
-        // Serwer: adres folderu startowego połączenia (albo katalogu domowego) - ścieżkę dalej można dopisać w polu.
-        async Task PickServer(TextBox target, RemoteConnection c, Button b)
-        {
-            b.IsEnabled = false;
-            _error.Text = "";
-            try
-            {
-                Picked(target, await Remote.StartUriAsync(c));
-                target.Focus();
-                target.CaretIndex = target.Text?.Length ?? 0;
-            }
-            catch (Exception ex)
-            {
-                _error.Text = ex is OperationCanceledException ? "" : L.T($"Nie udało się połączyć: {ex.Message}");
-            }
-            finally
-            {
-                b.IsEnabled = true;
-            }
-        }
-        Button Browse(TextBox target)
-        {
-            Button? b = null;
-            b = Look.Button("…", async () =>
-            {
-                var servers = Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>();
-                if (servers.Count == 0)
-                {
-                    await BrowseDisk(target);
-                    return;
-                }
-                var menu = new ContextMenu();
-                var disk = new MenuItem { Header = L.T("Folder na dysku…") };
-                disk.Click += async (_, _) => await BrowseDisk(target);
-                menu.Items.Add(disk);
-                menu.Items.Add(new Separator());
-                foreach (var c in servers.OrderBy(c => c.DisplayName, StringComparer.CurrentCultureIgnoreCase))
-                {
-                    var item = new MenuItem { Header = L.T($"Serwer: {c.DisplayName}") };
-                    ToolTip.SetTip(item, RemotePath.Format(c, "/"));
-                    item.Click += async (_, _) => await PickServer(target, c, b!);
-                    menu.Items.Add(item);
-                }
-                menu.Open(b);
-            }, L.T("Wybierz folder na dysku albo na serwerze"));
-            return b;
-        }
-        var arrow = Look.Text("→", 16, muted: true);
+            if (await FolderPickerWindow.PickAsync(this, L.T("Wybierz folder"), target.Text, allowRemote: true) is { } folder)
+                Picked(target, folder);
+        }, L.T("Wybierz folder na dysku albo na serwerze"));
+        // Między folderami: zamiana stron (kierunek kopii czyta się z kolejności: lewy → prawy).
+        var arrow = Look.Button("⇄", () => (l.Text, r.Text) = (r.Text, l.Text), L.T("Zamień lewy i prawy folder miejscami"));
+        arrow.VerticalAlignment = VerticalAlignment.Center;
         var entry = (l, r);
         var remove = Look.Button("✕", () =>
         {
@@ -400,12 +351,7 @@ public sealed class SyncSettingsWindow : DialogWindow
             var box = new TextBox { Text = i < targets.Count ? targets[i] : "", PlaceholderText = L.T("folder") };
             var browse = Look.Button("…", async () =>
             {
-                var storage = GetTopLevel(this)?.StorageProvider;
-                if (storage == null) return;
-                var opts = new FolderPickerOpenOptions { Title = L.T("Domyślny katalog kopii"), AllowMultiple = false };
-                if (Directory.Exists(box.Text)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(box.Text!);
-                var path = (await storage.OpenFolderPickerAsync(opts)).FirstOrDefault()?.TryGetLocalPath();
-                if (path != null) box.Text = path;
+                if (await FolderPickerWindow.PickAsync(this, L.T("Domyślny katalog kopii"), box.Text) is { } path) box.Text = path;
             }, L.T("Wybierz folder"));
             browse.Margin = new Thickness(4, 0, 0, 0);
             Grid.SetColumn(box, 1);

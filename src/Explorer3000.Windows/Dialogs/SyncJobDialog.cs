@@ -239,60 +239,20 @@ public sealed class SyncJobDialog : DialogBase
             target.Text = folder;
             if (_name.Text.Trim().Length == 0 && target == l) _name.Text = SyncRunner.FolderName(folder);
         }
-        void BrowseDisk(TextBox target)
-        {
-            var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Wybierz folder") };
-            if (Directory.Exists(target.Text)) dlg.InitialDirectory = target.Text;
-            if (dlg.ShowDialog(this) == true) Picked(target, dlg.FolderName);
-        }
-        // Serwer: adres folderu startowego połączenia (albo katalogu domowego) - ścieżkę dalej można dopisać w polu.
-        async void PickServer(TextBox target, RemoteConnection c, Button b)
-        {
-            b.IsEnabled = false;
-            _error.Text = "";
-            try
-            {
-                Picked(target, await Remote.StartUriAsync(c));
-                target.Focus();
-                target.CaretIndex = target.Text.Length;
-            }
-            catch (Exception ex)
-            {
-                _error.Text = ex is OperationCanceledException ? "" : L.T($"Nie udało się połączyć: {ex.Message}");
-            }
-            finally
-            {
-                b.IsEnabled = true;
-            }
-        }
+        // Własne okno wyboru: dyski, przypięte i serwery z Hostów w jednym miejscu.
         Button Browse(TextBox target)
         {
             var b = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder na dysku albo na serwerze") };
             b.Click += (_, _) =>
             {
-                var servers = Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>();
-                if (servers.Count == 0)
-                {
-                    BrowseDisk(target);
-                    return;
-                }
-                var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-                var disk = new MenuItem { Header = L.T("Folder na dysku…") };
-                disk.Click += (_, _) => BrowseDisk(target);
-                menu.Items.Add(disk);
-                menu.Items.Add(new Separator());
-                foreach (var c in servers.OrderBy(c => c.DisplayName, StringComparer.CurrentCultureIgnoreCase))
-                {
-                    var item = new MenuItem { Header = L.T($"Serwer: {c.DisplayName}"), ToolTip = RemotePath.Format(c, "/") };
-                    item.Click += (_, _) => PickServer(target, c, b);
-                    menu.Items.Add(item);
-                }
-                menu.IsOpen = true;
+                if (FolderPickerDialog.Pick(this, L.T("Wybierz folder"), target.Text, allowRemote: true) is { } folder)
+                    Picked(target, folder);
             };
             return b;
         }
-        var arrow = new TextBlock { Text = "→", Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 16 };
-        arrow.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        // Między folderami: zamiana stron (kierunek kopii czyta się z kolejności: lewy → prawy).
+        var arrow = new Button { Content = "⇄", Margin = new Thickness(8, 0, 8, 0), MinWidth = 36, FontSize = 15, ToolTip = L.T("Zamień lewy i prawy folder miejscami") };
+        arrow.Click += (_, _) => (l.Text, r.Text) = (r.Text, l.Text);
         var remove = new Button { Content = "✕", Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Usuń parę") };
         var entry = (l, r);
         remove.Click += (_, _) =>
