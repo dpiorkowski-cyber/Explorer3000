@@ -45,7 +45,7 @@ public sealed partial class FilePane : UserControl
     readonly TextBlock _searchStatus;
     readonly TextBlock _error;
     readonly StackPanel _errorBox;
-    /// <summary>Pod komunikatem o braku uprawnień: okno administratora w tym folderze (pkexec, jak w Nemo).</summary>
+    /// <summary>Przycisk pod komunikatem: okno administratora (brak uprawnień) albo zmiana protokołu połączenia.</summary>
     readonly Button _errorAdmin = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     readonly Canvas _overlay;
     readonly Border _dragLabel;
@@ -279,7 +279,7 @@ public sealed partial class FilePane : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = Look.Muted,
         };
-        _errorAdmin.Click += (_, _) => OpenAsAdmin(State.CurrentPath);
+        _errorAdmin.Click += (_, _) => _errorActionHandler?.Invoke();
         _errorBox = new StackPanel
         {
             IsVisible = false,
@@ -628,7 +628,7 @@ public sealed partial class FilePane : UserControl
                 long size = _grid.SelectedItems.Cast<FileItem>().Sum(i => i.Size ?? 0);
                 text = size > 0 ? L.T($"{text} · zaznaczono {sel} ({Fmt.Size(size)})") : L.T($"{text} · zaznaczono {sel}");
             }
-            return text;
+            return RemotePath.LoginInfo(State.CurrentPath) is { } login ? $"{login} · {text}" : text;
         }
     }
 
@@ -826,6 +826,16 @@ public sealed partial class FilePane : UserControl
         {
             return;
         }
+        catch (RemoteProtocolMismatchException m)
+        {
+            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
+            {
+                if (m.Suggestion is { } s)
+                    ShowError(m.Message, L.T($"Zmień na {s.Name} i połącz"), () => NavigateTo(RemoteProbe.Apply(m.Connection, s, path)));
+                else ShowError(m.Message);
+            }
+            return;
+        }
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
@@ -833,7 +843,9 @@ public sealed partial class FilePane : UserControl
                 bool denied = ex is UnauthorizedAccessException;
                 ShowError(denied
                     ? L.T($"Brak uprawnień do tego folderu.\n{path}")
-                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"), offerAdmin: denied && AdminMode.Available);
+                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"),
+                    denied && AdminMode.Available ? L.T("Otwórz jako administrator") : null,
+                    denied && AdminMode.Available ? () => OpenAsAdmin(path) : null);
             }
             return;
         }
@@ -1039,7 +1051,10 @@ public sealed partial class FilePane : UserControl
             foreach (var item in _items) item.IsCut = App.Ops.IsCut(item.FullPath);
     }
 
-    void ShowError(string text, bool offerAdmin = false)
+    /// <summary>Akcja przycisku pod komunikatem (null = bez przycisku).</summary>
+    Action? _errorActionHandler;
+
+    void ShowError(string text, string? actionLabel = null, Action? action = null)
     {
         _items = new List<FileItem>();
         _folderItems = _items;
@@ -1048,8 +1063,9 @@ public sealed partial class FilePane : UserControl
         _grid.ItemsSource = null;
         _grid.IsVisible = false;
         _error.Text = text;
-        _errorAdmin.Content = L.T("Otwórz jako administrator");
-        _errorAdmin.IsVisible = offerAdmin;
+        _errorActionHandler = action;
+        _errorAdmin.Content = actionLabel;
+        _errorAdmin.IsVisible = action != null;
         _errorBox.IsVisible = true;
         InfoChanged?.Invoke(this);
     }

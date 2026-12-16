@@ -22,6 +22,17 @@ public static class RemotePath
         _ => "sftp",
     };
 
+    /// <summary>
+    /// Na pasku stanu panelu z folderem serwera: „Zalogowano jako użytkownik@host (SFTP)” - przy kilku kontach
+    /// na jednym serwerze adres w polu ścieżki bywa ucięty. Null dla folderów na dysku.
+    /// </summary>
+    public static string? LoginInfo(string? uri)
+    {
+        if (!TryParse(uri, out var p)) return null;
+        var proto = p.Protocol switch { RemoteProtocol.Ftp => "FTP", RemoteProtocol.Ftps => "FTPS", _ => "SFTP" };
+        return L.T($"Zalogowano jako {p.User}@{p.Host} ({proto})");
+    }
+
     public static bool IsRemote(string? path) =>
         path != null && (path.StartsWith("sftp://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)

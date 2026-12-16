@@ -229,10 +229,14 @@
             </local:FileGrid>
             </Border>
 
-            <TextBlock x:Name="ErrorText" Grid.Row="2" Visibility="Collapsed" TextWrapping="Wrap"
-                       Margin="24" TextAlignment="Center"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <StackPanel x:Name="ErrorBox" Grid.Row="2" Visibility="Collapsed"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ErrorText" TextWrapping="Wrap"
+                           Margin="24,24,24,12" TextAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <!-- Np. „Zmień na SFTP i połącz” po wykryciu innego protokołu na porcie -->
+                <Button x:Name="ErrorAction" Visibility="Collapsed" HorizontalAlignment="Center" Click="ErrorAction_Click" />
+            </StackPanel>
 
             <!-- Prostokąt zaznaczania (przytrzymanie LPM i przeciągnięcie) - ten sam układ co lista -->
             <Canvas x:Name="MarqueeCanvas" Grid.Row="2" IsHitTestVisible="False" ClipToBounds="True">

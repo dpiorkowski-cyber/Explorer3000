@@ -263,6 +263,8 @@ internal sealed class FtpProvider : IRemoteProvider
     /// <summary>Nowa zalogowana sesja (na wątku tła: pytania czekają na wątek UI).</summary>
     async Task<AsyncFtpClient> Connect(RemoteConnection c, Pool pool, CancellationToken ct)
     {
+        // Na porcie inny protokół (np. SFTP)? Powiedz od razu, zanim program zapyta o certyfikat i hasło.
+        await RemoteProbe.EnsureProtocolAsync(c, ct).ConfigureAwait(false);
         if (c.Protocol == RemoteProtocol.Ftps && c.CertificateSha256 == null && !pool.ChainTrusted)
         {
             var probed = await ProbeCertificate(c, ct).ConfigureAwait(false);
@@ -342,6 +344,13 @@ internal sealed class FtpProvider : IRemoteProvider
                 await client.DisposeAsync().ConfigureAwait(false);
                 throw new InvalidOperationException(L.T("Serwer nie obsługuje FTPS (szyfrowania TLS). ") +
                     (c.FtpsImplicit ? L.T("Spróbuj jawnego FTPS na porcie 21.") : L.T("Sprawdź ustawienia serwera albo port.")), ex);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                // Błąd sieci albo protokołu: sprawdź, co naprawdę jest na porcie (zamknięty, inna usługa…).
+                if (await RemoteProbe.ExplainAsync(c, ex, ct).ConfigureAwait(false) is { } better) throw better;
+                throw;
             }
             catch
             {

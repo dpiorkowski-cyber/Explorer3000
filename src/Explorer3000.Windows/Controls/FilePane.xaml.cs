@@ -206,7 +206,7 @@ public partial class FilePane : UserControl
                 long size = Files.SelectedItems.Cast<FileItem>().Sum(i => i.Size ?? 0);
                 text = size > 0 ? L.T($"{text} · zaznaczono {sel} ({Fmt.Size(size)})") : L.T($"{text} · zaznaczono {sel}");
             }
-            return text;
+            return RemotePath.LoginInfo(State.CurrentPath) is { } login ? $"{login} · {text}" : text;
         }
     }
 
@@ -519,6 +519,11 @@ public partial class FilePane : UserControl
         {
             return;
         }
+        catch (RemoteProtocolMismatchException m)
+        {
+            if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath)) ShowProtocolMismatch(m, path);
+            return;
+        }
         catch (Exception ex)
         {
             if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
@@ -568,7 +573,7 @@ public partial class FilePane : UserControl
         if (!RemotePath.IsRemote(path)) ApplyCachedAnalysis(items);
         if (App.Ops.HasCut)
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
-        ErrorText.Visibility = Visibility.Collapsed;
+        ErrorBox.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
         _folderItems = items;
         if (_resultsMode) return; // wyniki wyszukiwania zostają na ekranie
@@ -875,7 +880,10 @@ public partial class FilePane : UserControl
         ReapplySortPrefs();
     }
 
-    void ShowError(string text)
+    /// <summary>Akcja przycisku pod komunikatem (null = bez przycisku).</summary>
+    Action? _errorAction;
+
+    void ShowError(string text, string? actionLabel = null, Action? action = null)
     {
         _items = new List<FileItem>();
         _folderItems = _items;
@@ -884,8 +892,27 @@ public partial class FilePane : UserControl
         Files.ItemsSource = null;
         Files.Visibility = Visibility.Hidden;
         ErrorText.Text = text;
-        ErrorText.Visibility = Visibility.Visible;
+        _errorAction = action;
+        ErrorAction.Content = actionLabel;
+        ErrorAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
+        ErrorBox.Visibility = Visibility.Visible;
         InfoChanged?.Invoke(this);
+    }
+
+    void ErrorAction_Click(object sender, RoutedEventArgs e) => _errorAction?.Invoke();
+
+    /// <summary>
+    /// Na porcie działa inny protokół niż w połączeniu: komunikat i przycisk, który ustawia właściwy protokół
+    /// (zapis w bazie hostów) i otwiera ten sam folder pod nowym adresem.
+    /// </summary>
+    void ShowProtocolMismatch(RemoteProtocolMismatchException m, string path)
+    {
+        if (m.Suggestion is not { } s)
+        {
+            ShowError(m.Message);
+            return;
+        }
+        ShowError(m.Message, L.T($"Zmień na {s.Name} i połącz"), () => NavigateTo(RemoteProbe.Apply(m.Connection, s, path)));
     }
 
     // =====================================================================

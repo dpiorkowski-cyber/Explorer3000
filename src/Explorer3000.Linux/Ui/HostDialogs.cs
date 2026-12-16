@@ -519,7 +519,44 @@ public static class HostDialogs
         var sshGrid = Form(out var srow);
         srow(L.T("Logowanie"), sshAuth, null);
         var filesGrid = Form(out var frow);
-        frow(L.T("Protokół"), new StackPanel { Children = { protocol, implicitTls } }, null);
+        var detect = new Button { Content = L.T("Wykryj"), VerticalAlignment = VerticalAlignment.Top };
+        ToolTip.SetTip(detect, L.T("Sprawdza, jaka usługa działa na podanym porcie hosta (bez logowania), i ustawia protokół"));
+        var detectResult = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.Muted, IsVisible = false, Margin = new Thickness(0, 4, 0, 0) };
+        detect.Click += async (_, _) =>
+        {
+            int p = int.TryParse(port.Text?.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultFor(Kind());
+            var address = host.Address.Trim();
+            detectResult.IsVisible = true;
+            if (address.Length == 0)
+            {
+                detectResult.Text = L.T("Najpierw wpisz adres hosta.");
+                return;
+            }
+            detect.IsEnabled = false;
+            detectResult.Text = L.T($"Sprawdzam port {p}…");
+            try
+            {
+                var r = await RemoteProbe.DetectAsync(address, p);
+                var current = new RemoteConnection { Protocol = Protocol(), FtpsImplicit = Implicit() };
+                if (RemoteProbe.SuggestFor(r, current) is { } s)
+                {
+                    protocol.SelectedIndex = Array.IndexOf(Protocols, s.Protocol);
+                    implicitTls.IsChecked = s.FtpsImplicit;
+                    port.Text = p.ToString(); // zmiana protokołu nie może podmienić sprawdzonego portu na domyślny
+                    detectResult.Text = L.T($"Na porcie {p} działa {r.Describe()}. Ustawiono: {s.Name}.");
+                }
+                else detectResult.Text = L.T($"Na porcie {p} jest {r.Describe()}. To nie wygląda na serwer plików - sprawdź port.");
+            }
+            catch (Exception ex)
+            {
+                detectResult.Text = L.T($"Nie udało się sprawdzić portu: {ex.Message}");
+            }
+            finally
+            {
+                detect.IsEnabled = true;
+            }
+        };
+        frow(L.T("Protokół"), new StackPanel { Children = { protocol, implicitTls, detectResult } }, detect);
         frow(L.T("Logowanie"), auth, null);
         frow(L.T("Folder startowy"), start, null);
         var filesBox = new StackPanel { Spacing = 8 };
