@@ -45,7 +45,7 @@ public sealed class SyncHistoryWindow : Window
 
     SyncHistoryWindow()
     {
-        Title = "Historia synchronizacji";
+        Title = L.T("Historia synchronizacji");
         Width = 1060;
         Height = 600;
         MinHeight = 300;
@@ -86,7 +86,7 @@ public sealed class SyncHistoryWindow : Window
             return col;
         }
 
-        Col("Zadanie", nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star));
+        Col(L.T("Zadanie"), nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star));
         var status = new DataGridTemplateColumn
         {
             Width = new DataGridLength(180),
@@ -98,28 +98,28 @@ public sealed class SyncHistoryWindow : Window
                 return t;
             }, supportsRecycling: true),
         };
-        _sort.Add(status, "Status", nameof(SyncHistoryEntry.Status));
+        _sort.Add(status, L.T("Status"), nameof(SyncHistoryEntry.Status));
         _grid.Columns.Add(status);
-        var started = Col("Czas wykonania", nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(160), desc: true);
-        Col("Trwało", nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(90), right: true, desc: true);
-        Col("Pliki", nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right: true, desc: true);
-        Col("Rozmiar", nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(100), right: true, desc: true);
-        _grid.Columns.Add(LinkColumn("Podsumowanie", "Pokaż", ShowSummary, 120));
-        _grid.Columns.Add(LinkColumn("Raport", "Markdown", OpenReport, 100));
+        var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(160), desc: true);
+        Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(90), right: true, desc: true);
+        Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right: true, desc: true);
+        Col(L.T("Rozmiar"), nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(100), right: true, desc: true);
+        _grid.Columns.Add(LinkColumn(L.T("Podsumowanie"), L.T("Pokaż"), ShowSummary, 120));
+        _grid.Columns.Add(LinkColumn(L.T("Raport"), "Markdown", OpenReport, 100));
 
         _grid.DoubleTapped += (_, _) =>
         {
             if (_grid.SelectedItem is SyncHistoryEntry e) ShowSummary(e);
         };
 
-        var folder = new Button { Content = "Folder raportów", Margin = new Thickness(0, 0, 8, 0) };
+        var folder = new Button { Content = L.T("Folder raportów"), Margin = new Thickness(0, 0, 8, 0) };
         ToolTip.SetTip(folder, SyncHistory.ReportsDir);
         folder.Click += (_, _) =>
         {
             Directory.CreateDirectory(SyncHistory.ReportsDir);
             MainWindow.Reveal(SyncHistory.ReportsDir);
         };
-        var close = new Button { Content = "Zamknij", MinWidth = 90, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
         DockPanel.SetDock(close, Dock.Right);
@@ -190,8 +190,8 @@ public sealed class SyncHistoryWindow : Window
         }
         else _view.Refresh();
         _count.Text = entries.Count == 0
-            ? "Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu)."
-            : $"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie";
+            ? L.T("Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu).")
+            : L.T($"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie");
     }
 
     static void ShowSummary(SyncHistoryEntry entry)
@@ -200,7 +200,7 @@ public sealed class SyncHistoryWindow : Window
         string text;
         try { text = File.ReadAllText(path); }
         catch { return; }
-        new ReportWindow($"Raport: {entry.JobName} ({entry.StartedText})", text, path).Show();
+        new ReportWindow(L.T($"Raport: {entry.JobName} ({entry.StartedText})"), text, path).Show();
     }
 
     static void OpenReport(SyncHistoryEntry entry)

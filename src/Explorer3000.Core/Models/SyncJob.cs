@@ -107,10 +107,10 @@ public sealed class SyncSchedule
 
     public static string IntervalLabel(int minutes) => minutes switch
     {
-        < 60 => $"co {minutes} minut",
-        60 => "co godzinę",
-        _ when minutes / 60 is 2 or 3 or 4 => $"co {minutes / 60} godziny",
-        _ => $"co {minutes / 60} godzin",
+        < 60 => L.T($"co {minutes} minut"),
+        60 => L.T("co godzinę"),
+        _ when minutes / 60 is 2 or 3 or 4 => L.T($"co {minutes / 60} godziny"),
+        _ => L.T($"co {minutes / 60} godzin"),
     };
 
     /// <summary>Najbliższy dozwolony odstęp (konfiguracja mogła być edytowana ręcznie).</summary>
@@ -131,10 +131,10 @@ public sealed class SyncSchedule
         var at = $"{h:00}:{m:00}";
         return Kind switch
         {
-            SyncScheduleKind.Daily => $"codziennie o {at}",
-            SyncScheduleKind.Weekly => $"co tydzień, {DayName(Day)} o {at}",
+            SyncScheduleKind.Daily => L.T($"codziennie o {at}"),
+            SyncScheduleKind.Weekly => L.T($"co tydzień, {DayName(Day)} o {at}"),
             SyncScheduleKind.Interval => IntervalLabel(ValidInterval()),
-            _ => "przy logowaniu",
+            _ => L.T("przy logowaniu"),
         };
     }
 
@@ -170,12 +170,12 @@ public sealed class SyncSchedule
 
     public static string DayName(DayOfWeek d) => d switch
     {
-        DayOfWeek.Monday => "poniedziałek",
-        DayOfWeek.Tuesday => "wtorek",
-        DayOfWeek.Wednesday => "środa",
-        DayOfWeek.Thursday => "czwartek",
-        DayOfWeek.Friday => "piątek",
-        DayOfWeek.Saturday => "sobota",
-        _ => "niedziela",
+        DayOfWeek.Monday => L.T("poniedziałek"),
+        DayOfWeek.Tuesday => L.T("wtorek"),
+        DayOfWeek.Wednesday => L.T("środa"),
+        DayOfWeek.Thursday => L.T("czwartek"),
+        DayOfWeek.Friday => L.T("piątek"),
+        DayOfWeek.Saturday => L.T("sobota"),
+        _ => L.T("niedziela"),
     };
 }

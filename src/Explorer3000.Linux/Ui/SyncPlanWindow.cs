@@ -31,9 +31,9 @@ public sealed class SyncPlanWindow : Window
     readonly DataGrid _grid;
     readonly GridSort _sort;
     readonly TextBlock _count = Look.Text("", 12, muted: true);
-    readonly Button _runAll = new() { Content = "Synchronizuj wszystko", Margin = new Thickness(0, 0, 8, 0) };
-    readonly Button _runChecked = new() { Content = "Synchronizuj zaznaczone", Margin = new Thickness(0, 0, 8, 0) };
-    readonly Button _editButton = new() { Content = "Edytuj…", Margin = new Thickness(0, 0, 8, 0) };
+    readonly Button _runAll = new() { Content = L.T("Synchronizuj wszystko"), Margin = new Thickness(0, 0, 8, 0) };
+    readonly Button _runChecked = new() { Content = L.T("Synchronizuj zaznaczone"), Margin = new Thickness(0, 0, 8, 0) };
+    readonly Button _editButton = new() { Content = L.T("Edytuj…"), Margin = new Thickness(0, 0, 8, 0) };
     readonly CheckBox _all = new() { HorizontalAlignment = HorizontalAlignment.Center };
     readonly List<SyncPlanRow> _rows = new();
     /// <summary>Zaznaczone zadania (po id) - lista jest odtwarzana co 30 s, a zaznaczenie ma zostać.</summary>
@@ -64,7 +64,7 @@ public sealed class SyncPlanWindow : Window
         _jobs = jobs;
         _run = run;
         _edit = edit;
-        Title = "Panel synchronizacji";
+        Title = L.T("Panel synchronizacji");
         Width = 1200;
         Height = 480;
         MinHeight = 260;
@@ -108,13 +108,13 @@ public sealed class SyncPlanWindow : Window
             _grid.Columns.Add(col);
             return col;
         }
-        Col("Zadanie", nameof(SyncPlanRow.Name), nameof(SyncPlanRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star));
-        Col("Grupa", nameof(SyncPlanRow.GroupText), nameof(SyncPlanRow.GroupText), new DataGridLength(130));
-        Col("Rodzaj", nameof(SyncPlanRow.ModeText), nameof(SyncPlanRow.ModeText), new DataGridLength(110));
-        Col("Harmonogram", nameof(SyncPlanRow.ScheduleText), nameof(SyncPlanRow.ScheduleText), new DataGridLength(220));
+        Col(L.T("Zadanie"), nameof(SyncPlanRow.Name), nameof(SyncPlanRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star));
+        Col(L.T("Grupa"), nameof(SyncPlanRow.GroupText), nameof(SyncPlanRow.GroupText), new DataGridLength(130));
+        Col(L.T("Rodzaj"), nameof(SyncPlanRow.ModeText), nameof(SyncPlanRow.ModeText), new DataGridLength(110));
+        Col(L.T("Harmonogram"), nameof(SyncPlanRow.ScheduleText), nameof(SyncPlanRow.ScheduleText), new DataGridLength(220));
         // Nagłówki w dwóch wierszach, żeby kolumny z datami zostały wąskie.
-        Col("Ostatnio\nręcznie", nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125));
-        Col("Ostatnio\nautomatycznie", nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125));
+        Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125));
+        Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125));
         var status = new DataGridTemplateColumn
         {
             Width = new DataGridLength(80),
@@ -126,11 +126,11 @@ public sealed class SyncPlanWindow : Window
                 return t;
             }, supportsRecycling: true),
         };
-        _sort.Add(status, "Wynik", nameof(SyncPlanRow.StatusKey));
+        _sort.Add(status, L.T("Wynik"), nameof(SyncPlanRow.StatusKey));
         _grid.Columns.Add(status);
-        var next = Col("Następne\nautomatycznie", nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125));
+        var next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125));
 
-        ToolTip.SetTip(_all, "Zaznacz wszystkie / żadne");
+        ToolTip.SetTip(_all, L.T("Zaznacz wszystkie / żadne"));
         _all.IsCheckedChanged += (_, _) =>
         {
             if (_syncingAll || _all.IsChecked == null) return;
@@ -158,22 +158,22 @@ public sealed class SyncPlanWindow : Window
         _grid.SelectionChanged += (_, _) => UpdateButtons();
 
         var add = new Button { Content = "+", FontSize = 15, Padding = new Thickness(12, 2), Margin = new Thickness(0, 0, 12, 0), Background = Look.Accent, Foreground = Brushes.White };
-        ToolTip.SetTip(add, "Nowe zadanie albo import z FreeFileSync");
+        ToolTip.SetTip(add, L.T("Nowe zadanie albo import z FreeFileSync"));
         add.Click += (_, _) => addMenu(add);
-        ToolTip.SetTip(_runAll, "Wszystkie zadania z listy, po kolei");
-        _runAll.Click += (_, _) => _run(Ordered(_rows).Select(r => r.Job).ToList(), "wszystkie zadania z harmonogramem");
+        ToolTip.SetTip(_runAll, L.T("Wszystkie zadania z listy, po kolei"));
+        _runAll.Click += (_, _) => _run(Ordered(_rows).Select(r => r.Job).ToList(), L.T("wszystkie zadania z harmonogramem"));
         _runChecked.Classes.Add("accent");
         _runChecked.Click += (_, _) =>
         {
             var list = CheckedOrSelected();
-            if (list.Count > 0) _run(list, "zaznaczone zadania");
+            if (list.Count > 0) _run(list, L.T("zaznaczone zadania"));
         };
         _editButton.Click += (_, _) =>
         {
             if (_grid.SelectedItem is SyncPlanRow r) _edit(r.Job);
         };
 
-        var close = new Button { Content = "Zamknij", MinWidth = 90, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
         DockPanel.SetDock(add, Dock.Left);
@@ -246,9 +246,9 @@ public sealed class SyncPlanWindow : Window
     void UpdateButtons()
     {
         int n = _rows.Count(r => r.Checked);
-        _runChecked.Content = n > 0 ? $"Synchronizuj zaznaczone ({n})" : "Synchronizuj zaznaczone";
+        _runChecked.Content = n > 0 ? L.T($"Synchronizuj zaznaczone ({n})") : L.T("Synchronizuj zaznaczone");
         _runChecked.IsEnabled = n > 0 || _grid.SelectedItem is SyncPlanRow;
-        ToolTip.SetTip(_runChecked, n > 0 ? "Zaznaczone zadania, po kolei" : "Zaznacz zadania polami wyboru (albo wybierz jedno na liście)");
+        ToolTip.SetTip(_runChecked, n > 0 ? L.T("Zaznaczone zadania, po kolei") : L.T("Zaznacz zadania polami wyboru (albo wybierz jedno na liście)"));
         _runAll.IsEnabled = _rows.Count > 0;
         _editButton.IsEnabled = _grid.SelectedItem is SyncPlanRow;
     }
@@ -275,8 +275,8 @@ public sealed class SyncPlanWindow : Window
         if (selected != null) _grid.SelectedItem = _rows.FirstOrDefault(r => r.Job.Id == selected);
         int total = _jobs().Count();
         _count.Text = rows.Count == 0
-            ? "Żadne zadanie nie ma harmonogramu. Termin ustawisz w edycji zadania."
-            : $"{rows.Count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz";
+            ? L.T("Żadne zadanie nie ma harmonogramu. Termin ustawisz w edycji zadania.")
+            : L.T($"{rows.Count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz");
         CheckedChanged();
     }
 

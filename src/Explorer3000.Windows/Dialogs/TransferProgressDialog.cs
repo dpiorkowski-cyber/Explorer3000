@@ -23,9 +23,9 @@ public sealed class TransferProgressDialog : DialogBase
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0), IsIndeterminate = true };
     readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
-    readonly Button _button = new() { Content = "Przerwij", MinWidth = 110 };
-    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu", VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _closeOnce = new() { Content = "Zamknij to okno po zakończeniu (tylko teraz)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+    readonly Button _button = new() { Content = L.T("Przerwij"), MinWidth = 110 };
+    readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu"), VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _closeOnce = new() { Content = L.T("Zamknij to okno po zakończeniu (tylko teraz)"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
     readonly CancellationTokenSource _cts = new();
     readonly string _noun;
     bool _running = true;
@@ -45,7 +45,7 @@ public sealed class TransferProgressDialog : DialogBase
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        _title = Label($"{noun}: liczenie danych…");
+        _title = Label(L.T($"{noun}: liczenie danych…"));
         _title.FontWeight = FontWeights.SemiBold;
         _title.FontSize = 15;
         _info = Label($"{what} → {target}", secondary: true, size: 13);
@@ -59,11 +59,11 @@ public sealed class TransferProgressDialog : DialogBase
                 return;
             }
             _button.IsEnabled = false;
-            _button.Content = "Przerywanie…";
+            _button.Content = L.T("Przerywanie…");
             _cts.Cancel();
         };
         _autoClose.IsChecked = cfg.TransferAutoClose;
-        _autoClose.ToolTip = "To samo ustawienie jest w ⚙ Ustawieniach";
+        _autoClose.ToolTip = L.T("To samo ustawienie jest w ⚙ Ustawieniach");
         _autoClose.Click += (_, _) =>
         {
             _cfg.TransferAutoClose = _autoClose.IsChecked == true;
@@ -71,7 +71,7 @@ public sealed class TransferProgressDialog : DialogBase
         };
 
         // Jednorazowo: tylko ta operacja, bez zmiany ustawienia (przy stałym „zamykaj” zbędne - wyłączone).
-        _closeOnce.ToolTip = "Tylko ta operacja - ustawienie się nie zmienia";
+        _closeOnce.ToolTip = L.T("Tylko ta operacja - ustawienie się nie zmienia");
         void SyncOnce() => _closeOnce.IsEnabled = _autoClose.IsChecked != true;
         _autoClose.Click += (_, _) => SyncOnce();
         SyncOnce();
@@ -140,8 +140,8 @@ public sealed class TransferProgressDialog : DialogBase
             // Pokazane okno zostaje co najmniej chwilę (z podsumowaniem) - przy „Zawsze” i małej kopii inaczej
             // znikało, zanim dało się je zobaczyć.
             _title.Text = summary;
-            _info.Text = "Gotowe.";
-            _button.Content = "Zamknij";
+            _info.Text = L.T("Gotowe.");
+            _button.Content = L.T("Zamknij");
             _button.IsEnabled = true;
             var wait = MinVisible - _shown.Elapsed;
             if (wait <= TimeSpan.Zero) Close();
@@ -161,8 +161,8 @@ public sealed class TransferProgressDialog : DialogBase
         _progress.Visibility = Visibility.Visible;
         _title.Text = summary;
         if (!ok) _title.Foreground = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
-        _info.Text = errors.Count == 0 ? "Gotowe." : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? $"\n… i {errors.Count - 12} więcej" : "");
-        _button.Content = "Zamknij";
+        _info.Text = errors.Count == 0 ? L.T("Gotowe.") : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? L.T($"\n… i {errors.Count - 12} więcej") : "");
+        _button.Content = L.T("Zamknij");
         _button.IsEnabled = true;
         _button.IsDefault = true;
         _closeOnce.Visibility = Visibility.Collapsed;

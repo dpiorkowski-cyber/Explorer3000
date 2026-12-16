@@ -75,11 +75,11 @@ public sealed class SyncPreviewPanel : StackPanel
             Width = width,
             ElementStyle = style,
         };
-        _grid.Columns.Add(Col("Akcja", nameof(SyncPreviewRow.Action), nameof(SyncPreviewRow.Order), new DataGridLength(130), actionStyle));
-        _grid.Columns.Add(Col("Nazwa", nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
-        _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
-        _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(90), right));
-        _grid.Columns.Add(_modifiedCol = Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(130), plain));
+        _grid.Columns.Add(Col(L.T("Akcja"), nameof(SyncPreviewRow.Action), nameof(SyncPreviewRow.Order), new DataGridLength(130), actionStyle));
+        _grid.Columns.Add(Col(L.T("Nazwa"), nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
+        _grid.Columns.Add(Col(L.T("Folder"), nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
+        _grid.Columns.Add(Col(L.T("Rozmiar"), nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(90), right));
+        _grid.Columns.Add(_modifiedCol = Col(L.T("Data modyfikacji"), nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(130), plain));
         // Nagłówek sortowanej kolumny jak w liście plików: kolor akcentu, pogrubienie, strzałka ▲/▼.
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
@@ -94,7 +94,7 @@ public sealed class SyncPreviewPanel : StackPanel
 
         var hint = new TextBlock
         {
-            Text = "Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000.",
+            Text = L.T("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000."),
             FontSize = 12,
             Margin = new Thickness(0, 4, 0, 0),
         };
@@ -111,8 +111,8 @@ public sealed class SyncPreviewPanel : StackPanel
         _summary.Children.Clear();
         foreach (var line in SyncPreview.Describe(plan))
         {
-            var t = new TextBlock { Text = "• " + line, TextWrapping = TextWrapping.Wrap, FontSize = 13.5, Margin = new Thickness(0, 2, 0, 2) };
-            if (line.StartsWith("Wstrzymano") || line.Contains("konflikt") || line.StartsWith("Nie udało"))
+            var t = new TextBlock { Text = "• " + line.Text, TextWrapping = TextWrapping.Wrap, FontSize = 13.5, Margin = new Thickness(0, 2, 0, 2) };
+            if (line.Alert)
                 t.Foreground = AlertBrush;
             else
                 t.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");

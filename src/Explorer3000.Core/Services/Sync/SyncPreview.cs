@@ -34,18 +34,21 @@ public sealed class SyncPreviewRow
     };
 }
 
+/// <summary>Zdanie podsumowania planu; <see cref="Alert"/>: wymaga uwagi (okna pokazują je w kolorze ostrzeżenia).</summary>
+public sealed record SyncSummaryLine(string Text, bool Alert = false);
+
 /// <summary>Podgląd planu: wiersze listy, liczniki do filtra i podsumowanie „po ludzku”.</summary>
 public static class SyncPreview
 {
     public static readonly (SyncChange? Change, string Label)[] Filters =
     {
-        (null, "Wszystko"),
-        (SyncChange.Copy, "Kopiowanie"),
-        (SyncChange.Update, "Aktualizacja"),
-        (SyncChange.Delete, "Usuwanie"),
-        (SyncChange.Folder, "Nowe foldery"),
-        (SyncChange.Conflict, "Konflikty"),
-        (SyncChange.Error, "Błędy odczytu"),
+        (null, L.T("Wszystko")),
+        (SyncChange.Copy, L.T("Kopiowanie")),
+        (SyncChange.Update, L.T("Aktualizacja")),
+        (SyncChange.Delete, L.T("Usuwanie")),
+        (SyncChange.Folder, L.T("Nowe foldery")),
+        (SyncChange.Conflict, L.T("Konflikty")),
+        (SyncChange.Error, L.T("Błędy odczytu")),
     };
 
     public static List<SyncPreviewRow> Rows(SyncPlan plan)
@@ -62,7 +65,7 @@ public static class SyncPreview
                 rows.Add(new SyncPreviewRow
                 {
                     Change = SyncChange.Error,
-                    Action = "Błąd odczytu",
+                    Action = L.T("Błąd odczytu"),
                     Name = colon > 0 ? e[..colon] : e,
                     Folder = prefix,
                     Note = colon > 0 ? e[(colon + 2)..] : null,
@@ -82,11 +85,11 @@ public static class SyncPreview
                 };
                 var action = change switch
                 {
-                    SyncChange.Copy => toRight ? "Kopiuj →" : "← Kopiuj",
-                    SyncChange.Update => toRight ? "Aktualizuj →" : "← Aktualizuj",
-                    SyncChange.Folder => toRight ? "Nowy folder →" : "← Nowy folder",
-                    SyncChange.Delete => toRight ? "Usuń z prawej" : "Usuń z lewej",
-                    _ => "Konflikt",
+                    SyncChange.Copy => toRight ? L.T("Kopiuj →") : L.T("← Kopiuj"),
+                    SyncChange.Update => toRight ? L.T("Aktualizuj →") : L.T("← Aktualizuj"),
+                    SyncChange.Folder => toRight ? L.T("Nowy folder →") : L.T("← Nowy folder"),
+                    SyncChange.Delete => toRight ? L.T("Usuń z prawej") : L.T("Usuń z lewej"),
+                    _ => L.T("Konflikt"),
                 };
                 var parent = Path.GetDirectoryName(a.Relative) ?? "";
                 var folder = many ? (parent.Length > 0 ? Path.Combine(prefix, parent) : prefix) : parent;
@@ -111,20 +114,22 @@ public static class SyncPreview
         change == null ? rows.Count() : rows.Count(r => r.Change == change);
 
     /// <summary>Podsumowanie planu w zdaniach, np. „Do „D:\Kopia” trafią 3 nowe pliki (12 MB).”.</summary>
-    public static List<string> Describe(SyncPlan plan)
+    /// <remarks>Zdania wymagające uwagi (wstrzymane pary, konflikty, błędy odczytu) mają <see cref="SyncSummaryLine.Alert"/> -
+    /// okna wyróżniają je kolorem bez zaglądania w tekst (który zależy od języka).</remarks>
+    public static List<SyncSummaryLine> Describe(SyncPlan plan)
     {
-        var lines = new List<string>();
+        var lines = new List<SyncSummaryLine>();
         foreach (var pp in plan.Pairs)
         {
-            if (pp.Fatal != null) lines.Add("Wstrzymano: " + pp.Fatal);
+            if (pp.Fatal != null) lines.Add(new(L.T($"Wstrzymano: {pp.Fatal}"), Alert: true));
         }
 
         var active = plan.Pairs.Where(p => p.Fatal == null).ToList();
         if (active.Count > 0 && !active.Any(p => p.Actions.Any(a => a.Kind != SyncActionKind.Conflict)) && active.All(p => p.ScanErrors.Count == 0))
         {
-            lines.Add(active.Count == plan.Pairs.Count
-                ? "Foldery są takie same - nie ma nic do zrobienia."
-                : "Pozostałe foldery są takie same - nie ma w nich nic do zrobienia.");
+            lines.Add(new(active.Count == plan.Pairs.Count
+                ? L.T("Foldery są takie same - nie ma nic do zrobienia.")
+                : L.T("Pozostałe foldery są takie same - nie ma w nich nic do zrobienia.")));
             return lines;
         }
 
@@ -136,9 +141,9 @@ public static class SyncPreview
 
             int conflicts = pp.Actions.Count(a => a.Kind == SyncActionKind.Conflict);
             if (conflicts > 0)
-                lines.Add($"{conflicts} {Pl(conflicts, "konflikt zostanie pominięty", "konflikty zostaną pominięte", "konfliktów zostanie pominiętych")} - trzeba je rozstrzygnąć ręcznie (lista: filtr „Konflikty”).");
+                lines.Add(new(L.T($"{conflicts} {Pl(conflicts, "konflikt zostanie pominięty", "konflikty zostaną pominięte", "konfliktów zostanie pominiętych")} - trzeba je rozstrzygnąć ręcznie (lista: filtr „Konflikty”)."), Alert: true));
             if (pp.ScanErrors.Count > 0)
-                lines.Add($"Nie udało się odczytać {pp.ScanErrors.Count} {Pl(pp.ScanErrors.Count, "elementu", "elementów", "elementów")} - zostaną pominięte (filtr „Błędy odczytu”).");
+                lines.Add(new(L.T($"Nie udało się odczytać {pp.ScanErrors.Count} {Pl(pp.ScanErrors.Count, "elementu", "elementów", "elementów")} - zostaną pominięte (filtr „Błędy odczytu”)."), Alert: true));
         }
 
         // Gdzie jest najwięcej zmian (pierwszy poziom podfolderów).
@@ -153,11 +158,11 @@ public static class SyncPreview
             .ToList();
         int total = active.Sum(p => p.Actions.Count(a => a.Kind != SyncActionKind.Conflict));
         if (top.Count > 0 && total >= 10)
-            lines.Add("Najwięcej zmian w: " + string.Join(", ", top.Select(t => $"{t.Name} ({t.Count})")) + ".");
+            lines.Add(new(L.T($"Najwięcej zmian w: {string.Join(", ", top.Select(t => $"{t.Name} ({t.Count})"))}.")));
         return lines;
     }
 
-    static void Side(List<string> lines, SyncPairPlan pp, bool toRight, string src, string dst, SyncMode mode)
+    static void Side(List<SyncSummaryLine> lines, SyncPairPlan pp, bool toRight, string src, string dst, SyncMode mode)
     {
         bool Dir(SyncAction a) => toRight
             ? a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteRight
@@ -170,22 +175,24 @@ public static class SyncPreview
         var dirs = mine.Count(a => a.Kind is SyncActionKind.CreateDirLeft or SyncActionKind.CreateDirRight);
         var deletes = mine.Where(a => a.IsDelete).ToList();
 
-        var newDirs = dirs == 0 ? "" : $"{Pl(dirs, "powstanie", "powstaną", "powstanie")} {dirs} {Pl(dirs, "nowy folder", "nowe foldery", "nowych folderów")}";
-        if (copies.Count > 0)
-            lines.Add($"Do „{dst}” {Pl(copies.Count, "trafi", "trafią", "trafi")} {copies.Count} {Pl(copies.Count, "nowy plik", "nowe pliki", "nowych plików")} ({Fmt.Size(copies.Sum(a => a.Bytes))})"
-                + (dirs > 0 ? $", {newDirs}." : "."));
+        string newDirs = $"{dirs} {Pl(dirs, "nowy folder", "nowe foldery", "nowych folderów")}";
+        string copied = $"{copies.Count} {Pl(copies.Count, "nowy plik", "nowe pliki", "nowych plików")}", size = Fmt.Size(copies.Sum(a => a.Bytes));
+        if (copies.Count > 0 && dirs > 0)
+            lines.Add(new(L.T($"Do „{dst}” {Pl(copies.Count, "trafi", "trafią", "trafi")} {copied} ({size}), {Pl(dirs, "powstanie", "powstaną", "powstanie")} {newDirs}.")));
+        else if (copies.Count > 0)
+            lines.Add(new(L.T($"Do „{dst}” {Pl(copies.Count, "trafi", "trafią", "trafi")} {copied} ({size}).")));
         else if (dirs > 0)
-            lines.Add($"W „{dst}” {newDirs}.");
+            lines.Add(new(L.T($"W „{dst}” {Pl(dirs, "powstanie", "powstaną", "powstanie")} {newDirs}.")));
         if (updates.Count > 0)
-            lines.Add($"{updates.Count} {Pl(updates.Count, "plik", "pliki", "plików")} w „{dst}” {Pl(updates.Count, "zostanie zastąpiony", "zostaną zastąpione", "zostanie zastąpionych")} nowszą wersją ({Fmt.Size(updates.Sum(a => a.Bytes))}). Poprzednie wersje trafią do Kosza.");
+            lines.Add(new(L.T($"{updates.Count} {Pl(updates.Count, "plik", "pliki", "plików")} w „{dst}” {Pl(updates.Count, "zostanie zastąpiony", "zostaną zastąpione", "zostanie zastąpionych")} nowszą wersją ({Fmt.Size(updates.Sum(a => a.Bytes))}). Poprzednie wersje trafią do Kosza.")));
         if (deletes.Count > 0)
         {
             int folders = deletes.Count(a => a.IsDirectory);
             var why = mode == SyncMode.TwoWay
-                ? $"bo {Pl(deletes.Count, "usunięto go", "usunięto je", "usunięto je")} w „{src}”"
-                : $"bo nie ma {Pl(deletes.Count, "go", "ich", "ich")} w „{src}”";
-            var withFolders = folders > 0 ? $", w tym {folders} {Pl(folders, "folder", "foldery", "folderów")} z całą zawartością" : "";
-            lines.Add($"Z „{dst}” {Pl(deletes.Count, "zniknie", "znikną", "zniknie")} {deletes.Count} {Pl(deletes.Count, "element", "elementy", "elementów")} ({Fmt.Size(deletes.Sum(a => a.Bytes))}{withFolders}), {why}. Trafią do Kosza.");
+                ? L.T($"bo {Pl(deletes.Count, "usunięto go", "usunięto je", "usunięto je")} w „{src}”")
+                : L.T($"bo nie ma {Pl(deletes.Count, "go", "ich", "ich")} w „{src}”");
+            var withFolders = folders > 0 ? L.T($", w tym {folders} {Pl(folders, "folder", "foldery", "folderów")} z całą zawartością") : "";
+            lines.Add(new(L.T($"Z „{dst}” {Pl(deletes.Count, "zniknie", "znikną", "zniknie")} {deletes.Count} {Pl(deletes.Count, "element", "elementy", "elementów")} ({Fmt.Size(deletes.Sum(a => a.Bytes))}{withFolders}), {why}. Trafią do Kosza.")));
         }
     }
 

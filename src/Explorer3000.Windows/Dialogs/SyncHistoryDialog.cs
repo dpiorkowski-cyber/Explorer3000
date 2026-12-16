@@ -44,7 +44,7 @@ public sealed class SyncHistoryDialog : DialogBase
         _open.Show();
     }
 
-    SyncHistoryDialog() : base("Historia synchronizacji", 1040)
+    SyncHistoryDialog() : base(L.T("Historia synchronizacji"), 1040)
     {
         Height = 600;
         MinHeight = 300;
@@ -91,15 +91,15 @@ public sealed class SyncHistoryDialog : DialogBase
             Width = width,
             ElementStyle = style,
         };
-        var started = Col("Czas wykonania", nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
-        _grid.Columns.Add(Col("Zadanie", nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
-        _grid.Columns.Add(Col("Status", nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
+        var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
+        _grid.Columns.Add(Col(L.T("Zadanie"), nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
+        _grid.Columns.Add(Col(L.T("Status"), nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
         _grid.Columns.Add(started);
-        _grid.Columns.Add(Col("Trwało", nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
-        _grid.Columns.Add(Col("Pliki", nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));
-        _grid.Columns.Add(Col("Rozmiar", nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(95), right));
-        _grid.Columns.Add(LinkColumn("Podsumowanie", "Pokaż", "summary", 110));
-        _grid.Columns.Add(LinkColumn("Raport", "Markdown", "report", 95));
+        _grid.Columns.Add(Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
+        _grid.Columns.Add(Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));
+        _grid.Columns.Add(Col(L.T("Rozmiar"), nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(95), right));
+        _grid.Columns.Add(LinkColumn(L.T("Podsumowanie"), L.T("Pokaż"), "summary", 110));
+        _grid.Columns.Add(LinkColumn(L.T("Raport"), "Markdown", "report", 95));
 
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
@@ -121,13 +121,13 @@ public sealed class SyncHistoryDialog : DialogBase
 
         _count = Label("", secondary: true, size: 12);
         _count.VerticalAlignment = VerticalAlignment.Center;
-        var folder = new Button { Content = "Folder raportów", MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), ToolTip = SyncHistory.ReportsDir };
+        var folder = new Button { Content = L.T("Folder raportów"), MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), ToolTip = SyncHistory.ReportsDir };
         folder.Click += (_, _) =>
         {
             Directory.CreateDirectory(SyncHistory.ReportsDir);
             MainWindow.Reveal(SyncHistory.ReportsDir);
         };
-        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true };
         close.Click += (_, _) => Close();
 
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
@@ -206,25 +206,25 @@ public sealed class SyncHistoryDialog : DialogBase
             if (selected != null) _grid.SelectedItem = _entries.FirstOrDefault(e => e.Report == selected);
         }
         _count.Text = entries.Count == 0
-            ? "Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu)."
-            : $"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie";
+            ? L.T("Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu).")
+            : L.T($"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie");
     }
 
     static void ShowSummary(SyncHistoryEntry entry)
     {
         if (entry.ReportPath is not { } path || !File.Exists(path))
         {
-            MessageBox.Show("Raport tego uruchomienia został już usunięty (program trzyma najnowsze raporty).", "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(L.T("Raport tego uruchomienia został już usunięty (program trzyma najnowsze raporty)."), L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         string text;
         try { text = File.ReadAllText(path); }
         catch (Exception ex)
         {
-            MessageBox.Show("Nie udało się odczytać raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T("Nie udało się odczytać raportu:\n") + ex.Message, L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        new ReportDialog($"Raport: {entry.JobName} ({entry.StartedText})", text, path).Show();
+        new ReportDialog(L.T($"Raport: {entry.JobName} ({entry.StartedText})"), text, path).Show();
     }
 
     static void OpenReport(SyncHistoryEntry entry)
@@ -233,7 +233,7 @@ public sealed class SyncHistoryDialog : DialogBase
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
         catch (Exception ex)
         {
-            MessageBox.Show("Nie udało się otworzyć raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T("Nie udało się otworzyć raportu:\n") + ex.Message, L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }
