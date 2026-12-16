@@ -148,7 +148,9 @@ public static class SavedPasswords
     }
 
     static string MethodLabel(string kindName, HostMethod m) =>
+        // L.T(nazwa): metoda nazwana polską nazwą rodzaju (np. „Terminal SSH”) to nadal nazwa domyślna w wersji angielskiej
         !string.IsNullOrWhiteSpace(m.Name) && !string.Equals(m.Name.Trim(), kindName, StringComparison.CurrentCultureIgnoreCase)
+            && !string.Equals(L.T(m.Name.Trim()), kindName, StringComparison.CurrentCultureIgnoreCase)
             ? L.T($"{kindName} „{m.Name.Trim()}”")
             : kindName;
 
