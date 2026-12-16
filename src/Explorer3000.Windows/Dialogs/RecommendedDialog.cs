@@ -15,22 +15,22 @@ public sealed class RecommendedDialog : DialogBase
 
     static readonly Recommended[] Programs =
     {
-        new("Everything", "Błyskawiczne wyszukiwanie plików na całym komputerze. Explorer3000 korzysta z niego w wyszukiwaniu.",
+        new("Everything", L.T("Błyskawiczne wyszukiwanie plików na całym komputerze. Explorer3000 korzysta z niego w wyszukiwaniu."),
             "voidtools.Everything", "https://www.voidtools.com", () => AppDetect.InstalledByDisplayName("Everything")),
-        new("7-Zip", "Archiwa we wszystkich popularnych formatach (zip, 7z, rar, tar...). Dodaje się do menu kontekstowego.",
+        new("7-Zip", L.T("Archiwa we wszystkich popularnych formatach (zip, 7z, rar, tar...). Dodaje się do menu kontekstowego."),
             "7zip.7zip", "https://www.7-zip.org", () => AppDetect.InstalledByDisplayName("7-Zip")),
-        new("Notepad++", "Lekki edytor do wszystkiego. Explorer3000 dodaje do menu „Otwórz w Notepad++”.",
+        new("Notepad++", L.T("Lekki edytor do wszystkiego. Explorer3000 dodaje do menu „Otwórz w Notepad++”."),
             "Notepad++.Notepad++", "https://notepad-plus-plus.org", () => AppDetect.NotepadPlusPlus != null),
-        new("Sysinternals Suite", "sigcheck, strings, Process Explorer, Autoruns i reszta narzędzi Microsoftu.",
+        new("Sysinternals Suite", L.T("sigcheck, strings, Process Explorer, Autoruns i reszta narzędzi Microsoftu."),
             "Microsoft.Sysinternals.Suite", "https://learn.microsoft.com/sysinternals/",
             () => AppDetect.OnPath("sigcheck.exe") || AppDetect.OnPath("sigcheck64.exe")),
-        new("HxD", "Edytor heksadecymalny: podgląd i edycja surowych bajtów plików i dysków.",
+        new("HxD", L.T("Edytor heksadecymalny: podgląd i edycja surowych bajtów plików i dysków."),
             "MHNexus.HxD", "https://mh-nexus.de/en/hxd/", () => AppDetect.InstalledByDisplayName("HxD")),
-        new("PowerToys", "Narzędzia Microsoftu: FancyZones, PowerRename, podgląd plików i inne.",
+        new("PowerToys", L.T("Narzędzia Microsoftu: FancyZones, PowerRename, podgląd plików i inne."),
             "Microsoft.PowerToys", "https://learn.microsoft.com/windows/powertoys/", () => AppDetect.InstalledByDisplayName("PowerToys")),
-        new("Obsidian", "Notatki w Markdown. Explorer3000 otwiera w nim pliki .md z Twoich vaultów.",
+        new("Obsidian", L.T("Notatki w Markdown. Explorer3000 otwiera w nim pliki .md z Twoich vaultów."),
             "Obsidian.Obsidian", "https://obsidian.md", () => AppDetect.InstalledByDisplayName("Obsidian")),
-        new("VS Code", "Edytor kodu od Microsoftu.",
+        new("VS Code", L.T("Edytor kodu od Microsoftu."),
             "Microsoft.VisualStudioCode", "https://code.visualstudio.com", () => AppDetect.InstalledByDisplayName("Microsoft Visual Studio Code")),
     };
 
@@ -38,15 +38,15 @@ public sealed class RecommendedDialog : DialogBase
 
     readonly StackPanel _list = new();
 
-    public RecommendedDialog() : base("Polecane programy", 760)
+    public RecommendedDialog() : base(L.T("Polecane programy"), 760)
     {
         SizeToContent = SizeToContent.Height;
         MaxHeight = 820;
 
-        var intro = Label("Programy, które dobrze współpracują z Explorer3000. Instalacja idzie przez winget z oficjalnego repozytorium Microsoftu, w oknie konsoli widać postęp, a niektóre programy poproszą o uprawnienia administratora.", secondary: true, size: 13);
+        var intro = Label(L.T("Programy, które dobrze współpracują z Explorer3000. Instalacja idzie przez winget z oficjalnego repozytorium Microsoftu, w oknie konsoli widać postęp, a niektóre programy poproszą o uprawnienia administratora."), secondary: true, size: 13);
         intro.Margin = new Thickness(0, 0, 0, 12);
 
-        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         close.Click += (_, _) => Close();
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
@@ -61,7 +61,7 @@ public sealed class RecommendedDialog : DialogBase
     async Task RefreshAsync()
     {
         _list.Children.Clear();
-        _list.Children.Add(Label("Sprawdzam, co jest zainstalowane…", secondary: true));
+        _list.Children.Add(Label(L.T("Sprawdzam, co jest zainstalowane…"), secondary: true));
         var installed = await Task.Run(() => Programs.Select(p =>
         {
             try { return p.Detect(); }
@@ -91,22 +91,22 @@ public sealed class RecommendedDialog : DialogBase
         Grid.SetColumn(actions, 1);
         grid.Children.Add(actions);
 
-        var site = new Button { Content = "Strona", Margin = new Thickness(6, 0, 0, 0) };
+        var site = new Button { Content = L.T("Strona"), Margin = new Thickness(6, 0, 0, 0) };
         site.Click += (_, _) => MenuActions.OpenUrl(p.Url);
 
         if (installed)
         {
-            var ok = new TextBlock { Text = "✓ zainstalowany", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+            var ok = new TextBlock { Text = L.T("✓ zainstalowany"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
             ok.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
             actions.Children.Add(ok);
         }
         else if (hasWinget)
         {
-            var install = new Button { Content = "Zainstaluj" };
+            var install = new Button { Content = L.T("Zainstaluj") };
             install.Click += async (_, _) =>
             {
                 install.IsEnabled = false;
-                install.Content = "Instaluję…";
+                install.Content = L.T("Instaluję…");
                 try
                 {
                     var proc = Process.Start(new ProcessStartInfo(WingetPath,
@@ -118,7 +118,7 @@ public sealed class RecommendedDialog : DialogBase
                 }
                 catch (Exception ex)
                 {
-                    App.Ops.Warn($"Nie udało się uruchomić winget:\n{ex.Message}");
+                    App.Ops.Warn(L.T($"Nie udało się uruchomić winget:\n{ex.Message}"));
                 }
                 AppDetect.Reset();
                 await RefreshAsync();

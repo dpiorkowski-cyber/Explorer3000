@@ -147,7 +147,9 @@ public sealed class App : Application
             try
             {
                 await Dialogs.Info(owner, "Explorer3000",
-                    $"Nieoczekiwany błąd:\n\n{e.Exception.Message}" + (log != null ? $"\n\nSzczegóły: {log}" : ""));
+                    log != null
+                        ? L.T($"Nieoczekiwany błąd:\n\n{e.Exception.Message}\n\nSzczegóły: {log}")
+                        : L.T($"Nieoczekiwany błąd:\n\n{e.Exception.Message}"));
             }
             catch { }
             finally { showingError = false; }

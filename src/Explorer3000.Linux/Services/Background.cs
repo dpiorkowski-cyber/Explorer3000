@@ -49,11 +49,13 @@ public static class Autostart
         var icon = File.Exists("/usr/share/icons/hicolor/512x512/apps/explorer3000.png")
             ? "explorer3000"
             : Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
+        var comment = L.T("Explorer3000 w tle (ikona w zasobniku, Super+E)");
+        // i18n: bez tłumaczenia - plik .desktop (klucze techniczne), tłumaczony jest tylko Comment
         File.WriteAllText(FilePath, $"""
             [Desktop Entry]
             Type=Application
             Name=Explorer3000
-            Comment=Explorer3000 w tle (ikona w zasobniku, Super+E)
+            Comment={comment}
             Exec={Hotkey.ExecQuoted} {Flag}
             Icon={icon}
             Terminal=false
@@ -124,7 +126,7 @@ public static class Hotkey
 
     public static void Enable(AppConfig cfg)
     {
-        var k = Current ?? throw new InvalidOperationException("Ten pulpit nie jest obsługiwany (tylko Cinnamon i GNOME).");
+        var k = Current ?? throw new InvalidOperationException(L.T("Ten pulpit nie jest obsługiwany (tylko Cinnamon i GNOME)."));
         var list = GetList(k.ListSchema, k.ListKey);
         var id = FindOurs(k, list);
         if (id == null)
@@ -203,7 +205,7 @@ public static class Hotkey
     static void Set(string schema, string key, string value)
     {
         if (!Run("set", schema, key, value))
-            throw new InvalidOperationException($"gsettings set {schema} {key} nie powiodło się.");
+            throw new InvalidOperationException(L.T($"gsettings set {schema} {key} nie powiodło się."));
     }
 
     static bool Run(params string[] args)

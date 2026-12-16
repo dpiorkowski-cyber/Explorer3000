@@ -50,7 +50,9 @@ public partial class WorkspaceDialog : Wpf.Ui.Controls.FluentWindow
             int rows = t.RowsPerColumn[c];
             for (int r = 0; r < rows; r++)
             {
-                string label = $"Panel {n + 1}: kolumna {c + 1}" + (rows > 1 ? (r == 0 ? ", góra" : ", dół") : "");
+                string label = rows <= 1 ? L.T($"Panel {n + 1}: kolumna {c + 1}")
+                    : r == 0 ? L.T($"Panel {n + 1}: kolumna {c + 1}, góra")
+                    : L.T($"Panel {n + 1}: kolumna {c + 1}, dół");
                 string path = n < current.Count && !string.IsNullOrWhiteSpace(current[n]) ? current[n] : KnownPaths.DefaultFor(n);
 
                 var grid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
@@ -60,7 +62,7 @@ public partial class WorkspaceDialog : Wpf.Ui.Controls.FluentWindow
 
                 var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
                 var box = new TextBox { Text = path };
-                var pick = new Button { Content = "Wybierz…", Margin = new Thickness(6, 0, 0, 0) };
+                var pick = new Button { Content = L.T("Wybierz…"), Margin = new Thickness(6, 0, 0, 0) };
                 pick.Click += (_, _) => Pick(box);
 
                 Grid.SetColumn(box, 1);
@@ -77,7 +79,7 @@ public partial class WorkspaceDialog : Wpf.Ui.Controls.FluentWindow
 
     void Pick(TextBox box)
     {
-        var dlg = new OpenFolderDialog { Title = "Wybierz folder domowy panelu" };
+        var dlg = new OpenFolderDialog { Title = L.T("Wybierz folder domowy panelu") };
         if (Directory.Exists(box.Text)) dlg.InitialDirectory = box.Text;
         if (dlg.ShowDialog(this) == true) box.Text = dlg.FolderName;
     }
@@ -86,13 +88,13 @@ public partial class WorkspaceDialog : Wpf.Ui.Controls.FluentWindow
     {
         if (WorkspaceName.Length == 0)
         {
-            MessageBox.Show(this, "Podaj nazwę obszaru.", "Obszar roboczy", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, L.T("Podaj nazwę obszaru."), L.T("Obszar roboczy"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var missing = Homes.FirstOrDefault(h => !Directory.Exists(h));
         if (missing != null)
         {
-            MessageBox.Show(this, $"Folder nie istnieje:\n{missing}", "Obszar roboczy", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T($"Folder nie istnieje:\n{missing}"), L.T("Obszar roboczy"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         DialogResult = true;

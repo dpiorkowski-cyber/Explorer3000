@@ -19,21 +19,21 @@ public sealed class RecommendedWindow : DialogWindow
 
     static readonly Recommended[] Programs =
     {
-        new("plocate", "Błyskawiczne szukanie plików na całym komputerze. Explorer3000 używa go w zakresie „Cały komputer”.",
+        new("plocate", L.T("Błyskawiczne szukanie plików na całym komputerze. Explorer3000 używa go w zakresie „Cały komputer”."),
             new[] { "plocate" }, null, new[] { "plocate", "locate" }, "https://plocate.sesse.net"),
-        new("7-Zip", "Archiwa we wszystkich popularnych formatach (7z, zip, rar, tar...) z wiersza poleceń i własnych akcji.",
+        new("7-Zip", L.T("Archiwa we wszystkich popularnych formatach (7z, zip, rar, tar...) z wiersza poleceń i własnych akcji."),
             new[] { "7zip", "p7zip-full" }, null, new[] { "7z", "7zz" }, "https://www.7-zip.org"),
-        new("attr (getfattr)", "Odczyt i zapis rozszerzonych atrybutów plików (xattr), które pokazuje widok analityka.",
+        new("attr (getfattr)", L.T("Odczyt i zapis rozszerzonych atrybutów plików (xattr), które pokazuje widok analityka."),
             new[] { "attr" }, null, new[] { "getfattr" }, "https://savannah.nongnu.org/projects/attr"),
-        new("ExifTool", "Metadane zdjęć, dokumentów i PDF-ów: aparat, autor, program, położenie GPS.",
+        new("ExifTool", L.T("Metadane zdjęć, dokumentów i PDF-ów: aparat, autor, program, położenie GPS."),
             new[] { "libimage-exiftool-perl" }, null, new[] { "exiftool" }, "https://exiftool.org"),
-        new("GHex", "Edytor heksadecymalny: podgląd i edycja surowych bajtów plików.",
+        new("GHex", L.T("Edytor heksadecymalny: podgląd i edycja surowych bajtów plików."),
             new[] { "ghex" }, "org.gnome.GHex", new[] { "ghex" }, "https://flathub.org/apps/org.gnome.GHex"),
-        new("Meld", "Porównywanie i scalanie plików oraz całych folderów.",
+        new("Meld", L.T("Porównywanie i scalanie plików oraz całych folderów."),
             new[] { "meld" }, "org.gnome.meld", new[] { "meld" }, "https://meldmerge.org"),
-        new("VS Code", "Edytor kodu od Microsoftu (z Flathuba).",
+        new("VS Code", L.T("Edytor kodu od Microsoftu (z Flathuba)."),
             Array.Empty<string>(), "com.visualstudio.code", new[] { "code" }, "https://code.visualstudio.com"),
-        new("Obsidian", "Notatki w Markdown (z Flathuba).",
+        new("Obsidian", L.T("Notatki w Markdown (z Flathuba)."),
             Array.Empty<string>(), "md.obsidian.Obsidian", new[] { "obsidian" }, "https://obsidian.md"),
     };
 
@@ -45,25 +45,24 @@ public sealed class RecommendedWindow : DialogWindow
     readonly StackPanel _list = new() { Spacing = 8 };
     bool _busy;
 
-    public RecommendedWindow() : base("Polecane programy", 760)
+    public RecommendedWindow() : base(L.T("Polecane programy"), 760)
     {
         Body.Children.Add(new TextBlock
         {
-            Text = "Programy, które dobrze współpracują z Explorer3000. Instalacja idzie z repozytorium Twojej dystrybucji (apt, poprosi o hasło), " +
-                   "a programy, których tam nie ma, z Flathuba.",
+            Text = L.T("Programy, które dobrze współpracują z Explorer3000. Instalacja idzie z repozytorium Twojej dystrybucji (apt, poprosi o hasło), a programy, których tam nie ma, z Flathuba."),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Look.Muted,
             FontSize = 13,
         });
         Body.Children.Add(_list);
-        AddButton("Zamknij", () => Close(), primary: true);
+        AddButton(L.T("Zamknij"), () => Close(), primary: true);
         Opened += async (_, _) => await RefreshAsync();
     }
 
     async Task RefreshAsync()
     {
         _list.Children.Clear();
-        _list.Children.Add(Look.Text("Sprawdzam, co jest zainstalowane…", 13, muted: true));
+        _list.Children.Add(Look.Text(L.T("Sprawdzam, co jest zainstalowane…"), 13, muted: true));
         var states = await Task.Run(() => Programs.Select(Inspect).ToArray());
         _list.Children.Clear();
         for (int i = 0; i < Programs.Length; i++)
@@ -87,22 +86,22 @@ public sealed class RecommendedWindow : DialogWindow
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         if (st.Installed)
         {
-            actions.Children.Add(new TextBlock { Text = "✓ zainstalowany", Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            actions.Children.Add(new TextBlock { Text = L.T("✓ zainstalowany"), Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         }
         else if (st.AptPackage != null || st.FlatpakId != null)
         {
-            var install = new Button { Content = "Zainstaluj" };
+            var install = new Button { Content = L.T("Zainstaluj") };
             ToolTip.SetTip(install, st.AptPackage != null ? $"sudo apt install {st.AptPackage}" : $"flatpak install flathub {st.FlatpakId}");
             install.Click += async (_, _) => await Install(p, st, install);
             actions.Children.Add(install);
         }
         else
         {
-            var hint = Look.Text(p.Apt.Length > 0 ? $"pakiet: {p.Apt[0]}" : "brak apt i flatpak", 12, muted: true);
+            var hint = Look.Text(p.Apt.Length > 0 ? L.T($"pakiet: {p.Apt[0]}") : L.T("brak apt i flatpak"), 12, muted: true);
             hint.VerticalAlignment = VerticalAlignment.Center;
             actions.Children.Add(hint);
         }
-        var site = new Button { Content = "Strona www ↗" };
+        var site = new Button { Content = L.T("Strona www ↗") };
         ToolTip.SetTip(site, p.Url);
         site.Click += (_, _) => Desktop.OpenUrl(p.Url);
         actions.Children.Add(site);
@@ -126,7 +125,7 @@ public sealed class RecommendedWindow : DialogWindow
         if (_busy) return; // apt i flatpak nie lubią równoległych instalacji
         _busy = true;
         button.IsEnabled = false;
-        button.Content = "Instaluję…";
+        button.Content = L.T("Instaluję…");
         string? error;
         try
         {
@@ -139,8 +138,8 @@ public sealed class RecommendedWindow : DialogWindow
             error = ex.Message;
         }
         _busy = false;
-        if (error != null) await Dialogs.Info(this, "Polecane programy", $"Nie udało się zainstalować {p.Name}:\n{error}");
-        else App.Ops.Status($"Zainstalowano: {p.Name}");
+        if (error != null) await Dialogs.Info(this, L.T("Polecane programy"), L.T($"Nie udało się zainstalować {p.Name}:\n{error}"));
+        else App.Ops.Status(L.T($"Zainstalowano: {p.Name}"));
         await RefreshAsync();
     }
 
@@ -163,7 +162,7 @@ public sealed class RecommendedWindow : DialogWindow
         var psi = new ProcessStartInfo(FlatpakPath) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "install", "-y", "--noninteractive", "flathub", id }) psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi);
-        if (proc == null) return "Nie udało się uruchomić flatpak.";
+        if (proc == null) return L.T("Nie udało się uruchomić flatpak.");
         var stdout = proc.StandardOutput.ReadToEndAsync();
         var stderr = proc.StandardError.ReadToEndAsync();
         await proc.WaitForExitAsync();
@@ -171,9 +170,9 @@ public sealed class RecommendedWindow : DialogWindow
         var err = (await stderr).Trim();
         if (proc.ExitCode == 0) return null;
         var line = err.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
-        return $"flatpak zakończył się kodem {proc.ExitCode}" + (line != null ? ": " + line : ".") +
+        return (line != null ? L.T($"flatpak zakończył się kodem {proc.ExitCode}: {line}") : L.T($"flatpak zakończył się kodem {proc.ExitCode}.")) +
                (err.Contains("flathub", StringComparison.OrdinalIgnoreCase) && err.Contains("No remote", StringComparison.OrdinalIgnoreCase)
-                   ? "\n\nDodaj Flathub: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
+                   ? "\n\n" + L.T("Dodaj Flathub: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo")
                    : "");
     }
 

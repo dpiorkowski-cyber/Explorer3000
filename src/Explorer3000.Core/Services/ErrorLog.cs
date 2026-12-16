@@ -29,7 +29,7 @@ public static class ErrorLog
                               ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "?";
                 var plus = version.IndexOf('+');
                 if (plus > 0) version = version[..plus];
-                var head = $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (wersja {version}, {Environment.OSVersion.Platform}){(where != null ? ", " + where : "")} =====";
+                var head = L.T($"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (wersja {version}, {Environment.OSVersion.Platform}){(where != null ? ", " + where : "")} =====");
                 File.AppendAllText(path, $"{head}\n{ex}\n\n");
                 return path;
             }

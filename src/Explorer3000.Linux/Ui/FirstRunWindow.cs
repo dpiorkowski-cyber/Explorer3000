@@ -15,7 +15,7 @@ namespace Explorer3000.Linux.Ui;
 /// </summary>
 public sealed class FirstRunWindow : DialogWindow
 {
-    static readonly (string Mode, string Label)[] Themes = { ("Dark", "Ciemny"), ("Light", "Jasny"), ("System", "Jak w systemie") };
+    static readonly (string Mode, string Label)[] Themes = { ("Dark", L.T("Ciemny")), ("Light", L.T("Jasny")), ("System", L.T("Jak w systemie")) };
 
     readonly RadioButton[] _themes;
     readonly CheckBox _updates;
@@ -44,11 +44,11 @@ public sealed class FirstRunWindow : DialogWindow
     /// <summary>Stan portalu przy otwarciu okna (zmieniamy tylko, gdy wybór jest inny).</summary>
     public bool PortalWasEnabled { get; }
 
-    public FirstRunWindow(bool firstRun) : base(firstRun ? "Witaj w Explorer3000" : "Podstawowe ustawienia", 640)
+    public FirstRunWindow(bool firstRun) : base(firstRun ? L.T("Witaj w Explorer3000") : L.T("Podstawowe ustawienia"), 640)
     {
         var cfg = App.Config;
-        if (firstRun) Body.Children.Add(Look.Text("Witaj w Explorer3000", 20, bold: true));
-        Body.Children.Add(Look.Text("Wybierz podstawowe ustawienia. Wszystko zmienisz później w ⚙ Ustawienia (także to okno: „Kreator pierwszego uruchomienia…”).", 13, muted: true));
+        if (firstRun) Body.Children.Add(Look.Text(L.T("Witaj w Explorer3000"), 20, bold: true));
+        Body.Children.Add(Look.Text(L.T("Wybierz podstawowe ustawienia. Wszystko zmienisz później w ⚙ Ustawienia (także to okno: „Kreator pierwszego uruchomienia…”)."), 13, muted: true));
 
         // Język na samej górze i w obu językach: ktoś, kto nie zna bieżącego, musi go znaleźć.
         Body.Children.Add(Section(Look.Sym.Eye, "Język / Language")); // i18n: bez tłumaczenia
@@ -58,55 +58,53 @@ public sealed class FirstRunWindow : DialogWindow
         Body.Children.Add(_language);
         Body.Children.Add(Look.Text(L.T("Zmiana języka uruchamia program ponownie."), 12, muted: true));
 
-        Body.Children.Add(Section(Look.Sym.Eye, "Wygląd"));
+        Body.Children.Add(Section(Look.Sym.Eye, L.T("Wygląd")));
         var themes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
         _themes = Themes.Select(t => new RadioButton { Content = t.Label, GroupName = "e3theme", IsChecked = cfg.ThemeMode == t.Mode }).ToArray();
         foreach (var r in _themes) themes.Children.Add(r);
         Body.Children.Add(themes);
 
-        Body.Children.Add(Section(Look.Sym.Desktop, "Integracja z pulpitem"));
-        _defaultFm = Option("Ustaw Explorer3000 jako domyślny menedżer plików",
-            "Foldery otwierane z pulpitu, menu i innych programów (xdg-open) otwierają się w Explorer3000. " +
-            "Wyłączysz to w ustawieniach albo poleceniem: explorer3000 --przywroc-menedzer",
+        Body.Children.Add(Section(Look.Sym.Desktop, L.T("Integracja z pulpitem")));
+        _defaultFm = Option(L.T("Ustaw Explorer3000 jako domyślny menedżer plików"),
+            L.T("Foldery otwierane z pulpitu, menu i innych programów (xdg-open) otwierają się w Explorer3000. Wyłączysz to w ustawieniach albo poleceniem: explorer3000 --przywroc-menedzer"),
             DefaultFileManager.IsEnabled);
         bool hotkeySupported = Hotkey.IsSupported;
-        _hotkey = Option("Super+E otwiera Explorer3000",
-            "Skrót w ustawieniach pulpitu; Super+E przestaje otwierać folder domowy w poprzednim menedżerze. Po wyłączeniu wraca.",
+        _hotkey = Option(L.T("Super+E otwiera Explorer3000"),
+            L.T("Skrót w ustawieniach pulpitu; Super+E przestaje otwierać folder domowy w poprzednim menedżerze. Po wyłączeniu wraca."),
             hotkeySupported && Hotkey.IsEnabled,
-            hotkeySupported ? null : "Skrót umiemy ustawić tylko w Cinnamonie i GNOME.");
-        _background = Option("Działaj w tle (start z systemem, ikona w zasobniku)",
-            "Zamknięcie okna chowa je do ikony w zasobniku, więc foldery i Super+E otwierają się od razu. W GNOME ikona wymaga rozszerzenia AppIndicator.",
+            hotkeySupported ? null : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
+        _background = Option(L.T("Działaj w tle (start z systemem, ikona w zasobniku)"),
+            L.T("Zamknięcie okna chowa je do ikony w zasobniku, więc foldery i Super+E otwierają się od razu. W GNOME ikona wymaga rozszerzenia AppIndicator."),
             cfg.RunInBackground);
 
-        Body.Children.Add(Section(Look.Sym.FolderOpen, "Okna otwierania i zapisu"));
+        Body.Children.Add(Section(Look.Sym.FolderOpen, L.T("Okna otwierania i zapisu")));
         var portal = SafeStatus();
         PortalWasEnabled = portal?.Enabled == true;
         bool xdp = portal?.XdpInstalled == true;
-        _portal = Option("Explorer3000 jako okno otwierania i zapisu plików",
-            "Gdy program prosi o wybór pliku (np. „Prześlij plik” w przeglądarce), pokaże się okno Explorer3000 z folderami z paneli, przypiętymi i ulubionymi. " +
-            "Działa w programach korzystających z portalu XDG (Chrome, Flatpak, GTK4, nowsze Qt).",
+        _portal = Option(L.T("Explorer3000 jako okno otwierania i zapisu plików"),
+            L.T("Gdy program prosi o wybór pliku (np. „Prześlij plik” w przeglądarce), pokaże się okno Explorer3000 z folderami z paneli, przypiętymi i ulubionymi. Działa w programach korzystających z portalu XDG (Chrome, Flatpak, GTK4, nowsze Qt)."),
             xdp && (firstRun || PortalWasEnabled),
             xdp ? null : portal == null
-                ? "Nie udało się sprawdzić xdg-desktop-portal. Szczegóły: ⚙ → Okna otwierania i zapisu…"
-                : "Brak xdg-desktop-portal w systemie: zainstaluj pakiet xdg-desktop-portal, potem włączysz to w ⚙ → Okna otwierania i zapisu…");
+                ? L.T("Nie udało się sprawdzić xdg-desktop-portal. Szczegóły: ⚙ → Okna otwierania i zapisu…")
+                : L.T("Brak xdg-desktop-portal w systemie: zainstaluj pakiet xdg-desktop-portal, potem włączysz to w ⚙ → Okna otwierania i zapisu…"));
         bool x11 = Xlib.IsX11Session;
-        _folderBar = Option("Pasek folderów przy oknach innych programów",
-            "Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna.",
+        _folderBar = Option(L.T("Pasek folderów przy oknach innych programów"),
+            L.T("Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna."),
             x11 && (firstRun || cfg.FolderBarEnabled),
-            x11 ? null : "Niedostępne w sesji Wayland: system nie pozwala programom obserwować ani sterować cudzymi oknami.");
+            x11 ? null : L.T("Niedostępne w sesji Wayland: system nie pozwala programom obserwować ani sterować cudzymi oknami."));
 
-        Body.Children.Add(Section(Look.Sym.Document, "Kopiowanie"));
-        _transferAutoClose = Option("Zamykaj okno postępu kopiowania automatycznie po zakończeniu",
-            "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”.",
+        Body.Children.Add(Section(Look.Sym.Document, L.T("Kopiowanie")));
+        _transferAutoClose = Option(L.T("Zamykaj okno postępu kopiowania automatycznie po zakończeniu"),
+            L.T("Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”."),
             cfg.TransferAutoClose);
 
-        Body.Children.Add(Section(Look.Sym.Refresh, "Aktualizacje"));
-        _updates = Option("Sprawdzaj aktualizacje przy uruchomieniu",
-            "Najwyżej raz na dobę, w GitHub Releases. Nic nie instaluje się bez Twojej zgody.",
+        Body.Children.Add(Section(Look.Sym.Refresh, L.T("Aktualizacje")));
+        _updates = Option(L.T("Sprawdzaj aktualizacje przy uruchomieniu"),
+            L.T("Najwyżej raz na dobę, w GitHub Releases. Nic nie instaluje się bez Twojej zgody."),
             cfg.CheckUpdatesOnStartup);
 
-        AddButton("Zastosuj", () => Close(true), primary: true);
-        AddButton(firstRun ? "Pomiń" : "Anuluj", () => Close(false));
+        AddButton(L.T("Zastosuj"), () => Close(true), primary: true);
+        AddButton(firstRun ? L.T("Pomiń") : L.T("Anuluj"), () => Close(false));
     }
 
     static PortalStatus? SafeStatus()

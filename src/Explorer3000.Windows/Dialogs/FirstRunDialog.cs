@@ -27,7 +27,7 @@ public sealed class FirstRunDialog : DialogBase
     readonly CheckBox _transferAutoClose;
 
     public string ThemeMode => Themes[Math.Max(0, Array.FindIndex(_themes, r => r.IsChecked == true))].Mode;
-    public string Language => _languages[Math.Max(0, _language.SelectedIndex)].Setting;
+    public new string Language => _languages[Math.Max(0, _language.SelectedIndex)].Setting;
     public bool CheckUpdates => _updates.IsChecked == true;
     public bool DefaultExplorerOn => _defaultExplorer.IsChecked == true;
     public bool RunInBackground => _background.IsChecked == true;
@@ -94,7 +94,7 @@ public sealed class FirstRunDialog : DialogBase
             cfg.CheckUpdatesOnStartup);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        var apply = new Button { Content = "Zastosuj", MinWidth = 100, IsDefault = true };
+        var apply = new Button { Content = L.T("Zastosuj"), MinWidth = 100, IsDefault = true };
         apply.SetResourceReference(BackgroundProperty, "E3AccentBrush");
         apply.Foreground = Brushes.White;
         apply.Click += (_, _) => DialogResult = true;

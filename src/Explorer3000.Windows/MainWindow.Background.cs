@@ -46,7 +46,7 @@ public partial class MainWindow
     {
         var groups = _sidebar.PlaceGroups().Select(g => new FolderGroup(g.Title, g.Items)).ToList();
         var pinned = Cfg.Pinned.Where(p => Directory.Exists(p.Path)).Select(p => (p.Name ?? PathUtil.DisplayName(p.Path), p.Path)).ToList();
-        if (pinned.Count > 0) groups.Add(new FolderGroup("Przypięte", pinned));
+        if (pinned.Count > 0) groups.Add(new FolderGroup(L.T("Przypięte"), pinned));
 
         var open = new List<(string, string)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +60,7 @@ public partial class MainWindow
         if (view?.Active is { } active) Add(active);
         foreach (var p in view?.Panes ?? Enumerable.Empty<Controls.FilePane>()) Add(p);
         foreach (var p in EveryPane) Add(p);
-        if (open.Count > 0) groups.Add(new FolderGroup("Otwarte w Explorer3000", open, Accent: true));
+        if (open.Count > 0) groups.Add(new FolderGroup(L.T("Otwarte w Explorer3000"), open, Accent: true));
         return groups;
     }
 
@@ -68,10 +68,10 @@ public partial class MainWindow
     {
         var item = new MenuItem
         {
-            Header = "Pasek folderów przy oknach otwierania i zapisu",
+            Header = L.T("Pasek folderów przy oknach otwierania i zapisu"),
             IsCheckable = true,
             IsChecked = Cfg.FileDialogBar,
-            ToolTip = "Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle).",
+            ToolTip = L.T("Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle)."),
         };
         item.Click += (_, _) => SetFileDialogBar(item.IsChecked);
         return item;
@@ -116,7 +116,7 @@ public partial class MainWindow
         if (!_hiddenHintShown)
         {
             _hiddenHintShown = true;
-            _tray?.ShowBalloon("Explorer3000 działa w tle. Win+E albo kliknięcie ikony otwiera okno, a „Zakończ” w jej menu zamyka program.");
+            _tray?.ShowBalloon(L.T("Explorer3000 działa w tle. Win+E albo kliknięcie ikony otwiera okno, a „Zakończ” w jej menu zamyka program."));
         }
         return true;
     }
@@ -141,10 +141,10 @@ public partial class MainWindow
     {
         var item = new MenuItem
         {
-            Header = "Działaj w tle (start z Windows, Win+E)",
+            Header = L.T("Działaj w tle (start z Windows, Win+E)"),
             IsCheckable = true,
             IsChecked = Cfg.RunInBackground,
-            ToolTip = "Zamknięcie okna chowa je do ikony przy zegarze. Explorer3000 startuje z Windows, więc Win+E i foldery otwierają się od razu.",
+            ToolTip = L.T("Zamknięcie okna chowa je do ikony przy zegarze. Explorer3000 startuje z Windows, więc Win+E i foldery otwierają się od razu."),
         };
         item.Click += (_, _) =>
         {
@@ -164,13 +164,13 @@ public partial class MainWindow
             ScheduleSave();
             ApplyBackgroundMode();
             SetStatus(enable
-                ? "Explorer3000 będzie działał w tle i startował z Windows"
-                : "Praca w tle wyłączona");
+                ? L.T("Explorer3000 będzie działał w tle i startował z Windows")
+                : L.T("Praca w tle wyłączona"));
             return true;
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
             return false;
         }
     }

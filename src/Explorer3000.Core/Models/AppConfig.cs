@@ -188,7 +188,7 @@ public sealed class AppConfig
     public static AppConfig CreateDefault()
     {
         var cfg = new AppConfig { FirstRunDone = false };
-        var ws = new Workspace { Name = "Obszar Roboczy 1", Template = "3col" };
+        var ws = new Workspace { Name = L.T("Obszar Roboczy 1"), Template = "3col" };
         ws.Panes.Add(PaneState.At(KnownPaths.Downloads));
         ws.Panes.Add(PaneState.At(KnownPaths.Documents));
         ws.Panes.Add(PaneState.At(KnownPaths.Desktop));
@@ -279,7 +279,7 @@ public enum TransferProgressMode
 
 public sealed class Workspace
 {
-    public string Name { get; set; } = "Obszar Roboczy";
+    public string Name { get; set; } = L.T("Obszar Roboczy");
     public string Template { get; set; } = "3col";
 
     /// <summary>Proporcje szerokości kolumn (traktowane jako "gwiazdki" w Grid).</summary>
@@ -392,18 +392,18 @@ public static class LayoutTemplates
     /// <summary>Kolejność = kolejność przełączania Ctrl+Shift+strzałkami.</summary>
     public static readonly LayoutTemplate[] All =
     {
-        new("1", "1 panel", new[] { 1 }),
-        new("2col", "2 kolumny", new[] { 1, 1 }),
-        new("3col", "3 kolumny", new[] { 1, 1, 1 }),
-        new("4col", "4 kolumny", new[] { 1, 1, 1, 1 }),
-        new("6col", "6 kolumn", new[] { 1, 1, 1, 1, 1, 1 }),
-        new("2rows", "2 rzędy", new[] { 2 }),
+        new("1", L.T("1 panel"), new[] { 1 }),
+        new("2col", L.T("2 kolumny"), new[] { 1, 1 }),
+        new("3col", L.T("3 kolumny"), new[] { 1, 1, 1 }),
+        new("4col", L.T("4 kolumny"), new[] { 1, 1, 1, 1 }),
+        new("6col", L.T("6 kolumn"), new[] { 1, 1, 1, 1, 1, 1 }),
+        new("2rows", L.T("2 rzędy"), new[] { 2 }),
         new("grid4", "2x2", new[] { 2, 2 }),
         new("3x2", "3x2", new[] { 2, 2, 2 }),
         new("2x3", "2x3", new[] { 3, 3 }),
         new("3x3", "3x3", new[] { 3, 3, 3 }),
-        new("big1plus2", "1 duży + 2", new[] { 1, 2 }),
-        new("2plusbig1", "2 + 1 duży", new[] { 2, 1 }),
+        new("big1plus2", L.T("1 duży + 2"), new[] { 1, 2 }),
+        new("2plusbig1", L.T("2 + 1 duży"), new[] { 2, 1 }),
     };
 
     public static int IndexOf(string? id) => Math.Max(0, Array.FindIndex(All, t => t.Id == id));

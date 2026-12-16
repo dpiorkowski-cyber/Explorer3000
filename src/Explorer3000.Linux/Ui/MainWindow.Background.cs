@@ -30,9 +30,9 @@ public sealed partial class MainWindow
 
     TrayIcon CreateTray()
     {
-        var open = new NativeMenuItem("Otwórz Explorer3000");
+        var open = new NativeMenuItem(L.T("Otwórz Explorer3000"));
         open.Click += (_, _) => OpenExternal("");
-        var exit = new NativeMenuItem("Zakończ");
+        var exit = new NativeMenuItem(L.T("Zakończ"));
         exit.Click += (_, _) => ExitApplication();
 
         var tray = new TrayIcon
@@ -71,8 +71,8 @@ public sealed partial class MainWindow
         {
             _hiddenHintShown = true;
             Notify(Hotkey.IsEnabled
-                ? "Explorer3000 działa w tle. Super+E albo kliknięcie ikony w zasobniku otwiera okno, a „Zakończ” w jej menu zamyka program."
-                : "Explorer3000 działa w tle. Kliknięcie ikony w zasobniku otwiera okno, a „Zakończ” w jej menu zamyka program.");
+                ? L.T("Explorer3000 działa w tle. Super+E albo kliknięcie ikony w zasobniku otwiera okno, a „Zakończ” w jej menu zamyka program.")
+                : L.T("Explorer3000 działa w tle. Kliknięcie ikony w zasobniku otwiera okno, a „Zakończ” w jej menu zamyka program."));
         }
         return true;
     }
@@ -99,12 +99,11 @@ public sealed partial class MainWindow
     {
         var item = new MenuItem
         {
-            Header = "Działaj w tle (start z systemem, ikona w zasobniku)",
+            Header = L.T("Działaj w tle (start z systemem, ikona w zasobniku)"),
             ToggleType = MenuItemToggleType.CheckBox,
             IsChecked = Cfg.RunInBackground,
         };
-        ToolTip.SetTip(item, "Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\n" +
-                             "W GNOME ikona wymaga rozszerzenia AppIndicator.");
+        ToolTip.SetTip(item, L.T("Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\nW GNOME ikona wymaga rozszerzenia AppIndicator."));
         item.Click += (_, _) => SetRunInBackground(!Cfg.RunInBackground);
         return item;
     }
@@ -119,13 +118,13 @@ public sealed partial class MainWindow
             ScheduleSave();
             ApplyBackgroundMode();
             SetStatus(enable
-                ? "Explorer3000 będzie działał w tle i startował razem z pulpitem"
-                : "Praca w tle wyłączona");
+                ? L.T("Explorer3000 będzie działał w tle i startował razem z pulpitem")
+                : L.T("Praca w tle wyłączona"));
             return true;
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
             return false;
         }
     }
@@ -135,19 +134,19 @@ public sealed partial class MainWindow
         bool supported = Hotkey.IsSupported;
         var item = new MenuItem
         {
-            Header = "Super+E otwiera Explorer3000",
+            Header = L.T("Super+E otwiera Explorer3000"),
             ToggleType = MenuItemToggleType.CheckBox,
             IsChecked = supported && Hotkey.IsEnabled,
             IsEnabled = supported,
         };
         ToolTip.SetTip(item, supported
-            ? "Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca."
-            : "Skrót umiemy ustawić tylko w Cinnamonie i GNOME.");
+            ? L.T("Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca.")
+            : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
         item.Click += (_, _) =>
         {
             bool enable = !Hotkey.IsEnabled;
             if (TrySetHotkey(enable))
-                SetStatus(enable ? "Super+E otwiera teraz Explorer3000" : "Super+E wróciło do poprzedniej akcji");
+                SetStatus(enable ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
         };
         return item;
     }
@@ -165,7 +164,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się ustawić skrótu Super+E:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się ustawić skrótu Super+E:\n{ex.Message}"));
             return false;
         }
     }

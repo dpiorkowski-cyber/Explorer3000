@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     {
         if (_updateBusy) return;
         _updateBusy = true;
-        if (manual) SetStatus("Sprawdzanie aktualizacji…");
+        if (manual) SetStatus(L.T("Sprawdzanie aktualizacji…"));
         try
         {
             var info = await LinuxUpdates.CheckAsync(Updates.UseExperimental(Cfg));
@@ -33,22 +33,22 @@ public sealed partial class MainWindow
             {
                 if (manual)
                 {
-                    SetStatus("Gotowe");
-                    ShowToast($"Masz najnowszą wersję ({Updates.CurrentLabel}).", null, null);
+                    SetStatus(L.T("Gotowe"));
+                    ShowToast(L.T($"Masz najnowszą wersję ({Updates.CurrentLabel})."), null, null);
                 }
                 return;
             }
 
             if (!Updates.ShouldNotify(Cfg, info, manual)) return;
-            if (manual) SetStatus("Gotowe");
+            if (manual) SetStatus(L.T("Gotowe"));
             ShowUpdatePrompt(info, manual);
         }
         catch (Exception ex)
         {
             if (manual)
             {
-                SetStatus("Gotowe");
-                ShowToast("Nie udało się sprawdzić aktualizacji: " + ex.Message, "Otwórz Releases", () => Desktop.OpenUrl(Updates.ReleasesUrl));
+                SetStatus(L.T("Gotowe"));
+                ShowToast(L.T($"Nie udało się sprawdzić aktualizacji: {ex.Message}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(Updates.ReleasesUrl));
             }
         }
         finally
@@ -61,32 +61,32 @@ public sealed partial class MainWindow
     {
         var ver = info.Label;
         var text = info.IsDowngrade
-            ? $"Powrót na oficjalne wydanie {ver} (masz wersję testową {Updates.CurrentLabel}). Przed instalacją program zrobi kopię konfiguracji."
+            ? L.T($"Powrót na oficjalne wydanie {ver} (masz wersję testową {Updates.CurrentLabel}). Przed instalacją program zrobi kopię konfiguracji.")
             : info.Experimental != null
-                ? $"Dostępna jest wersja testowa Explorer3000: {ver} (masz {Updates.CurrentLabel})."
-                : $"Dostępna jest nowa wersja Explorer3000: {ver} (masz {Updates.CurrentLabel}).";
+                ? L.T($"Dostępna jest wersja testowa Explorer3000: {ver} (masz {Updates.CurrentLabel}).")
+                : L.T($"Dostępna jest nowa wersja Explorer3000: {ver} (masz {Updates.CurrentLabel}).");
         if (!LinuxUpdates.CanInstall(info) && LinuxUpdates.ManualHint is { } hint) text += " " + hint;
         var buttons = new List<(string, Action)>();
 
         if (LinuxUpdates.CanInstall(info))
-            buttons.Add((info.IsDowngrade ? "Wróć" : "Zainstaluj", () => InstallUpdate(info)));
+            buttons.Add((info.IsDowngrade ? L.T("Wróć") : L.T("Zainstaluj"), () => InstallUpdate(info)));
         else
-            buttons.Add(("Pobierz", () => Desktop.OpenUrl(info.PageUrl)));
+            buttons.Add((L.T("Pobierz"), () => Desktop.OpenUrl(info.PageUrl)));
 
-        buttons.Add(("Co nowego", () =>
+        buttons.Add((L.T("Co nowego"), () =>
         {
             Desktop.OpenUrl(info.PageUrl);
             ShowUpdatePrompt(info, manual);
         }));
 
         if (!manual)
-            buttons.Add(("Pomiń tę wersję", () =>
+            buttons.Add((L.T("Pomiń tę wersję"), () =>
             {
                 Cfg.SkippedUpdateVersion = ver;
                 ScheduleSave();
             }));
 
-        buttons.Add(("Później", () => { }));
+        buttons.Add((L.T("Później"), () => { }));
         ShowPrompt(text, buttons.ToArray());
     }
 
@@ -98,15 +98,15 @@ public sealed partial class MainWindow
         {
             var ver = info.Label;
             if (info.IsDowngrade && !await ConfirmDowngradeAsync(info)) return;
-            var progress = new Progress<double>(p => SetStatus($"Pobieranie aktualizacji {ver}… {p:P0}"));
+            var progress = new Progress<double>(p => SetStatus(L.T($"Pobieranie aktualizacji {ver}… {p:P0}")));
             var deb = await Updates.DownloadAsync(info, progress);
 
-            SetStatus(LinuxUpdates.IsDebInstall ? $"Instalowanie wersji {ver}… (podaj hasło w oknie systemowym)" : $"Instalowanie wersji {ver}…");
+            SetStatus(LinuxUpdates.IsDebInstall ? L.T($"Instalowanie wersji {ver}… (podaj hasło w oknie systemowym)") : L.T($"Instalowanie wersji {ver}…"));
             var error = await LinuxUpdates.InstallAsync(deb, info.IsDowngrade);
             if (error != null)
             {
-                SetStatus("Gotowe");
-                ShowToast("Aktualizacja nie powiodła się: " + error, "Otwórz Releases", () => Desktop.OpenUrl(info.PageUrl));
+                SetStatus(L.T("Gotowe"));
+                ShowToast(L.T($"Aktualizacja nie powiodła się: {error}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(info.PageUrl));
                 return;
             }
             try { File.Delete(deb); } catch { }
@@ -114,8 +114,8 @@ public sealed partial class MainWindow
             // Pakiet podmienił pliki programu - uruchamiamy nową wersję po zamknięciu tej (konfiguracja zapisze się w Closing).
             if (!LinuxUpdates.ScheduleRestart())
             {
-                SetStatus($"Zainstalowano wersję {ver}");
-                ShowToast($"Zainstalowano wersję {ver}. Uruchom program ponownie, aby jej używać.", null, null);
+                SetStatus(L.T($"Zainstalowano wersję {ver}"));
+                ShowToast(L.T($"Zainstalowano wersję {ver}. Uruchom program ponownie, aby jej używać."), null, null);
                 return;
             }
             if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -125,8 +125,8 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            SetStatus("Gotowe");
-            ShowToast("Aktualizacja nie powiodła się: " + ex.Message, "Otwórz Releases", () => Desktop.OpenUrl(info.PageUrl));
+            SetStatus(L.T("Gotowe"));
+            ShowToast(L.T($"Aktualizacja nie powiodła się: {ex.Message}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(info.PageUrl));
         }
         finally
         {
@@ -137,37 +137,33 @@ public sealed partial class MainWindow
     /// <summary>Powrót na starsze wydanie pełne: ostrzeżenie i kopia folderu konfiguracji. False = przerwij.</summary>
     async Task<bool> ConfirmDowngradeAsync(UpdateInfo info)
     {
-        const string title = "Powrót na oficjalne wydanie";
+        var title = L.T("Powrót na oficjalne wydanie");
         if (!await Dialogs.Confirm(this, title,
-                $"Wersja {info.Label} jest starsza niż ta, której używasz ({Updates.CurrentLabel}).\n\n" +
-                "Nie zna funkcji dodanych w wersji testowej: przy zapisie ustawień pominie to, czego nie zna (np. grupy synchronizacji), " +
-                "a hostów nie pokaże (baza hostów zostaje w pliku).\n\n" +
-                "Przed instalacją program skopiuje cały folder konfiguracji obok obecnego - po powrocie na wersję testową albo nowszą " +
-                "możesz go przywrócić.\n\nKontynuować?", "Kontynuuj", "Anuluj"))
+                L.T($"Wersja {info.Label} jest starsza niż ta, której używasz ({Updates.CurrentLabel}).\n\nNie zna funkcji dodanych w wersji testowej: przy zapisie ustawień pominie to, czego nie zna (np. grupy synchronizacji), a hostów nie pokaże (baza hostów zostaje w pliku).\n\nPrzed instalacją program skopiuje cały folder konfiguracji obok obecnego - po powrocie na wersję testową albo nowszą możesz go przywrócić.\n\nKontynuować?"), L.T("Kontynuuj"), L.T("Anuluj")))
             return false;
         try
         {
             ConfigService.Save(Cfg);
             var copy = Updates.BackupConfigBeforeDowngrade(ConfigService.Dir, info.Label, DateTime.Now);
-            await Dialogs.Info(this, title, "Kopia konfiguracji:\n" + copy);
+            await Dialogs.Info(this, title, L.T($"Kopia konfiguracji:\n{copy}"));
             return true;
         }
         catch (Exception ex)
         {
-            return await Dialogs.Confirm(this, title, "Nie udało się skopiować konfiguracji:\n" + ex.Message + "\n\nInstalować mimo to?", "Instaluj", "Anuluj");
+            return await Dialogs.Confirm(this, title, L.T($"Nie udało się skopiować konfiguracji:\n{ex.Message}\n\nInstalować mimo to?"), L.T("Instaluj"), L.T("Anuluj"));
         }
     }
 
     MenuItem BuildUpdatesMenu()
     {
-        var root = new MenuItem { Header = "Aktualizacje" };
-        root.Items.Add(new MenuItem { Header = $"Wersja {Updates.CurrentLabel} ({LinuxUpdates.InstallKind})", IsEnabled = false });
+        var root = new MenuItem { Header = L.T("Aktualizacje") };
+        root.Items.Add(new MenuItem { Header = L.T($"Wersja {Updates.CurrentLabel} ({LinuxUpdates.InstallKind})"), IsEnabled = false });
 
-        var check = new MenuItem { Header = "Sprawdź teraz…", IsEnabled = !_updateBusy };
+        var check = new MenuItem { Header = L.T("Sprawdź teraz…"), IsEnabled = !_updateBusy };
         check.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
         root.Items.Add(check);
 
-        var auto = new MenuItem { Header = "Sprawdzaj przy uruchomieniu", ToggleType = MenuItemToggleType.CheckBox, IsChecked = Cfg.CheckUpdatesOnStartup };
+        var auto = new MenuItem { Header = L.T("Sprawdzaj przy uruchomieniu"), ToggleType = MenuItemToggleType.CheckBox, IsChecked = Cfg.CheckUpdatesOnStartup };
         auto.Click += (_, _) =>
         {
             Cfg.CheckUpdatesOnStartup = !Cfg.CheckUpdatesOnStartup;
@@ -178,14 +174,12 @@ public sealed partial class MainWindow
         root.Items.Add(new Separator());
         if (!Updates.UseExperimental(Cfg))
         {
-            var exp = new MenuItem { Header = "Pobierz wersję testową…", IsEnabled = !_updateBusy };
-            ToolTip.SetTip(exp, "Wydania „experimental”: nowe funkcje przed wydaniem pełnym");
+            var exp = new MenuItem { Header = L.T("Pobierz wersję testową…"), IsEnabled = !_updateBusy };
+            ToolTip.SetTip(exp, L.T("Wydania „experimental”: nowe funkcje przed wydaniem pełnym"));
             exp.Click += async (_, _) =>
             {
-                if (!await Dialogs.Confirm(this, "Wersja testowa",
-                        "Wersje testowe (experimental) mają nowe funkcje przed wydaniem pełnym i mogą zawierać błędy.\n\n" +
-                        "Po włączeniu program sprawdza też wydania testowe. Wrócić możesz w tym samym menu („Wróć na oficjalne wydanie”) - " +
-                        "przed powrotem program zrobi kopię konfiguracji.\n\nWłączyć wersje testowe i sprawdzić teraz?", "Włącz", "Anuluj")) return;
+                if (!await Dialogs.Confirm(this, L.T("Wersja testowa"),
+                        L.T("Wersje testowe (experimental) mają nowe funkcje przed wydaniem pełnym i mogą zawierać błędy.\n\nPo włączeniu program sprawdza też wydania testowe. Wrócić możesz w tym samym menu („Wróć na oficjalne wydanie”) - przed powrotem program zrobi kopię konfiguracji.\n\nWłączyć wersje testowe i sprawdzić teraz?"), L.T("Włącz"), L.T("Anuluj"))) return;
                 Cfg.ExperimentalUpdates = true;
                 Cfg.SkippedUpdateVersion = null;
                 ScheduleSave();
@@ -195,8 +189,8 @@ public sealed partial class MainWindow
         }
         else
         {
-            var back = new MenuItem { Header = "Wróć na oficjalne wydanie…", IsEnabled = !_updateBusy };
-            ToolTip.SetTip(back, "Wyłącza wersje testowe; w wersji testowej proponuje instalację wydania pełnego");
+            var back = new MenuItem { Header = L.T("Wróć na oficjalne wydanie…"), IsEnabled = !_updateBusy };
+            ToolTip.SetTip(back, L.T("Wyłącza wersje testowe; w wersji testowej proponuje instalację wydania pełnego"));
             back.Click += async (_, _) =>
             {
                 Cfg.ExperimentalUpdates = false;
@@ -204,7 +198,7 @@ public sealed partial class MainWindow
                 ScheduleSave();
                 if (Updates.CurrentExperimental == null)
                 {
-                    ShowToast("Wersje testowe wyłączone - program sprawdza tylko wydania pełne.", null, null);
+                    ShowToast(L.T("Wersje testowe wyłączone - program sprawdza tylko wydania pełne."), null, null);
                     return;
                 }
                 await CheckForUpdatesAsync(manual: true);
@@ -212,7 +206,7 @@ public sealed partial class MainWindow
             root.Items.Add(back);
         }
 
-        var page = new MenuItem { Header = "Strona wydań na GitHubie" };
+        var page = new MenuItem { Header = L.T("Strona wydań na GitHubie") };
         page.Click += (_, _) => Desktop.OpenUrl(Updates.ReleasesUrl);
         root.Items.Add(page);
         return root;

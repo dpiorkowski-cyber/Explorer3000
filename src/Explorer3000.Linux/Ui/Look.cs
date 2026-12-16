@@ -197,8 +197,8 @@ public static class Look
 
     public static string TypeName(FileItem item)
     {
-        if (item.IsDirectory) return "Folder";
+        if (item.IsDirectory) return L.T("Folder");
         var ext = Path.GetExtension(item.Name).TrimStart('.');
-        return ext.Length == 0 ? "Plik" : $"Plik {ext.ToUpperInvariant()}";
+        return ext.Length == 0 ? L.T("Plik") : L.T($"Plik {ext.ToUpperInvariant()}");
     }
 }

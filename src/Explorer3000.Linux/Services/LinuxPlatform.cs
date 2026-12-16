@@ -112,12 +112,12 @@ public static class Gvfs
             var err = await p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
             if (p.ExitCode == 0 || err.Contains("already mounted", StringComparison.OrdinalIgnoreCase)) return null;
-            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? $"gio zakończył się kodem {p.ExitCode}";
+            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
             return msg.Replace("gio: ", "");
         }
         catch (Exception ex)
         {
-            return "Nie udało się uruchomić gio (pakiet gvfs): " + ex.Message;
+            return L.T($"Nie udało się uruchomić gio (pakiet gvfs): {ex.Message}");
         }
     }
 
@@ -226,7 +226,7 @@ public static class Mounts
                 bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
                 bool network = !cloud && (d.DriveType == DriveType.Network ||
                                d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
-                string type = root == "/" ? "System" : cloud ? "Chmura" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
+                string type = root == "/" ? "System" : cloud ? L.T("Chmura") : removable ? L.T("Dysk wymienny") : network ? L.T("Udział sieciowy") : L.T("Dysk lokalny");
                 string folder = Path.GetFileName(root.TrimEnd('/'));
                 string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
                 long free = 0, total = 0;
@@ -461,14 +461,14 @@ public static class Locate
 
     public static async Task<List<string>> SearchAsync(string text, int limit, CancellationToken ct)
     {
-        var tool = Tool ?? throw new InvalidOperationException("Brak plocate/locate. Zainstaluj: sudo apt install plocate");
+        var tool = Tool ?? throw new InvalidOperationException(L.T("Brak plocate/locate. Zainstaluj: sudo apt install plocate"));
         var psi = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add("-l");
         psi.ArgumentList.Add(limit.ToString());
         psi.ArgumentList.Add("--");
         psi.ArgumentList.Add(text);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić " + tool);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T($"Nie udało się uruchomić {tool}"));
         await using var reg = ct.Register(() =>
         {
             try { p.Kill(); } catch { }
@@ -501,7 +501,7 @@ public static class DefaultFileManager
             cfg.PreviousFileManager = current;
         EnsureDesktopEntry();
         if (Desktop.Capture("xdg-mime", "default", DesktopFile, Mime) == null)
-            throw new InvalidOperationException("Nie udało się uruchomić xdg-mime.");
+            throw new InvalidOperationException(L.T("Nie udało się uruchomić xdg-mime."));
     }
 
     public static void Disable(AppConfig cfg)
@@ -531,11 +531,13 @@ public static class DefaultFileManager
         var dir = Path.Combine(KnownPaths.Profile, ".local/share/applications");
         Directory.CreateDirectory(dir);
         var icon = Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
+        var comment = L.T("Eksplorator plików z obszarami roboczymi");
+        // i18n: bez tłumaczenia - plik .desktop (klucze techniczne), tłumaczony jest tylko Comment
         File.WriteAllText(Path.Combine(dir, DesktopFile), $"""
             [Desktop Entry]
             Type=Application
             Name=Explorer3000
-            Comment=Eksplorator plików z obszarami roboczymi
+            Comment={comment}
             Exec="{exe}" %U
             Icon={icon}
             Terminal=false
