@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -92,7 +92,7 @@ public sealed partial class FilePane : UserControl
 
     /// <summary>Panel pokazuje folder na serwerze (sftp://…): bez obserwatora, analizy i rozmiarów folderów.</summary>
     public bool IsRemote => RemotePath.IsRemote(State.CurrentPath);
-    string DisplayPath => IsThisPc ? "Ten komputer" : HomeShort(State.CurrentPath);
+    string DisplayPath => IsThisPc ? L.T("Ten komputer") : HomeShort(State.CurrentPath);
 
     /// <summary>Folder domowy skrócony do "~" jak w Nemo/Nautilusie - krótszy pasek, widać koniec ścieżki.</summary>
     static string HomeShort(string path)
@@ -151,19 +151,19 @@ public sealed partial class FilePane : UserControl
 
         var header = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
-        left.Children.Add(IconButton(Look.Sym.ArrowLeft, "Wstecz (Alt+←)", GoBack));
-        left.Children.Add(IconButton(Look.Sym.ArrowUp, "W górę (Backspace)", GoUp));
-        var homeButton = IconButton(Look.Sym.Home, "Folder domowy panelu", GoHome);
+        left.Children.Add(IconButton(Look.Sym.ArrowLeft, L.T("Wstecz (Alt+←)"), GoBack));
+        left.Children.Add(IconButton(Look.Sym.ArrowUp, L.T("W górę (Backspace)"), GoUp));
+        var homeButton = IconButton(Look.Sym.Home, L.T("Folder domowy panelu"), GoHome);
         left.Children.Add(homeButton);
         DockPanel.SetDock(left, Dock.Left);
         header.Children.Add(left);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
-        var searchButton = IconButton(Look.Sym.Search, "Szukaj (Ctrl+F albo zacznij pisać)", ToggleSearch);
+        var searchButton = IconButton(Look.Sym.Search, L.T("Szukaj (Ctrl+F albo zacznij pisać)"), ToggleSearch);
         right.Children.Add(searchButton);
-        _analystButton = IconButton(Look.Sym.Shield, "Widok analityka (Ctrl+Shift+A)", ToggleAnalystView);
+        _analystButton = IconButton(Look.Sym.Shield, L.T("Widok analityka (Ctrl+Shift+A)"), ToggleAnalystView);
         right.Children.Add(_analystButton);
-        var refreshButton = IconButton(Look.Sym.Refresh, "Odśwież (F5)", HardRefresh);
+        var refreshButton = IconButton(Look.Sym.Refresh, L.T("Odśwież (F5)"), HardRefresh);
         refreshButton.Margin = new Thickness(0);
         right.Children.Add(refreshButton);
         _pathBox.Height = 32;
@@ -181,7 +181,7 @@ public sealed partial class FilePane : UserControl
         };
 
         // ---------------- wyszukiwanie
-        _searchBox = new TextBox { PlaceholderText = "Szukaj… (działają * i ?)" };
+        _searchBox = new TextBox { PlaceholderText = L.T("Szukaj… (działają * i ?)") };
         _searchBox.TextChanged += (_, _) =>
         {
             if (_suppressSearch) return;
@@ -191,7 +191,7 @@ public sealed partial class FilePane : UserControl
         _searchBox.KeyDown += SearchBox_KeyDown;
         _searchScope = new ComboBox
         {
-            ItemsSource = new[] { "Ten folder", "Z podfolderami", "Cały komputer (plocate)" },
+            ItemsSource = new[] { L.T("Ten folder"), L.T("Z podfolderami"), L.T("Cały komputer (plocate)") },
             SelectedIndex = 0,
             Width = 210,
             Margin = new Thickness(6, 0, 0, 0),
@@ -374,7 +374,7 @@ public sealed partial class FilePane : UserControl
     {
         var name = new DataGridTemplateColumn
         {
-            Header = "Nazwa",
+            Header = L.T("Nazwa"),
             Width = new DataGridLength(1, DataGridLengthUnitType.Star),
             MinWidth = 140,
             CanUserSort = true,
@@ -400,7 +400,7 @@ public sealed partial class FilePane : UserControl
                 return sp;
             }, supportsRecycling: true),
         };
-        Add(name, "Name", "Nazwa");
+        Add(name, "Name", L.T("Nazwa"));
 
         DataGridTextColumn Text(string key, string header, string binding, double width, bool mono = false)
         {
@@ -418,15 +418,15 @@ public sealed partial class FilePane : UserControl
             return c;
         }
 
-        Text("Folder", "Folder", nameof(FileItem.ParentFolder), 220);
-        Text("Modified", "Data modyfikacji", nameof(FileItem.ModifiedText), 160);
-        Text("Created", "Data utworzenia", nameof(FileItem.CreatedText), 135);
-        Text("Type", "Typ", nameof(FileItem.TypeName), 110);
-        Text("Size", "Rozmiar", nameof(FileItem.SizeText), 105);
+        Text("Folder", L.T("Folder"), nameof(FileItem.ParentFolder), 220);
+        Text("Modified", L.T("Data modyfikacji"), nameof(FileItem.ModifiedText), 160);
+        Text("Created", L.T("Data utworzenia"), nameof(FileItem.CreatedText), 135);
+        Text("Type", L.T("Typ"), nameof(FileItem.TypeName), 110);
+        Text("Size", L.T("Rozmiar"), nameof(FileItem.SizeText), 105);
 
         var perms = new DataGridTemplateColumn
         {
-            Header = "Uprawnienia",
+            Header = L.T("Uprawnienia"),
             Width = new DataGridLength(105),
             CanUserSort = false,
             SortMemberPath = "Attributes",
@@ -438,14 +438,14 @@ public sealed partial class FilePane : UserControl
                 return t;
             }, supportsRecycling: true),
         };
-        Add(perms, "Attributes", "Uprawnienia");
+        Add(perms, "Attributes", L.T("Uprawnienia"));
 
         Text("Sha256", "SHA-256", "A.Sha256Text", 150, mono: true);
         Text("Sha1", "SHA-1", "A.Sha1Text", 300, mono: true);
         Text("Md5", "MD5", "A.Md5Text", 250, mono: true);
-        Text("Motw", "Pochodzenie", "A.MotwText", 200);
+        Text("Motw", L.T("Pochodzenie"), "A.MotwText", 200);
         Text("Ads", "xattr", "A.AdsText", 60);
-        Text("Entropy", "Entropia", "A.EntropyText", 80);
+        Text("Entropy", L.T("Entropia"), "A.EntropyText", 80);
 
         void Add(DataGridColumn c, string key, string header)
         {
@@ -500,7 +500,7 @@ public sealed partial class FilePane : UserControl
             if (col.IsVisible != show) changed = true;
             col.IsVisible = show;
             if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 105);
-            var header = key == "Size" && pc ? "Wolne miejsce" : _headers[col];
+            var header = key == "Size" && pc ? L.T("Wolne miejsce") : _headers[col];
             if (!pc && key == State.SortBy)
             {
                 // Kolumna, po której sortujemy: kolor akcentu, pogrubienie i strzałka.
@@ -607,13 +607,13 @@ public sealed partial class FilePane : UserControl
         get
         {
             var text = Fmt.Count(_shown.Count);
-            if (_resultsMode) text = $"Wyniki: {text}";
-            else if (_filter.Length > 0) text += $" (z {_folderItems.Count})";
+            if (_resultsMode) text = L.T($"Wyniki: {text}");
+            else if (_filter.Length > 0) text = L.T($"{text} (z {_folderItems.Count})");
             int sel = _grid.SelectedItems.Count;
             if (sel > 0)
             {
                 long size = _grid.SelectedItems.Cast<FileItem>().Sum(i => i.Size ?? 0);
-                text += $" · zaznaczono {sel}" + (size > 0 ? $" ({Fmt.Size(size)})" : "");
+                text = size > 0 ? L.T($"{text} · zaznaczono {sel} ({Fmt.Size(size)})") : L.T($"{text} · zaznaczono {sel}");
             }
             return text;
         }
@@ -699,7 +699,9 @@ public sealed partial class FilePane : UserControl
         string full;
         var trimmed = path.Trim().Trim('"');
         if (trimmed.StartsWith("~")) trimmed = KnownPaths.Profile + trimmed[1..];
-        if (KnownPaths.IsThisPc(trimmed) || trimmed.Equals("Ten komputer", StringComparison.CurrentCultureIgnoreCase))
+        // Wpisana w pasek adresu nazwa widoku: polska (i18n: bez tłumaczenia) albo w bieżącym języku.
+        if (KnownPaths.IsThisPc(trimmed) || trimmed.Equals("Ten komputer", StringComparison.CurrentCultureIgnoreCase)
+            || trimmed.Equals(L.T("Ten komputer"), StringComparison.CurrentCultureIgnoreCase))
         {
             full = KnownPaths.ThisPc;
         }
@@ -762,7 +764,7 @@ public sealed partial class FilePane : UserControl
 
     public void GoHome()
     {
-        if (!NavigateTo(State.HomePath)) App.Ops.Warn($"Folder domowy panelu nie istnieje:\n{State.HomePath}");
+        if (!NavigateTo(State.HomePath)) App.Ops.Warn(L.T($"Folder domowy panelu nie istnieje:\n{State.HomePath}"));
     }
 
     void PathBox_KeyDown(object? sender, KeyEventArgs e)
@@ -770,7 +772,7 @@ public sealed partial class FilePane : UserControl
         if (e.Key == Key.Enter)
         {
             if (NavigateTo(ExpandHome(_pathBox.Text ?? ""))) _grid.Focus();
-            else App.Ops.Warn($"Folder nie istnieje:\n{_pathBox.Text}");
+            else App.Ops.Warn(L.T($"Folder nie istnieje:\n{_pathBox.Text}"));
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
@@ -804,7 +806,7 @@ public sealed partial class FilePane : UserControl
         catch (RemoteCancelledException)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError($"Nie połączono z serwerem.\n{path}\n\nOdśwież (F5), żeby spróbować jeszcze raz.");
+                ShowError(L.T($"Nie połączono z serwerem.\n{path}\n\nOdśwież (F5), żeby spróbować jeszcze raz."));
             return;
         }
         catch (OperationCanceledException)
@@ -814,7 +816,7 @@ public sealed partial class FilePane : UserControl
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError($"Nie można otworzyć folderu.\n{ex.Message}");
+                ShowError(L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
@@ -911,7 +913,7 @@ public sealed partial class FilePane : UserControl
         IsDrive = true,
         TypeName = m.Type,
         DriveUsage = m.Total > 0 ? 1.0 - (double)m.Free / m.Total : 0,
-        DriveSpaceText = $"{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}",
+        DriveSpaceText = L.T($"{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"),
     }).ToList();
 
     static bool SameListing(List<FileItem> a, List<FileItem> b)
@@ -1096,7 +1098,7 @@ public sealed partial class FilePane : UserControl
         if (IsRemote) return;
         var files = SelectedFileItems.Where(i => !i.IsDirectory && !i.IsDrive).ToList();
         foreach (var f in files) AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
-        if (files.Count > 0) App.Ops.Status($"Liczę: {Fmt.Count(files.Count)}");
+        if (files.Count > 0) App.Ops.Status(L.T($"Liczę: {Fmt.Count(files.Count)}"));
     }
 
     void OnAnalysisUpdated(FileItem item)
@@ -1115,7 +1117,7 @@ public sealed partial class FilePane : UserControl
         State.AnalystView = !State.AnalystView;
         UpdateColumns();
         StateChanged?.Invoke();
-        App.Ops.Status(State.AnalystView ? "Widok analityka (Ctrl+Shift+A wraca do zwykłego)" : "Zwykły widok");
+        App.Ops.Status(State.AnalystView ? L.T("Widok analityka (Ctrl+Shift+A wraca do zwykłego)") : L.T("Zwykły widok"));
         if (State.AnalystView) RequestInitialAnalysis();
     }
 
@@ -1124,7 +1126,7 @@ public sealed partial class FilePane : UserControl
         if (IsThisPc) return;
         var cols = State.GetActiveColumns();
         var cm = new ContextMenu();
-        cm.Items.Add(new MenuItem { Header = State.AnalystView ? "Kolumny widoku analityka" : "Kolumny zwykłego widoku", IsEnabled = false });
+        cm.Items.Add(new MenuItem { Header = State.AnalystView ? L.T("Kolumny widoku analityka") : L.T("Kolumny zwykłego widoku"), IsEnabled = false });
         foreach (var (col, key) in _keys)
         {
             if (key is "Name" or "Folder" || !LinuxColumns.Contains(key)) continue;
@@ -1141,11 +1143,11 @@ public sealed partial class FilePane : UserControl
             cm.Items.Add(mi);
         }
         cm.Items.Add(new Separator());
-        var resetSort = new MenuItem { Header = "Domyślne sortowanie w tym folderze", IsEnabled = HasOwnSort && !_resultsMode };
-        ToolTip.SetTip(resetSort, "Zapomina sortowanie wybrane kliknięciem w nagłówek; folder znów sortuje się jak na górnym pasku");
+        var resetSort = new MenuItem { Header = L.T("Domyślne sortowanie w tym folderze"), IsEnabled = HasOwnSort && !_resultsMode };
+        ToolTip.SetTip(resetSort, L.T("Zapomina sortowanie wybrane kliknięciem w nagłówek; folder znów sortuje się jak na górnym pasku"));
         resetSort.Click += (_, _) => ResetSortToDefault();
         cm.Items.Add(resetSort);
-        var toggle = new MenuItem { Header = State.AnalystView ? "Wróć do zwykłego widoku" : "Włącz widok analityka", InputGesture = new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift) };
+        var toggle = new MenuItem { Header = State.AnalystView ? L.T("Wróć do zwykłego widoku") : L.T("Włącz widok analityka"), InputGesture = new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift) };
         toggle.Click += (_, _) => ToggleAnalystView();
         cm.Items.Add(toggle);
         cm.Open(_grid);
@@ -1414,7 +1416,7 @@ public sealed partial class FilePane : UserControl
         }
         // Podświetl folder z listy, do którego trafią pliki (przy upuszczaniu w puste miejsce - żaden).
         SetDropTarget(_shown.FirstOrDefault(i => i.IsDirectory && PathUtil.SamePath(i.FullPath, target)));
-        _dragText.Text = (effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name;
+        _dragText.Text = (effect == DragDropEffects.Copy ? L.T($"Kopiuj do: {name}") : L.T($"Przenieś do: {name}"));
         var p = e.GetPosition(_overlay);
         Canvas.SetLeft(_dragLabel, p.X + 16);
         Canvas.SetTop(_dragLabel, p.Y + 22);
@@ -1481,28 +1483,28 @@ public sealed partial class FilePane : UserControl
         bool any = selected.Count > 0;
         if (any)
         {
-            Add("Otwórz", OpenSelected, "Enter");
+            Add(L.T("Otwórz"), OpenSelected, "Enter");
             cm.Items.Add(new Separator());
-            Add("Wytnij", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), "Ctrl+X");
-            Add("Kopiuj", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
+            Add(L.T("Wytnij"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), "Ctrl+X");
+            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
         }
-        Add("Wklej", () => _ = App.Ops.PasteAsync(State.CurrentPath), "Ctrl+V", App.Ops.CanPaste);
+        Add(L.T("Wklej"), () => _ = App.Ops.PasteAsync(State.CurrentPath), "Ctrl+V", App.Ops.CanPaste);
         cm.Items.Add(new Separator());
         if (any)
         {
-            Add("Zmień nazwę", () => _ = RenameSelected(), "F2", selected.Count == 1);
-            Add("Usuń z serwera…", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), "Delete");
+            Add(L.T("Zmień nazwę"), () => _ = RenameSelected(), "F2", selected.Count == 1);
+            Add(L.T("Usuń z serwera…"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), "Delete");
             cm.Items.Add(new Separator());
         }
-        Add("Nowy folder", () => _ = NewFolder(), "Ctrl+Shift+N");
-        Add(selected.Count > 1 ? "Kopiuj ścieżki" : "Kopiuj ścieżkę", CopyPathsAsText, "Ctrl+Shift+C");
+        Add(L.T("Nowy folder"), () => _ = NewFolder(), "Ctrl+Shift+N");
+        Add(selected.Count > 1 ? L.T("Kopiuj ścieżki") : L.T("Kopiuj ścieżkę"), CopyPathsAsText, "Ctrl+Shift+C");
         // Tylko SFTP: ssh w terminalu od razu w tym folderze serwera.
         if (Remote.ConnectionFor(State.CurrentPath) is { Protocol: RemoteProtocol.Sftp } conn)
         {
             var here = RemotePath.ServerPath(State.CurrentPath);
-            Add("Terminal SSH tutaj", () => HostActions.OpenSshHere(conn, here));
+            Add(L.T("Terminal SSH tutaj"), () => HostActions.OpenSshHere(conn, here));
         }
-        Add("Odśwież", HardRefresh, "F5");
+        Add(L.T("Odśwież"), HardRefresh, "F5");
         cm.Open(_grid);
     }
 
@@ -1536,8 +1538,8 @@ public sealed partial class FilePane : UserControl
 
         if (!background)
         {
-            Add(cm, "Otwórz", OpenSelected, "Enter");
-            if (singleFile) Add(cm, "Otwórz w terminalu tutaj", () => Desktop.OpenTerminal(State.CurrentPath));
+            Add(cm, L.T("Otwórz"), OpenSelected, "Enter");
+            if (singleFile) Add(cm, L.T("Otwórz w terminalu tutaj"), () => Desktop.OpenTerminal(State.CurrentPath));
         }
 
         // Własne akcje użytkownika (z konfiguracji wspólnej z Windows).
@@ -1554,77 +1556,77 @@ public sealed partial class FilePane : UserControl
             Sep();
             if (!background)
             {
-                Add(cm, "Wytnij", () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), "Ctrl+X");
-                Add(cm, "Kopiuj", () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
+                Add(cm, L.T("Wytnij"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), "Ctrl+X");
+                Add(cm, L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
             }
-            Add(cm, "Wklej", () => _ = App.Ops.PasteAsync(folderTarget ?? State.CurrentPath), "Ctrl+V", Ops.ClipboardHasFiles);
-            if (single != null) Add(cm, "Zmień nazwę", () => _ = RenameSelected(), "F2");
-            else if (!background && selected.Count > 1) Add(cm, $"Zmień nazwy ({selected.Count})…", () => _ = RenameSelected(), "F2");
+            Add(cm, L.T("Wklej"), () => _ = App.Ops.PasteAsync(folderTarget ?? State.CurrentPath), "Ctrl+V", Ops.ClipboardHasFiles);
+            if (single != null) Add(cm, L.T("Zmień nazwę"), () => _ = RenameSelected(), "F2");
+            else if (!background && selected.Count > 1) Add(cm, L.T($"Zmień nazwy ({selected.Count})…"), () => _ = RenameSelected(), "F2");
             if (!background)
             {
-                Add(cm, "Przenieś do kosza", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: false), "Delete");
-                Add(cm, "Usuń trwale", () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), "Shift+Delete");
+                Add(cm, L.T("Przenieś do kosza"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: false), "Delete");
+                Add(cm, L.T("Usuń trwale"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), "Shift+Delete");
             }
         }
-        Add(cm, selected.Count > 1 ? "Kopiuj ścieżki" : "Kopiuj ścieżkę", CopyPathsAsText, "Ctrl+Shift+C");
+        Add(cm, selected.Count > 1 ? L.T("Kopiuj ścieżki") : L.T("Kopiuj ścieżkę"), CopyPathsAsText, "Ctrl+Shift+C");
 
         // Ulubione: tylko pliki (foldery przypina się na pasku bocznym).
         var favFiles = background ? new List<string>() : selected.Where(i => !i.IsDirectory).Select(i => i.FullPath).ToList();
         if (favFiles.Count > 0)
         {
             Sep();
-            if (favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])) Add(cm, "Usuń z ulubionych", () => App.Ops.RemoveFavorite(favFiles[0]));
-            else Add(cm, "Dodaj do ulubionych", () => App.Ops.AddFavorites(favFiles), "Ctrl+D", favFiles.Any(f => !App.Ops.IsFavorite(f)));
+            if (favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])) Add(cm, L.T("Usuń z ulubionych"), () => App.Ops.RemoveFavorite(favFiles[0]));
+            else Add(cm, L.T("Dodaj do ulubionych"), () => App.Ops.AddFavorites(favFiles), "Ctrl+D", favFiles.Any(f => !App.Ops.IsFavorite(f)));
         }
 
         if (folderTarget != null)
         {
             Sep();
             var target = folderTarget;
-            if (App.Ops.IsPinned(target)) Add(cm, "Odepnij z paska", () => App.Ops.Unpin(target));
-            else Add(cm, background ? "Przypnij ten folder do paska" : "Przypnij do paska", () => App.Ops.Pin(target));
-            Add(cm, "Otwórz terminal tutaj", () => Desktop.OpenTerminal(target));
-            if (Directory.Exists(target)) Add(cm, "Dodaj do synchronizacji…", () => App.Ops.AddToSync(target));
-            if (Directory.Exists(target)) Add(cm, "Analizuj zajętość…", () => DiskUsageWindow.ShowFor(target));
+            if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska"), () => App.Ops.Unpin(target));
+            else Add(cm, background ? L.T("Przypnij ten folder do paska") : L.T("Przypnij do paska"), () => App.Ops.Pin(target));
+            Add(cm, L.T("Otwórz terminal tutaj"), () => Desktop.OpenTerminal(target));
+            if (Directory.Exists(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
+            if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
 
         if (singleFile)
         {
             Sep();
-            var analyst = new MenuItem { Header = "Akcje analityka" };
+            var analyst = new MenuItem { Header = L.T("Akcje analityka") };
             var path = single!.FullPath;
-            Add(analyst, "Oblicz hash", () => App.Ops.ShowHashes(path));
-            Add(analyst, "Sprawdź w VirusTotal", () => _ = App.Ops.OpenVirusTotalAsync(single));
-            Add(analyst, "Pochodzenie pliku", () => App.Ops.ShowOrigin(path));
-            Add(analyst, "Rozszerzone atrybuty (xattr)", () => App.Ops.ShowXattrs(path));
+            Add(analyst, L.T("Oblicz hash"), () => App.Ops.ShowHashes(path));
+            Add(analyst, L.T("Sprawdź w VirusTotal"), () => _ = App.Ops.OpenVirusTotalAsync(single));
+            Add(analyst, L.T("Pochodzenie pliku"), () => App.Ops.ShowOrigin(path));
+            Add(analyst, L.T("Rozszerzone atrybuty (xattr)"), () => App.Ops.ShowXattrs(path));
             cm.Items.Add(analyst);
         }
 
         if (files)
         {
             Sep();
-            if (!background) Add(cm, "Utwórz archiwum ZIP", () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
+            if (!background) Add(cm, L.T("Utwórz archiwum ZIP"), () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
             if (!background && selected.All(i => !i.IsDirectory && i.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
-                Add(cm, "Rozpakuj tutaj", () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
+                Add(cm, L.T("Rozpakuj tutaj"), () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
             // Porównaj: dwa zaznaczone foldery / pliki albo element zaznaczony tu z elementem zaznaczonym w drugim panelu.
             if (selected.Count == 2 && selected[0].IsDirectory == selected[1].IsDirectory)
-                Add(cm, "Porównaj…", () => FolderCompareWindow.Open(selected[0].FullPath, selected[1].FullPath));
+                Add(cm, L.T("Porównaj…"), () => FolderCompareWindow.Open(selected[0].FullPath, selected[1].FullPath));
             else if (single != null && MainWindow.OtherPaneSelection(this, single.IsDirectory) is { } other && !PathUtil.SamePath(other, single.FullPath))
-                Add(cm, $"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…", () => FolderCompareWindow.Open(single.FullPath, other));
+                Add(cm, L.T($"Porównaj z „{PathUtil.DisplayName(other)}” (zaznaczony w drugim panelu)…"), () => FolderCompareWindow.Open(single.FullPath, other));
             if (background)
             {
-                Add(cm, "Nowy folder", () => _ = NewFolder(), "Ctrl+Shift+N");
-                Add(cm, "Nowy dokument tekstowy", () => _ = NewTextFile());
-                Add(cm, "Ustaw ten folder jako domowy panelu", SetCurrentAsHome);
+                Add(cm, L.T("Nowy folder"), () => _ = NewFolder(), "Ctrl+Shift+N");
+                Add(cm, L.T("Nowy dokument tekstowy"), () => _ = NewTextFile());
+                Add(cm, L.T("Ustaw ten folder jako domowy panelu"), SetCurrentAsHome);
             }
         }
 
         Sep();
         if (!IsThisPc && TopLevel.GetTopLevel(this) is Window owner && OperatingSystem.IsLinux())
-            Add(cm, "Właściwości", () => PropertiesWindow.ShowFor(owner, background ? Array.Empty<FileItem>() : selected, State.CurrentPath), "Alt+Enter");
-        Add(cm, "Pokaż w systemowym menedżerze plików", ShowInSystemFileManager);
-        Add(cm, "Odśwież", HardRefresh, "F5");
-        Add(cm, "Własne akcje…", () => App.Ops.EditCustomActions());
+            Add(cm, L.T("Właściwości"), () => PropertiesWindow.ShowFor(owner, background ? Array.Empty<FileItem>() : selected, State.CurrentPath), "Alt+Enter");
+        Add(cm, L.T("Pokaż w systemowym menedżerze plików"), ShowInSystemFileManager);
+        Add(cm, L.T("Odśwież"), HardRefresh, "F5");
+        Add(cm, L.T("Własne akcje…"), () => App.Ops.EditCustomActions());
 
         // Usuń separatory na początku, końcu i podwójne.
         for (int i = cm.Items.Count - 1; i >= 0; i--)
@@ -1662,7 +1664,7 @@ public sealed partial class FilePane : UserControl
             _ = RemoteFiles.OpenAsync(item.FullPath);
             return;
         }
-        if (!Desktop.Open(item.FullPath)) App.Ops.Warn("Nie udało się otworzyć pliku (brak xdg-open?).");
+        if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
     }
 
     async Task RenameSelected()
@@ -1672,7 +1674,7 @@ public sealed partial class FilePane : UserControl
         if (window == null) return;
         if (sel.Count > 1 && IsRemote)
         {
-            App.Ops.Warn("Zmiana nazwy wielu plików naraz działa tylko na dysku lokalnym.");
+            App.Ops.Warn(L.T("Zmiana nazwy wielu plików naraz działa tylko na dysku lokalnym."));
             return;
         }
         if (sel.Count > 1)
@@ -1687,9 +1689,9 @@ public sealed partial class FilePane : UserControl
     }
 
     /// <summary>Jak w Eksploratorze: element powstaje od razu z domyślną nazwą, a ta czeka na wpisanie.</summary>
-    async Task NewFolder() => await CreateAndRename("Nowy folder", directory: true);
+    async Task NewFolder() => await CreateAndRename(L.T("Nowy folder"), directory: true);
 
-    async Task NewTextFile() => await CreateAndRename("Nowy dokument tekstowy.txt", directory: false);
+    async Task NewTextFile() => await CreateAndRename(L.T("Nowy dokument tekstowy.txt"), directory: false);
 
     async Task CreateAndRename(string defaultName, bool directory)
     {
@@ -1706,7 +1708,7 @@ public sealed partial class FilePane : UserControl
             }
             catch (Exception ex)
             {
-                App.Ops.Warn("Nie udało się utworzyć folderu:\n" + ex.Message);
+                App.Ops.Warn(L.T($"Nie udało się utworzyć folderu:\n{ex.Message}"));
                 return;
             }
             if (!PathUtil.SamePath(folder, State.CurrentPath)) return;
@@ -1723,7 +1725,7 @@ public sealed partial class FilePane : UserControl
         }
         catch (Exception ex)
         {
-            App.Ops.Warn((directory ? "Nie udało się utworzyć folderu:\n" : "Nie udało się utworzyć pliku:\n") + ex.Message);
+            App.Ops.Warn(directory ? L.T($"Nie udało się utworzyć folderu:\n{ex.Message}") : L.T($"Nie udało się utworzyć pliku:\n{ex.Message}"));
             return;
         }
         var name = Path.GetFileName(path);
@@ -1770,7 +1772,7 @@ public sealed partial class FilePane : UserControl
     {
         if (_folderItems.Any(i => i.Name == newName))
         {
-            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            App.Ops.Warn(L.T("Element o tej nazwie już istnieje."));
             return;
         }
         var dest = RemotePath.Combine(RemotePath.Parent(item.FullPath) ?? State.CurrentPath, newName);
@@ -1780,7 +1782,7 @@ public sealed partial class FilePane : UserControl
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zmienić nazwy:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zmienić nazwy:\n{ex.Message}"));
             return;
         }
         await LoadAsync(selectName: newName);
@@ -1797,7 +1799,7 @@ public sealed partial class FilePane : UserControl
         if (!commit || newName.Length == 0 || newName == item.Name) return;
         if (Renamer.Validate(newName) is string error)
         {
-            App.Ops.Warn("Nie można użyć tej nazwy: " + error + ".");
+            App.Ops.Warn(L.T($"Nie można użyć tej nazwy: {error}."));
             return;
         }
         if (RemotePath.IsRemote(item.FullPath))
@@ -1808,7 +1810,7 @@ public sealed partial class FilePane : UserControl
         var dest = Path.Combine(Path.GetDirectoryName(item.FullPath)!, newName);
         if (PathUtil.Exists(dest))
         {
-            App.Ops.Warn("Element o tej nazwie już istnieje.");
+            App.Ops.Warn(L.T("Element o tej nazwie już istnieje."));
             return;
         }
         if (App.Ops.Rename(new[] { new RenameStep(item.FullPath, dest) }) > 0)
@@ -1838,21 +1840,21 @@ public sealed partial class FilePane : UserControl
         var clip = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clip == null) return;
         await clip.SetTextAsync(string.Join("\n", paths));
-        App.Ops.Status(paths.Count == 1 ? "Skopiowano ścieżkę" : $"Skopiowano {paths.Count} ścieżek");
+        App.Ops.Status(paths.Count == 1 ? L.T("Skopiowano ścieżkę") : L.T($"Skopiowano {paths.Count} ścieżek"));
     }
 
     void SetCurrentAsHome()
     {
         State.HomePath = State.CurrentPath;
         StateChanged?.Invoke();
-        App.Ops.Status($"Folder domowy panelu: {State.CurrentPath}");
+        App.Ops.Status(L.T($"Folder domowy panelu: {State.CurrentPath}"));
     }
 
     void ShowInSystemFileManager()
     {
         var path = SelectedPaths.Count == 1 && Directory.Exists(SelectedPaths[0]) ? SelectedPaths[0]
             : IsThisPc ? "/" : State.CurrentPath;
-        if (!Desktop.OpenInSystemFileManager(path)) App.Ops.Warn("Nie znaleziono systemowego menedżera plików (nemo, nautilus, dolphin…).");
+        if (!Desktop.OpenInSystemFileManager(path)) App.Ops.Warn(L.T("Nie znaleziono systemowego menedżera plików (nemo, nautilus, dolphin…)."));
     }
 
     // =====================================================================
@@ -1966,13 +1968,13 @@ public sealed partial class FilePane : UserControl
             _filter = text;
             _items = _folderItems;
             ApplySort();
-            _searchStatus.Text = $"pasuje: {_shown.Count}";
+            _searchStatus.Text = L.T($"pasuje: {_shown.Count}");
             return;
         }
 
         if (scope == 2 && Locate.Tool == null)
         {
-            _searchStatus.Text = "brak plocate (sudo apt install plocate)";
+            _searchStatus.Text = L.T("brak plocate (sudo apt install plocate)");
             return;
         }
 
@@ -2006,7 +2008,7 @@ public sealed partial class FilePane : UserControl
                     if (snapshot.Count != _items.Count)
                     {
                         SetResults(snapshot);
-                        _searchStatus.Text = $"szukam… {snapshot.Count}";
+                        _searchStatus.Text = L.T($"szukam… {snapshot.Count}");
                     }
                 }
                 await task;
@@ -2014,14 +2016,14 @@ public sealed partial class FilePane : UserControl
             }
             if (cts.IsCancellationRequested) return;
             SetResults(results);
-            _searchStatus.Text = $"wyniki: {results.Count}" + (results.Count >= MaxResults ? $" (pierwsze {MaxResults})" : "") + (scope == 2 ? " · plocate" : "");
+            _searchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}")) + (scope == 2 ? " · plocate" : "");
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
-            if (!cts.IsCancellationRequested) _searchStatus.Text = "błąd: " + ex.Message;
+            if (!cts.IsCancellationRequested) _searchStatus.Text = L.T($"błąd: {ex.Message}");
         }
     }
 

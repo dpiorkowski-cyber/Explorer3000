@@ -24,7 +24,7 @@ public static class FavoritesStore
     public const long MaxCopyBytes = 512L * 1024 * 1024;
 
     /// <summary>Kopie zapasowe: %APPDATA%\Explorer3000\Ulubione albo ~/.config/Explorer3000/Ulubione.</summary>
-    public static string CopiesDir => Path.Combine(ConfigService.Dir, "Ulubione");
+    public static string CopiesDir => Path.Combine(ConfigService.Dir, "Ulubione"); // i18n: bez tłumaczenia (nazwa folderu)
 
     public static FavoriteFile? Find(AppConfig cfg, string path) =>
         cfg.Favorites.FirstOrDefault(f => PathUtil.SamePath(f.Path, path));
@@ -88,7 +88,7 @@ public static class FavoritesStore
             fav.KeepCopy = false;
             return;
         }
-        if (!File.Exists(fav.Path)) throw new FileNotFoundException("Oryginał nie istnieje, nie ma z czego zrobić kopii.", fav.Path);
+        if (!File.Exists(fav.Path)) throw new FileNotFoundException(L.T("Oryginał nie istnieje, nie ma z czego zrobić kopii."), fav.Path);
         fav.KeepCopy = true;
         try
         {
@@ -111,7 +111,7 @@ public static class FavoritesStore
         var info = new FileInfo(fav.Path);
         if (!info.Exists) return false;
         if (info.Length > MaxCopyBytes)
-            throw new IOException($"Plik jest za duży na kopię zapasową (limit {MaxCopyBytes / 1024 / 1024} MB).");
+            throw new IOException(L.T($"Plik jest za duży na kopię zapasową (limit {MaxCopyBytes / 1024 / 1024} MB)."));
 
         var modified = info.LastWriteTimeUtc;
         var copy = CopyPath(fav);

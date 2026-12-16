@@ -43,12 +43,12 @@ public sealed class PropertiesWindow : DialogWindow
         new PropertiesWindow(path).Show(owner);
     }
 
-    PropertiesWindow(string path) : base("Właściwości", 560)
+    PropertiesWindow(string path) : base(L.T("Właściwości"), 560)
     {
         _path = path;
         bool dir = Directory.Exists(path);
         FileSystemInfo fsi = dir ? new DirectoryInfo(path) : new FileInfo(path);
-        Title = $"Właściwości: {fsi.Name}";
+        Title = L.T($"Właściwości: {fsi.Name}");
         Closed += (_, _) => _cts.Cancel();
 
         Body.Children.Add(Look.Text(string.IsNullOrEmpty(fsi.Name) ? path : fsi.Name, 15, bold: true));
@@ -65,36 +65,36 @@ public sealed class PropertiesWindow : DialogWindow
             info.Children.Add(l);
             info.Children.Add(v);
         }
-        Row("Rodzaj", dir ? "Folder" : FileKind(fsi.Name));
-        Row("Położenie", Path.GetDirectoryName(path) ?? path);
-        if (fsi.LinkTarget is { } target) Row("Dowiązanie do", target);
+        Row(L.T("Rodzaj"), dir ? L.T("Folder") : FileKind(fsi.Name));
+        Row(L.T("Położenie"), Path.GetDirectoryName(path) ?? path);
+        if (fsi.LinkTarget is { } target) Row(L.T("Dowiązanie do"), target);
         SelectableTextBlock? sizeText = null;
         if (dir)
         {
-            Row("Rozmiar", "liczę…");
+            Row(L.T("Rozmiar"), L.T("liczę…"));
             sizeText = (SelectableTextBlock)info.Children[^1];
         }
-        else Row("Rozmiar", $"{Fmt.Size(((FileInfo)fsi).Length)} ({((FileInfo)fsi).Length:N0} B)");
-        Row("Zmodyfikowany", fsi.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss"));
-        Row("Ostatni dostęp", fsi.LastAccessTime.ToString("dd.MM.yyyy HH:mm:ss"));
-        if (FileItem.Visible(fsi.Attributes, fsi.Name, false) == false) Row("Ukryty", "tak (nazwa zaczyna się od kropki)");
+        else Row(L.T("Rozmiar"), $"{Fmt.Size(((FileInfo)fsi).Length)} ({((FileInfo)fsi).Length:N0} B)");
+        Row(L.T("Zmodyfikowany"), fsi.LastWriteTime.ToString("dd.MM.yyyy HH:mm:ss"));
+        Row(L.T("Ostatni dostęp"), fsi.LastAccessTime.ToString("dd.MM.yyyy HH:mm:ss"));
+        if (FileItem.Visible(fsi.Attributes, fsi.Name, false) == false) Row(L.T("Ukryty"), L.T("tak (nazwa zaczyna się od kropki)"));
         var (owner, group) = OwnerOf(path);
-        Row("Właściciel", owner);
-        Row("Grupa", group);
+        Row(L.T("Właściciel"), owner);
+        Row(L.T("Grupa"), group);
         Body.Children.Add(info);
 
         // ---- uprawnienia
-        Body.Children.Add(Look.Text("Uprawnienia", 14, bold: true));
+        Body.Children.Add(Look.Text(L.T("Uprawnienia"), 14, bold: true));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("140,90,90,110"), RowSpacing = 2 };
         grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        string[] heads = { "Odczyt", "Zapis", dir ? "Wejście" : "Wykonanie" };
+        string[] heads = { L.T("Odczyt"), L.T("Zapis"), dir ? L.T("Wejście") : L.T("Wykonanie") };
         for (int c = 0; c < 3; c++)
         {
             var h = Look.Text(heads[c], 12, muted: true);
             Grid.SetColumn(h, c + 1);
             grid.Children.Add(h);
         }
-        string[] who = { "Właściciel", "Grupa", "Pozostali" };
+        string[] who = { L.T("Właściciel"), L.T("Grupa"), L.T("Pozostali") };
         for (int r = 0; r < 3; r++)
         {
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -114,11 +114,11 @@ public sealed class PropertiesWindow : DialogWindow
         }
         Body.Children.Add(grid);
         var octalRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        octalRow.Children.Add(Look.Text("Zapis ósemkowy:", 13, muted: true));
+        octalRow.Children.Add(Look.Text(L.T("Zapis ósemkowy:"), 13, muted: true));
         octalRow.Children.Add(_octal);
         Body.Children.Add(octalRow);
         if (!dir)
-            Body.Children.Add(Look.Text("Skrypt albo program uruchomisz po zaznaczeniu „Wykonanie” dla właściciela.", 12, muted: true));
+            Body.Children.Add(Look.Text(L.T("Skrypt albo program uruchomisz po zaznaczeniu „Wykonanie” dla właściciela."), 12, muted: true));
         Body.Children.Add(_status);
 
         try
@@ -128,12 +128,12 @@ public sealed class PropertiesWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            _status.Text = "Nie można odczytać uprawnień: " + ex.Message;
+            _status.Text = L.T($"Nie można odczytać uprawnień: {ex.Message}");
             foreach (var cb in _bits) cb.IsEnabled = false;
         }
 
-        AddButton("Zastosuj", Apply, primary: true);
-        AddButton("Zamknij", () => Close());
+        AddButton(L.T("Zastosuj"), Apply, primary: true);
+        AddButton(L.T("Zamknij"), () => Close());
 
         if (dir && sizeText != null) _ = CountAsync(path, sizeText);
     }
@@ -141,7 +141,7 @@ public sealed class PropertiesWindow : DialogWindow
     static string FileKind(string name)
     {
         var ext = Path.GetExtension(name);
-        return ext.Length > 1 ? $"Plik {ext.TrimStart('.').ToUpperInvariant()}" : "Plik";
+        return ext.Length > 1 ? L.T($"Plik {ext.TrimStart('.').ToUpperInvariant()}") : L.T("Plik");
     }
 
     void SetChecks(UnixFileMode mode)
@@ -181,18 +181,18 @@ public sealed class PropertiesWindow : DialogWindow
         var mode = FromChecks();
         if (mode == _original)
         {
-            _status.Text = "Bez zmian.";
+            _status.Text = L.T("Bez zmian.");
             return;
         }
         try
         {
             File.SetUnixFileMode(_path, mode);
             _original = mode;
-            _status.Text = $"Zapisano uprawnienia {_octal.Text}.";
+            _status.Text = L.T($"Zapisano uprawnienia {_octal.Text}.");
         }
         catch (Exception ex)
         {
-            _status.Text = "Nie udało się zmienić uprawnień: " + ex.Message + " (element innego użytkownika zmienisz tylko z uprawnieniami administratora).";
+            _status.Text = L.T($"Nie udało się zmienić uprawnień: {ex.Message} (element innego użytkownika zmienisz tylko z uprawnieniami administratora).");
         }
     }
 
@@ -213,12 +213,12 @@ public sealed class PropertiesWindow : DialogWindow
                 }
                 return (b, f, d);
             }, ct);
-            target.Text = $"{Fmt.Size(bytes)} ({bytes:N0} B) · plików {files:N0}, folderów {folders:N0}";
+            target.Text = L.T($"{Fmt.Size(bytes)} ({bytes:N0} B) · plików {files:N0}, folderów {folders:N0}");
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            target.Text = "nie udało się policzyć: " + ex.Message;
+            target.Text = L.T($"nie udało się policzyć: {ex.Message}");
         }
     }
 
@@ -248,12 +248,12 @@ public sealed class PropertiesWindow : DialogWindow
     /// <summary>Kilka zaznaczonych: liczba i łączny rozmiar (foldery liczone w tle).</summary>
     static void ShowMany(Window owner, IReadOnlyList<FileItem> items)
     {
-        var w = new InfoWindow("Właściwości", $"Zaznaczono {Fmt.Count(items.Count)}");
+        var w = new InfoWindow(L.T("Właściwości"), L.T($"Zaznaczono {Fmt.Count(items.Count)}"));
         int dirs = items.Count(i => i.IsDirectory);
         long files = items.Where(i => !i.IsDirectory).Sum(i => i.Size ?? 0);
-        var total = w.AddRow("Rozmiar", dirs > 0 ? "liczę…" : $"{Fmt.Size(files)} ({files:N0} B)", copyable: false);
-        w.AddRow("Foldery / pliki", $"{dirs} / {items.Count - dirs}", copyable: false);
-        w.AddRow("Położenie", Path.GetDirectoryName(items[0].FullPath) ?? "", copyable: true);
+        var total = w.AddRow(L.T("Rozmiar"), dirs > 0 ? L.T("liczę…") : $"{Fmt.Size(files)} ({files:N0} B)", copyable: false);
+        w.AddRow(L.T("Foldery / pliki"), $"{dirs} / {items.Count - dirs}", copyable: false);
+        w.AddRow(L.T("Położenie"), Path.GetDirectoryName(items[0].FullPath) ?? "", copyable: true);
         w.Show(owner);
         if (dirs == 0) return;
         _ = Task.Run(() =>
@@ -263,7 +263,7 @@ public sealed class PropertiesWindow : DialogWindow
             foreach (var d in items.Where(i => i.IsDirectory))
                 try { sum += new DirectoryInfo(d.FullPath).EnumerateFiles("*", opts).Sum(f => f.Length); } catch { }
             return sum;
-        }).ContinueWith(t => total.Text = t.IsCompletedSuccessfully ? $"{Fmt.Size(t.Result)} ({t.Result:N0} B)" : "nie udało się policzyć",
+        }).ContinueWith(t => total.Text = t.IsCompletedSuccessfully ? $"{Fmt.Size(t.Result)} ({t.Result:N0} B)" : L.T("nie udało się policzyć"),
             TaskScheduler.FromCurrentSynchronizationContext());
     }
 }

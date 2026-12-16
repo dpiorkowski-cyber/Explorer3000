@@ -17,7 +17,7 @@ public static class BatchRenameWindow
 
     public static async Task<List<RenameStep>?> Ask(Window owner, IReadOnlyList<FileItem> items)
     {
-        var w = new DialogWindow($"Zmień nazwy ({items.Count})", 780);
+        var w = new DialogWindow(L.T($"Zmień nazwy ({items.Count})"), 780);
         var list = items.Select(i => (i.FullPath, i.IsDirectory, i.Modified)).ToList();
         var o = new BatchRenameOptions();
 
@@ -44,34 +44,34 @@ public static class BatchRenameWindow
         }
 
         var template = new TextBox { Text = "{name}" };
-        Row("Wzór nazwy", template, Look.Text("{name} nazwa · {n} numer · {date} data", 12, muted: true));
+        Row(L.T("Wzór nazwy"), template, Look.Text(L.T("{name} nazwa · {n} numer · {date} data"), 12, muted: true));
         var find = new TextBox();
-        var regex = new CheckBox { Content = "Wyrażenie regularne" };
-        Row("Znajdź", find, regex);
+        var regex = new CheckBox { Content = L.T("Wyrażenie regularne") };
+        Row(L.T("Znajdź"), find, regex);
         var replace = new TextBox();
-        var matchCase = new CheckBox { Content = "Wielkość liter" };
-        Row("Zamień na", replace, matchCase);
+        var matchCase = new CheckBox { Content = L.T("Wielkość liter") };
+        Row(L.T("Zamień na"), replace, matchCase);
         var start = new NumericUpDown { Value = 1, Minimum = 0, Maximum = 999999, Increment = 1, FormatString = "0", Width = 130 };
         var digits = new NumericUpDown { Value = 1, Minimum = 1, Maximum = 9, Increment = 1, FormatString = "0", Width = 110 };
         var num = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         num.Children.Add(start);
         num.Children.Add(new TextBlock { Text = "cyfr:", VerticalAlignment = VerticalAlignment.Center });
         num.Children.Add(digits);
-        Row("Numer od", num);
-        var caseBox = new ComboBox { ItemsSource = new[] { "bez zmian", "małe litery", "WIELKIE LITERY", "Każde Słowo Wielką" }, SelectedIndex = 0, Width = 220 };
-        Row("Wielkość liter", caseBox);
-        var changeExt = new CheckBox { Content = "zmień na" };
+        Row(L.T("Numer od"), num);
+        var caseBox = new ComboBox { ItemsSource = new[] { L.T("bez zmian"), L.T("małe litery"), L.T("WIELKIE LITERY"), L.T("Każde Słowo Wielką") }, SelectedIndex = 0, Width = 220 };
+        Row(L.T("Wielkość liter"), caseBox);
+        var changeExt = new CheckBox { Content = L.T("zmień na") };
         var ext = new TextBox { Width = 120, IsEnabled = false };
         var extRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         extRow.Children.Add(changeExt);
         extRow.Children.Add(ext);
-        extRow.Children.Add(new TextBlock { Text = "(puste - usuń rozszerzenie)", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
-        Row("Rozszerzenie", extRow);
+        extRow.Children.Add(new TextBlock { Text = L.T("(puste - usuń rozszerzenie)"), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
+        Row(L.T("Rozszerzenie"), extRow);
         w.Body.Children.Add(form);
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,170"), Margin = new Thickness(0, 8, 0, 0) };
         void H(string t, int c) { var tb = Look.Text(t, 12, muted: true); Grid.SetColumn(tb, c); header.Children.Add(tb); }
-        H("Obecna nazwa", 0); H("Nowa nazwa", 1); H("Uwagi", 2);
+        H(L.T("Obecna nazwa"), 0); H(L.T("Nowa nazwa"), 1); H(L.T("Uwagi"), 2);
         w.Body.Children.Add(header);
         var preview = new StackPanel { Spacing = 2 };
         w.Body.Children.Add(new Border
@@ -113,8 +113,8 @@ public static class BatchRenameWindow
                 preview.Children.Add(g);
             }
             int changed = rows.Count(r => r.Changed), errors = rows.Count(r => r.Error != null);
-            summary.Text = (errors > 0 ? $"Zmienią się: {changed}. Z błędem (pominięte): {errors}." : $"Zmienią się: {changed} z {rows.Count}.")
-                           + (rows.Count > MaxPreview ? $" Podgląd pokazuje pierwsze {MaxPreview}." : "");
+            summary.Text = (errors > 0 ? L.T($"Zmienią się: {changed}. Z błędem (pominięte): {errors}.") : L.T($"Zmienią się: {changed} z {rows.Count}."))
+                           + (rows.Count > MaxPreview ? L.T($" Podgląd pokazuje pierwsze {MaxPreview}.") : "");
             if (ok != null) ok.IsEnabled = changed > 0;
         }
 
@@ -125,12 +125,12 @@ public static class BatchRenameWindow
         caseBox.SelectionChanged += (_, _) => Update();
 
         List<RenameStep>? result = null;
-        ok = w.AddButton("Zmień nazwy", () =>
+        ok = w.AddButton(L.T("Zmień nazwy"), () =>
         {
             result = BatchRename.Steps(rows);
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) =>
         {
             template.Focus();

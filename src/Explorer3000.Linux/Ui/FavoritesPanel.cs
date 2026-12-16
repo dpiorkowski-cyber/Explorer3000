@@ -45,15 +45,15 @@ public sealed partial class FavoritesPanel : UserControl
         var favLine = new DockPanel();
         foreach (var icon in new[]
                  {
-                     Sidebar.HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllGroups(false)),
-                     Sidebar.HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllGroups(true)),
-                     Sidebar.HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewFavGroup("")),
+                     Sidebar.HeaderIcon(Look.Sym.ExpandAll, L.T("Rozwiń wszystkie grupy"), () => SetAllGroups(false)),
+                     Sidebar.HeaderIcon(Look.Sym.CollapseAll, L.T("Zwiń wszystkie grupy"), () => SetAllGroups(true)),
+                     Sidebar.HeaderIcon(Look.Sym.FolderAdd, L.T("Nowa grupa…"), () => _ = NewFavGroup("")),
                  })
         {
             DockPanel.SetDock(icon, Dock.Right);
             favLine.Children.Add(icon);
         }
-        favLine.Children.Add(Look.Text("Ulubione", 13, bold: true, muted: true));
+        favLine.Children.Add(Look.Text(L.T("Ulubione"), 13, bold: true, muted: true));
         var favHeader = new Border
         {
             Background = Brushes.Transparent,
@@ -65,7 +65,7 @@ public sealed partial class FavoritesPanel : UserControl
             if (!e.GetCurrentPoint(favHeader).Properties.IsRightButtonPressed) return;
             e.Handled = true;
             var cm = new ContextMenu();
-            var mi = new MenuItem { Header = "Nowa grupa…" };
+            var mi = new MenuItem { Header = L.T("Nowa grupa…") };
             mi.Click += (_, _) => _ = NewFavGroup("");
             cm.Items.Add(mi);
             cm.Open(favHeader);
@@ -89,7 +89,7 @@ public sealed partial class FavoritesPanel : UserControl
             Margin = new Thickness(6, 2),
             CornerRadius = new CornerRadius(2),
         };
-        ToolTip.SetTip(_splitter, "Przeciągnij, żeby zmienić podział");
+        ToolTip.SetTip(_splitter, L.T("Przeciągnij, żeby zmienić podział"));
         _splitter.DragCompleted += (_, _) =>
         {
             double total = _favRow.ActualHeight + _syncRow.ActualHeight;
@@ -236,8 +236,8 @@ public sealed partial class FavoritesPanel : UserControl
             Child = new TextBlock
             {
                 Text = _cfg.Favorites.Count == 0
-                    ? "Przeciągnij tu plik albo użyj prawego kliku na pliku → Dodaj do ulubionych. Kliknięcie otwiera plik, a skrypt uruchamia."
-                    : "Przeciągnij tu plik, aby go dodać",
+                    ? L.T("Przeciągnij tu plik albo użyj prawego kliku na pliku → Dodaj do ulubionych. Kliknięcie otwiera plik, a skrypt uruchamia.")
+                    : L.T("Przeciągnij tu plik, aby go dodać"),
                 FontSize = 11,
                 Foreground = Look.Muted,
                 TextWrapping = TextWrapping.Wrap,
@@ -273,7 +273,7 @@ public sealed partial class FavoritesPanel : UserControl
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        ToolTip.SetTip(row, $"{g.Path.Replace("/", " › ")}\n{Fmt.Count(g.Total)}\nPrzeciągnij plik albo grupę tutaj, żeby włożyć do grupy");
+        ToolTip.SetTip(row, L.T($"{g.Path.Replace("/", " › ")}\n{Fmt.Count(g.Total)}\nPrzeciągnij plik albo grupę tutaj, żeby włożyć do grupy"));
         row.PointerEntered += (_, _) => row.Background = Look.Hover;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
         AttachDrag(row, "g:" + g.Path, () => ToggleGroup(g.Path), () => ShowGroupMenu(row, g, collapsed));
@@ -375,13 +375,13 @@ public sealed partial class FavoritesPanel : UserControl
         switch (source)
         {
             case FavoriteSource.Backup:
-                ToolTip.SetTip(Badge("kopia", Look.Alert, null), "Oryginał zniknął - otworzy się kopia zapasowa");
+                ToolTip.SetTip(Badge("kopia", Look.Alert, null), L.T("Oryginał zniknął - otworzy się kopia zapasowa"));
                 break;
             case FavoriteSource.Missing:
                 Badge("brak", Look.Muted, null);
                 break;
             default:
-                if (fav.KeepCopy) ToolTip.SetTip(Badge("kopia", null, Look.Alert), "Zachowana kopia zapasowa (odświeżana po zmianie pliku)");
+                if (fav.KeepCopy) ToolTip.SetTip(Badge("kopia", null, Look.Alert), L.T("Zachowana kopia zapasowa (odświeżana po zmianie pliku)"));
                 break;
         }
         dock.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
@@ -397,9 +397,9 @@ public sealed partial class FavoritesPanel : UserControl
         if (source == FavoriteSource.Missing) row.Opacity = 0.55;
         ToolTip.SetTip(row, source switch
         {
-            FavoriteSource.Backup => $"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}",
-            FavoriteSource.Missing => $"{fav.Path}\nPlik niedostępny" + (fav.KeepCopy ? ", brak też kopii" : ""),
-            _ => fav.Path + (runnable ? "\nKliknięcie uruchamia" + (UseTerminal(fav, kind) ? " w terminalu" : "") : "") + (fav.KeepCopy ? "\nMa kopię zapasową" : ""),
+            FavoriteSource.Backup => L.T($"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}"),
+            FavoriteSource.Missing => fav.KeepCopy ? L.T($"{fav.Path}\nPlik niedostępny, brak też kopii") : L.T($"{fav.Path}\nPlik niedostępny"),
+            _ => fav.Path + (runnable ? (UseTerminal(fav, kind) ? L.T("\nKliknięcie uruchamia w terminalu") : L.T("\nKliknięcie uruchamia")) : "") + (fav.KeepCopy ? L.T("\nMa kopię zapasową") : ""),
         });
         row.PointerEntered += (_, _) => row.Background = Look.Hover;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
@@ -422,7 +422,7 @@ public sealed partial class FavoritesPanel : UserControl
         var path = FavoritesStore.Resolve(fav, out var source);
         if (path == null)
         {
-            App.Ops.Warn($"Plik jest niedostępny:\n{fav.Path}" + (fav.KeepCopy ? "\n\nKopii zapasowej też nie ma." : ""));
+            App.Ops.Warn(L.T($"Plik jest niedostępny:\n{fav.Path}") + (fav.KeepCopy ? L.T("\n\nKopii zapasowej też nie ma.") : ""));
             return;
         }
         var dir = source == FavoriteSource.Original ? Path.GetDirectoryName(path) : Path.GetDirectoryName(fav.Path);
@@ -439,9 +439,10 @@ public sealed partial class FavoritesPanel : UserControl
             ok = Desktop.Run(path, Array.Empty<string>(), dir);
 
         var name = FavoritesStore.DisplayName(fav);
-        if (!ok) App.Ops.Warn($"Nie udało się {(run ? "uruchomić" : "otworzyć")}:\n{path}");
-        else if (source == FavoriteSource.Backup) App.Ops.Status($"{(run ? "Uruchomiono" : "Otwarto")} kopię zapasową: {name} (oryginał zniknął)");
-        else App.Ops.Status($"{(run ? "Uruchomiono" : "Otwarto")}: {name}");
+        if (!ok) App.Ops.Warn(run ? L.T($"Nie udało się uruchomić:\n{path}") : L.T($"Nie udało się otworzyć:\n{path}"));
+        else if (source == FavoriteSource.Backup)
+            App.Ops.Status(run ? L.T($"Uruchomiono kopię zapasową: {name} (oryginał zniknął)") : L.T($"Otwarto kopię zapasową: {name} (oryginał zniknął)"));
+        else App.Ops.Status(run ? L.T($"Uruchomiono: {name}") : L.T($"Otwarto: {name}"));
     }
 
     enum RunKind { None, Script, Program }
@@ -498,17 +499,17 @@ public sealed partial class FavoritesPanel : UserControl
         bool runnable = kind != RunKind.None;
         bool terminal = UseTerminal(fav, kind);
 
-        Add(runnable ? (terminal ? "Uruchom w terminalu" : "Uruchom") : "Otwórz", () => Open(fav), source != FavoriteSource.Missing);
+        Add(runnable ? (terminal ? L.T("Uruchom w terminalu") : L.T("Uruchom")) : L.T("Otwórz"), () => Open(fav), source != FavoriteSource.Missing);
         if (runnable)
-            Add(terminal ? "Uruchom bez terminala" : "Uruchom w terminalu", () => Open(fav, terminal: !terminal));
-        Add("Pokaż w folderze", () => ShowInFolderRequested?.Invoke(fav.Path), Directory.Exists(Path.GetDirectoryName(fav.Path)));
+            Add(terminal ? L.T("Uruchom bez terminala") : L.T("Uruchom w terminalu"), () => Open(fav, terminal: !terminal));
+        Add(L.T("Pokaż w folderze"), () => ShowInFolderRequested?.Invoke(fav.Path), Directory.Exists(Path.GetDirectoryName(fav.Path)));
         if (source == FavoriteSource.Backup && resolved != null)
-            Add("Pokaż kopię zapasową", () => ShowInFolderRequested?.Invoke(resolved));
+            Add(L.T("Pokaż kopię zapasową"), () => ShowInFolderRequested?.Invoke(resolved));
 
         cm.Items.Add(new Separator());
-        Add("Zachowaj kopię", () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original, fav.KeepCopy);
+        Add(L.T("Zachowaj kopię"), () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original, fav.KeepCopy);
         if (runnable)
-            Add("Uruchamiaj w terminalu", () =>
+            Add(L.T("Uruchamiaj w terminalu"), () =>
             {
                 // Zapamiętujemy tylko odstępstwo od zachowania domyślnego dla tego rodzaju pliku.
                 bool want = !terminal;
@@ -516,12 +517,12 @@ public sealed partial class FavoritesPanel : UserControl
                 Rebuild();
                 ConfigChanged?.Invoke();
             }, isChecked: terminal);
-        Add("Zmień nazwę wyświetlaną…", () => Rename(fav));
-        Add("Przesuń wyżej", () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
-        Add("Przesuń niżej", () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
+        Add(L.T("Zmień nazwę wyświetlaną…"), () => Rename(fav));
+        Add(L.T("Przesuń wyżej"), () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
+        Add(L.T("Przesuń niżej"), () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
         cm.Items.Add(MoveToGroupMenu(fav));
         cm.Items.Add(new Separator());
-        Add(fav.KeepCopy ? "Usuń z ulubionych (i kopię)" : "Usuń z ulubionych", () => Remove(fav));
+        Add(fav.KeepCopy ? L.T("Usuń z ulubionych (i kopię)") : L.T("Usuń z ulubionych"), () => Remove(fav));
         cm.Open(anchor);
     }
 
@@ -529,16 +530,16 @@ public sealed partial class FavoritesPanel : UserControl
     {
         bool keep = !fav.KeepCopy;
         if (!keep && FavoritesStore.SourceOf(fav) == FavoriteSource.Backup && TopLevel.GetTopLevel(this) is Window w &&
-            !await Dialogs.Confirm(w, "Kopia zapasowa", $"Oryginał już nie istnieje:\n{fav.Path}\n\nUsunąć jedyną kopię?", "Usuń kopię", "Anuluj"))
+            !await Dialogs.Confirm(w, L.T("Kopia zapasowa"), L.T($"Oryginał już nie istnieje:\n{fav.Path}\n\nUsunąć jedyną kopię?"), L.T("Usuń kopię"), L.T("Anuluj")))
             return;
         try
         {
             await Task.Run(() => FavoritesStore.SetKeepCopy(fav, keep));
-            App.Ops.Status(keep ? $"Zachowano kopię: {FavoritesStore.DisplayName(fav)}" : $"Usunięto kopię: {FavoritesStore.DisplayName(fav)}");
+            App.Ops.Status(keep ? L.T($"Zachowano kopię: {FavoritesStore.DisplayName(fav)}") : L.T($"Usunięto kopię: {FavoritesStore.DisplayName(fav)}"));
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zrobić kopii:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zrobić kopii:\n{ex.Message}"));
         }
         Rebuild();
         ConfigChanged?.Invoke();
@@ -548,7 +549,7 @@ public sealed partial class FavoritesPanel : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window w) return;
         var fileName = Path.GetFileName(fav.Path);
-        var name = (await Dialogs.Input(w, "Nazwa w ulubionych", "Nazwa wyświetlana (puste = nazwa pliku):", FavoritesStore.DisplayName(fav)))?.Trim();
+        var name = (await Dialogs.Input(w, L.T("Nazwa w ulubionych"), L.T("Nazwa wyświetlana (puste = nazwa pliku):"), FavoritesStore.DisplayName(fav)))?.Trim();
         if (name == null) return;
         fav.Name = name.Length == 0 || name == fileName ? null : name;
         Rebuild();
@@ -570,7 +571,7 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>„Przenieś do grupy ▸” z listą wszystkich grup (wcięte jak w drzewie) i „Bez grupy”.</summary>
     MenuItem MoveToGroupMenu(FavoriteFile fav)
     {
-        var parent = new MenuItem { Header = "Przenieś do grupy" };
+        var parent = new MenuItem { Header = L.T("Przenieś do grupy") };
         void Item(string header, string group)
         {
             // TextBlock, nie tekst: „_” w nazwie grupy nie może zostać skrótem klawiszowym.
@@ -585,11 +586,11 @@ public sealed partial class FavoritesPanel : UserControl
             };
             parent.Items.Add(mi);
         }
-        Item("Bez grupy", "");
+        Item(L.T("Bez grupy"), "");
         if (_cfg.FavoriteGroups.Count > 0) parent.Items.Add(new Separator());
         foreach (var g in _cfg.FavoriteGroups)
             Item(FavoritesTree.LeafOf(g), g);
-        var create = new MenuItem { Header = "Nowa grupa…" };
+        var create = new MenuItem { Header = L.T("Nowa grupa…") };
         create.Click += async (_, _) =>
         {
             if (await NewFavGroup("") is string g && FavoritesTree.MoveItem(_cfg, fav, g)) Changed();
@@ -608,11 +609,11 @@ public sealed partial class FavoritesPanel : UserControl
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        Add(collapsed ? "Rozwiń" : "Zwiń", () => ToggleGroup(g.Path));
-        Add("Nowa podgrupa…", () => _ = NewFavGroup(g.Path));
-        Add("Zmień nazwę…", () => RenameFavGroup(g.Path));
+        Add(collapsed ? L.T("Rozwiń") : L.T("Zwiń"), () => ToggleGroup(g.Path));
+        Add(L.T("Nowa podgrupa…"), () => _ = NewFavGroup(g.Path));
+        Add(L.T("Zmień nazwę…"), () => RenameFavGroup(g.Path));
         cm.Items.Add(new Separator());
-        Add(g.Total > 0 ? "Usuń grupę (zawartość zostaje w ulubionych)" : "Usuń grupę", () => DeleteFavGroup(g.Path));
+        Add(g.Total > 0 ? L.T("Usuń grupę (zawartość zostaje w ulubionych)") : L.T("Usuń grupę"), () => DeleteFavGroup(g.Path));
         cm.Open(anchor);
     }
 
@@ -631,12 +632,12 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>Pyta o nazwę i tworzy grupę w <paramref name="parent"/>; zwraca jej ścieżkę albo null.</summary>
     async Task<string?> NewFavGroup(string parent)
     {
-        var name = await AskGroupName(parent.Length == 0 ? "Nowa grupa" : "Nowa podgrupa", "");
+        var name = await AskGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "");
         if (name == null) return null;
         var path = parent.Length == 0 ? name : parent + "/" + name;
         if (!FavoritesTree.AddGroup(_cfg, path))
         {
-            App.Ops.Warn($"Grupa „{name}” już tu jest.");
+            App.Ops.Warn(L.T($"Grupa „{name}” już tu jest."));
             return null;
         }
         if (parent.Length > 0) FavoritesTree.SetCollapsed(_cfg, parent, false);
@@ -646,14 +647,14 @@ public sealed partial class FavoritesPanel : UserControl
 
     async void RenameFavGroup(string path)
     {
-        var name = await AskGroupName("Nazwa grupy", FavoritesTree.LeafOf(path));
+        var name = await AskGroupName(L.T("Nazwa grupy"), FavoritesTree.LeafOf(path));
         if (name == null || name == FavoritesTree.LeafOf(path)) return;
         var parent = FavoritesTree.ParentOf(path);
         var to = parent.Length == 0 ? name : parent + "/" + name;
         bool exists = !to.Equals(path, StringComparison.OrdinalIgnoreCase) &&
                       _cfg.FavoriteGroups.Contains(to, StringComparer.OrdinalIgnoreCase);
         if (exists && (TopLevel.GetTopLevel(this) is not Window w ||
-                       !await Dialogs.Confirm(w, "Ulubione", $"Grupa „{name}” już tu jest. Połączyć obie grupy?", "Połącz", "Anuluj")))
+                       !await Dialogs.Confirm(w, L.T("Ulubione"), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"), L.T("Połącz grupy"), L.T("Anuluj"))))
             return;
         if (FavoritesTree.RenameGroup(_cfg, path, to)) Changed();
     }
@@ -663,8 +664,8 @@ public sealed partial class FavoritesPanel : UserControl
         FavoritesTree.DeleteGroup(_cfg, path);
         var parent = FavoritesTree.ParentOf(path);
         App.Ops.Status(parent.Length == 0
-            ? $"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość jest teraz bez grupy"
-            : $"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość przeszła do „{FavoritesTree.LeafOf(parent)}”");
+            ? L.T($"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość jest teraz bez grupy")
+            : L.T($"Usunięto grupę „{FavoritesTree.LeafOf(path)}” - jej zawartość przeszła do „{FavoritesTree.LeafOf(parent)}”"));
         Changed();
     }
 
@@ -674,10 +675,10 @@ public sealed partial class FavoritesPanel : UserControl
         if (TopLevel.GetTopLevel(this) is not Window w) return null;
         while (true)
         {
-            var name = (await Dialogs.Input(w, title, "Nazwa grupy:", current))?.Trim();
+            var name = (await Dialogs.Input(w, title, L.T("Nazwa grupy:"), current))?.Trim();
             if (string.IsNullOrEmpty(name)) return null;
             if (!name.Contains('/') && !name.Contains('\\')) return name;
-            await Dialogs.Info(w, "Explorer3000", "Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę.");
+            await Dialogs.Info(w, "Explorer3000", L.T("Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę."));
             current = name.Replace("/", " ").Replace("\\", " ");
         }
     }
@@ -700,7 +701,12 @@ public sealed partial class FavoritesPanel : UserControl
         return null;
     }
 
-    static string GroupLabel(string group) => group.Length == 0 ? "bez grupy" : $"do „{FavoritesTree.LeafOf(group)}”";
+    static string GroupLabel(string group) => group.Length == 0 ? L.T("bez grupy") : L.T($"do „{FavoritesTree.LeafOf(group)}”");
+
+    // Całe zdania (nie „Przenieś ” + etykieta grupy), żeby dało się je przetłumaczyć.
+    static string MoveLabel(string group) => group.Length == 0 ? L.T("Przenieś bez grupy") : L.T($"Przenieś do „{FavoritesTree.LeafOf(group)}”");
+    static string MoveGroupLabel(string group) => group.Length == 0 ? L.T("Przenieś grupę bez grupy") : L.T($"Przenieś grupę do „{FavoritesTree.LeafOf(group)}”");
+    static string SubgroupLabel(string group) => group.Length == 0 ? L.T("Zrób podgrupę bez grupy") : L.T($"Zrób podgrupę do „{FavoritesTree.LeafOf(group)}”");
 
     /// <summary>Na pliku: inny plik staje przed nim (górna połowa) albo za nim (dolna); grupa idzie do grupy tego pliku.</summary>
     DropPlan? ItemDrop(FavoriteFile fav, string group, FavoriteFile? next, Dragged d, double y, double h)
@@ -712,11 +718,11 @@ public sealed partial class FavoritesPanel : UserControl
             var before = below ? next : fav;
             if (ReferenceEquals(before, it)) return null; // już tam jest
             return new DropPlan(below ? DropMark.Below : DropMark.Above, () => FavoritesTree.MoveItem(_cfg, it, group, before),
-                "Przenieś " + GroupLabel(group));
+                MoveLabel(group));
         }
         if (d.Group is { } g && group.Length > 0 && FavoritesTree.CanPlaceGroupInto(g, group) &&
             !FavoritesTree.ParentOf(g).Equals(group, StringComparison.OrdinalIgnoreCase))
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, group), "Przenieś grupę " + GroupLabel(group));
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, group), MoveGroupLabel(group));
         return null;
     }
 
@@ -724,14 +730,14 @@ public sealed partial class FavoritesPanel : UserControl
     DropPlan? GroupDrop(string path, Dragged d, double y, double h)
     {
         if (d.Item is { } it)
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, path), "Przenieś " + GroupLabel(path));
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, path), MoveLabel(path));
         if (d.Group is not { } g || g.Equals(path, StringComparison.OrdinalIgnoreCase)) return null;
         if (y < h * 0.3 && FavoritesTree.CanPlaceGroup(g, path))
-            return new DropPlan(DropMark.Above, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: false), "Przestaw grupę");
+            return new DropPlan(DropMark.Above, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: false), L.T("Przestaw grupę"));
         if (y > h * 0.7 && FavoritesTree.CanPlaceGroup(g, path))
-            return new DropPlan(DropMark.Below, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: true), "Przestaw grupę");
+            return new DropPlan(DropMark.Below, () => FavoritesTree.PlaceGroup(_cfg, g, path, after: true), L.T("Przestaw grupę"));
         if (FavoritesTree.CanPlaceGroupInto(g, path))
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, path), "Zrób podgrupę " + GroupLabel(path));
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, path), SubgroupLabel(path));
         return null;
     }
 
@@ -742,13 +748,13 @@ public sealed partial class FavoritesPanel : UserControl
         {
             var first = _cfg.Favorites.FirstOrDefault(f => f.Group.Length == 0);
             if (ReferenceEquals(first, it)) return null;
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, "", first), "Przenieś na początek (bez grupy)");
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, "", first), L.T("Przenieś na początek (bez grupy)"));
         }
         if (d.Group is { } g)
         {
             var first = _cfg.FavoriteGroups.FirstOrDefault(x => !x.Contains('/'));
             if (first == null || first.Equals(g, StringComparison.OrdinalIgnoreCase)) return null;
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroup(_cfg, g, first, after: false), "Przenieś grupę na początek");
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroup(_cfg, g, first, after: false), L.T("Przenieś grupę na początek"));
         }
         return null;
     }
@@ -757,9 +763,9 @@ public sealed partial class FavoritesPanel : UserControl
     DropPlan? EndDrop(Dragged d, double y, double h)
     {
         if (d.Item is { } it)
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, ""), "Przenieś na koniec (bez grupy)");
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.MoveItem(_cfg, it, ""), L.T("Przenieś na koniec (bez grupy)"));
         if (d.Group is { } g && FavoritesTree.CanPlaceGroupInto(g, ""))
-            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, ""), "Przenieś grupę na najwyższy poziom");
+            return new DropPlan(DropMark.Inside, () => FavoritesTree.PlaceGroupInto(_cfg, g, ""), L.T("Przenieś grupę na najwyższy poziom"));
         return null;
     }
 
@@ -846,7 +852,7 @@ public sealed partial class FavoritesPanel : UserControl
             e.Handled = true;
             zone.Background = files.Length > 0 ? Look.AccentSoft : Brushes.Transparent;
             var where = fileGroup.Length == 0 ? "" : $" ({GroupLabel(fileGroup)})";
-            if (files.Length > 0) App.Ops.Status((files.Length == 1 ? "Dodaj do ulubionych" : $"Dodaj do ulubionych: {Fmt.Count(files.Length)}") + where);
+            if (files.Length > 0) App.Ops.Status((files.Length == 1 ? L.T("Dodaj do ulubionych") : L.T($"Dodaj do ulubionych: {Fmt.Count(files.Length)}")) + where);
         }
         zone.AddHandler(DragDrop.DragEnterEvent, Over);
         zone.AddHandler(DragDrop.DragOverEvent, Over);

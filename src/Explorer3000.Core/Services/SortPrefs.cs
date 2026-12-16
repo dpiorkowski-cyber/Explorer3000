@@ -21,14 +21,14 @@ namespace Explorer3000.Services
         /// <summary>Pozycje listy „Sortowanie” na górnym pasku.</summary>
         public static readonly IReadOnlyList<(string Label, string Short, string By, bool Descending)> Presets = new[]
         {
-            ("Data modyfikacji: najnowsze", "Najnowsze", "Modified", true),
-            ("Data modyfikacji: najstarsze", "Najstarsze", "Modified", false),
-            ("Nazwa: A → Z", "A → Z", "Name", false),
-            ("Nazwa: Z → A", "Z → A", "Name", true),
-            ("Rozmiar: największe", "Największe", "Size", true),
-            ("Rozmiar: najmniejsze", "Najmniejsze", "Size", false),
-            ("Typ: A → Z", "Typ", "Type", false),
-            ("Data utworzenia: najnowsze", "Utworzone", "Created", true),
+            (L.T("Data modyfikacji: najnowsze"), L.T("Najnowsze"), "Modified", true),
+            (L.T("Data modyfikacji: najstarsze"), L.T("Najstarsze"), "Modified", false),
+            (L.T("Nazwa: A → Z"), "A → Z", "Name", false),
+            (L.T("Nazwa: Z → A"), "Z → A", "Name", true),
+            (L.T("Rozmiar: największe"), L.T("Największe"), "Size", true),
+            (L.T("Rozmiar: najmniejsze"), L.T("Najmniejsze"), "Size", false),
+            (L.T("Typ: A → Z"), L.T("Typ"), "Type", false),
+            (L.T("Data utworzenia: najnowsze"), L.T("Utworzone"), "Created", true),
         };
 
         /// <summary>Krótka nazwa domyślnego sortowania na przycisk.</summary>

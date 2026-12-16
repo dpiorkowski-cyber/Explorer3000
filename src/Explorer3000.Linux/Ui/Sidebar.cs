@@ -43,13 +43,13 @@ public sealed partial class Sidebar : UserControl
         // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
         // Po prawej: zwiń / rozwiń wszystkie sekcje naraz.
         var placesHeader = new DockPanel { Margin = new Thickness(12, 6, 8, 4) };
-        var expandAll = HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie sekcje", () => SetAllSections(true));
-        var collapseAll = HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie sekcje", () => SetAllSections(false));
+        var expandAll = HeaderIcon(Look.Sym.ExpandAll, L.T("Rozwiń wszystkie sekcje"), () => SetAllSections(true));
+        var collapseAll = HeaderIcon(Look.Sym.CollapseAll, L.T("Zwiń wszystkie sekcje"), () => SetAllSections(false));
         DockPanel.SetDock(expandAll, Dock.Right);
         DockPanel.SetDock(collapseAll, Dock.Right);
         placesHeader.Children.Add(expandAll);
         placesHeader.Children.Add(collapseAll);
-        placesHeader.Children.Add(Look.Text("Miejsca", 15, bold: true));
+        placesHeader.Children.Add(Look.Text(L.T("Miejsca"), 15, bold: true));
         var placesBlock = new DockPanel();
         DockPanel.SetDock(placesHeader, Dock.Top);
         placesBlock.Children.Add(placesHeader);
@@ -64,7 +64,7 @@ public sealed partial class Sidebar : UserControl
             Margin = new Thickness(6, 2),
             CornerRadius = new CornerRadius(2),
         };
-        ToolTip.SetTip(_splitter, "Przeciągnij, żeby zmienić podział");
+        ToolTip.SetTip(_splitter, L.T("Przeciągnij, żeby zmienić podział"));
         _splitter.DragCompleted += (_, _) =>
         {
             double top = _layout.RowDefinitions[0].ActualHeight, pin = _layout.RowDefinitions[2].ActualHeight;
@@ -115,18 +115,18 @@ public sealed partial class Sidebar : UserControl
     {
         var title = new StackPanel { Orientation = Orientation.Horizontal };
         title.Children.Add(_pinChevron);
-        title.Children.Add(Look.Text("Przypięte", 15, bold: true));
+        title.Children.Add(Look.Text(L.T("Przypięte"), 15, bold: true));
         // Ikony jak w Synchronizacji i Ulubionych: rozwiń / zwiń wszystkie grupy, nowa grupa.
         var icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        icons.Children.Add(HeaderIcon(Look.Sym.ExpandAll, "Rozwiń wszystkie grupy", () => SetAllPinGroups(false)));
-        icons.Children.Add(HeaderIcon(Look.Sym.CollapseAll, "Zwiń wszystkie grupy", () => SetAllPinGroups(true)));
-        icons.Children.Add(HeaderIcon(Look.Sym.FolderAdd, "Nowa grupa…", () => _ = NewPinGroup("")));
+        icons.Children.Add(HeaderIcon(Look.Sym.ExpandAll, L.T("Rozwiń wszystkie grupy"), () => SetAllPinGroups(false)));
+        icons.Children.Add(HeaderIcon(Look.Sym.CollapseAll, L.T("Zwiń wszystkie grupy"), () => SetAllPinGroups(true)));
+        icons.Children.Add(HeaderIcon(Look.Sym.FolderAdd, L.T("Nowa grupa…"), () => _ = NewPinGroup("")));
         var line = new DockPanel();
         DockPanel.SetDock(icons, Dock.Right);
         line.Children.Add(icons);
         line.Children.Add(title);
         var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = new Cursor(StandardCursorType.Hand) };
-        ToolTip.SetTip(box, "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy");
+        ToolTip.SetTip(box, L.T("Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy"));
         box.PointerReleased += (_, e) =>
         {
             if (e.InitialPressMouseButton == MouseButton.Right)
@@ -244,9 +244,9 @@ public sealed partial class Sidebar : UserControl
         if (!_orderOf.TryGetValue(row, out var o) || !_sectionKeys.TryGetValue(o.Section, out var keys) || keys.Count < 2) return;
         int i = keys.FindIndex(k => k.Equals(o.Key, StringComparison.OrdinalIgnoreCase));
         cm.Items.Add(new Separator());
-        var up = new MenuItem { Header = "Przesuń wyżej", IsEnabled = i > 0 };
+        var up = new MenuItem { Header = L.T("Przesuń wyżej"), IsEnabled = i > 0 };
         up.Click += (_, _) => MoveItem(o.Section, o.Key, i - 1);
-        var down = new MenuItem { Header = "Przesuń niżej", IsEnabled = i < keys.Count - 1 };
+        var down = new MenuItem { Header = L.T("Przesuń niżej"), IsEnabled = i < keys.Count - 1 };
         down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
         cm.Items.Add(up);
         cm.Items.Add(down);
@@ -293,7 +293,7 @@ public sealed partial class Sidebar : UserControl
 
         // Ten komputer
         bool pcOpen = _cfg.SidebarThisPcExpanded;
-        var pc = MakeRow(0, "Ten komputer", Look.Icon(Look.ComputerGeo, Look.Muted), pcOpen, v =>
+        var pc = MakeRow(0, L.T("Ten komputer"), Look.Icon(Look.ComputerGeo, Look.Muted), pcOpen, v =>
         {
             _cfg.SidebarThisPcExpanded = v;
             Rebuild();
@@ -305,7 +305,7 @@ public sealed partial class Sidebar : UserControl
         {
             AddSection("pc", _mounts.Where(m => !m.Network && !m.Cloud).Select(m => (m.Root, (Func<Border>)(() => // udziały sieciowe są w „Sieć”
             {
-                var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}");
+                var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Muted), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
                 AttachNavigation(row, m.Root, pinnable: true);
                 AttachFileDrop(row, m.Root, m.Name);
                 return row;
@@ -345,7 +345,7 @@ public sealed partial class Sidebar : UserControl
                 Rebuild();
                 ConfigChanged?.Invoke();
             }
-            var cloud = MakeRow(0, "Chmura", Look.Icon(Look.CloudGeo, Look.Muted), open, Toggle);
+            var cloud = MakeRow(0, L.T("Chmura"), Look.Icon(Look.CloudGeo, Look.Muted), open, Toggle);
             cloud.PointerReleased += (_, e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
@@ -358,21 +358,21 @@ public sealed partial class Sidebar : UserControl
                 var items = _mounts.Where(m => m.Cloud).Select(m => (m.Root, (Func<Border>)(() =>
                 {
                     var tip = $"{m.Root}\n{(m.Source.Length > 0 ? "rclone: " + m.Source : m.Type)}"
-                        + (m.Total > 0 ? $"\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}" : "");
+                        + (m.Total > 0 ? L.T($"\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}") : "");
                     var row = MakeRow(1, m.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
                     AttachNavigation(row, m.Root, pinnable: true);
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
                 }))).Concat(_gvfs.Where(g => g.Cloud).Select(g => (g.Uri, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, g.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, $"{g.Uri}\n{g.Path}\nKonto z „Kont online” (gvfs)");
+                    var row = MakeRow(1, g.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, L.T($"{g.Uri}\n{g.Path}\nKonto z „Kont online” (gvfs)"));
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
                     return row;
                 }))));
                 AddSection("cloud", items);
-                var guide = MakeRow(1, "Jak podłączyć chmurę…", Look.Icon(Look.CloudGeo, Look.Muted), null, null,
-                    "Google Drive, Proton Drive, iCloud Drive, OneDrive na Linuksie - krótki poradnik");
+                var guide = MakeRow(1, L.T("Jak podłączyć chmurę…"), Look.Icon(Look.CloudGeo, Look.Muted), null, null,
+                    L.T("Google Drive, Proton Drive, iCloud Drive, OneDrive na Linuksie - krótki poradnik"));
                 guide.Opacity = 0.75;
                 guide.PointerReleased += (_, e) =>
                 {
@@ -393,7 +393,7 @@ public sealed partial class Sidebar : UserControl
                 Rebuild();
                 ConfigChanged?.Invoke();
             }
-            var net = MakeRow(0, "Sieć", Look.Icon(Look.DriveGeo, Look.Muted), open, Toggle);
+            var net = MakeRow(0, L.T("Sieć"), Look.Icon(Look.DriveGeo, Look.Muted), open, Toggle);
             net.PointerReleased += (_, e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
@@ -401,14 +401,14 @@ public sealed partial class Sidebar : UserControl
                 Toggle(!open);
             };
             // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Połącz z serwerem…” pod listą.
-            AddHeaderIcon(net, Look.Sym.Add, "Połącz z serwerem: udział SMB, np. smb://truenas/dane", () => ConnectToServer(null));
+            AddHeaderIcon(net, Look.Sym.Add, L.T("Połącz z serwerem: udział SMB, np. smb://truenas/dane"), () => ConnectToServer(null));
             _rows.Children.Add(net);
             if (open)
             {
                 // Klucz udziału gvfs i dodanego adresu to adres bez użytkownika - podłączony i odłączony trzymają miejsce.
                 var items = _mounts.Where(m => m.Network).Select(m => (m.Root, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{m.Root}\nUdział sieciowy");
+                    var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, L.T($"{m.Root}\nUdział sieciowy"));
                     AttachNavigation(row, m.Root, pinnable: true);
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
@@ -422,7 +422,7 @@ public sealed partial class Sidebar : UserControl
                     .Select(uri => (Gvfs.WithoutUser(uri), (Func<Border>)(() =>
                 {
                     // Dodany wcześniej, teraz odłączony: kliknięcie łączy ponownie.
-                    var row = MakeRow(1, Gvfs.WithoutUser(uri).Split("://", 2)[^1], Look.Icon(Look.DriveGeo, Look.Muted), null, null, $"{uri}\nOdłączony - kliknij, aby połączyć");
+                    var row = MakeRow(1, Gvfs.WithoutUser(uri).Split("://", 2)[^1], Look.Icon(Look.DriveGeo, Look.Muted), null, null, L.T($"{uri}\nOdłączony - kliknij, aby połączyć"));
                     row.Opacity = 0.6;
                     AttachPlace(row, uri);
                     return row;
@@ -449,9 +449,9 @@ public sealed partial class Sidebar : UserControl
         }
         catch
         {
-            text = "# Chmura na Linuksie\n\nNie udało się wczytać poradnika. Jest też w repozytorium: docs/linux-chmura.md.";
+            text = L.T("# Chmura na Linuksie\n\nNie udało się wczytać poradnika. Jest też w repozytorium: docs/linux-chmura.md.");
         }
-        new ReportWindow("Chmura na Linuksie", text, guide: true).Show();
+        new ReportWindow(L.T("Chmura na Linuksie"), text, guide: true).Show();
     }
 
     /// <summary>Dodany adres, który nie jest podłączony: klik łączy, prawy klik pozwala usunąć z listy.</summary>
@@ -463,9 +463,9 @@ public sealed partial class Sidebar : UserControl
             {
                 e.Handled = true;
                 var cm = new ContextMenu();
-                var connect = new MenuItem { Header = "Połącz…" };
+                var connect = new MenuItem { Header = L.T("Połącz…") };
                 connect.Click += (_, _) => ConnectToServer(uri);
-                var remove = new MenuItem { Header = "Usuń z listy" };
+                var remove = new MenuItem { Header = L.T("Usuń z listy") };
                 remove.Click += (_, _) =>
                 {
                     _cfg.NetworkPlaces.RemoveAll(p => p.Equals(uri, StringComparison.OrdinalIgnoreCase));
@@ -491,31 +491,31 @@ public sealed partial class Sidebar : UserControl
     async void ConnectToServer(string? preset)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
-        var w = new DialogWindow("Połącz z serwerem", 460);
+        var w = new DialogWindow(L.T("Połącz z serwerem"), 460);
         var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://truenas/dane" };
-        var user = new TextBox { PlaceholderText = "puste = anonimowo albo zapamiętane hasło" };
+        var user = new TextBox { PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
         var pass = new TextBox { PasswordChar = '•' };
         var error = Look.Text("", 12);
         error.Foreground = Look.Alert;
-        w.Body.Children.Add(Look.Text("Adres udziału", 13));
+        w.Body.Children.Add(Look.Text(L.T("Adres udziału"), 13));
         w.Body.Children.Add(address);
-        w.Body.Children.Add(Look.Text("Użytkownik", 13));
+        w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13));
         w.Body.Children.Add(user);
-        w.Body.Children.Add(Look.Text("Hasło", 13));
+        w.Body.Children.Add(Look.Text(L.T("Hasło"), 13));
         w.Body.Children.Add(pass);
         w.Body.Children.Add(error);
         Button? ok = null;
-        ok = w.AddButton("Połącz", async () =>
+        ok = w.AddButton(L.T("Połącz"), async () =>
         {
             var uri = address.Text?.Trim() ?? "";
             if (!uri.Contains("://")) uri = "smb://" + uri.TrimStart('/', '\\').Replace('\\', '/');
             if (uri.Length <= "smb://".Length)
             {
-                error.Text = "Podaj adres, np. smb://truenas/dane";
+                error.Text = L.T("Podaj adres, np. smb://truenas/dane");
                 return;
             }
             ok!.IsEnabled = false;
-            error.Text = "Łączenie…";
+            error.Text = L.T("Łączenie…");
             var err = await Gvfs.MountAsync(uri, user.Text?.Trim(), null, pass.Text);
             ok.IsEnabled = true;
             if (err != null)
@@ -533,7 +533,7 @@ public sealed partial class Sidebar : UserControl
             w.Close(true);
             if (path != null) NavigateRequested?.Invoke(path);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
     }
 
@@ -626,7 +626,7 @@ public sealed partial class Sidebar : UserControl
             e.Handled = true;
             if (!Available(path))
             {
-                App.Ops.Warn($"Folder jest niedostępny:\n{path}");
+                App.Ops.Warn(L.T($"Folder jest niedostępny:\n{path}"));
                 return;
             }
             NavigateRequested?.Invoke(path);
@@ -643,39 +643,39 @@ public sealed partial class Sidebar : UserControl
             cm.Items.Add(mi);
         }
         bool exists = Available(path);
-        Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(path), exists);
-        if (!KnownPaths.IsThisPc(path)) Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
+        Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), exists);
+        if (!KnownPaths.IsThisPc(path)) Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
         if (pin != null)
         {
             cm.Items.Add(new Separator());
-            Add("Zmień nazwę wyświetlaną…", () => RenamePin(pin));
+            Add(L.T("Zmień nazwę wyświetlaną…"), () => RenamePin(pin));
             // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
             var tree = PinTree;
-            Add("Przesuń wyżej", () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
-            Add("Przesuń niżej", () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+            Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
+            Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
             cm.Items.Add(PinMoveToGroupMenu(pin));
             cm.Items.Add(new Separator());
-            Add("Odepnij", () => Unpin(pin.Path));
+            Add(L.T("Odepnij"), () => Unpin(pin.Path));
         }
         else if (pinnable)
         {
             cm.Items.Add(new Separator());
-            if (IsPinned(path)) Add("Odepnij z paska", () => Unpin(path));
-            else Add("Przypnij do paska", () => Pin(path), exists);
+            if (IsPinned(path)) Add(L.T("Odepnij z paska"), () => Unpin(path));
+            else Add(L.T("Przypnij do paska"), () => Pin(path), exists);
         }
         if (!KnownPaths.IsThisPc(path))
         {
             cm.Items.Add(new Separator());
-            Add("Otwórz terminal tutaj", () => Desktop.OpenTerminal(path), exists && gvfs == null);
-            Add("Analizuj zajętość…", () => DiskUsageWindow.ShowFor(path), exists);
+            Add(L.T("Otwórz terminal tutaj"), () => Desktop.OpenTerminal(path), exists && gvfs == null);
+            Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
         }
         if (gvfs != null)
         {
             cm.Items.Add(new Separator());
-            Add("Odłącz", async () =>
+            Add(L.T("Odłącz"), async () =>
             {
                 string? error = await Gvfs.UnmountAsync(gvfs.Path);
-                if (!string.IsNullOrEmpty(error)) App.Ops.Warn($"Nie udało się odłączyć:\n{error}");
+                if (!string.IsNullOrEmpty(error)) App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{error}"));
                 _mountsSignature = "";
                 RefreshMounts();
             });
@@ -688,7 +688,7 @@ public sealed partial class Sidebar : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window w) return;
         var current = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var name = (await Dialogs.Input(w, "Nazwa na pasku", "Nazwa wyświetlana (puste = nazwa folderu):", current))?.Trim();
+        var name = (await Dialogs.Input(w, L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current))?.Trim();
         if (name == null) return;
         pin.Name = name.Length == 0 || name == PathUtil.DisplayName(pin.Path) ? null : name;
         Rebuild();
@@ -709,7 +709,7 @@ public sealed partial class Sidebar : UserControl
             e.Handled = true;
             row.Background = effect == DragDropEffects.None ? Brushes.Transparent : Look.AccentSoft;
             if (effect != DragDropEffects.None)
-                App.Ops.Status((effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name);
+                App.Ops.Status((effect == DragDropEffects.Copy ? L.T($"Kopiuj do: {name}") : L.T($"Przenieś do: {name}")));
         }
         row.AddHandler(DragDrop.DragEnterEvent, Over);
         row.AddHandler(DragDrop.DragOverEvent, Over);

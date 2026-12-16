@@ -26,7 +26,7 @@ public sealed class BatchRenameDialog : DialogBase
     readonly TextBlock _summary;
     readonly Button _ok;
 
-    public BatchRenameDialog(IReadOnlyList<FileItem> items) : base($"Zmień nazwy ({items.Count})", 760)
+    public BatchRenameDialog(IReadOnlyList<FileItem> items) : base(L.T($"Zmień nazwy ({items.Count})"), 760)
     {
         Height = 640;
         _items = items.Select(i => (i.FullPath, i.IsDirectory, i.Modified)).ToList();
@@ -60,17 +60,17 @@ public sealed class BatchRenameDialog : DialogBase
         }
 
         _template = new TextBox { Text = "{name}" };
-        var help = Label("{name} nazwa · {n} numer · {date} data modyfikacji", secondary: true, size: 12);
+        var help = Label(L.T("{name} nazwa · {n} numer · {date} data modyfikacji"), secondary: true, size: 12);
         help.VerticalAlignment = VerticalAlignment.Center;
         help.Margin = new Thickness(10, 0, 0, 6);
-        Row("Wzór nazwy", _template, help);
+        Row(L.T("Wzór nazwy"), _template, help);
 
         _find = new TextBox();
-        _regex = new CheckBox { Content = "Wyrażenie regularne", Margin = new Thickness(10, 0, 0, 6) };
-        Row("Znajdź", _find, _regex);
+        _regex = new CheckBox { Content = L.T("Wyrażenie regularne"), Margin = new Thickness(10, 0, 0, 6) };
+        Row(L.T("Znajdź"), _find, _regex);
         _replace = new TextBox();
-        _matchCase = new CheckBox { Content = "Wielkość liter", Margin = new Thickness(10, 0, 0, 6) };
-        Row("Zamień na", _replace, _matchCase);
+        _matchCase = new CheckBox { Content = L.T("Wielkość liter"), Margin = new Thickness(10, 0, 0, 6) };
+        Row(L.T("Zamień na"), _replace, _matchCase);
 
         var num = new StackPanel { Orientation = Orientation.Horizontal };
         _start = new TextBox { Text = "1", Width = 70 };
@@ -78,20 +78,20 @@ public sealed class BatchRenameDialog : DialogBase
         num.Children.Add(_start);
         num.Children.Add(new TextBlock { Text = "  cyfr:  ", VerticalAlignment = VerticalAlignment.Center });
         num.Children.Add(_digits);
-        Row("Numer od", num);
+        Row(L.T("Numer od"), num);
 
         _case = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
-        foreach (var c in new[] { "bez zmian", "małe litery", "WIELKIE LITERY", "Każde Słowo Wielką" }) _case.Items.Add(c);
+        foreach (var c in new[] { L.T("bez zmian"), L.T("małe litery"), L.T("WIELKIE LITERY"), L.T("Każde Słowo Wielką") }) _case.Items.Add(c);
         _case.SelectedIndex = 0;
-        Row("Wielkość liter", _case);
+        Row(L.T("Wielkość liter"), _case);
 
         var extRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _changeExt = new CheckBox { Content = "zmień na", VerticalAlignment = VerticalAlignment.Center };
+        _changeExt = new CheckBox { Content = L.T("zmień na"), VerticalAlignment = VerticalAlignment.Center };
         _ext = new TextBox { Width = 110, Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
         extRow.Children.Add(_changeExt);
         extRow.Children.Add(_ext);
-        extRow.Children.Add(new TextBlock { Text = "  (puste - usuń rozszerzenie)", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
-        Row("Rozszerzenie", extRow);
+        extRow.Children.Add(new TextBlock { Text = L.T("  (puste - usuń rozszerzenie)"), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
+        Row(L.T("Rozszerzenie"), extRow);
 
         DockPanel.SetDock(form, Dock.Top);
         body.Children.Add(form);
@@ -100,8 +100,8 @@ public sealed class BatchRenameDialog : DialogBase
         DockPanel.SetDock(buttons, Dock.Bottom);
         _summary = Label("", secondary: true, size: 13);
         _summary.VerticalAlignment = VerticalAlignment.Center;
-        var cancel = new Button { Content = "Anuluj", MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
-        _ok = new Button { Content = "Zmień nazwy", MinWidth = 120, IsDefault = true };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        _ok = new Button { Content = L.T("Zmień nazwy"), MinWidth = 120, IsDefault = true };
         _ok.SetResourceReference(BackgroundProperty, "E3AccentBrush");
         _ok.Foreground = Brushes.White;
         _ok.Click += (_, _) => Accept();
@@ -120,9 +120,9 @@ public sealed class BatchRenameDialog : DialogBase
             CanUserSortColumns = false,
             SelectionMode = DataGridSelectionMode.Single,
         };
-        _grid.Columns.Add(new DataGridTextColumn { Header = "Obecna nazwa", Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.OldName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "Nowa nazwa", Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.NewName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "Uwagi", Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.Error)), Width = new DataGridLength(170) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Obecna nazwa"), Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.OldName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Nowa nazwa"), Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.NewName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Uwagi"), Binding = new System.Windows.Data.Binding(nameof(BatchRenameRow.Error)), Width = new DataGridLength(170) });
         body.Children.Add(_grid);
         SetBody(body);
 
@@ -152,7 +152,7 @@ public sealed class BatchRenameDialog : DialogBase
         _rows = BatchRename.Compute(_items, _o);
         _grid.ItemsSource = _rows;
         int changed = _rows.Count(r => r.Changed), errors = _rows.Count(r => r.Error != null);
-        _summary.Text = errors > 0 ? $"Zmienią się: {changed}. Z błędem (pominięte): {errors}." : $"Zmienią się: {changed} z {_rows.Count}.";
+        _summary.Text = errors > 0 ? L.T($"Zmienią się: {changed}. Z błędem (pominięte): {errors}.") : L.T($"Zmienią się: {changed} z {_rows.Count}.");
         _ok.IsEnabled = changed > 0;
     }
 
