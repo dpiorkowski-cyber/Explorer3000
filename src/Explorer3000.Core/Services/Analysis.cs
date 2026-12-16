@@ -39,8 +39,8 @@ public sealed record AnalysisResult
     {
         HashState.Done => value ?? "",
         HashState.Pending => "…",
-        HashState.OnDemand => "Oblicz (F9)",
-        HashState.Error => "błąd odczytu",
+        HashState.OnDemand => L.T("Oblicz (F9)"),
+        HashState.Error => L.T("błąd odczytu"),
         _ => "",
     };
 
@@ -51,7 +51,7 @@ public sealed record AnalysisResult
 
     public string SignatureText => !Signable ? ""
         : SignatureDone ? SignatureStatus
-        : Hash == HashState.OnDemand ? "Oblicz (F9)"
+        : Hash == HashState.OnDemand ? L.T("Oblicz (F9)")
         : "…";
 
     public string MotwText

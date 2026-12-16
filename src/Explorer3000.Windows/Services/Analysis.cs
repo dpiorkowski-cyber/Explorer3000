@@ -252,19 +252,19 @@ public static class Analyzer
         if (hr is TRUST_E_NOSIGNATURE or TRUST_E_SUBJECT_FORM_UNKNOWN or TRUST_E_PROVIDER_UNKNOWN)
         {
             int chr = VerifyCatalog(path, out var csigner, out var cchain);
-            if (chr == 0) return new SignatureInfo($"✓ {csigner ?? "Windows"} (katalog)", csigner, true, true, false, cchain, 0);
-            return new SignatureInfo("Niepodpisany", null, false, false, false, new List<string>(), hr);
+            if (chr == 0) return new SignatureInfo(L.T($"✓ {csigner ?? "Windows"} (katalog)"), csigner, true, true, false, cchain, 0);
+            return new SignatureInfo(L.T("Niepodpisany"), null, false, false, false, new List<string>(), hr);
         }
 
         string status = hr switch
         {
-            unchecked((int)0x80096010) => "✗ Zmodyfikowany po podpisaniu",
+            unchecked((int)0x80096010) => L.T("✗ Zmodyfikowany po podpisaniu"),
             unchecked((int)0x800B0109) => "✗ Niezaufany wystawca",
-            unchecked((int)0x800B010C) => "✗ Certyfikat odwołany",
-            unchecked((int)0x800B0101) => "✗ Certyfikat wygasł",
+            unchecked((int)0x800B010C) => L.T("✗ Certyfikat odwołany"),
+            unchecked((int)0x800B0101) => L.T("✗ Certyfikat wygasł"),
             unchecked((int)0x800B0111) => "✗ Jawnie niezaufany",
             unchecked((int)0x80092026) => "✗ Zablokowany przez zasady",
-            _ => $"✗ Błąd 0x{hr:X8}",
+            _ => L.T($"✗ Błąd 0x{hr:X8}"),
         };
         if (signer != null) status += $" ({signer})";
         return new SignatureInfo(status, signer, false, false, true, chain, hr);

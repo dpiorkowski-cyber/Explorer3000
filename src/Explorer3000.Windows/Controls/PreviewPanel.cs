@@ -29,9 +29,9 @@ public sealed class PreviewPanel : UserControl
 
     public PreviewPanel()
     {
-        var title = new TextBlock { Text = "Podgląd", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = L.T("Podgląd"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var close = new Button { Content = "✕", Padding = new Thickness(7, 1, 7, 2), FontSize = 11, ToolTip = "Zamknij podgląd (Alt+P)", Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+        var close = new Button { Content = "✕", Padding = new Thickness(7, 1, 7, 2), FontSize = 11, ToolTip = L.T("Zamknij podgląd (Alt+P)"), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
         close.Click += (_, _) => CloseRequested?.Invoke();
         var header = new DockPanel { Margin = new Thickness(12, 6, 6, 4) };
         DockPanel.SetDock(close, Dock.Right);
@@ -62,7 +62,7 @@ public sealed class PreviewPanel : UserControl
             _delay.Stop();
             _ = LoadAsync(_pending, _pendingCount);
         };
-        ShowMessage("Zaznacz plik, aby zobaczyć podgląd.");
+        ShowMessage(L.T("Zaznacz plik, aby zobaczyć podgląd."));
     }
 
     /// <summary>Nowe zaznaczenie w aktywnym panelu (pojedynczy element albo liczba zaznaczonych).</summary>
@@ -92,17 +92,17 @@ public sealed class PreviewPanel : UserControl
 
         if (item == null || item.IsDrive)
         {
-            ShowMessage(count > 1 ? $"Zaznaczono {Fmt.Count(count)}." : "Zaznacz plik, aby zobaczyć podgląd.");
+            ShowMessage(count > 1 ? L.T($"Zaznaczono {Fmt.Count(count)}.") : L.T("Zaznacz plik, aby zobaczyć podgląd."));
             return;
         }
 
         var kind = await Task.Run(() => Preview.KindOf(item.FullPath, item.IsDirectory));
         if (ct.IsCancellationRequested) return;
-        AddInfo("Nazwa", item.Name);
-        AddInfo("Typ", item.TypeName);
-        if (!item.IsDirectory && item.Size is long size) AddInfo("Rozmiar", $"{Fmt.Size(size)} ({size:N0} B)");
-        AddInfo("Zmodyfikowany", item.ModifiedText);
-        if (item.CreatedText.Length > 0) AddInfo("Utworzony", item.CreatedText);
+        AddInfo(L.T("Nazwa"), item.Name);
+        AddInfo(L.T("Typ"), item.TypeName);
+        if (!item.IsDirectory && item.Size is long size) AddInfo(L.T("Rozmiar"), $"{Fmt.Size(size)} ({size:N0} B)");
+        AddInfo(L.T("Zmodyfikowany"), item.ModifiedText);
+        if (item.CreatedText.Length > 0) AddInfo(L.T("Utworzony"), item.CreatedText);
         AddInfo("Folder", item.ParentFolder);
 
         try
@@ -115,7 +115,7 @@ public sealed class PreviewPanel : UserControl
                     if (ct.IsCancellationRequested) return;
                     if (img == null) goto default;
                     var dims = await Task.Run(() => Preview.ImageSize(item.FullPath), ct);
-                    if (dims is { } d) InsertInfo(2, "Wymiary", $"{d.Width} × {d.Height} px");
+                    if (dims is { } d) InsertInfo(2, L.T("Wymiary"), $"{d.Width} × {d.Height} px");
                     ShowImage(img);
                     break;
                 }
@@ -131,7 +131,9 @@ public sealed class PreviewPanel : UserControl
                     ShowImage(await Task.Run(() => ShellThumbnail.Get(item.FullPath, 256), ct), small: true);
                     var (folders, files, more) = await Task.Run(() => Preview.CountFolder(item.FullPath, ct: ct), ct);
                     if (ct.IsCancellationRequested) return;
-                    InsertInfo(2, "Zawiera", $"{(more ? "ponad " : "")}{Fmt.Count(folders + files)}: folderów {folders}, plików {files}");
+                    InsertInfo(2, L.T("Zawiera"), more
+                        ? L.T($"ponad {Fmt.Count(folders + files)}: folderów {folders}, plików {files}")
+                        : L.T($"{Fmt.Count(folders + files)}: folderów {folders}, plików {files}"));
                     break;
                 }
                 default:
@@ -139,7 +141,7 @@ public sealed class PreviewPanel : UserControl
                     var thumb = await Task.Run(() => ShellThumbnail.Get(item.FullPath, 512), ct);
                     if (ct.IsCancellationRequested) return;
                     if (thumb != null) ShowImage(thumb, small: thumb is BitmapSource b && b.PixelWidth <= 256);
-                    else ShowMessage("Brak podglądu dla tego typu pliku.");
+                    else ShowMessage(L.T("Brak podglądu dla tego typu pliku."));
                     break;
                 }
             }
@@ -147,7 +149,7 @@ public sealed class PreviewPanel : UserControl
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) ShowMessage("Nie można odczytać pliku:\n" + ex.Message);
+            if (!ct.IsCancellationRequested) ShowMessage(L.T("Nie można odczytać pliku:\n") + ex.Message);
         }
     }
 
@@ -177,7 +179,7 @@ public sealed class PreviewPanel : UserControl
     {
         if (img == null)
         {
-            ShowMessage("Brak podglądu.");
+            ShowMessage(L.T("Brak podglądu."));
             return;
         }
         var image = new Image
@@ -197,7 +199,7 @@ public sealed class PreviewPanel : UserControl
     {
         var box = new TextBox
         {
-            Text = truncated ? text + "\n\n… (podgląd pokazuje początek pliku)" : text,
+            Text = truncated ? text + L.T("\n\n… (podgląd pokazuje początek pliku)") : text,
             IsReadOnly = true,
             FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             FontSize = 12,

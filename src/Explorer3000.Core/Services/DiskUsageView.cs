@@ -114,9 +114,9 @@ public sealed class DiskRow : INotifyPropertyChanged
 
     public string Tip => Kind switch
     {
-        DiskRowKind.Folder when Node.AccessDenied => $"{Node.FullPath}\nBrak dostępu do zawartości folderu",
-        DiskRowKind.Folder when Node.DeniedInside > 0 => $"{Node.FullPath}\nBrak dostępu: {Node.DeniedInside:N0} {Pl(Node.DeniedInside, "folder", "foldery", "folderów")} w środku",
-        DiskRowKind.FileGroup => $"Pliki leżące bezpośrednio w {Node.FullPath}",
+        DiskRowKind.Folder when Node.AccessDenied => L.T($"{Node.FullPath}\nBrak dostępu do zawartości folderu"),
+        DiskRowKind.Folder when Node.DeniedInside > 0 => L.T($"{Node.FullPath}\nBrak dostępu: {Node.DeniedInside:N0} {Pl(Node.DeniedInside, "folder", "foldery", "folderów")} w środku"),
+        DiskRowKind.FileGroup => L.T($"Pliki leżące bezpośrednio w {Node.FullPath}"),
         _ => FullPath,
     };
 

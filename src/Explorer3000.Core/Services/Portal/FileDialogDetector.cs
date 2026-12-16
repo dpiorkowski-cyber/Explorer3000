@@ -43,19 +43,19 @@ public static class FileDialogDetector
 
     static readonly string[] OpenTitles =
     {
-        "otwórz", "otwórz plik", "otwórz pliki", "otwórz folder", "otwórz obraz", "otwórz dokument", "otwieranie pliku",
-        "otwieranie", "wybierz plik", "wybierz pliki", "wybierz folder", "wybierz katalog", "wybór pliku", "wybór plików",
-        "prześlij plik", "prześlij pliki", "wysyłanie pliku", "przesyłanie pliku", "dołącz plik", "dołącz pliki",
-        "wstaw plik", "wstaw obraz", "importuj", "import", "wczytaj", "załaduj plik",
+        "otwórz", "otwórz plik", "otwórz pliki", "otwórz folder", "otwórz obraz", "otwórz dokument", "otwieranie pliku", // i18n: bez tłumaczenia
+        "otwieranie", "wybierz plik", "wybierz pliki", "wybierz folder", "wybierz katalog", "wybór pliku", "wybór plików", // i18n: bez tłumaczenia
+        "prześlij plik", "prześlij pliki", "wysyłanie pliku", "przesyłanie pliku", "dołącz plik", "dołącz pliki", // i18n: bez tłumaczenia
+        "wstaw plik", "wstaw obraz", "importuj", "import", "wczytaj", "załaduj plik", // i18n: bez tłumaczenia
         "open", "open file", "open files", "open folder", "open image", "open document", "select file", "select files",
         "select folder", "select a file", "choose file", "choose files", "choose a file", "file upload", "upload file",
-        "upload files", "attach file", "attach files", "insert file", "insert image", "load file", "load",
+        "upload files", "attach file", "attach files", "insert file", "insert image", "load file", "load", // i18n: bez tłumaczenia
     };
 
     static readonly string[] SaveTitles =
     {
-        "zapisz", "zapisz jako", "zapisz plik", "zapisz plik jako", "zapisz obraz", "zapisz obraz jako", "zapisywanie pliku",
-        "zapisywanie", "eksportuj", "eksportuj jako", "eksport", "pobierz plik", "zapisz kopię",
+        "zapisz", "zapisz jako", "zapisz plik", "zapisz plik jako", "zapisz obraz", "zapisz obraz jako", "zapisywanie pliku", // i18n: bez tłumaczenia
+        "zapisywanie", "eksportuj", "eksportuj jako", "eksport", "pobierz plik", "zapisz kopię", // i18n: bez tłumaczenia
         "save", "save as", "save file", "save file as", "save image", "save image as", "save copy", "save a copy",
         "export", "export as", "export file", "download file",
     };
@@ -96,7 +96,7 @@ public static class FileDialogDetector
             if (title.Length > item.Length && title.StartsWith(item, StringComparison.Ordinal))
             {
                 var rest = title[item.Length..];
-                if (rest.StartsWith(" - ") || rest.StartsWith(" – ") || rest.StartsWith(" — ") || rest.StartsWith(": ") || rest.StartsWith(" | ") || rest.StartsWith("…"))
+                if (rest.StartsWith(" - ") || rest.StartsWith(" – ") || rest.StartsWith(" — ") || rest.StartsWith(": ") || rest.StartsWith(" | ") || rest.StartsWith("…")) // i18n: bez tłumaczenia
                     return true;
             }
         }

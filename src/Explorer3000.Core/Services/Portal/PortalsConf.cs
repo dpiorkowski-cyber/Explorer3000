@@ -15,7 +15,7 @@ public static class PortalsConf
     public const string Key = "org.freedesktop.impl.portal.FileChooser";
     public const string Backend = "explorer3000";
     public const string Subdir = "xdg-desktop-portal";
-    const string CreatedMarker = "# explorer3000: plik utworzony przez Explorer3000";
+    const string CreatedMarker = "# explorer3000: plik utworzony przez Explorer3000"; // i18n: bez tłumaczenia (znacznik w pliku konfiguracyjnym)
     const string PreviousMarker = "# explorer3000: poprzednio ";
     const string None = "brak";
 
@@ -81,9 +81,9 @@ public static class PortalsConf
     {
         var sb = new StringBuilder();
         sb.Append(CreatedMarker).Append('\n');
-        sb.Append("# Okno otwierania i zapisu plików: Explorer3000. Wyłączenie w Explorer3000 (⚙) usuwa ten plik").Append('\n');
-        sb.Append("# albo: explorer3000 --portal-wylacz").Append('\n');
-        if (sourcePath != null) sb.Append("# Reszta skopiowana z: ").Append(sourcePath).Append('\n');
+        sb.Append("# Okno otwierania i zapisu plików: Explorer3000. Wyłączenie w Explorer3000 (⚙) usuwa ten plik").Append('\n'); // i18n: bez tłumaczenia (treść pliku konfiguracyjnego)
+        sb.Append("# albo: explorer3000 --portal-wylacz").Append('\n'); // i18n: bez tłumaczenia
+        if (sourcePath != null) sb.Append("# Reszta skopiowana z: ").Append(sourcePath).Append('\n'); // i18n: bez tłumaczenia
         sb.Append('\n');
         sb.Append(string.IsNullOrWhiteSpace(sourceText) ? "[preferred]\n" : StripOurLines(sourceText));
         return Enable(sb.ToString());
@@ -246,7 +246,7 @@ public static class PortalFiles
     public static string Portal(IReadOnlyList<string>? useIn = null)
     {
         var sb = new StringBuilder();
-        sb.Append(Marker).Append(": okno otwierania i zapisu plików (backend xdg-desktop-portal)\n");
+        sb.Append(Marker).Append(": okno otwierania i zapisu plików (backend xdg-desktop-portal)\n"); // i18n: bez tłumaczenia
         sb.Append("[portal]\n");
         sb.Append("DBusName=").Append(BusName).Append('\n');
         sb.Append("Interfaces=").Append(Interface).Append(";\n");
@@ -259,7 +259,7 @@ public static class PortalFiles
     public static string Service(string executable)
     {
         if (!PosixPath.IsAbsolute(executable) || executable.Any(char.IsControl))
-            throw new ArgumentException("Nieprawidłowa ścieżka programu.", nameof(executable));
+            throw new ArgumentException(L.T("Nieprawidłowa ścieżka programu."), nameof(executable));
         var quoted = new StringBuilder("\"");
         foreach (var c in executable)
         {
@@ -267,7 +267,7 @@ public static class PortalFiles
             quoted.Append(c);
         }
         quoted.Append('"');
-        return $"{Marker}: okno otwierania i zapisu plików\n[D-BUS Service]\nName={BusName}\nExec={quoted} {PortalFlag}\n";
+        return $"{Marker}: okno otwierania i zapisu plików\n[D-BUS Service]\nName={BusName}\nExec={quoted} {PortalFlag}\n"; // i18n: bez tłumaczenia
     }
 
     /// <summary>Program z linii <c>Exec=</c> (pierwszy argument, z obsługą cudzysłowów); null, gdy brak.</summary>

@@ -46,13 +46,13 @@ public static class DbusValues
         int n = 0;
         while (r.HasNext(end))
         {
-            if (++n > MaxItems) throw new InvalidDataException("Za dużo opcji.");
+            if (++n > MaxItems) throw new InvalidDataException(L.T("Za dużo opcji."));
             r.AlignStruct();
             var key = r.ReadString();
             var sig = r.ReadSignatureAsString();
             int i = 0;
             var value = ReadValue(ref r, sig, ref i, 0);
-            if (i != sig.Length) throw new InvalidDataException("Nieprawidłowa sygnatura wariantu: " + sig);
+            if (i != sig.Length) throw new InvalidDataException(L.T($"Nieprawidłowa sygnatura wariantu: {sig}"));
             result[key] = new DbusVariant(sig, value);
         }
         return result;
@@ -60,8 +60,8 @@ public static class DbusValues
 
     static object? ReadValue(ref Reader r, string sig, ref int i, int depth)
     {
-        if (depth > MaxDepth) throw new InvalidDataException("Za głęboko zagnieżdżona wartość.");
-        if (i >= sig.Length) throw new InvalidDataException("Niepełna sygnatura.");
+        if (depth > MaxDepth) throw new InvalidDataException(L.T("Za głęboko zagnieżdżona wartość."));
+        if (i >= sig.Length) throw new InvalidDataException(L.T("Niepełna sygnatura."));
         char c = sig[i++];
         switch (c)
         {
@@ -82,7 +82,7 @@ public static class DbusValues
                     var inner = r.ReadSignatureAsString();
                     int j = 0;
                     var v = ReadValue(ref r, inner, ref j, depth + 1);
-                    if (j != inner.Length) throw new InvalidDataException("Nieprawidłowa sygnatura wariantu: " + inner);
+                    if (j != inner.Length) throw new InvalidDataException(L.T($"Nieprawidłowa sygnatura wariantu: {inner}"));
                     return new DbusVariant(inner, v);
                 }
             case '(':
@@ -90,13 +90,13 @@ public static class DbusValues
                     r.AlignStruct();
                     var fields = new List<object?>();
                     while (i < sig.Length && sig[i] != ')') fields.Add(ReadValue(ref r, sig, ref i, depth + 1));
-                    if (i >= sig.Length) throw new InvalidDataException("Niezamknięta struktura.");
+                    if (i >= sig.Length) throw new InvalidDataException(L.T("Niezamknięta struktura."));
                     i++;
                     return fields.ToArray();
                 }
             case 'a':
                 {
-                    if (i >= sig.Length) throw new InvalidDataException("Niepełna sygnatura tablicy.");
+                    if (i >= sig.Length) throw new InvalidDataException(L.T("Niepełna sygnatura tablicy."));
                     if (sig[i] == 'y')
                     {
                         i++;
@@ -109,15 +109,15 @@ public static class DbusValues
                         SkipType(sig, ref keyEnd);
                         int valueEnd = keyEnd;
                         SkipType(sig, ref valueEnd);
-                        if (valueEnd >= sig.Length || sig[valueEnd] != '}') throw new InvalidDataException("Nieprawidłowy słownik.");
+                        if (valueEnd >= sig.Length || sig[valueEnd] != '}') throw new InvalidDataException(L.T("Nieprawidłowy słownik."));
                         var dict = new DbusDict();
                         var end = r.ReadDictionaryStart();
                         while (r.HasNext(end))
                         {
-                            if (dict.Count >= MaxItems) throw new InvalidDataException("Za duży słownik.");
+                            if (dict.Count >= MaxItems) throw new InvalidDataException(L.T("Za duży słownik."));
                             r.AlignStruct();
                             int k = keyStart;
-                            var key = ReadValue(ref r, sig, ref k, depth + 1) ?? throw new InvalidDataException("Pusty klucz.");
+                            var key = ReadValue(ref r, sig, ref k, depth + 1) ?? throw new InvalidDataException(L.T("Pusty klucz."));
                             int v = keyEnd;
                             dict.Add((key, ReadValue(ref r, sig, ref v, depth + 1)));
                         }
@@ -131,7 +131,7 @@ public static class DbusValues
                     var arrEnd = r.ReadArrayStart(TypeOf(sig[elemStart]));
                     while (r.HasNext(arrEnd))
                     {
-                        if (items.Count >= MaxItems) throw new InvalidDataException("Za duża tablica.");
+                        if (items.Count >= MaxItems) throw new InvalidDataException(L.T("Za duża tablica."));
                         int k = elemStart;
                         items.Add(ReadValue(ref r, sig, ref k, depth + 1));
                     }
@@ -139,14 +139,14 @@ public static class DbusValues
                     return items.ToArray();
                 }
             default:
-                throw new InvalidDataException($"Nieobsługiwany typ D-Bus '{c}'.");
+                throw new InvalidDataException(L.T($"Nieobsługiwany typ D-Bus '{c}'."));
         }
     }
 
     /// <summary>Przesuwa <paramref name="i"/> za jeden pełny typ w sygnaturze.</summary>
     static void SkipType(string sig, ref int i)
     {
-        if (i >= sig.Length) throw new InvalidDataException("Niepełna sygnatura.");
+        if (i >= sig.Length) throw new InvalidDataException(L.T("Niepełna sygnatura."));
         char c = sig[i++];
         if (c == 'a')
         {
@@ -157,7 +157,7 @@ public static class DbusValues
         {
             char close = c == '(' ? ')' : '}';
             while (i < sig.Length && sig[i] != close) SkipType(sig, ref i);
-            if (i >= sig.Length) throw new InvalidDataException("Niezamknięty typ złożony.");
+            if (i >= sig.Length) throw new InvalidDataException(L.T("Niezamknięty typ złożony."));
             i++;
         }
     }
@@ -180,7 +180,7 @@ public static class DbusValues
         'a' => DBusType.Array,
         '(' => DBusType.Struct,
         '{' => DBusType.DictEntry,
-        _ => throw new InvalidDataException($"Nieobsługiwany typ D-Bus '{c}'."),
+        _ => throw new InvalidDataException(L.T($"Nieobsługiwany typ D-Bus '{c}'.")),
     };
 
     // ------------------------------------------------------------------ do parsera opcji
@@ -294,7 +294,7 @@ public static class DbusValues
                     break;
                 }
             default:
-                throw new InvalidDataException($"Nieobsługiwany typ D-Bus '{c}'.");
+                throw new InvalidDataException(L.T($"Nieobsługiwany typ D-Bus '{c}'."));
         }
     }
 

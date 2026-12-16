@@ -235,8 +235,8 @@ public sealed class FileDialogBar : IDisposable
     void CreateBar()
     {
         _columns = new Grid();
-        var title = new TextBlock { Text = "Explorer3000: przejdź do folderu", FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
-        var close = new Border { Child = new TextBlock { Text = "✕", FontSize = 11 }, Padding = new Thickness(6, 1, 6, 1), Cursor = Cursors.Hand, Background = Brushes.Transparent, ToolTip = "Schowaj dla tego okna" };
+        var title = new TextBlock { Text = L.T("Explorer3000: przejdź do folderu"), FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
+        var close = new Border { Child = new TextBlock { Text = "✕", FontSize = 11 }, Padding = new Thickness(6, 1, 6, 1), Cursor = Cursors.Hand, Background = Brushes.Transparent, ToolTip = L.T("Schowaj dla tego okna") };
         Click.On(close, () =>
         {
             _dismissed = _dialog;
@@ -264,7 +264,7 @@ public sealed class FileDialogBar : IDisposable
             ShowInTaskbar = false,
             ShowActivated = false,
             Topmost = true,
-            Title = "Explorer3000: foldery",
+            Title = L.T("Explorer3000: foldery"),
             Content = border,
         };
         _bar.SetResourceReference(Window.ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -326,7 +326,7 @@ public sealed class FileDialogBar : IDisposable
         if (!IsWindow(_dialog) || !IsWindow(_edit)) { Hide(); return; }
         if (!Directory.Exists(folder))
         {
-            App.Ops.Warn("Folder nie istnieje albo jest niedostępny:\n" + folder);
+            App.Ops.Warn(L.T("Folder nie istnieje albo jest niedostępny:\n") + folder);
             return;
         }
         int len = (int)SendMessage(_edit, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero);

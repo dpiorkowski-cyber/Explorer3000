@@ -45,12 +45,12 @@ public sealed class ReportWindow : Window
 
         bool hasFile = file != null && File.Exists(file);
         var footer = new DockPanel { Margin = new Thickness(20, 8, 20, 16), LastChildFill = false };
-        var close = new Button { Content = "Zamknij", MinWidth = 90, IsDefault = true, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsDefault = true, IsCancel = true };
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         footer.Children.Add(close);
-        var open = new Button { Content = "Otwórz w Markdown", Margin = new Thickness(0, 0, 8, 0) };
-        ToolTip.SetTip(open, "Pełny raport z dziennikiem w domyślnym programie dla plików .md");
+        var open = new Button { Content = L.T("Otwórz w Markdown"), Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(open, L.T("Pełny raport z dziennikiem w domyślnym programie dla plików .md"));
         open.Click += (_, _) =>
         {
             try { Desktop.Open(hasFile ? file! : TempCopy(title, markdown)); }
@@ -59,7 +59,7 @@ public sealed class ReportWindow : Window
         footer.Children.Add(open);
         if (hasFile)
         {
-            var show = new Button { Content = "Pokaż plik raportu" };
+            var show = new Button { Content = L.T("Pokaż plik raportu") };
             ToolTip.SetTip(show, file);
             show.Click += (_, _) => MainWindow.Reveal(file!);
             footer.Children.Add(show);

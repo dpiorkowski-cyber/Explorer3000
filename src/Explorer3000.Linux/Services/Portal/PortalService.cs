@@ -64,18 +64,18 @@ public sealed class PortalService : IPathMethodHandler
     public static async Task<PortalService?> StartAsync(IChooserUi ui, Func<bool> forceSystemDialog, Action<string> log, string? address = null, string busName = PortalFiles.BusName)
     {
         var service = new PortalService(ui, forceSystemDialog, log);
-        var conn = new DBusConnection(address ?? DBusAddress.Session ?? throw new InvalidOperationException("Brak DBUS_SESSION_BUS_ADDRESS."));
+        var conn = new DBusConnection(address ?? DBusAddress.Session ?? throw new InvalidOperationException(L.T("Brak DBUS_SESSION_BUS_ADDRESS.")));
         await conn.ConnectAsync();
         service._conn = conn;
         service._busName = busName;
         conn.AddMethodHandler(service);
         if (!await conn.TryRequestNameAsync(busName, RequestNameOptions.None))
         {
-            log($"Nazwa {busName} jest już zajęta - kończę.");
+            log(L.T($"Nazwa {busName} jest już zajęta - kończę."));
             conn.Dispose();
             return null;
         }
-        log($"Backend gotowy: {busName}");
+        log(L.T($"Backend gotowy: {busName}"));
         return service;
     }
 
@@ -126,8 +126,8 @@ public sealed class PortalService : IPathMethodHandler
         }
         catch (Exception ex)
         {
-            _log("Błąd obsługi wywołania: " + ex.Message);
-            if (!context.ReplySent && !context.DisposesAsynchronously) context.ReplyError("org.freedesktop.DBus.Error.InvalidArgs", "Nieprawidłowe argumenty.");
+            _log(L.T($"Błąd obsługi wywołania: {ex.Message}"));
+            if (!context.ReplySent && !context.DisposesAsynchronously) context.ReplyError("org.freedesktop.DBus.Error.InvalidArgs", L.T("Nieprawidłowe argumenty."));
         }
         return default;
     }
@@ -152,7 +152,7 @@ public sealed class PortalService : IPathMethodHandler
         }
         catch (Exception ex)
         {
-            _log($"Nie zarejestrowano obiektu Request {handle}: {ex.Message}");
+            _log(L.T($"Nie zarejestrowano obiektu Request {handle}: {ex.Message}"));
         }
 
         try
@@ -169,7 +169,7 @@ public sealed class PortalService : IPathMethodHandler
                 var plain = new Dictionary<string, object?>(StringComparer.Ordinal);
                 foreach (var (k, v) in options) plain[k] = DbusValues.ToPlain(v);
                 var request = FileChooserRequest.Parse(mode, appId, parent, title, plain);
-                foreach (var warning in request.Warnings) _log("Pominięta opcja " + warning);
+                foreach (var warning in request.Warnings) _log(L.T($"Pominięta opcja {warning}"));
 
                 ChooserOutcome outcome;
                 try
@@ -178,7 +178,7 @@ public sealed class PortalService : IPathMethodHandler
                 }
                 catch (Exception ex)
                 {
-                    _log("Okno wyboru nie zadziałało: " + ex);
+                    _log(L.T($"Okno wyboru nie zadziałało: {ex}"));
                     outcome = ChooserOutcome.SystemDialog;
                 }
 
@@ -195,11 +195,11 @@ public sealed class PortalService : IPathMethodHandler
             }
 
             SendReply(context, reply.Own, reply.Response, reply.Raw);
-            _log($"{method}: odpowiedź {(reply.Own?.Response ?? reply.Response)}");
+            _log(L.T($"{method}: odpowiedź {(reply.Own?.Response ?? reply.Response)}"));
         }
         catch (Exception ex)
         {
-            _log($"{method} zakończone błędem: {ex}");
+            _log(L.T($"{method} zakończone błędem: {ex}"));
             TryReplyFailure(context);
         }
         finally
@@ -302,7 +302,7 @@ public sealed class PortalService : IPathMethodHandler
 
     async Task<(uint Response, Dictionary<string, DbusVariant> Results)> ForwardAsync(string method, string handle, string appId, string parent, string title, Dictionary<string, DbusVariant> options)
     {
-        _log($"{method}: przekazuję do okna systemowego (gtk)");
+        _log(L.T($"{method}: przekazuję do okna systemowego (gtk)"));
         var message = BuildForward(_conn, method, handle, appId, parent, title, options);
         return await _conn.CallMethodAsync(message, static (Message m, object? _) =>
         {
@@ -321,7 +321,7 @@ public sealed class PortalService : IPathMethodHandler
         }
         catch (Exception ex)
         {
-            _log("Close dla gtk: " + ex.Message);
+            _log(L.T($"Close dla gtk: {ex.Message}"));
         }
     }
 
@@ -346,12 +346,12 @@ public sealed class PortalService : IPathMethodHandler
         }
         if (member == "Get")
         {
-            context.ReplyError("org.freedesktop.DBus.Error.UnknownProperty", "Brak takiej właściwości.");
+            context.ReplyError("org.freedesktop.DBus.Error.UnknownProperty", L.T("Brak takiej właściwości."));
             return;
         }
         if (member == "Set")
         {
-            context.ReplyError("org.freedesktop.DBus.Error.PropertyReadOnly", "Właściwości są tylko do odczytu.");
+            context.ReplyError("org.freedesktop.DBus.Error.PropertyReadOnly", L.T("Właściwości są tylko do odczytu."));
             return;
         }
         context.ReplyUnknownMethodError();
@@ -431,7 +431,7 @@ public sealed class PortalService : IPathMethodHandler
             }
             catch
             {
-                try { if (!context.ReplySent) context.ReplyError("org.freedesktop.DBus.Error.Failed", "Błąd."); } catch { }
+                try { if (!context.ReplySent) context.ReplyError("org.freedesktop.DBus.Error.Failed", L.T("Błąd.")); } catch { }
             }
             return default;
         }
