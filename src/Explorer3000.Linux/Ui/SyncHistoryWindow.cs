@@ -26,7 +26,14 @@ public sealed class SyncHistoryWindow : Window
     readonly DataGrid _grid;
     readonly GridSort _sort;
     readonly TextBlock _count = Look.Text("", 12, muted: true);
+    readonly ComboBox _period, _outcome;
+    readonly Button _prev, _next;
+    readonly TextBlock _pageText = Look.Text("", 12, muted: true);
+    /// <summary>Wiersze bieżącej strony (źródło widoku z sortowaniem).</summary>
     readonly List<SyncHistoryEntry> _entries = new();
+    List<SyncHistoryEntry> _all = new();
+    (DateTime, long)? _stamp;
+    int _page;
     DataGridCollectionView? _view;
 
     /// <summary>Pokazuje okno historii (drugie kliknięcie tylko je wysuwa na wierzch).</summary>
@@ -121,17 +128,42 @@ public sealed class SyncHistoryWindow : Window
         };
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
+        _prev = new Button { Content = "‹", MinWidth = 36, HorizontalContentAlignment = HorizontalAlignment.Center };
+        _next = new Button { Content = "›", MinWidth = 36, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(_prev, L.T("Poprzednia strona (nowsze)"));
+        ToolTip.SetTip(_next, L.T("Następna strona (starsze)"));
+        _pageText.VerticalAlignment = VerticalAlignment.Center;
+        _pageText.Margin = new Thickness(10, 0);
+        _prev.Click += (_, _) => { _page--; Apply(); };
+        _next.Click += (_, _) => { _page++; Apply(); };
+        var pager = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0) };
+        pager.Children.Add(_prev);
+        pager.Children.Add(_pageText);
+        pager.Children.Add(_next);
+
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(folder, Dock.Right);
+        DockPanel.SetDock(pager, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(folder);
+        footer.Children.Add(pager);
         _count.VerticalAlignment = VerticalAlignment.Center;
         footer.Children.Add(_count);
 
+        _period = new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) };
+        _outcome = new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 };
+        _period.SelectionChanged += (_, _) => { _page = 0; Apply(); };
+        _outcome.SelectionChanged += (_, _) => { _page = 0; Apply(); };
+        var filters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 12, 20, 0) };
+        filters.Children.Add(_period);
+        filters.Children.Add(_outcome);
+
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
+        DockPanel.SetDock(filters, Dock.Top);
         root.Children.Add(footer);
+        root.Children.Add(filters);
         root.Children.Add(_grid);
         Content = root;
 
@@ -176,22 +208,41 @@ public sealed class SyncHistoryWindow : Window
         }, supportsRecycling: true),
     };
 
-    /// <summary>Wczytuje historię do tej samej listy i odświeża widok, żeby zostało wybrane sortowanie.</summary>
+    /// <summary>Wczytuje historię, gdy plik się zmienił, i pokazuje bieżącą stronę.</summary>
     void Reload()
     {
-        var entries = SyncHistory.Load();
-        if (_view != null && entries.Select(e => e.Report).SequenceEqual(_entries.Select(e => e.Report))) return;
+        var stamp = SyncHistory.Stamp();
+        if (_stamp == stamp) return;
+        _stamp = stamp;
+        _all = SyncHistory.Load();
+        Apply();
+    }
+
+    /// <summary>
+    /// Filtruje, wybiera stronę (od najnowszych) i podmienia wiersze w tej samej liście, żeby zostało wybrane
+    /// sortowanie. Sortowanie kolumną działa w obrębie strony.
+    /// </summary>
+    void Apply()
+    {
+        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now);
+        int pages = SyncHistoryFilter.Pages(filtered.Count);
+        _page = Math.Clamp(_page, 0, pages - 1);
+        var rows = filtered.Skip(_page * SyncHistory.PageSize).Take(SyncHistory.PageSize).ToList();
+
+        var selected = (_grid.SelectedItem as SyncHistoryEntry)?.Report;
         _entries.Clear();
-        _entries.AddRange(entries);
+        _entries.AddRange(rows);
         if (_view == null)
         {
             _view = new DataGridCollectionView(_entries);
             _grid.ItemsSource = _view;
         }
         else _view.Refresh();
-        _count.Text = entries.Count == 0
-            ? L.T("Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu).")
-            : L.T($"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie");
+        if (selected != null) _grid.SelectedItem = _entries.FirstOrDefault(e => e.Report == selected);
+        _count.Text = SyncHistoryFilter.Footer(_page, filtered.Count, _all.Count);
+        _pageText.Text = L.T($"Strona {_page + 1} z {pages}");
+        _prev.IsEnabled = _page > 0;
+        _next.IsEnabled = _page < pages - 1;
     }
 
     static void ShowSummary(SyncHistoryEntry entry)
