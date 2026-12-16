@@ -209,7 +209,7 @@ public static class HostDialogs
         row(L.T("Plik klucza"), key, keyButtons);
         row(L.T("Notatki"), notes, null);
 
-        var list = new ListBox { Height = 130 };
+        var list = new ListBox { Height = 184 }; // 4 sposoby naraz, przy 5+ przewijanie
         void Refresh(int select)
         {
             list.ItemsSource = h.Methods.Select(m =>
@@ -361,7 +361,7 @@ public static class HostDialogs
 
         w.Body.Children.Add(grid);
         w.Body.Children.Add(Look.Text(L.T("Sposoby połączenia"), 13, bold: true));
-        w.Body.Children.Add(list);
+        w.Body.Children.Add(Look.Framed(list));
         w.Body.Children.Add(buttons);
         w.Body.Children.Add(Look.Text(L.T("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu (zapamiętane trafiają do pęku kluczy systemu, nigdy do pliku hostów)."), 12, muted: true));
         var error = Error();

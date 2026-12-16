@@ -74,11 +74,22 @@ public sealed class RemoteProtocolMismatchException(RemoteConnection c, ProbeRes
     /// <summary>Protokół do ustawienia; null, gdy na porcie nie ma serwera plików.</summary>
     public ProtocolSuggestion? Suggestion { get; } = suggestion;
 
+    /// <summary>Samo rozpoznanie (bez rady), do okna z pytaniem „Zmienić protokół…?”.</summary>
+    public string Finding { get; } = FindingText(c, found);
+
+    /// <summary>Pytanie do okna bez przycisku w panelu (pasek boczny, okno wyboru folderu).</summary>
+    public string Question => Suggestion is { } s
+        ? Finding + "\n\n" + L.T($"Zmienić protokół na {s.Name} w ustawieniach hosta i połączyć?")
+        : Message;
+
+    static string FindingText(RemoteConnection c, ProbeResult found) =>
+        L.T($"Na porcie {c.Port} serwera {c.Host} działa {found.Describe()}, a połączenie jest ustawione jako {RemoteProbe.ConfiguredName(c)}.");
+
     static string BuildMessage(RemoteConnection c, ProbeResult found, ProtocolSuggestion? s)
     {
-        var text = L.T($"Na porcie {c.Port} serwera {c.Host} działa {found.Describe()}, a połączenie jest ustawione jako {RemoteProbe.ConfiguredName(c)}.");
+        var text = FindingText(c, found);
         return s != null
-            ? text + "\n\n" + L.T($"Zmień protokół na {s.Name} w ustawieniach hosta albo użyj przycisku poniżej.")
+            ? text + "\n\n" + L.T($"Zmień protokół na {s.Name} w ustawieniach hosta.")
             : text + "\n\n" + L.T("Sprawdź numer portu w ustawieniach hosta.");
     }
 }

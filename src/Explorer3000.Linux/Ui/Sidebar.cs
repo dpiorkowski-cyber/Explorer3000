@@ -32,9 +32,37 @@ public sealed partial class Sidebar : UserControl
     List<GvfsMount> _gvfs = new();
     string _mountsSignature = "";
 
-    public Sidebar(AppConfig cfg)
+    /// <summary>
+    /// Pasek w oknie wyboru folderu (<see cref="FolderPickerWindow"/>): te same sekcje i zwijanie,
+    /// bez menu kontekstowych; klik w host otwiera jego pliki (host bez plików jest wyszarzony).
+    /// </summary>
+    public bool PickerMode { get; }
+
+    /// <summary>W trybie okna wyboru: czy pokazywać sekcję „Hosty” (wybór folderu na serwerze).</summary>
+    readonly bool _showHosts = true;
+
+    public Sidebar(AppConfig cfg) : this(cfg, picker: false, hosts: true) { }
+
+    public Sidebar(AppConfig cfg, bool picker, bool hosts)
     {
         _cfg = cfg;
+        PickerMode = picker;
+        _showHosts = hosts;
+        if (picker)
+        {
+            // Menu kontekstowe (usuń, odepnij, odłącz…) nie należą do okna wyboru; pole szukania zachowuje swoje.
+            static bool InTextBox(object? source) =>
+                source is Avalonia.Visual v && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<TextBox>(v, includeSelf: true) != null;
+            AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && !InTextBox(e.Source)) e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            AddHandler(PointerReleasedEvent, (_, e) =>
+            {
+                if (e.InitialPressMouseButton == MouseButton.Right && !InTextBox(e.Source)) e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            DetachedFromVisualTree += (_, _) => Detach();
+        }
 
         // Dwa okienka jedno nad drugim: sekcje | belka | Przypięte (zwijane do nagłówka na dole).
         _layout.RowDefinitions.Add(new RowDefinition(GridLength.Star));
@@ -432,7 +460,7 @@ public sealed partial class Sidebar : UserControl
         }
 
         // Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
-        AddHostsSection();
+        if (_showHosts) AddHostsSection();
 
         RebuildPinned();
     }

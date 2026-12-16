@@ -30,7 +30,7 @@ public sealed class HostDialog : DialogBase
     readonly TextBox _user = new();
     readonly TextBox _key = new();
     readonly TextBox _notes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 52, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    readonly ListBox _methods = new() { Height = 128 };
+    readonly ListBox _methods = new() { Height = 184 }; // 4 sposoby naraz, przy 5+ przewijanie
 
     public HostEntry Result => _h;
 
@@ -117,7 +117,7 @@ public sealed class HostDialog : DialogBase
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(grid);
         body.Children.Add(methodsTitle);
-        body.Children.Add(_methods);
+        body.Children.Add(Card(_methods));
         body.Children.Add(buttons);
         body.Children.Add(help);
         body.Children.Add(RemoteUi.Footer(L.T("Zapisz"), Save));

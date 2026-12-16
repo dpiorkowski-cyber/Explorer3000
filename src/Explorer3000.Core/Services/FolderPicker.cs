@@ -8,8 +8,11 @@ public enum PickerPlaceKind { Drive, Known, Pinned, Server }
 /// <summary>Miejsce po lewej: dysk, folder znany (Pobrane…), przypięty albo serwer z Hostów.</summary>
 public sealed record PickerPlace(PickerPlaceKind Kind, string Name, string Path, RemoteConnection? Connection = null);
 
-/// <summary>Folder na liście okna wyboru (pełna ścieżka albo adres serwera).</summary>
-public sealed record PickerFolder(string Name, string Path);
+/// <summary>
+/// Element listy okna wyboru (pełna ścieżka albo adres serwera). Pliki są tylko widoczne (szare, nie do wybrania),
+/// żeby było wiadomo, co jest w folderze.
+/// </summary>
+public sealed record PickerFolder(string Name, string Path, bool IsFile = false, long Size = 0, DateTime Modified = default);
 
 /// <summary>
 /// Logika własnego okna wyboru folderu (Windows i Linux): miejsca po lewej, lista podfolderów (dysk albo serwer),
@@ -43,15 +46,18 @@ public static class FolderPicker
     /// <summary>Folder startowy serwera (StartPath albo katalog domowy) - łączy się, może zapytać o hasło.</summary>
     public static Task<string> ServerStartAsync(RemoteConnection c, CancellationToken ct = default) => Remote.StartUriAsync(c, ct);
 
-    /// <summary>Podfoldery (bez plików), posortowane jak w panelu. Ukryte tylko przy „Pokaż ukryte”.</summary>
-    public static async Task<List<PickerFolder>> ListAsync(string path, bool showHidden, CancellationToken ct = default)
+    /// <summary>
+    /// Zawartość folderu jak w panelu: najpierw podfoldery, potem (gdy <paramref name="includeFiles"/>) pliki,
+    /// każde posortowane naturalnie. Ukryte tylko przy „Pokaż ukryte”.
+    /// </summary>
+    public static async Task<List<PickerFolder>> ListAsync(string path, bool showHidden, bool includeFiles = false, CancellationToken ct = default)
     {
         List<PickerFolder> list;
         if (RemotePath.IsRemote(path))
         {
             var entries = await Remote.ListAsync(path, ct).ConfigureAwait(false);
-            list = entries.Where(e => e.IsDirectory && (showHidden || !e.Name.StartsWith('.')))
-                .Select(e => new PickerFolder(e.Name, RemotePath.Combine(path, e.Name))).ToList();
+            list = entries.Where(e => (e.IsDirectory || includeFiles) && (showHidden || !e.Name.StartsWith('.')))
+                .Select(e => new PickerFolder(e.Name, RemotePath.Combine(path, e.Name), !e.IsDirectory, e.IsDirectory ? 0 : e.Length, e.Modified)).ToList();
         }
         else
         {
@@ -62,13 +68,21 @@ public static class FolderPicker
                     IgnoreInaccessible = false, // brak dostępu do samego folderu = komunikat, nie pusta lista
                     AttributesToSkip = showHidden ? 0 : FileAttributes.Hidden | FileAttributes.System,
                 };
-                return new DirectoryInfo(path).EnumerateDirectories("*", opts)
-                    .Select(d => new PickerFolder(d.Name, d.FullName)).ToList();
+                var dir = new DirectoryInfo(path);
+                var items = dir.EnumerateDirectories("*", opts)
+                    .Select(d => new PickerFolder(d.Name, d.FullName, false, 0, d.LastWriteTime)).ToList();
+                if (includeFiles)
+                    items.AddRange(dir.EnumerateFiles("*", opts).Select(f => new PickerFolder(f.Name, f.FullName, true, f.Length, f.LastWriteTime)));
+                return items;
             }, ct).ConfigureAwait(false);
         }
-        list.Sort((a, b) => NaturalComparer.Compare(a.Name, b.Name));
+        list.Sort((a, b) => a.IsFile != b.IsFile ? (a.IsFile ? 1 : -1) : NaturalComparer.Compare(a.Name, b.Name));
         return list;
     }
+
+    /// <summary>Filtr pola „Szukaj w tym folderze”: fragment nazwy, bez wielkości liter.</summary>
+    public static bool Matches(PickerFolder f, string? filter) =>
+        string.IsNullOrWhiteSpace(filter) || f.Name.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>Folder nadrzędny; null w korzeniu dysku albo serwera.</summary>
     public static string? Parent(string path)

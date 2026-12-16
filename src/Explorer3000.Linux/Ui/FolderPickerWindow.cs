@@ -11,10 +11,10 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// Własne okno wyboru folderu (zamiast okna systemowego / portalu): po lewej Ten komputer i punkty montowania,
-/// znane foldery, przypięte i - gdy wolno - serwery z Hostów; po prawej podfoldery, u góry ścieżka.
-/// Dwuklik wchodzi do folderu, „Wybierz” zwraca zaznaczony podfolder albo bieżący folder.
-/// Logika wspólna z Windows w Core (<see cref="FolderPicker"/>).
+/// Własne okno wyboru folderu (zamiast okna systemowego / portalu), wyglądem jak główne okno: po lewej ten sam
+/// pasek „Miejsca” (rozwijane sekcje, Przypięte, a gdy wolno - Hosty z wyszukiwaniem), po prawej karta z zawartością
+/// folderu (foldery, a pod nimi szare pliki), u góry ścieżka i „Szukaj w tym folderze”. Dwuklik wchodzi do folderu,
+/// „Wybierz” zwraca zaznaczony podfolder albo bieżący folder. Logika wspólna z Windows w Core (<see cref="FolderPicker"/>).
 /// </summary>
 public sealed class FolderPickerWindow : Window
 {
@@ -22,57 +22,70 @@ public sealed class FolderPickerWindow : Window
     public static Task<string?> PickAsync(Window owner, string title, string? initial = null, bool allowRemote = false) =>
         new FolderPickerWindow(title, initial, allowRemote).ShowDialog<string?>(owner);
 
+    /// <summary>Najwięcej wierszy na liście (folder z dziesiątkami tysięcy plików nie zamula okna).</summary>
+    const int MaxRows = 3000;
+
     readonly bool _allowRemote;
     readonly TextBox _path = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _filter = new() { Width = 240, Margin = new Thickness(8, 0, 0, 0), Watermark = L.T("Szukaj w tym folderze…"), VerticalAlignment = VerticalAlignment.Center };
     readonly Button _up;
-    readonly ListBox _places = new() { Background = Brushes.Transparent };
-    readonly ListBox _folders = new() { Background = Brushes.Transparent };
+    readonly Sidebar _places;
+    readonly ListBox _items = new();
     readonly TextBlock _status = Look.Text("", 12, muted: true);
     readonly Button _choose = new() { Content = L.T("Wybierz"), MinWidth = 110, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
     readonly Button _newFolder = new() { Content = L.T("Nowy folder…"), MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
     CancellationTokenSource? _load;
+    List<PickerFolder> _all = new();
     string _current = KnownPaths.ThisPc;
-    bool _fillingPlaces;
+    bool _configChanged;
 
     FolderPickerWindow(string title, string? initial, bool allowRemote)
     {
         _allowRemote = allowRemote;
         Title = title;
-        Width = 860;
-        Height = 560;
-        MinWidth = 560;
-        MinHeight = 380;
+        Width = 980;
+        Height = 640;
+        MinWidth = 720;
+        MinHeight = 420;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Topmost = App.Config?.AlwaysOnTop == true;
 
-        _up = Look.Button("↑", GoUp, L.T("Folder nadrzędny"));
+        _up = Look.Button("", GoUp, L.T("Folder nadrzędny (Backspace)"));
+        _up.Content = Look.Symbol(Look.Sym.ArrowUp);
         _up.MinWidth = 36;
-        var top = new DockPanel { Margin = new Thickness(20, 14, 20, 8) };
+        var top = new DockPanel { Margin = new Thickness(14, 14, 14, 8) };
         DockPanel.SetDock(_up, Dock.Left);
+        DockPanel.SetDock(_filter, Dock.Right);
         _up.Margin = new Thickness(0, 0, 8, 0);
         top.Children.Add(_up);
+        top.Children.Add(_filter);
         top.Children.Add(_path);
         ToolTip.SetTip(_path, allowRemote ? L.T("Ścieżka folderu albo adres serwera (sftp://…); Enter przechodzi") : L.T("Ścieżka folderu; Enter przechodzi"));
+        ToolTip.SetTip(_filter, L.T("Pokazuje tylko elementy, których nazwa zawiera wpisany tekst (Esc czyści)"));
 
-        var lists = new Grid { ColumnDefinitions = new ColumnDefinitions("230,12,*"), Margin = new Thickness(20, 0) };
-        static Border Frame(Control child) => new()
-        {
-            BorderThickness = new Thickness(1),
-            BorderBrush = Look.Stroke,
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(2),
-            Child = child,
-        };
-        var foldersFrame = Frame(_folders);
-        Grid.SetColumn(foldersFrame, 2);
-        lists.Children.Add(Frame(_places));
-        lists.Children.Add(foldersFrame);
-        ScrollViewer.SetHorizontalScrollBarVisibility(_places, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        ScrollViewer.SetHorizontalScrollBarVisibility(_folders, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        // Pasek „Miejsca” z głównego okna (te same sekcje, zwijanie i kolejność), bez menu kontekstowych.
+        _places = new Sidebar(App.Config!, picker: true, hosts: allowRemote);
+        _places.NavigateRequested += OpenPlace;
+        _places.OpenInNewWorkspaceRequested += OpenPlace;
+        _places.ConfigChanged += () => _configChanged = true;
+
+        var lists = new Grid { ColumnDefinitions = new ColumnDefinitions("270,6,*"), Margin = new Thickness(10, 0, 14, 0) };
+        lists.ColumnDefinitions[0].MinWidth = 180;
+        lists.ColumnDefinitions[2].MinWidth = 260;
+        var splitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+        Grid.SetColumn(splitter, 1);
+        // Karta jak panel plików w głównym oknie (Sidebar ma własną kartę z marginesem 3 px - tu ten sam odstęp).
+        var itemsCard = Look.Framed(_items);
+        itemsCard.Margin = new Thickness(0, 3);
+        Grid.SetColumn(itemsCard, 2);
+        lists.Children.Add(_places);
+        lists.Children.Add(splitter);
+        lists.Children.Add(itemsCard);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_items, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
 
         _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(20, 8, 20, 0);
+        _status.Margin = new Thickness(16, 8, 14, 0);
 
         _choose.Classes.Add("accent");
         var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
@@ -80,7 +93,7 @@ public sealed class FolderPickerWindow : Window
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         right.Children.Add(_choose);
         right.Children.Add(cancel);
-        var buttons = new DockPanel { Margin = new Thickness(20, 12, 20, 18) };
+        var buttons = new DockPanel { Margin = new Thickness(14, 12, 14, 16) };
         DockPanel.SetDock(_newFolder, Dock.Left);
         DockPanel.SetDock(right, Dock.Right);
         buttons.Children.Add(_newFolder);
@@ -97,18 +110,14 @@ public sealed class FolderPickerWindow : Window
         root.Children.Add(lists);
         Content = root;
 
-        _places.SelectionChanged += (_, _) =>
+        _items.DoubleTapped += (_, e) =>
         {
-            if (!_fillingPlaces && _places.SelectedItem is ListBoxItem { Tag: PickerPlace p }) _ = OpenPlace(p);
-        };
-        _folders.DoubleTapped += (_, e) =>
-        {
-            if (e.Source is Visual v && v.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { Tag: PickerFolder f })
+            if (e.Source is Visual v && v.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { Tag: PickerFolder { IsFile: false } f })
                 _ = Navigate(f.Path);
         };
-        _folders.KeyDown += (_, e) =>
+        _items.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && _folders.SelectedItem is ListBoxItem { Tag: PickerFolder f })
+            if (e.Key == Key.Enter && _items.SelectedItem is ListBoxItem { Tag: PickerFolder { IsFile: false } f })
             {
                 e.Handled = true;
                 _ = Navigate(f.Path);
@@ -119,12 +128,19 @@ public sealed class FolderPickerWindow : Window
                 GoUp();
             }
         };
-        _folders.SelectionChanged += (_, _) => UpdateChoice();
+        _items.SelectionChanged += (_, _) => UpdateChoice();
+        _filter.TextChanged += (_, _) => Render();
+        _filter.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || string.IsNullOrEmpty(_filter.Text)) return;
+            e.Handled = true;
+            _filter.Text = "";
+        };
         _path.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
             e.Handled = true;
-            if (FolderPicker.Normalize(_path.Text) is { } typed) _ = Navigate(typed);
+            if (FolderPicker.Normalize(_path.Text) is { } typed) OpenPlace(typed);
         };
         _choose.Click += (_, _) => Choose();
         _newFolder.Click += async (_, _) => await NewFolder();
@@ -135,69 +151,43 @@ public sealed class FolderPickerWindow : Window
 
         var start = FolderPicker.Normalize(initial);
         Opened += async (_, _) =>
-        {
-            await FillPlaces();
             await Navigate(start != null && (RemotePath.IsRemote(start) ? allowRemote : Directory.Exists(start)) ? start : KnownPaths.ThisPc);
+        Closed += (_, _) =>
+        {
+            _load?.Cancel();
+            if (_configChanged && App.Config != null) ConfigService.Save(App.Config); // zwinięte / rozwinięte sekcje jak w pasku głównego okna
         };
-        Closed += (_, _) => _load?.Cancel();
     }
 
-    static ListBoxItem Item(string text, string? tooltip, object tag, Control? icon)
+    static ListBoxItem Item(PickerFolder f, string? tooltip, Control icon)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (icon != null) row.Children.Add(icon);
-        row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-        var item = new ListBoxItem { Content = row, Tag = tag, Padding = new Thickness(8, 5) };
+        var row = new DockPanel();
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        row.Children.Add(icon);
+        if (f.IsFile)
+        {
+            var size = Look.Text(Fmt.Size(f.Size), 12, muted: true);
+            size.Margin = new Thickness(12, 0, 4, 0);
+            size.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(size, Dock.Right);
+            row.Children.Add(size);
+        }
+        row.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        // Pliki są widoczne, ale wybiera się folder: szare.
+        var item = new ListBoxItem { Content = row, Tag = f, Padding = new Thickness(8, 4), Opacity = f.IsFile ? 0.55 : 1 };
         if (tooltip != null) ToolTip.SetTip(item, tooltip);
         return item;
     }
 
-    static Control FolderIcon() => Look.Icon(Look.FolderGeo, Look.FolderBrush);
-
-    static List<PickerPlace> Drives(List<MountInfo> mounts) =>
-        mounts.Select(m => new PickerPlace(PickerPlaceKind.Drive, m.Name, m.Root)).ToList();
-
-    async Task FillPlaces()
+    /// <summary>Klik w pasku „Miejsca” (dysk, folder, przypięty, połączony serwer) albo ścieżka wpisana w pole.</summary>
+    void OpenPlace(string path)
     {
-        List<MountInfo> mounts;
-        try { mounts = await Task.Run(Mounts.List); }
-        catch { mounts = new(); }
-        _fillingPlaces = true;
-        _places.Items.Clear();
-        _places.Items.Add(Item(L.T("Ten komputer"), null, new PickerPlace(PickerPlaceKind.Drive, L.T("Ten komputer"), KnownPaths.ThisPc), Look.Symbol(Look.Sym.Desktop)));
-        PickerPlaceKind? last = null;
-        foreach (var p in FolderPicker.Places(App.Config, Drives(mounts), _allowRemote))
+        if (RemotePath.IsRemote(path) && !_allowRemote)
         {
-            if (last != null && last != p.Kind)
-                _places.Items.Add(new ListBoxItem { IsEnabled = false, Focusable = false, Padding = new Thickness(6, 4), MinHeight = 0, Content = new Separator { Margin = new Thickness(0) } });
-            last = p.Kind;
-            Control icon = p.Kind switch
-            {
-                PickerPlaceKind.Server => Look.Symbol(Look.Sym.Server),
-                PickerPlaceKind.Pinned when RemotePath.IsRemote(p.Path) => Look.Symbol(Look.Sym.Server),
-                PickerPlaceKind.Drive => Look.Symbol(Look.Sym.HardDrive),
-                PickerPlaceKind.Pinned => Look.Symbol(Look.Sym.Pin),
-                _ when p.Path == KnownPaths.Profile => Look.Symbol(Look.Sym.Home),
-                _ => FolderIcon(),
-            };
-            _places.Items.Add(Item(p.Name, p.Kind == PickerPlaceKind.Server ? RemotePath.Format(p.Connection!, "/") : p.Path, p, icon));
-        }
-        _fillingPlaces = false;
-    }
-
-    async Task OpenPlace(PickerPlace p)
-    {
-        if (p.Kind != PickerPlaceKind.Server || p.Connection is not { } c)
-        {
-            await Navigate(p.Path);
+            _status.Text = L.T("Tutaj można wybrać tylko folder na dysku.");
             return;
         }
-        _status.Text = L.T($"Łączę z {c.DisplayName}…");
-        try { await Navigate(await FolderPicker.ServerStartAsync(c)); }
-        catch (Exception ex) when (ex is not OperationCanceledException || ex is RemoteCancelledException)
-        {
-            _status.Text = ex is RemoteCancelledException ? L.T("Połączenie anulowane.") : L.T($"Nie udało się połączyć: {ex.Message}");
-        }
+        _ = Navigate(path);
     }
 
     async Task Navigate(string path)
@@ -208,7 +198,9 @@ public sealed class FolderPickerWindow : Window
         _current = path;
         _path.Text = KnownPaths.IsThisPc(path) ? L.T("Ten komputer") : path;
         _up.IsEnabled = !KnownPaths.IsThisPc(path);
-        _folders.Items.Clear();
+        _filter.Text = "";
+        _all = new();
+        _items.Items.Clear();
         _status.Text = L.T("Wczytuję…");
         UpdateChoice();
         try
@@ -217,17 +209,15 @@ public sealed class FolderPickerWindow : Window
             {
                 var mounts = await Task.Run(Mounts.List, cts.Token);
                 if (cts.IsCancellationRequested) return;
-                foreach (var m in mounts)
-                    _folders.Items.Add(Item(m.Name, m.Root, new PickerFolder(m.Name, m.Root), Look.Symbol(Look.Sym.HardDrive)));
+                _all = mounts.Select(m => new PickerFolder(m.Name, m.Root)).ToList();
             }
             else
             {
-                var list = await FolderPicker.ListAsync(path, App.Config.ShowHidden, cts.Token);
+                var list = await FolderPicker.ListAsync(path, App.Config.ShowHidden, includeFiles: true, cts.Token);
                 if (cts.IsCancellationRequested) return;
-                foreach (var f in list) _folders.Items.Add(Item(f.Name, null, f, FolderIcon()));
+                _all = list;
             }
-            _status.Text = _folders.Items.Count == 0 ? L.T("Brak podfolderów.") : "";
-            UpdateChoice();
+            Render();
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
@@ -244,6 +234,28 @@ public sealed class FolderPickerWindow : Window
         }
     }
 
+    /// <summary>Lista z filtrem „Szukaj w tym folderze”.</summary>
+    void Render()
+    {
+        _items.Items.Clear();
+        bool thisPc = KnownPaths.IsThisPc(_current);
+        var shown = _all.Where(f => FolderPicker.Matches(f, _filter.Text)).ToList();
+        foreach (var f in shown.Take(MaxRows))
+        {
+            Control icon = thisPc ? Look.Symbol(Look.Sym.HardDrive)
+                : f.IsFile ? Look.Icon(Look.FileGeo, Look.BrushFor(null))
+                : Look.Icon(Look.FolderGeo, Look.FolderBrush);
+            _items.Items.Add(Item(f, thisPc ? f.Path : f.IsFile ? $"{f.Name}\n{Fmt.Size(f.Size)}" : null, icon));
+        }
+        int folders = shown.Count(f => !f.IsFile), files = shown.Count - folders;
+        _status.Text = _all.Count == 0 ? L.T("Pusty folder.")
+            : shown.Count == 0 ? L.T("Nic nie pasuje do wyszukiwania.")
+            : shown.Count > MaxRows ? L.T($"Pokazano {MaxRows} z {shown.Count} elementów - zawęź wyszukiwaniem.")
+            : thisPc ? ""
+            : $"{folders} {L.Pl(folders, "folder", "foldery", "folderów")}, {files} {L.Pl(files, "plik", "pliki", "plików")}";
+        UpdateChoice();
+    }
+
     void GoUp()
     {
         if (KnownPaths.IsThisPc(_current)) return;
@@ -253,8 +265,8 @@ public sealed class FolderPickerWindow : Window
         if (parent != null) _ = Navigate(parent);
     }
 
-    /// <summary>Zaznaczony podfolder, a bez zaznaczenia - bieżący folder.</summary>
-    string? Target => _folders.SelectedItem is ListBoxItem { Tag: PickerFolder f } ? f.Path : _current;
+    /// <summary>Zaznaczony podfolder, a bez zaznaczenia (albo przy zaznaczonym pliku) - bieżący folder.</summary>
+    string? Target => _items.SelectedItem is ListBoxItem { Tag: PickerFolder { IsFile: false } f } ? f.Path : _current;
 
     void UpdateChoice()
     {
@@ -279,11 +291,11 @@ public sealed class FolderPickerWindow : Window
         {
             var created = await FolderPicker.CreateAsync(_current, name);
             await Navigate(_current);
-            foreach (var item in _folders.Items.OfType<ListBoxItem>())
+            foreach (var item in _items.Items.OfType<ListBoxItem>())
                 if (item.Tag is PickerFolder f && f.Path == created)
                 {
-                    _folders.SelectedItem = item;
-                    _folders.ScrollIntoView(item);
+                    _items.SelectedItem = item;
+                    _items.ScrollIntoView(item);
                 }
         }
         catch (Exception ex)

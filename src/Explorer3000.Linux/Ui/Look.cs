@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Explorer3000.Models;
@@ -38,6 +39,28 @@ public static class Look
         HoverBrush.Color = Color.Parse(dark ? "#0FFFFFFF" : "#0A000000");
         MutedBrush.Color = Color.Parse(dark ? "#9E9E9E" : "#6E6E6E");
         TextBrush.Color = Color.Parse(dark ? "#FFFFFF" : "#1B1B1B");
+    }
+
+    /// <summary>
+    /// Karta jak panele głównego okna (tło <see cref="Card"/>, ramka, zaokrąglenie 8): lista w oknie odcina się od tła.
+    /// Lista w środku dostaje przezroczyste tło i bez własnej ramki.
+    /// </summary>
+    public static Border Framed(Control child, Thickness? padding = null)
+    {
+        if (child is TemplatedControl t)
+        {
+            t.Background = Brushes.Transparent;
+            t.BorderThickness = new Thickness(0);
+        }
+        return new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            Background = Card,
+            BorderBrush = Stroke,
+            Padding = padding ?? new Thickness(4),
+            Child = child,
+        };
     }
 
     /// <summary>Czcionka ikon wersji Windows (Fluent UI System Icons, MIT).</summary>

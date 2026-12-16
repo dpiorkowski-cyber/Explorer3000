@@ -43,9 +43,27 @@ public sealed partial class Sidebar : UserControl
     List<Place> _wsl = new();
     List<Network.MappedDrive> _mapped = new();
 
-    public Sidebar(AppConfig cfg)
+    /// <summary>
+    /// Pasek w oknie wyboru folderu (<see cref="Dialogs.FolderPickerDialog"/>): te same sekcje i zwijanie,
+    /// bez menu kontekstowych; klik w host otwiera jego pliki (host bez plików jest wyszarzony).
+    /// </summary>
+    public bool PickerMode { get; }
+
+    /// <summary>W trybie okna wyboru: czy pokazywać sekcję „Hosty” (wybór folderu na serwerze).</summary>
+    readonly bool _showHosts = true;
+
+    public Sidebar(AppConfig cfg) : this(cfg, picker: false, hosts: true) { }
+
+    public Sidebar(AppConfig cfg, bool picker, bool hosts)
     {
         _cfg = cfg;
+        PickerMode = picker;
+        _showHosts = hosts;
+        if (picker) PreviewMouseRightButtonUp += (_, e) =>
+        {
+            // Menu kontekstowe (usuń, odepnij, mapuj…) nie należą do okna wyboru; pole szukania zachowuje swoje.
+            if (e.OriginalSource is not DependencyObject d || Visuals.FindAncestor<TextBox>(d) == null) e.Handled = true;
+        };
 
         var scroll = new ScrollViewer
         {
@@ -146,6 +164,7 @@ public sealed partial class Sidebar : UserControl
         DragLeave += (_, _) => HideLabel();
         FilePane.AnyDragFinished += HideLabel;
         InitHosts();
+        if (picker) Unloaded += (_, _) => Detach();
 
         Rebuild();
         RefreshDrives();
@@ -423,7 +442,7 @@ public sealed partial class Sidebar : UserControl
         }
 
         // --- Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
-        AddHostsSection();
+        if (_showHosts) AddHostsSection();
 
         // --- WSL i kontenery
         if (_wsl.Count > 0)

@@ -33,17 +33,29 @@ public sealed partial class Sidebar
             e.Handled = true;
             _hostSearch.Text = "";
         };
-        App.Hosts.Changed += () => Dispatcher.InvokeAsync(() =>
-        {
-            if (!_cfg.SidebarHostsExpanded) return;
-            if (App.Hosts.IsLocked != _hostsShownLocked) Rebuild();
-            else RebuildHostList();
-        });
+        App.Hosts.Changed += OnHostsChanged;
         // Nowe / zmienione / usunięte własne rodzaje: nazwy sposobów i „brak programu” w podpowiedziach.
-        HostLaunch.SettingsChanged += () => Dispatcher.InvokeAsync(() =>
-        {
-            if (_cfg.SidebarHostsExpanded) RebuildHostList();
-        });
+        HostLaunch.SettingsChanged += OnLaunchersChanged;
+    }
+
+    void OnHostsChanged() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_cfg.SidebarHostsExpanded || !_showHosts) return;
+        if (App.Hosts.IsLocked != _hostsShownLocked) Rebuild();
+        else RebuildHostList();
+    });
+
+    void OnLaunchersChanged() => Dispatcher.InvokeAsync(() =>
+    {
+        if (_cfg.SidebarHostsExpanded && _showHosts) RebuildHostList();
+    });
+
+    /// <summary>Odpina zdarzenia globalne (pasek w oknie wyboru folderu żyje krócej niż program).</summary>
+    void Detach()
+    {
+        App.Hosts.Changed -= OnHostsChanged;
+        HostLaunch.SettingsChanged -= OnLaunchersChanged;
+        FilePane.AnyDragFinished -= HideLabel;
     }
 
     Window? OwnerWindow => Window.GetWindow(this);
@@ -160,10 +172,26 @@ public sealed partial class Sidebar
     Border HostRow(HostEntry h, int level)
     {
         var row = MakeRow(level, h.DisplayName, null, SymbolRegular.Server24, null, null, tooltip: HostTooltip(h));
-        if (HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault() is { } files)
+        var files = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault();
+        if (files != null)
         {
             AddStatusDot(row, files);
             row.MouseEnter += (_, _) => row.ToolTip = HostTooltip(h); // stan sesji na bieżąco
+        }
+        if (PickerMode)
+        {
+            // Okno wyboru folderu: tylko pliki (SFTP / FTP / FTPS), bez terminala i pulpitu zdalnego.
+            if (files == null)
+            {
+                row.Opacity = 0.45;
+                row.ToolTip = HostTooltip(h) + "\n\n" + L.T("Ten host nie ma połączenia z plikami (SFTP, FTP, FTPS).");
+            }
+            row.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (files != null) _ = OpenRemote(files, newWorkspace: false);
+            };
+            return row;
         }
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -646,6 +674,14 @@ public sealed partial class Sidebar
         catch (OperationCanceledException)
         {
             App.Ops.Status("");
+        }
+        catch (RemoteProtocolMismatchException m) when (m.Suggestion is { } s)
+        {
+            App.Ops.Status("");
+            if (MessageBox.Show(OwnerWindow!, L.T($"Nie udało się połączyć z {c.DisplayName}:\n{m.Question}"), "Explorer3000",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            RemoteProbe.Apply(c, s);
+            await OpenRemote(c, newWorkspace);
         }
         catch (Exception ex)
         {
