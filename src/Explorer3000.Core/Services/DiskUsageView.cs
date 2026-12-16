@@ -125,12 +125,7 @@ public sealed class DiskRow : INotifyPropertyChanged
     /// <summary>Odświeża wszystkie kolumny (pusta nazwa właściwości = wszystkie).</summary>
     public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
 
-    public static string Pl(int n, string one, string few, string many)
-    {
-        if (n == 1) return one;
-        int last = n % 10, lastTwo = n % 100;
-        return last is >= 2 and <= 4 && lastTwo is < 12 or > 14 ? few : many;
-    }
+    public static string Pl(int n, string one, string few, string many) => L.Pl(n, one, few, many);
 }
 
 /// <summary>Lista wierszy z hurtową podmianą (jedno zdarzenie Reset zamiast tysięcy Add).</summary>

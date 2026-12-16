@@ -190,10 +190,5 @@ public static class SyncPreview
     }
 
     /// <summary>Polska odmiana po liczbie: 1 plik, 2-4 pliki (ale 12-14 plików), 5+ plików.</summary>
-    public static string Pl(long n, string one, string few, string many)
-    {
-        if (n == 1) return one;
-        long last = n % 10, lastTwo = n % 100;
-        return last is >= 2 and <= 4 && lastTwo is < 12 or > 14 ? few : many;
-    }
+    public static string Pl(long n, string one, string few, string many) => L.Pl(n, one, few, many);
 }

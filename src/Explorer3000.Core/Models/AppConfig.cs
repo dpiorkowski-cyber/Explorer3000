@@ -13,6 +13,9 @@ public sealed class AppConfig
     /// <summary>System | Light | Dark. Nowy użytkownik: ciemny (decyzja właściciela); zapisany config zachowuje wybór.</summary>
     public string ThemeMode { get; set; } = "Dark";
 
+    /// <summary>Język interfejsu: System (domyślnie: polski przy polskim systemie, inaczej angielski) | pl | en. Zmiana po ponownym uruchomieniu.</summary>
+    public string Language { get; set; } = L.SystemSetting;
+
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double WindowWidth { get; set; } = 1500;
@@ -203,6 +206,8 @@ public sealed class AppConfig
         ActiveWorkspace = Math.Clamp(ActiveWorkspace, 0, Workspaces.Count - 1);
         if (ThemeMode is not ("System" or "Light" or "Dark"))
             ThemeMode = "Dark";
+        if (Language is not (L.SystemSetting or L.Polish or L.English))
+            Language = L.SystemSetting;
         WindowWidth = Math.Max(700, WindowWidth);
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);

@@ -14,5 +14,9 @@
     <PackageReference Include="FluentFTP" Version="55.1.0" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Słowniki angielskie (klucz = polski tekst z kodu), jeden plik na obszar programu; ładowane wszystkie. -->
+    <EmbeddedResource Include="Localization\en\*.json" />
+  </ItemGroup>
 
 </Project>

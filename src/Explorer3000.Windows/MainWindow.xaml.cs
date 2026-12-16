@@ -1829,6 +1829,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             };
             cm.Items.Add(mi);
         }
+        cm.Items.Add(BuildLanguageMenuItem());
 
         cm.Items.Add(new Separator());
         var asDefault = new MenuItem { Header = "Ustaw jako domyślny eksplorator", IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
