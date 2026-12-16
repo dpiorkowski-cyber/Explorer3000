@@ -52,6 +52,7 @@ static class Program
     {
         if (Polish.IsMatch(s)) return true;
         if (!Regex.IsMatch(s, @"\p{L}{2,}")) return false;
+        if (Regex.IsMatch(s, @"^[A-Z0-9_]+$")) return false; // nazwy zmiennych środowiskowych i stałych (XDG_DATA_HOME)
         if (s.Contains("://") || s.StartsWith("--") || s.Contains('\\') || Regex.IsMatch(s, @"^[\w.\-/]+\.\w{2,4}$")) return false; // adresy, flagi, ścieżki, pliki
         foreach (Match m in Word.Matches(s))
         {
@@ -305,7 +306,7 @@ static class Program
         int i = 0;
         foreach (var c in s.Contents)
         {
-            if (c is InterpolatedStringTextSyntax t) sb.Append(t.TextToken.ValueText.Replace("{", "{{").Replace("}", "}}"));
+            if (c is InterpolatedStringTextSyntax t) sb.Append(Unescape(t.TextToken.ValueText).Replace("{", "{{").Replace("}", "}}"));
             else if (c is InterpolationSyntax h)
             {
                 sb.Append('{').Append(i++);
@@ -316,6 +317,9 @@ static class Program
         }
         return sb.ToString();
     }
+
+    /// <summary>Tekst z $"…" bywa jeszcze z podwójnymi klamrami (jak w źródle) - do postaci, którą dostaje L.Handler.</summary>
+    static string Unescape(string s) => s.Replace("{{", "{").Replace("}}", "}");
 
     static int PrintKeys(List<string> files)
     {
