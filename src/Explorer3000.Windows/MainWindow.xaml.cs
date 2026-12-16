@@ -1028,6 +1028,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         if (index != Cfg.ActiveWorkspace) SwitchWorkspace(index);
         var pane = CurrentView?.Panes.FirstOrDefault();
+        if (CurrentView is { } view && pane != null) SetActivePane(view, pane); // ten panel = folder okna dla „Pokaż w folderze”
         pane?.NavigateTo(folder, selectName: select);
         pane?.FocusList();
     }

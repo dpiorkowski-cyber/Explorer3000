@@ -19,6 +19,7 @@ public partial class MainWindow
         ApplyBackgroundMode();
         UpdateWinEHook();
         UpdateFileDialogBar();
+        StartShellWindowRegistration(); // „Pokaż w folderze” z przeglądarki zaznacza plik u nas
     }
 
     FileDialogBar? _fileDialogBar;
@@ -135,6 +136,7 @@ public partial class MainWindow
         _fileDialogBar = null;
         _tray?.Dispose();
         _tray = null;
+        StopShellWindowRegistration();
     }
 
     MenuItem BuildBackgroundMenuItem()
