@@ -102,6 +102,12 @@ internal interface IRemoteProvider
 
     /// <summary>Data modyfikacji; serwer bez takiej możliwości - po cichu nic.</summary>
     Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct);
+
+    /// <summary>
+    /// Czy daty z serwera są dokładne (UTC) i da się je ustawić po wysłaniu pliku - bez tego synchronizacja
+    /// porównuje tylko rozmiar (FTP bez MLSD albo MFMT).
+    /// </summary>
+    Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct);
 }
 
 /// <summary>
@@ -343,5 +349,12 @@ public static class Remote
     {
         var c = Require(uri);
         return For(c).SetModifiedAsync(c, RemotePath.ServerPath(uri), modifiedUtc, ct);
+    }
+
+    /// <summary>Czy serwer podaje dokładne daty i pozwala je ustawić (SFTP tak; FTP tylko z MLSD i MFMT).</summary>
+    public static Task<bool> PreservesTimesAsync(string uri, CancellationToken ct = default)
+    {
+        var c = Require(uri);
+        return For(c).PreservesTimesAsync(c, ct);
     }
 }

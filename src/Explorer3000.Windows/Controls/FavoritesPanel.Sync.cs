@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -729,8 +729,8 @@ public sealed partial class FavoritesPanel
         Add(L.T("Pokaż log"), () => ShowLog(job), SyncRunner.HasLog(job));
         if (job.Pairs.Count > 0)
         {
-            Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(job.Pairs[0].Left.TrimEnd('\\') + "\\"), Directory.Exists(job.Pairs[0].Left));
-            Add(L.T("Pokaż prawy folder"), () => ShowInFolderRequested?.Invoke(job.Pairs[0].Right.TrimEnd('\\') + "\\"), Directory.Exists(job.Pairs[0].Right));
+            Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));
+            Add(L.T("Pokaż prawy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Right)), SyncRunner.CanShowFolder(job.Pairs[0].Right));
         }
         var tree = SyncTree;
         Add(L.T("Przesuń wyżej"), () => MoveSyncWithin(job, -1), tree.CanMoveWithinGroup(job, -1));

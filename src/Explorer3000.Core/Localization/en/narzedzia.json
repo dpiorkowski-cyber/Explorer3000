@@ -335,5 +335,6 @@
   "Everything nie odpowiedziało.": "Everything did not respond.",
   "Schowaj dla tego okna": "Hide for this dialog",
   "Explorer3000: foldery": "Explorer3000: folders",
-  "Folder nie istnieje albo jest niedostępny:\n": "The folder does not exist or is unavailable:\n"
+  "Folder nie istnieje albo jest niedostępny:\n": "The folder does not exist or is unavailable:\n",
+  "Folder po każdej stronie pary może leżeć na serwerze (SFTP, FTP, FTPS): „…” przy polu → Serwer, potem dopisz ścieżkę. Usunięte i nadpisane pliki na serwerze trafiają do .explorer3000-kosz/<data> w folderze pary (czyszczone po 30 dniach). Harmonogram łączy się tylko z zapamiętanym hasłem i potwierdzonym kluczem serwera. Serwer FTP bez poleceń MLSD i MFMT jest porównywany tylko po rozmiarze.": "Either folder of a pair can be on a server (SFTP, FTP, FTPS): “…” next to the field → Server, then add the path. Files deleted or overwritten on the server go to .explorer3000-kosz/<date> in the pair's folder (cleaned up after 30 days). Scheduled runs connect only with a saved password and a confirmed host key. An FTP server without the MLSD and MFMT commands is compared by size only."
 }

@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
+using Explorer3000.Services.Sync;
 using AvPath = Avalonia.Controls.Shapes.Path;
 
 namespace Explorer3000.Linux.Ui;
@@ -1586,7 +1587,7 @@ public sealed partial class FilePane : UserControl
             if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska"), () => App.Ops.Unpin(target));
             else Add(cm, background ? L.T("Przypnij ten folder do paska") : L.T("Przypnij do paska"), () => App.Ops.Pin(target));
             Add(cm, L.T("Otwórz terminal tutaj"), () => Desktop.OpenTerminal(target));
-            if (Directory.Exists(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
+            if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
 

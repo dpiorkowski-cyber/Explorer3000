@@ -512,4 +512,8 @@ internal sealed class FtpProvider : IRemoteProvider
             if (!cl.HasFeature(FtpCapability.MFMT)) return;
             await cl.SetModifiedTime(path, modifiedUtc.ToUniversalTime(), ct).ConfigureAwait(false);
         }, ct);
+
+    // Daty dokładne tylko z MLSD (UTC, sekundy); LIST podaje czas serwera bez strefy, czasem bez roku i godziny.
+    public Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct) =>
+        Run(c, cl => Task.FromResult(cl.HasFeature(FtpCapability.MLST) && cl.HasFeature(FtpCapability.MFMT)), ct);
 }

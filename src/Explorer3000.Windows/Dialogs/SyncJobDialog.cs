@@ -234,18 +234,60 @@ public sealed class SyncJobDialog : DialogBase
 
         var l = new TextBox { Text = left, ToolTip = L.T("Lewy folder") };
         var r = new TextBox { Text = right, ToolTip = L.T("Prawy folder") };
+        void Picked(TextBox target, string folder)
+        {
+            target.Text = folder;
+            if (_name.Text.Trim().Length == 0 && target == l) _name.Text = SyncRunner.FolderName(folder);
+        }
+        void BrowseDisk(TextBox target)
+        {
+            var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Wybierz folder") };
+            if (Directory.Exists(target.Text)) dlg.InitialDirectory = target.Text;
+            if (dlg.ShowDialog(this) == true) Picked(target, dlg.FolderName);
+        }
+        // Serwer: adres folderu startowego połączenia (albo katalogu domowego) - ścieżkę dalej można dopisać w polu.
+        async void PickServer(TextBox target, RemoteConnection c, Button b)
+        {
+            b.IsEnabled = false;
+            _error.Text = "";
+            try
+            {
+                Picked(target, await Remote.StartUriAsync(c));
+                target.Focus();
+                target.CaretIndex = target.Text.Length;
+            }
+            catch (Exception ex)
+            {
+                _error.Text = ex is OperationCanceledException ? "" : L.T($"Nie udało się połączyć: {ex.Message}");
+            }
+            finally
+            {
+                b.IsEnabled = true;
+            }
+        }
         Button Browse(TextBox target)
         {
-            var b = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder") };
+            var b = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder na dysku albo na serwerze") };
             b.Click += (_, _) =>
             {
-                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = L.T("Wybierz folder") };
-                if (Directory.Exists(target.Text)) dlg.InitialDirectory = target.Text;
-                if (dlg.ShowDialog(this) == true)
+                var servers = Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>();
+                if (servers.Count == 0)
                 {
-                    target.Text = dlg.FolderName;
-                    if (_name.Text.Trim().Length == 0 && target == l) _name.Text = SyncRunner.FolderName(dlg.FolderName);
+                    BrowseDisk(target);
+                    return;
                 }
+                var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                var disk = new MenuItem { Header = L.T("Folder na dysku…") };
+                disk.Click += (_, _) => BrowseDisk(target);
+                menu.Items.Add(disk);
+                menu.Items.Add(new Separator());
+                foreach (var c in servers.OrderBy(c => c.DisplayName, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    var item = new MenuItem { Header = L.T($"Serwer: {c.DisplayName}"), ToolTip = RemotePath.Format(c, "/") };
+                    item.Click += (_, _) => PickServer(target, c, b);
+                    menu.Items.Add(item);
+                }
+                menu.IsOpen = true;
             };
             return b;
         }
@@ -312,12 +354,8 @@ public sealed class SyncJobDialog : DialogBase
             .Select(p => new SyncPair { Left = p.Left.Text.Trim().Trim('"'), Right = p.Right.Text.Trim().Trim('"') })
             .Where(p => p.Left.Length > 0 || p.Right.Length > 0)
             .ToList();
-        string? error = null;
-        if (pairs.Count == 0) error = L.T("Podaj co najmniej jedną parę folderów.");
-        else if (pairs.Any(p => p.Left.Length == 0 || p.Right.Length == 0)) error = L.T("Każda para potrzebuje lewego i prawego folderu.");
-        else if (pairs.Any(p => !Path.IsPathFullyQualified(p.Left) || !Path.IsPathFullyQualified(p.Right))) error = L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty).");
-        else if (pairs.Any(p => PathUtil.IsSameOrInside(p.Left, p.Right) || PathUtil.IsSameOrInside(p.Right, p.Left))) error = L.T("Foldery w parze nie mogą leżeć jeden w drugim.");
-        else if (pairs.Any(p => !Directory.Exists(p.Left))) error = L.T("Lewy folder nie istnieje: ") + pairs.First(p => !Directory.Exists(p.Left)).Left;
+        string? error = SyncRunner.PairsError(pairs,
+            L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie)."));
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)

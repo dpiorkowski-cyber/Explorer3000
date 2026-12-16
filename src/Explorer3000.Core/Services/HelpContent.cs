@@ -59,6 +59,7 @@ public static class HelpContent
                 L.T("Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi)."),
                 L.T("Po synchronizacji „Pokaż raport” wyświetla podsumowanie i dziennik (co po kolei zrobiono, błędy na górze). Prawy klik na zadaniu → Pokaż log: wszystkie uruchomienia, też z harmonogramu, najnowsze na górze (plik Markdown)."),
                 L.T("„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch."),
+                L.T("Folder po każdej stronie pary może leżeć na serwerze (SFTP, FTP, FTPS): „…” przy polu → Serwer, potem dopisz ścieżkę. Usunięte i nadpisane pliki na serwerze trafiają do .explorer3000-kosz/<data> w folderze pary (czyszczone po 30 dniach). Harmonogram łączy się tylko z zapamiętanym hasłem i potwierdzonym kluczem serwera. Serwer FTP bez poleceń MLSD i MFMT jest porównywany tylko po rozmiarze."),
                 windows
                     ? L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do Harmonogramu zadań Windows (folder \\Explorer3000\\) i biegnie bez okna.")
                     : L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do crontab (a „przy logowaniu” do autostartu) i biegnie bez okna."),

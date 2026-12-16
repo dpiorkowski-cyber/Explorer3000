@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Explorer3000.Dialogs;
+using Explorer3000.Services.Sync;
 using Explorer3000.Models;
 using Microsoft.Win32;
 
@@ -66,7 +67,7 @@ public static class MenuActions
                     ? new MenuAction(L.T("Usuń z ulubionych"), () => App.Ops.RemoveFavorite(favFiles[0]))
                     : new MenuAction(L.T("Dodaj do ulubionych\tCtrl+D"), () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
             }
-            case "addSync" when t.FolderTarget is string syncFolder && Directory.Exists(syncFolder):
+            case "addSync" when t.FolderTarget is string syncFolder && SyncRunner.CanShowFolder(syncFolder):
                 return new MenuAction(BuiltinLabel(id), () => App.Ops.AddToSync(syncFolder));
             case "newFolder" when files:
                 return new MenuAction(BuiltinLabel(id), pane.NewFolder);

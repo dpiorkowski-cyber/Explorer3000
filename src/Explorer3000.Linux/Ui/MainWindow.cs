@@ -1486,11 +1486,25 @@ public sealed partial class MainWindow : Window
 
     void ShowFileInActivePane(string file)
     {
-        var dir = Path.GetDirectoryName(file);
-        if (dir == null || !Directory.Exists(dir)) return;
+        string? dir, name;
+        if (RemotePath.IsRemote(file))
+        {
+            // Folder na serwerze (z panelu synchronizacji): ukośnik na końcu = sam folder, bez zaznaczania.
+            bool folder = file.EndsWith('/');
+            var trimmed = folder ? file.TrimEnd('/') : file;
+            dir = folder ? trimmed : RemotePath.Parent(trimmed);
+            name = folder ? null : RemotePath.Name(trimmed);
+        }
+        else
+        {
+            dir = Path.GetDirectoryName(file);
+            name = Path.GetFileName(file);
+            if (dir == null || !Directory.Exists(dir)) return;
+        }
+        if (dir == null) return;
         var pane = CurrentView?.Active ?? CurrentView?.Panes.FirstOrDefault();
         if (pane == null) return;
-        pane.NavigateTo(dir, selectName: Path.GetFileName(file));
+        pane.NavigateTo(dir, selectName: name);
         pane.FocusList();
     }
 

@@ -103,7 +103,7 @@ public static class SyncPreview
                     IsDirectory = a.IsDirectory,
                     Modified = a.Modified?.ToLocalTime(),
                     Note = a.Note,
-                    Target = Path.Combine(toRight || change == SyncChange.Conflict ? right : left, a.Relative),
+                    Target = SyncEngine.PathIn(toRight || change == SyncChange.Conflict ? right : left, a.Relative),
                 });
             }
         }

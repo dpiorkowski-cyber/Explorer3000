@@ -305,4 +305,6 @@ internal sealed class SftpProvider : IRemoteProvider
         attrs.LastWriteTimeUtc = modifiedUtc;
         await Task.Run(() => client.SetAttributes(path, attrs), ct).ConfigureAwait(false);
     }
+
+    public Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct) => Task.FromResult(true);
 }

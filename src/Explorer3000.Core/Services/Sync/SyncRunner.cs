@@ -242,6 +242,31 @@ public static class SyncRunner
         _ => L.T("Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane."),
     };
 
+    /// <summary>„Pokaż folder” z panelu: ścieżka z separatorem na końcu (= sam folder, bez zaznaczania).</summary>
+    public static string FolderTarget(string folder) =>
+        RemotePath.IsRemote(folder.Trim())
+            ? folder.Trim().TrimEnd('/') + "/"
+            : folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+    /// <summary>Folder na dysku musi istnieć; folder na serwerze sprawdzi dopiero panel (bez łączenia przy menu).</summary>
+    public static bool CanShowFolder(string folder) =>
+        RemotePath.IsRemote(folder.Trim()) ? RemotePath.TryParse(folder.Trim(), out _) : Directory.Exists(folder);
+
+    /// <summary>
+    /// Sprawdzenie par z okna zadania: pełne ścieżki albo adresy serwera, foldery nie leżą jeden w drugim, lewy folder
+    /// na dysku istnieje (na serwerze sprawdza dopiero analiza - bez łączenia przy zapisie). Null = w porządku.
+    /// </summary>
+    public static string? PairsError(IReadOnlyList<SyncPair> pairs, string fullPathHint)
+    {
+        static bool Valid(string p) => RemotePath.IsRemote(p) ? RemotePath.TryParse(p, out _) : Path.IsPathFullyQualified(p);
+        if (pairs.Count == 0) return L.T("Podaj co najmniej jedną parę folderów.");
+        if (pairs.Any(p => p.Left.Length == 0 || p.Right.Length == 0)) return L.T("Każda para potrzebuje lewego i prawego folderu.");
+        if (pairs.Any(p => !Valid(p.Left) || !Valid(p.Right))) return fullPathHint;
+        if (pairs.Any(p => SyncSide.Nested(SyncSide.For(p.Left), SyncSide.For(p.Right)))) return L.T("Foldery w parze nie mogą leżeć jeden w drugim.");
+        var missing = pairs.FirstOrDefault(p => !RemotePath.IsRemote(p.Left) && !Directory.Exists(p.Left));
+        return missing != null ? L.T("Lewy folder nie istnieje: ") + missing.Left : null;
+    }
+
     /// <summary>
     /// Nowe zadanie dla folderu z menu „Dodaj do synchronizacji”: lustrzana kopia do podfolderu o tej samej
     /// nazwie w pierwszym domyślnym katalogu (np. Dokumenty → D:\BACKUP\Dokumenty).
@@ -255,11 +280,17 @@ public static class SyncRunner
     }
 
     /// <summary>Podfolder w katalogu kopii nazwany jak folder źródłowy.</summary>
-    public static string TargetFor(string folder, string targetRoot) => Path.Combine(targetRoot, FolderName(folder));
+    public static string TargetFor(string folder, string targetRoot) => SyncEngine.PathIn(targetRoot, FolderName(folder));
 
-    /// <summary>Nazwa folderu; dla korzenia dysku litera („D:\” → „D”).</summary>
+    /// <summary>Nazwa folderu; dla korzenia dysku litera („D:\” → „D”), dla katalogu głównego serwera nazwa serwera.</summary>
     public static string FolderName(string folder)
     {
+        if (RemotePath.TryParse(folder.Trim(), out var rp))
+        {
+            var n = rp.Path.TrimEnd('/');
+            n = n[(n.LastIndexOf('/') + 1)..];
+            return n.Length > 0 ? n : rp.Host;
+        }
         var trimmed = folder.TrimEnd('\\', '/');
         var name = Path.GetFileName(trimmed);
         if (name.Length == 0) name = trimmed.TrimEnd(':');

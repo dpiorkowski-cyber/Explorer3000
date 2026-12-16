@@ -377,6 +377,7 @@ public static class SyncHeadless
             Console.Error.WriteLine(L.T($"Nie ma zadania synchronizacji {jobId}."));
             return 2;
         }
+        if (SyncRemoteUnattended.Needs(job)) SyncRemoteUnattended.Install(cfg, new SecretToolStore());
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
