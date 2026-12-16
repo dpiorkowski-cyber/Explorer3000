@@ -115,6 +115,13 @@ public sealed class HostMethod
         _ => 0,
     };
 
+    /// <summary>
+    /// Nazwa na liście „Rodzaj” w oknie sposobu połączenia: protokół plików wybiera się niżej, więc tu bez
+    /// konkretnego protokołu (wcześniej „Pliki (SFTP)” stało nad wybranym FTPS).
+    /// </summary>
+    public static string KindChoiceName(HostMethodKind kind) =>
+        kind == HostMethodKind.Files ? L.T("Pliki (SFTP, FTP, FTPS)") : KindName(kind);
+
     public static string KindName(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
     {
         HostMethodKind.Ssh => L.T("Terminal SSH"),

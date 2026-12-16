@@ -480,7 +480,7 @@ public sealed class HostMethodDialog : DialogBase
         ResizeMode = ResizeMode.NoResize;
         var c = _m.Connection ?? new RemoteConnection();
 
-        foreach (var k in Kinds) _kind.Items.Add(HostMethod.KindName(k));
+        foreach (var k in Kinds) _kind.Items.Add(HostMethod.KindChoiceName(k));
         _kind.SelectedIndex = Array.IndexOf(Kinds, _m.Kind);
         _name.Text = _m.Name ?? "";
         _name.ToolTip = L.T("Nazwa w menu hosta; puste = nazwa rodzaju");

@@ -18,6 +18,7 @@
   "Pliki (FTP)": "Files (FTP)",
   "Pliki (FTPS)": "Files (FTPS)",
   "Pliki (SFTP)": "Files (SFTP)",
+  "Pliki (SFTP, FTP, FTPS)": "Files (SFTP, FTP, FTPS)",
   "Pulpit zdalny (RDP)": "Remote Desktop (RDP)",
   "Własny rodzaj": "Custom type",
   "Port musi być liczbą od 1 do 65535.": "The port must be a number from 1 to 65535.",

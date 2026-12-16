@@ -404,7 +404,7 @@ public static class HostDialogs
         var m = method.Clone();
         var c = m.Connection ?? new RemoteConnection();
         var w = new DialogWindow(isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia"), 560);
-        var kind = new ComboBox { ItemsSource = Kinds.Select(k => HostMethod.KindName(k)).ToList(), SelectedIndex = Array.IndexOf(Kinds, m.Kind), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var kind = new ComboBox { ItemsSource = Kinds.Select(k => HostMethod.KindChoiceName(k)).ToList(), SelectedIndex = Array.IndexOf(Kinds, m.Kind), HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Text = m.Name ?? "", PlaceholderText = L.T("puste = nazwa rodzaju") };
         var port = new TextBox { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         var portHint = Look.Text("", 12, muted: true);
