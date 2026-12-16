@@ -17,6 +17,8 @@
   <ItemGroup>
     <!-- Słowniki angielskie (klucz = polski tekst z kodu), jeden plik na obszar programu; ładowane wszystkie. -->
     <EmbeddedResource Include="Localization\en\*.json" />
+    <EmbeddedResource Include="Localization\en\windows\*.json" />
+    <EmbeddedResource Include="Localization\en\linux\*.json" />
   </ItemGroup>
 
 </Project>

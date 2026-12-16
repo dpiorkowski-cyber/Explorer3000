@@ -443,7 +443,8 @@ public sealed partial class Sidebar : UserControl
         string text;
         try
         {
-            using var s = typeof(Sidebar).Assembly.GetManifestResourceStream("linux-chmura.md");
+            var asm = typeof(Sidebar).Assembly;
+            using var s = (L.IsEnglish ? asm.GetManifestResourceStream("linux-cloud.en.md") : null) ?? asm.GetManifestResourceStream("linux-chmura.md");
             using var r = new StreamReader(s!);
             text = r.ReadToEnd();
         }

@@ -162,7 +162,7 @@ static class Program
         SyntaxNode Decide(ExpressionSyntax original, ExpressionSyntax current)
         {
             var why = SkipReason(original);
-            if (why == "") return current; // już w L.T itp. - bez komunikatu
+            if (why == "" || IsAllowed(original)) return current; // już w L.T itp. albo znacznik „bez tłumaczenia” - bez komunikatu
             if (why != null)
             {
                 if (why != "const")

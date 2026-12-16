@@ -106,13 +106,18 @@ public static class L
     }
 
     /// <summary>Wczytany słownik (do testów: liczba wpisów, sprawdzanie kluczy).</summary>
-    public static IReadOnlyDictionary<string, string> EnglishDictionary => _en ??= LoadEnglish();
+    public static IReadOnlyDictionary<string, string> EnglishDictionary => _en ?? LoadEnglish(); // bez przypisania: nie przełącza języka
 
     static Dictionary<string, string> LoadEnglish()
     {
         var dict = new Dictionary<string, string>(StringComparer.Ordinal);
         var asm = typeof(L).Assembly;
-        foreach (var name in asm.GetManifestResourceNames().Where(n => n.Contains(".Localization.en.") && n.EndsWith(".json")).Order())
+        // Najpierw słowniki systemu (en/windows, en/linux: np. „Ten komputer” = This PC / Computer), potem wspólne;
+        // pierwszy wpis wygrywa.
+        string own = OperatingSystem.IsWindows() ? ".Localization.en.windows." : ".Localization.en.linux.";
+        static bool IsPlatform(string n) => n.Contains(".Localization.en.windows.") || n.Contains(".Localization.en.linux.");
+        var names = asm.GetManifestResourceNames().Where(n => n.Contains(".Localization.en.") && n.EndsWith(".json")).ToList();
+        foreach (var name in names.Where(n => n.Contains(own)).Order().Concat(names.Where(n => !IsPlatform(n)).Order()))
         {
             try
             {
