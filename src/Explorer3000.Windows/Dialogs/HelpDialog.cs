@@ -9,12 +9,12 @@ namespace Explorer3000.Dialogs;
 /// <summary>⚙ → Pomoc: tematy po lewej, opis wybranego po prawej, a na końcu tabela skrótów.</summary>
 public sealed class HelpDialog : DialogBase
 {
-    const string ShortcutsTitle = "Skróty klawiszowe";
+    static string ShortcutsTitle => L.T("Skróty klawiszowe");
 
     readonly StackPanel _content = new() { Margin = new Thickness(20, 4, 20, 20) };
     readonly ScrollViewer _scroll;
 
-    public HelpDialog() : base("Pomoc - Explorer3000", 860)
+    public HelpDialog() : base(L.T("Pomoc - Explorer3000"), 860)
     {
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 60);
         var topics = HelpContent.Topics(windows: true);
@@ -76,7 +76,7 @@ public sealed class HelpDialog : DialogBase
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rows = HelpContent.Shortcuts.Append((Keys: "Shift+prawy klik", Action: "Menu z rozszerzonymi opcjami Windows")).ToList();
+        var rows = HelpContent.Shortcuts.Append((Keys: L.T("Shift+prawy klik"), Action: L.T("Menu z rozszerzonymi opcjami Windows"))).ToList();
         for (int i = 0; i < rows.Count; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

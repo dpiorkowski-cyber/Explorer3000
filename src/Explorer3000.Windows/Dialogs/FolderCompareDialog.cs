@@ -41,13 +41,13 @@ public sealed class FolderCompareDialog : DialogBase
     {
         if (RemotePath.IsRemote(left) || RemotePath.IsRemote(right))
         {
-            App.Ops.Warn("Porównywanie działa na razie tylko dla folderów na dysku lub w sieci Windows, nie na serwerach SFTP.");
+            App.Ops.Warn(L.T("Porównywanie działa na razie tylko dla folderów na dysku lub w sieci Windows, nie na serwerach SFTP."));
             return;
         }
         new FolderCompareDialog(left, right).Show();
     }
 
-    FolderCompareDialog(string left, string right) : base(File.Exists(left) ? "Porównaj pliki" : "Porównaj foldery", 1120)
+    FolderCompareDialog(string left, string right) : base(File.Exists(left) ? L.T("Porównaj pliki") : L.T("Porównaj foldery"), 1120)
     {
         _left = left;
         _right = right;
@@ -87,12 +87,12 @@ public sealed class FolderCompareDialog : DialogBase
             header.Children.Add(l);
             header.Children.Add(p);
         }
-        PathRow(0, "Lewa:", left, LeftBrush);
-        PathRow(1, "Prawa:", right, RightBrush);
+        PathRow(0, L.T("Lewa:"), left, LeftBrush);
+        PathRow(1, L.T("Prawa:"), right, RightBrush);
 
         _deep = new CheckBox
         {
-            Content = "Porównuj zawartość plików o tym samym rozmiarze i innej dacie (wolniej)",
+            Content = L.T("Porównuj zawartość plików o tym samym rozmiarze i innej dacie (wolniej)"),
             Margin = new Thickness(20, 8, 20, 0),
             Visibility = _files ? Visibility.Collapsed : Visibility.Visible,
         };
@@ -139,13 +139,13 @@ public sealed class FolderCompareDialog : DialogBase
             Width = width,
             ElementStyle = style,
         };
-        _pathCol = Col("Ścieżka", nameof(CompareRow.PathText), nameof(CompareRow.Index), new DataGridLength(1, DataGridLengthUnitType.Star), plain);
+        _pathCol = Col(L.T("Ścieżka"), nameof(CompareRow.PathText), nameof(CompareRow.Index), new DataGridLength(1, DataGridLengthUnitType.Star), plain);
         _grid.Columns.Add(_pathCol);
-        _grid.Columns.Add(Col("Stan", nameof(CompareRow.StateText), nameof(CompareRow.Order), new DataGridLength(140), state));
-        _grid.Columns.Add(Col("Lewa: rozmiar", nameof(CompareRow.LeftSizeText), nameof(CompareRow.LeftBytes), new DataGridLength(105), rightAlign));
-        _grid.Columns.Add(Col("Lewa: data", nameof(CompareRow.LeftModifiedText), nameof(CompareRow.LeftSort), new DataGridLength(145), plain));
-        _grid.Columns.Add(Col("Prawa: rozmiar", nameof(CompareRow.RightSizeText), nameof(CompareRow.RightBytes), new DataGridLength(105), rightAlign));
-        _grid.Columns.Add(Col("Prawa: data", nameof(CompareRow.RightModifiedText), nameof(CompareRow.RightSort), new DataGridLength(145), plain));
+        _grid.Columns.Add(Col(L.T("Stan"), nameof(CompareRow.StateText), nameof(CompareRow.Order), new DataGridLength(140), state));
+        _grid.Columns.Add(Col(L.T("Lewa: rozmiar"), nameof(CompareRow.LeftSizeText), nameof(CompareRow.LeftBytes), new DataGridLength(105), rightAlign));
+        _grid.Columns.Add(Col(L.T("Lewa: data"), nameof(CompareRow.LeftModifiedText), nameof(CompareRow.LeftSort), new DataGridLength(145), plain));
+        _grid.Columns.Add(Col(L.T("Prawa: rozmiar"), nameof(CompareRow.RightSizeText), nameof(CompareRow.RightBytes), new DataGridLength(105), rightAlign));
+        _grid.Columns.Add(Col(L.T("Prawa: data"), nameof(CompareRow.RightModifiedText), nameof(CompareRow.RightSort), new DataGridLength(145), plain));
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
 
@@ -165,20 +165,20 @@ public sealed class FolderCompareDialog : DialogBase
             ShowRowMenu(row);
         };
 
-        var hint = Label("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000, prawy klik: więcej opcji.", secondary: true, size: 12);
+        var hint = Label(L.T("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000, prawy klik: więcej opcji."), secondary: true, size: 12);
         hint.Margin = new Thickness(20, 4, 20, 0);
 
         _status = Label("", secondary: true, size: 12);
         _status.VerticalAlignment = VerticalAlignment.Center;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         _status.TextWrapping = TextWrapping.NoWrap;
-        _run = new Button { Content = "Zatrzymaj", MinWidth = 110, Margin = new Thickness(12, 0, 8, 0) };
+        _run = new Button { Content = L.T("Zatrzymaj"), MinWidth = 110, Margin = new Thickness(12, 0, 8, 0) };
         _run.Click += (_, _) =>
         {
             if (_cts != null) _cts.Cancel();
             else Start();
         };
-        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true };
         close.Click += (_, _) => Close();
 
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
@@ -226,11 +226,11 @@ public sealed class FolderCompareDialog : DialogBase
     {
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
-        _run.Content = "Zatrzymaj";
+        _run.Content = L.T("Zatrzymaj");
         _deep.IsEnabled = false;
         _bar.Visibility = Visibility.Visible;
         _bar.IsIndeterminate = true;
-        _status.Text = "Porównuję…";
+        _status.Text = L.T("Porównuję…");
         bool deep = _deep.IsChecked == true;
         var progress = new Progress<CompareProgress>(p =>
         {
@@ -240,7 +240,7 @@ public sealed class FolderCompareDialog : DialogBase
                 _bar.IsIndeterminate = false;
                 _bar.Maximum = p.BytesTotal;
                 _bar.Value = p.BytesDone;
-                _status.Text = $"Porównuję zawartość: {p.Current} ({Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)})";
+                _status.Text = L.T($"Porównuję zawartość: {p.Current} ({Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)})");
             }
             else
             {
@@ -258,18 +258,18 @@ public sealed class FolderCompareDialog : DialogBase
         }
         catch (OperationCanceledException)
         {
-            if (_cts == cts) _status.Text = "Zatrzymano porównanie.";
+            if (_cts == cts) _status.Text = L.T("Zatrzymano porównanie.");
         }
         catch (Exception ex)
         {
-            if (_cts == cts) _status.Text = "Nie udało się porównać: " + ex.Message;
+            if (_cts == cts) _status.Text = L.T($"Nie udało się porównać: {ex.Message}");
         }
         finally
         {
             if (_cts == cts)
             {
                 _cts = null;
-                _run.Content = "Porównaj ponownie";
+                _run.Content = L.T("Porównaj ponownie");
                 _deep.IsEnabled = true;
                 _bar.Visibility = Visibility.Collapsed;
             }
@@ -322,10 +322,10 @@ public sealed class FolderCompareDialog : DialogBase
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        Add("Pokaż po lewej", () => MainWindow.Reveal(row.LeftPath), row.State != CompareState.OnlyRight);
-        Add("Pokaż po prawej", () => MainWindow.Reveal(row.RightPath), row.State != CompareState.OnlyLeft);
+        Add(L.T("Pokaż po lewej"), () => MainWindow.Reveal(row.LeftPath), row.State != CompareState.OnlyRight);
+        Add(L.T("Pokaż po prawej"), () => MainWindow.Reveal(row.RightPath), row.State != CompareState.OnlyLeft);
         cm.Items.Add(new Separator());
-        Add("Kopiuj ścieżkę", () =>
+        Add(L.T("Kopiuj ścieżkę"), () =>
         {
             try { Clipboard.SetText(row.MainPath); } catch { }
         });

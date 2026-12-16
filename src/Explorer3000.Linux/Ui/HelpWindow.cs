@@ -10,13 +10,13 @@ namespace Explorer3000.Linux.Ui;
 /// <summary>⚙ → Pomoc: tematy po lewej, opis wybranego po prawej, a na końcu tabela skrótów.</summary>
 public sealed class HelpWindow : Window
 {
-    const string ShortcutsTitle = "Skróty klawiszowe";
+    static string ShortcutsTitle => L.T("Skróty klawiszowe");
     readonly StackPanel _content = new() { Spacing = 10, Margin = new Thickness(20, 16, 24, 20) };
     readonly ScrollViewer _scroll;
 
     public HelpWindow()
     {
-        Title = "Pomoc - Explorer3000";
+        Title = L.T("Pomoc - Explorer3000");
         Width = 880;
         Height = 620;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

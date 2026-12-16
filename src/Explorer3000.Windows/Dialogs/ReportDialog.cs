@@ -47,7 +47,7 @@ public sealed class ReportDialog : DialogBase
         };
 
         bool hasFile = file != null && File.Exists(file);
-        var open = new Button { Content = "Otwórz w Markdown", MinWidth = 140, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Pełny raport z dziennikiem w domyślnym programie dla plików .md" };
+        var open = new Button { Content = L.T("Otwórz w Markdown"), MinWidth = 140, Margin = new Thickness(0, 0, 8, 0), ToolTip = L.T("Pełny raport z dziennikiem w domyślnym programie dla plików .md") };
         open.Click += (_, _) =>
         {
             try
@@ -57,18 +57,18 @@ public sealed class ReportDialog : DialogBase
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Nie udało się otworzyć raportu:\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, L.T("Nie udało się otworzyć raportu:\n") + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         };
         var buttons = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = false };
-        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true, IsDefault = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, IsDefault = true };
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         buttons.Children.Add(close);
         buttons.Children.Add(open);
         if (hasFile)
         {
-            var show = new Button { Content = "Pokaż plik raportu", MinWidth = 130, ToolTip = file };
+            var show = new Button { Content = L.T("Pokaż plik raportu"), MinWidth = 130, ToolTip = file };
             show.Click += (_, _) => MainWindow.Reveal(file!);
             buttons.Children.Add(show);
         }

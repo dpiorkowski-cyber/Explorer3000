@@ -37,7 +37,7 @@ public static class EverythingClient
     public static Task<List<(string Path, bool IsFolder)>> QueryAsync(string search, IntPtr replyHwnd, int maxResults)
     {
         var everything = FindWindow(WindowClass, null);
-        if (everything == IntPtr.Zero) throw new InvalidOperationException("Everything nie jest uruchomione.");
+        if (everything == IntPtr.Zero) throw new InvalidOperationException(L.T("Everything nie jest uruchomione."));
 
         _pending?.TrySetCanceled();
         var tcs = new TaskCompletionSource<List<(string, bool)>>();
@@ -60,7 +60,7 @@ public static class EverythingClient
             if (SendMessage(everything, WM_COPYDATA, replyHwnd, ref cds) == IntPtr.Zero)
             {
                 _pending = null;
-                throw new InvalidOperationException("Everything odrzuciło zapytanie.");
+                throw new InvalidOperationException(L.T("Everything odrzuciło zapytanie."));
             }
         }
         finally
@@ -68,7 +68,7 @@ public static class EverythingClient
             Marshal.FreeHGlobal(buf);
         }
 
-        _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => tcs.TrySetException(new TimeoutException("Everything nie odpowiedziało.")));
+        _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => tcs.TrySetException(new TimeoutException(L.T("Everything nie odpowiedziało."))));
         return tcs.Task;
     }
 

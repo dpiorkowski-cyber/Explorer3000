@@ -144,20 +144,20 @@ public sealed class FileChooserRequest
             case "current_name":
                 {
                     var name = CleanText(Expect<string>(value), MaxText);
-                    CurrentName = IsValidFileName(name) ? name : throw new FormatException("nieprawidłowa nazwa pliku");
+                    CurrentName = IsValidFileName(name) ? name : throw new FormatException(L.T("nieprawidłowa nazwa pliku"));
                     break;
                 }
             case "current_folder":
-                CurrentFolder = DecodePath(value) ?? throw new FormatException("to nie jest ścieżka bezwzględna");
+                CurrentFolder = DecodePath(value) ?? throw new FormatException(L.T("to nie jest ścieżka bezwzględna"));
                 break;
             case "current_file":
-                CurrentFile = DecodePath(value) ?? throw new FormatException("to nie jest ścieżka bezwzględna");
+                CurrentFile = DecodePath(value) ?? throw new FormatException(L.T("to nie jest ścieżka bezwzględna"));
                 break;
             case "files":
                 foreach (var f in ExpectArray(value, MaxFiles))
                 {
                     var name = DecodeBytes(f as byte[] ?? throw new FormatException("oczekiwano ay"));
-                    if (name == null || !IsValidFileName(name)) throw new FormatException("nieprawidłowa nazwa pliku");
+                    if (name == null || !IsValidFileName(name)) throw new FormatException(L.T("nieprawidłowa nazwa pliku"));
                     Files.Add(name);
                 }
                 break;
@@ -174,7 +174,7 @@ public sealed class FileChooserRequest
     static object?[] ExpectArray(object? value, int max)
     {
         var arr = value as object?[] ?? throw new FormatException("oczekiwano tablicy");
-        if (arr.Length > max) throw new FormatException($"za dużo elementów ({arr.Length} > {max})");
+        if (arr.Length > max) throw new FormatException(L.T($"za dużo elementów ({arr.Length} > {max})"));
         return arr;
     }
 

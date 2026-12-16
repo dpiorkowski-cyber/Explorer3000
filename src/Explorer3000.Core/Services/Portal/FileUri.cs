@@ -10,7 +10,7 @@ public static class FileUri
 {
     public static string FromPath(string path)
     {
-        if (!PosixPath.IsAbsolute(path)) throw new ArgumentException("Ścieżka musi być bezwzględna.", nameof(path));
+        if (!PosixPath.IsAbsolute(path)) throw new ArgumentException(L.T("Ścieżka musi być bezwzględna."), nameof(path));
         var sb = new StringBuilder("file://", path.Length + 16);
         foreach (var b in Encoding.UTF8.GetBytes(path))
         {

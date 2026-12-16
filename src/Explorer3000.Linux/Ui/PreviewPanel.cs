@@ -31,12 +31,12 @@ public sealed class PreviewPanel : UserControl
     public PreviewPanel()
     {
         var close = new Button { Content = "✕", Padding = new Thickness(7, 1), FontSize = 11, Background = Brushes.Transparent };
-        ToolTip.SetTip(close, "Zamknij podgląd (Alt+P)");
+        ToolTip.SetTip(close, L.T("Zamknij podgląd (Alt+P)"));
         close.Click += (_, _) => CloseRequested?.Invoke();
         var header = new DockPanel { Margin = new Thickness(12, 6, 6, 4) };
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(Look.Text("Podgląd", 13, bold: true, muted: true));
+        header.Children.Add(Look.Text(L.T("Podgląd"), 13, bold: true, muted: true));
 
         var root = new DockPanel();
         DockPanel.SetDock(header, Dock.Top);
@@ -61,7 +61,7 @@ public sealed class PreviewPanel : UserControl
             _delay.Stop();
             _ = LoadAsync(_pending, _pendingCount);
         };
-        ShowMessage("Zaznacz plik, aby zobaczyć podgląd.");
+        ShowMessage(L.T("Zaznacz plik, aby zobaczyć podgląd."));
     }
 
     public void Show(FileItem? item, int selectedCount)
@@ -83,16 +83,16 @@ public sealed class PreviewPanel : UserControl
 
         if (item == null || item.IsDrive)
         {
-            ShowMessage(count > 1 ? $"Zaznaczono {Fmt.Count(count)}." : "Zaznacz plik, aby zobaczyć podgląd.");
+            ShowMessage(count > 1 ? L.T($"Zaznaczono {Fmt.Count(count)}.") : L.T("Zaznacz plik, aby zobaczyć podgląd."));
             return;
         }
 
         var kind = await Task.Run(() => Preview.KindOf(item.FullPath, item.IsDirectory));
         if (ct.IsCancellationRequested) return;
-        AddInfo("Nazwa", item.Name);
-        if (item.TypeName.Length > 0) AddInfo("Typ", item.TypeName);
-        if (!item.IsDirectory && item.Size is long size) AddInfo("Rozmiar", $"{Fmt.Size(size)} ({size:N0} B)");
-        AddInfo("Zmodyfikowany", item.ModifiedText);
+        AddInfo(L.T("Nazwa"), item.Name);
+        if (item.TypeName.Length > 0) AddInfo(L.T("Typ"), item.TypeName);
+        if (!item.IsDirectory && item.Size is long size) AddInfo(L.T("Rozmiar"), $"{Fmt.Size(size)} ({size:N0} B)");
+        AddInfo(L.T("Zmodyfikowany"), item.ModifiedText);
         AddInfo("Folder", item.ParentFolder);
 
         try
@@ -105,7 +105,7 @@ public sealed class PreviewPanel : UserControl
                     if (ct.IsCancellationRequested) return;
                     if (bmp == null) goto default;
                     var dims = await Task.Run(() => Preview.ImageSize(item.FullPath), ct);
-                    if (dims is { } d) InsertInfo(2, "Wymiary", $"{d.Width} × {d.Height} px");
+                    if (dims is { } d) InsertInfo(2, L.T("Wymiary"), $"{d.Width} × {d.Height} px");
                     ShowImage(bmp);
                     break;
                 }
@@ -121,7 +121,9 @@ public sealed class PreviewPanel : UserControl
                     ShowMessage("📁");
                     var (folders, files, more) = await Task.Run(() => Preview.CountFolder(item.FullPath, ct: ct), ct);
                     if (ct.IsCancellationRequested) return;
-                    InsertInfo(1, "Zawiera", $"{(more ? "ponad " : "")}{Fmt.Count(folders + files)}: folderów {folders}, plików {files}");
+                    InsertInfo(1, L.T("Zawiera"), more
+                        ? L.T($"ponad {Fmt.Count(folders + files)}: folderów {folders}, plików {files}")
+                        : L.T($"{Fmt.Count(folders + files)}: folderów {folders}, plików {files}"));
                     break;
                 }
                 default:
@@ -129,7 +131,7 @@ public sealed class PreviewPanel : UserControl
                     var thumb = await Task.Run(() => CachedThumbnail(item.FullPath), ct);
                     if (ct.IsCancellationRequested) return;
                     if (thumb != null) ShowImage(thumb);
-                    else ShowMessage("Brak podglądu dla tego typu pliku.");
+                    else ShowMessage(L.T("Brak podglądu dla tego typu pliku."));
                     break;
                 }
             }
@@ -137,7 +139,7 @@ public sealed class PreviewPanel : UserControl
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) ShowMessage("Nie można odczytać pliku:\n" + ex.Message);
+            if (!ct.IsCancellationRequested) ShowMessage(L.T("Nie można odczytać pliku:\n") + ex.Message);
         }
     }
 
@@ -189,7 +191,7 @@ public sealed class PreviewPanel : UserControl
 
     void ShowText(string text, bool truncated) => _view.Content = new TextBox
     {
-        Text = truncated ? text + "\n\n… (podgląd pokazuje początek pliku)" : text,
+        Text = truncated ? text + L.T("\n\n… (podgląd pokazuje początek pliku)") : text,
         IsReadOnly = true,
         FontFamily = new FontFamily("monospace"),
         FontSize = 12,
