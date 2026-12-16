@@ -39,6 +39,16 @@ public sealed partial class MainWindow : Window
     readonly Button _settingsButton = new() { Content = "⚙", FontSize = 16, Padding = new Thickness(10, 3) };
     readonly Grid _workspaceHost = new();
     readonly Sidebar _sidebar;
+    readonly DispatcherTimer _remoteTimer = new() { Interval = RemoteAutoRefresh.Interval };
+    IDisposable? _syncHistoryWatch;
+
+    /// <summary>Odświeża w tle panele z folderem serwera (tylko połączone - bez pytania o hasło).</summary>
+    void RefreshRemotePanes()
+    {
+        foreach (var v in _views.Values)
+            foreach (var p in v.Panes)
+                p.RefreshIfRemote();
+    }
     readonly ColumnDefinition _sidebarColumn;
     readonly ColumnDefinition _splitterColumn;
     readonly GridSplitter _splitter;
@@ -403,6 +413,19 @@ public sealed partial class MainWindow : Window
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
             App.Ops.CheckClipboard();
+            RefreshRemotePanes();
+        };
+        // Panele serwera: co 30 s przy aktywnym oknie i po każdej synchronizacji (też z harmonogramu, inny proces).
+        _remoteTimer.Tick += (_, _) =>
+        {
+            if (IsActive) RefreshRemotePanes();
+        };
+        _remoteTimer.Start();
+        _syncHistoryWatch = RemoteAutoRefresh.WatchSyncHistory(() => Dispatcher.UIThread.Post(RefreshRemotePanes));
+        Closed += (_, _) =>
+        {
+            _remoteTimer.Stop();
+            _syncHistoryWatch?.Dispose();
         };
         Opened += (_, _) =>
         {

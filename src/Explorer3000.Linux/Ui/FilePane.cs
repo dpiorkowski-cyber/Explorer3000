@@ -703,6 +703,16 @@ public sealed partial class FilePane : UserControl
         if (IsThisPc) Refresh();
     }
 
+    /// <summary>
+    /// Folder serwera nie zgłasza zmian: odświeżenie w tle (co 30 s, po powrocie do okna, po synchronizacji).
+    /// Tylko przy otwartej sesji (bez pytania o hasło), przez ten sam licznik co obserwator folderu lokalnego,
+    /// więc czeka na koniec wpisywania nazwy, zachowuje zaznaczenie i nie przebudowuje listy bez zmian.
+    /// </summary>
+    public void RefreshIfRemote()
+    {
+        if (IsShown && !_resultsMode && RemoteAutoRefresh.CanRefresh(State.CurrentPath)) ScheduleRefresh();
+    }
+
     // =====================================================================
     // Nawigacja
     // =====================================================================

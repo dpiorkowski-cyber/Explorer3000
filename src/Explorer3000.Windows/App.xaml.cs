@@ -110,6 +110,21 @@ public partial class App : Application
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
         DeleteService.Instance.CommitLeftoversFromPreviousRun();
 
+        // Zadania harmonogramu uruchamiające inny plik (wersja testowa, usunięty folder) - na zainstalowany program
+        // albo na ten, jeśli jest nowszy; wpisy bez zadania w configu - usunięte. W tle: Harmonogram przez COM bywa wolny.
+        // Instancja z osobną konfiguracją (EXPLORER3000_CONFIG_DIR) nie zna zadań użytkownika - nic nie rusza.
+        var syncJobs = Config.SyncJobs.ToList();
+        if (syncJobs.Count > 0 && !ConfigService.IsIsolated)
+        {
+            var thread = new Thread(() =>
+            {
+                SyncScheduler.CleanOrphans(syncJobs);
+                SyncScheduler.Retarget(syncJobs);
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA); // COM Schedule.Service
+            thread.Start();
+        }
+
         var window = new MainWindow();
         MainWindow = window;
         if (background && external == null && Config.RunInBackground)

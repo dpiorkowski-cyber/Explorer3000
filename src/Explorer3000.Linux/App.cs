@@ -188,8 +188,14 @@ public sealed class App : Application
             Config.RunInBackground = false;
             jobs.Clear();
         }
-        if (jobs.Count > 0)
-            Task.Run(() => Explorer3000.Linux.Services.SyncScheduler.MigrateFromCron(jobs));
+        // Instancja z osobną konfiguracją (EXPLORER3000_CONFIG_DIR) nie zna zadań użytkownika - nic nie rusza.
+        if (jobs.Count > 0 && !ConfigService.IsIsolated)
+            Task.Run(() =>
+            {
+                Explorer3000.Linux.Services.SyncScheduler.MigrateFromCron(jobs);
+                // Zadania uruchamiające inny plik (wersja testowa, usunięty folder) - na pakiet albo na ten, jeśli nowszy.
+                Explorer3000.Linux.Services.SyncScheduler.Retarget(jobs);
+            });
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {

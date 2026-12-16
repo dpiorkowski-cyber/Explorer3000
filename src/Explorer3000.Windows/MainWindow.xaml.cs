@@ -45,6 +45,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     int _tabPressIndex = -1;
 
     readonly Sidebar _sidebar;
+    readonly System.Windows.Threading.DispatcherTimer _remoteTimer = new() { Interval = RemoteAutoRefresh.Interval };
+    IDisposable? _syncHistoryWatch;
+
+    /// <summary>Odświeża w tle panele z folderem serwera (tylko połączone - bez pytania o hasło).</summary>
+    void RefreshRemotePanes()
+    {
+        foreach (var v in _views.Values)
+            foreach (var p in v.Panes)
+                p.RefreshIfRemote();
+    }
     readonly FavoritesPanel _favorites;
     readonly DispatcherTimer _deviceTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
     readonly DispatcherTimer _readinessTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -89,6 +99,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
             App.Ops.CheckClipboard();
+            RefreshRemotePanes();
+        };
+        // Panele serwera: co 30 s przy aktywnym oknie i po każdej synchronizacji (też z harmonogramu, inny proces).
+        _remoteTimer.Tick += (_, _) =>
+        {
+            if (IsActive) RefreshRemotePanes();
+        };
+        _remoteTimer.Start();
+        _syncHistoryWatch = RemoteAutoRefresh.WatchSyncHistory(() => Dispatcher.InvokeAsync(RefreshRemotePanes));
+        Closed += (_, _) =>
+        {
+            _remoteTimer.Stop();
+            _syncHistoryWatch?.Dispose();
         };
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
         BuildSortButton();

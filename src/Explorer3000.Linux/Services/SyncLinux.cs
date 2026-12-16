@@ -268,11 +268,71 @@ public static class SyncScheduler
 
     static string AutostartFile(SyncJob job) => Path.Combine(AutostartDir, $"explorer3000-sync-{job.Id}.desktop");
 
+    /// <summary>Program z pakietu (.deb, AUR) - stała ścieżka, aktualizacja pakietu jej nie zmienia.</summary>
+    const string PackageExe = "/usr/bin/explorer3000";
+
+    /// <summary>Zainstalowany pakiet i jego wersja (dpkg / pacman) albo (null, null).</summary>
+    static (string? Exe, Version? Version) Installed()
+    {
+        if (!File.Exists(PackageExe)) return (null, null);
+        string? text = null;
+        if (Desktop.Which("dpkg-query") != null) text = Desktop.Capture("dpkg-query", "-W", "--showformat=${Version}", "explorer3000");
+        if (string.IsNullOrWhiteSpace(text) && Desktop.Which("pacman") != null)
+            text = Desktop.Capture("pacman", "-Q", "explorer3000") is { } q ? q.Replace("explorer3000", "").Trim() : null;
+        // Plik jest, ale żaden menedżer pakietów go nie zna (np. własne dowiązanie) - nie traktujemy jak instalacji.
+        return string.IsNullOrWhiteSpace(text) ? (null, null) : (PackageExe, SchedulerTarget.ParseVersion(text));
+    }
+
+    /// <summary>Plik, który uruchamiają zadania: pakiet, chyba że ten proces jest nowszy (<see cref="SchedulerTarget"/>).</summary>
+    public static string TargetExe()
+    {
+        var current = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
+        var (installed, installedVersion) = Installed();
+        // Proces z pakietu (/opt/…, wywołany przez dowiązanie) - zostaje stała ścieżka /usr/bin.
+        if (installed != null && LinuxUpdates.IsDebInstall) return installed;
+        return SchedulerTarget.Choose(current, typeof(SyncScheduler).Assembly.GetName().Version, installed, installedVersion);
+    }
+
+    /// <summary>
+    /// Przy starcie: timery, autostart i wpisy crona, które uruchamiają inny plik (wersja testowa, usunięty folder),
+    /// zapisuje od nowa na <see cref="TargetExe"/>. Brakujących nie tworzy. Zwraca liczbę przepiętych zadań.
+    /// </summary>
+    public static int Retarget(IEnumerable<SyncJob> jobs)
+    {
+        int changed = 0;
+        string target;
+        try { target = TargetExe(); }
+        catch { return 0; }
+        List<string>? cron = null;
+        try { if (Desktop.Which("crontab") != null) cron = ReadCrontab(); }
+        catch { }
+        foreach (var job in jobs.Where(j => j.IsScheduled))
+        {
+            try
+            {
+                // Każdy zapis zadania zawiera ścieżkę programu w tej samej postaci, co zapisałby Apply.
+                var texts = new List<(string Text, string Expected)>();
+                var service = Path.Combine(UnitDir, UnitBase(job) + ".service");
+                if (File.Exists(service)) texts.Add((File.ReadAllText(service), $"ExecStart={ExecQuote(target)} "));
+                if (File.Exists(AutostartFile(job)))
+                    texts.Add((File.ReadAllText(AutostartFile(job)), $"Exec={(target.Contains(' ') ? $"\"{target}\"" : target)} "));
+                if (cron != null)
+                    foreach (var line in cron.Where(l => l.TrimEnd().EndsWith(Marker + job.Id, StringComparison.Ordinal)))
+                        texts.Add((line, " " + ShellQuote(target) + " "));
+                if (texts.Count == 0 || texts.All(t => t.Text.Contains(t.Expected, StringComparison.Ordinal))) continue;
+                Apply(job);
+                changed++;
+            }
+            catch { }
+        }
+        return changed;
+    }
+
     public static void Apply(SyncJob job)
     {
         Remove(job);
         if (!job.IsScheduled) return;
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
+        var exe = TargetExe();
 
         if (job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon))
         {

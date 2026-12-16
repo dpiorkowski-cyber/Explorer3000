@@ -186,6 +186,16 @@ public partial class FilePane : UserControl
         if (IsThisPc) Refresh();
     }
 
+    /// <summary>
+    /// Folder serwera nie zgłasza zmian: odświeżenie w tle (co 30 s, po powrocie do okna, po synchronizacji).
+    /// Tylko przy otwartej sesji (bez pytania o hasło), przez ten sam licznik co obserwator folderu lokalnego,
+    /// więc czeka na koniec wpisywania nazwy, zachowuje zaznaczenie i nie przebudowuje listy bez zmian.
+    /// </summary>
+    public void RefreshIfRemote()
+    {
+        if (IsShown && !_resultsMode && RemoteAutoRefresh.CanRefresh(State.CurrentPath)) ScheduleRefresh();
+    }
+
     /// <summary>Dla okienka podglądu: jedyny zaznaczony element (albo null) i liczba zaznaczonych.</summary>
     public FileItem? SingleSelected => Files.SelectedItems.Count == 1 ? Files.SelectedItem as FileItem : null;
     public int SelectedCount => Files.SelectedItems.Count;
