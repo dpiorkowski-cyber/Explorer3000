@@ -11,13 +11,12 @@ namespace Explorer3000.Services;
 public sealed record SshKeyInfo(string Path, string Name, string Type, string Comment, string Fingerprint, bool Encrypted, bool HasPublicFile);
 
 /// <summary>Klucz zaszyfrowany, a pliku .pub brak: do odczytu klucza publicznego potrzebne jest hasło.</summary>
-public sealed class SshKeyPassphraseRequiredException() : Exception("Klucz jest chroniony hasłem. Podaj hasło, żeby odczytać klucz publiczny.");
+public sealed class SshKeyPassphraseRequiredException() : Exception(L.T("Klucz jest chroniony hasłem. Podaj hasło, żeby odczytać klucz publiczny."));
 
 /// <summary>Brak programu ssh-keygen w systemie (komunikat mówi, co zainstalować).</summary>
 public sealed class SshKeygenMissingException() : Exception(OperatingSystem.IsWindows()
-    ? "Nie znaleziono programu ssh-keygen.\n\nZainstaluj „Klient OpenSSH”: Ustawienia → System → Funkcje opcjonalne → Dodaj funkcję → Klient OpenSSH " +
-      "(albo w PowerShell jako administrator: Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0)."
-    : "Nie znaleziono programu ssh-keygen.\n\nZainstaluj pakiet openssh-client: sudo apt install openssh-client");
+    ? L.T("Nie znaleziono programu ssh-keygen.\n\nZainstaluj „Klient OpenSSH”: Ustawienia → System → Funkcje opcjonalne → Dodaj funkcję → Klient OpenSSH (albo w PowerShell jako administrator: Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0).")
+    : L.T("Nie znaleziono programu ssh-keygen.\n\nZainstaluj pakiet openssh-client: sudo apt install openssh-client"));
 
 public enum SshKeyInstallResult { Added, AlreadyPresent }
 
@@ -103,7 +102,7 @@ public static class SshKeys
         else
         {
             type = PemType(text);
-            fingerprint = "(nieznany - klucz chroniony hasłem, brak pliku .pub)";
+            fingerprint = L.T("(nieznany - klucz chroniony hasłem, brak pliku .pub)");
         }
         return new SshKeyInfo(path, Path.GetFileName(path), type, comment, fingerprint, encrypted, pub != null);
     }
@@ -282,7 +281,7 @@ public static class SshKeys
     /// </summary>
     public static PublicKey ReadPublicKey(string path, string? passphrase = null)
     {
-        var text = ReadSmall(path) ?? throw new FileNotFoundException("Nie można odczytać pliku klucza: " + path);
+        var text = ReadSmall(path) ?? throw new FileNotFoundException(L.T($"Nie można odczytać pliku klucza: {path}"));
         var fromHeader = OpenSshPublicBlob(text);
         var pub = ReadPublicFile(path);
         // Plik .pub pasujący do klucza prywatnego (w formacie OpenSSH da się to sprawdzić).
@@ -303,11 +302,11 @@ public static class SshKeys
         }
         catch (Exception ex) when (Remote.KeyNeedsPassphrase(path))
         {
-            throw new InvalidOperationException("Złe hasło do klucza albo nieobsługiwany format: " + ex.Message, ex);
+            throw new InvalidOperationException(L.T($"Złe hasło do klucza albo nieobsługiwany format: {ex.Message}"), ex);
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException("Nieobsługiwany format klucza: " + ex.Message, ex);
+            throw new InvalidOperationException(L.T($"Nieobsługiwany format klucza: {ex.Message}"), ex);
         }
         var blob = PublicBlob(key);
         int o = 0;
@@ -322,17 +321,16 @@ public static class SshKeys
     public static string? CheckPrivateKeyFile(string path)
     {
         var fi = new FileInfo(path);
-        if (!fi.Exists) return "Nie ma takiego pliku.";
-        if (fi.Length > 64 * 1024) return "To nie jest plik klucza (jest za duży).";
+        if (!fi.Exists) return L.T("Nie ma takiego pliku.");
+        if (fi.Length > 64 * 1024) return L.T("To nie jest plik klucza (jest za duży).");
         string text;
         try { text = File.ReadAllText(path); }
-        catch (Exception ex) { return "Nie można odczytać pliku: " + ex.Message; }
+        catch (Exception ex) { return L.T($"Nie można odczytać pliku: {ex.Message}"); }
         if (text.TrimStart().StartsWith("PuTTY-User-Key-File", StringComparison.Ordinal))
-            return "To klucz w formacie PuTTY (.ppk), którego program nie obsługuje.\n\n" +
-                   "Przekonwertuj go w PuTTYgen: Load → Conversions → Export OpenSSH key, a potem zaimportuj zapisany plik.";
+            return L.T("To klucz w formacie PuTTY (.ppk), którego program nie obsługuje.\n\nPrzekonwertuj go w PuTTYgen: Load → Conversions → Export OpenSSH key, a potem zaimportuj zapisany plik.");
         if (ParsePublicLine(text.Split('\n')[0]) != null)
-            return "To klucz publiczny. Importuje się klucz prywatny (plik bez .pub).";
-        if (!IsPrivateKeyText(text)) return "To nie jest plik klucza prywatnego OpenSSH (brak nagłówka „BEGIN … PRIVATE KEY”).";
+            return L.T("To klucz publiczny. Importuje się klucz prywatny (plik bez .pub).");
+        if (!IsPrivateKeyText(text)) return L.T("To nie jest plik klucza prywatnego OpenSSH (brak nagłówka „BEGIN … PRIVATE KEY”).");
         return null;
     }
 
@@ -343,13 +341,13 @@ public static class SshKeys
     public static string Import(string source, string targetName, bool overwrite)
     {
         if (CheckPrivateKeyFile(source) is { } problem) throw new InvalidOperationException(problem);
-        if (!IsValidName(targetName)) throw new InvalidOperationException("Nieprawidłowa nazwa pliku klucza.");
+        if (!IsValidName(targetName)) throw new InvalidOperationException(L.T("Nieprawidłowa nazwa pliku klucza."));
         EnsureFolder();
         var target = Path.Combine(Folder, targetName);
         bool same = string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         if (!same)
         {
-            if (File.Exists(target) && !overwrite) throw new IOException("Plik już istnieje: " + target);
+            if (File.Exists(target) && !overwrite) throw new IOException(L.T($"Plik już istnieje: {target}"));
             // Najpierw kopia tymczasowa z ograniczonymi uprawnieniami, potem podmiana: klucz ani na chwilę nie jest dostępny dla innych.
             var tmp = target + ".e3k-part";
             File.Copy(source, tmp, overwrite: true);
@@ -442,10 +440,10 @@ public static class SshKeys
     public static async Task<string> GenerateAsync(string name, string comment, string? passphrase, CancellationToken ct = default)
     {
         var keygen = FindSshKeygen() ?? throw new SshKeygenMissingException();
-        if (!IsValidName(name)) throw new InvalidOperationException("Nieprawidłowa nazwa pliku klucza.");
+        if (!IsValidName(name)) throw new InvalidOperationException(L.T("Nieprawidłowa nazwa pliku klucza."));
         EnsureFolder();
         var path = Path.Combine(Folder, name);
-        if (File.Exists(path) || File.Exists(path + ".pub")) throw new IOException("Plik już istnieje: " + path);
+        if (File.Exists(path) || File.Exists(path + ".pub")) throw new IOException(L.T($"Plik już istnieje: {path}"));
 
         var psi = new ProcessStartInfo(keygen)
         {
@@ -489,7 +487,7 @@ public static class SshKeys
                 if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("DISPLAY") == null) psi.Environment["DISPLAY"] = ":0";
             }
 
-            using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić ssh-keygen.");
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić ssh-keygen."));
             p.StandardInput.Close();
             var stderr = p.StandardError.ReadToEndAsync(ct);
             var stdout = p.StandardOutput.ReadToEndAsync(ct);
@@ -504,13 +502,15 @@ public static class SshKeys
             }
             var err = ((await stderr.ConfigureAwait(false)) + (await stdout.ConfigureAwait(false))).Trim();
             if (p.ExitCode != 0 || !File.Exists(path))
-                throw new InvalidOperationException("ssh-keygen zakończył się błędem" + (err.Length > 0 ? ":\n" + err : $" (kod {p.ExitCode})."));
+                throw new InvalidOperationException(err.Length > 0
+                    ? L.T($"ssh-keygen zakończył się błędem:\n{err}")
+                    : L.T($"ssh-keygen zakończył się błędem (kod {p.ExitCode})."));
             // Zaszyfrowany klucz musi być zaszyfrowany: inaczej hasło nie dotarło (np. bardzo stary ssh-keygen bez SSH_ASKPASS_REQUIRE).
             if (!string.IsNullOrEmpty(passphrase) && !Remote.KeyNeedsPassphrase(path))
             {
                 File.Delete(path);
                 File.Delete(path + ".pub");
-                throw new InvalidOperationException("ssh-keygen nie przyjął hasła (za stara wersja OpenSSH?). Klucz nie został zapisany.");
+                throw new InvalidOperationException(L.T("ssh-keygen nie przyjął hasła (za stara wersja OpenSSH?). Klucz nie został zapisany."));
             }
             RestrictPermissions(path);
             return path;

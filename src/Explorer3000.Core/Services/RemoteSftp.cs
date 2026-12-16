@@ -98,7 +98,7 @@ internal sealed class SftpProvider : IRemoteProvider
                 // Złe hasło do klucza (SSH.NET nie umie odszyfrować pliku): zapomnij zapamiętane i zapytaj.
                 if (fromStore && secret != null) secrets?.Delete(c.CredentialTarget);
                 fromStore = false;
-                error = "Złe hasło do klucza prywatnego. Spróbuj jeszcze raz.";
+                error = L.T("Złe hasło do klucza prywatnego. Spróbuj jeszcze raz.");
                 continue;
             }
             var client = new SftpClient(info);
@@ -137,8 +137,8 @@ internal sealed class SftpProvider : IRemoteProvider
                 if (fromStore && secret != null && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
                 error = c.Auth == RemoteAuth.Key && !needSecret
-                    ? "Serwer odrzucił klucz: " + ex.Message
-                    : "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+                    ? L.T($"Serwer odrzucił klucz: {ex.Message}")
+                    : L.T("Serwer odrzucił hasło. Spróbuj jeszcze raz.");
                 if (!needSecret) throw new InvalidOperationException(error, ex);
             }
             catch (SshConnectionException) when (changed != null)
@@ -163,7 +163,7 @@ internal sealed class SftpProvider : IRemoteProvider
                 throw;
             }
         }
-        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+        throw new InvalidOperationException(error ?? L.T("Nie udało się zalogować."));
     }
 
     /// <summary>Klucz hosta bez logowania: połączenie przerywane zaraz po wymianie kluczy. Null, gdy się nie udało.</summary>
@@ -187,7 +187,7 @@ internal sealed class SftpProvider : IRemoteProvider
         if (c.Auth == RemoteAuth.Key)
         {
             if (string.IsNullOrEmpty(c.KeyPath) || !File.Exists(c.KeyPath))
-                throw new InvalidOperationException("Nie ma pliku klucza prywatnego: " + c.KeyPath);
+                throw new InvalidOperationException(L.T($"Nie ma pliku klucza prywatnego: {c.KeyPath}"));
             var key = string.IsNullOrEmpty(secret) ? new PrivateKeyFile(c.KeyPath) : new PrivateKeyFile(c.KeyPath, secret);
             method = new PrivateKeyAuthenticationMethod(c.User, key);
         }

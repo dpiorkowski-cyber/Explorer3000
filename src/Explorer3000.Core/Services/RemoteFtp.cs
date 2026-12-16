@@ -227,17 +227,17 @@ internal sealed class FtpProvider : IRemoteProvider
     static string Problem(SslPolicyErrors errors, X509Chain? chain)
     {
         var parts = new List<string>();
-        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add("certyfikat wystawiono na inną nazwę serwera");
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add(L.T("certyfikat wystawiono na inną nazwę serwera"));
         if (errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors))
         {
             var status = chain?.ChainStatus ?? [];
-            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))) parts.Add("certyfikat wygasł albo jeszcze nie obowiązuje");
+            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))) parts.Add(L.T("certyfikat wygasł albo jeszcze nie obowiązuje"));
             if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.UntrustedRoot) || s.Status.HasFlag(X509ChainStatusFlags.PartialChain)))
-                parts.Add("system nie ufa wystawcy (np. certyfikat samopodpisany)");
+                parts.Add(L.T("system nie ufa wystawcy (np. certyfikat samopodpisany)"));
             if (parts.Count == 0 || errors == SslPolicyErrors.RemoteCertificateChainErrors && parts.All(p => p.StartsWith("certyfikat wystawiono")))
-                parts.Add("system nie ufa certyfikatowi");
+                parts.Add(L.T("system nie ufa certyfikatowi"));
         }
-        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) parts.Add("serwer nie przedstawił certyfikatu");
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) parts.Add(L.T("serwer nie przedstawił certyfikatu"));
         return string.Join("; ", parts.Distinct());
     }
 
@@ -317,12 +317,12 @@ internal sealed class FtpProvider : IRemoteProvider
             catch (FtpAuthenticationException ex)
             {
                 await client.DisposeAsync().ConfigureAwait(false);
-                if (anonymous) throw new InvalidOperationException("Serwer nie pozwala logować się anonimowo: " + ex.Message, ex);
+                if (anonymous) throw new InvalidOperationException(L.T($"Serwer nie pozwala logować się anonimowo: {ex.Message}"), ex);
                 // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
                 if (pool.Secret == secret) pool.Secret = null;
                 else if (fromStore && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
-                error = "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+                error = L.T("Serwer odrzucił hasło. Spróbuj jeszcze raz.");
             }
             catch (Exception) when (check.Changed != null)
             {
@@ -340,8 +340,8 @@ internal sealed class FtpProvider : IRemoteProvider
             catch (Exception ex) when (c.Protocol == RemoteProtocol.Ftps && ex is FtpSecurityNotAvailableException)
             {
                 await client.DisposeAsync().ConfigureAwait(false);
-                throw new InvalidOperationException("Serwer nie obsługuje FTPS (szyfrowania TLS). " +
-                    (c.FtpsImplicit ? "Spróbuj jawnego FTPS na porcie 21." : "Sprawdź ustawienia serwera albo port."), ex);
+                throw new InvalidOperationException(L.T("Serwer nie obsługuje FTPS (szyfrowania TLS). ") +
+                    (c.FtpsImplicit ? L.T("Spróbuj jawnego FTPS na porcie 21.") : L.T("Sprawdź ustawienia serwera albo port.")), ex);
             }
             catch
             {
@@ -349,7 +349,7 @@ internal sealed class FtpProvider : IRemoteProvider
                 throw;
             }
         }
-        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+        throw new InvalidOperationException(error ?? L.T("Nie udało się zalogować."));
     }
 
     // =====================================================================
@@ -456,7 +456,7 @@ internal sealed class FtpProvider : IRemoteProvider
         Run(c, async cl =>
         {
             if (!await cl.CreateDirectory(path, false, ct).ConfigureAwait(false))
-                throw new RefusedException("Folder już istnieje: " + path);
+                throw new RefusedException(L.T($"Folder już istnieje: {path}"));
         }, ct);
 
     public Task RenameAsync(RemoteConnection c, string from, string to, CancellationToken ct) =>
@@ -465,7 +465,7 @@ internal sealed class FtpProvider : IRemoteProvider
     public Task DeleteAsync(RemoteConnection c, string path, CancellationToken ct) =>
         Run(c, async cl =>
         {
-            var e = await Stat(cl, path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("Nie ma na serwerze: " + path);
+            var e = await Stat(cl, path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException(L.T($"Nie ma na serwerze: {path}"));
             await DeleteTree(cl, RemotePath.Normalize(path), e.IsDirectory && !e.IsLink, ct).ConfigureAwait(false);
         }, ct);
 
@@ -493,7 +493,7 @@ internal sealed class FtpProvider : IRemoteProvider
         {
             var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
             if (!await cl.DownloadStream(output, path, 0, p, ct).ConfigureAwait(false))
-                throw new IOException("Nie udało się pobrać " + path);
+                throw new IOException(L.T($"Nie udało się pobrać {path}"));
         }, ct);
 
     public Task UploadAsync(RemoteConnection c, Stream input, string path, bool overwrite, IProgress<ulong>? progress, CancellationToken ct) =>
@@ -501,8 +501,8 @@ internal sealed class FtpProvider : IRemoteProvider
         {
             var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
             var status = await cl.UploadStream(input, path, overwrite ? FtpRemoteExists.Overwrite : FtpRemoteExists.Skip, false, p, ct).ConfigureAwait(false);
-            if (status == FtpStatus.Skipped) throw new RefusedException("Plik już istnieje: " + path);
-            if (status == FtpStatus.Failed) throw new IOException("Nie udało się wysłać " + path);
+            if (status == FtpStatus.Skipped) throw new RefusedException(L.T($"Plik już istnieje: {path}"));
+            if (status == FtpStatus.Failed) throw new IOException(L.T($"Nie udało się wysłać {path}"));
         }, ct);
 
     public Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct) =>

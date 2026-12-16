@@ -29,11 +29,11 @@ public sealed class SshKeyTarget
 
     /// <summary>Obecne logowanie: „hasło”, „klucz id_rsa” albo „ten klucz” (gdy to klucz instalowany).</summary>
     public string Login(string? keyPath) => Connection.Auth == RemoteAuth.Key
-        ? SshKeyBatch.SamePath(Connection.KeyPath, keyPath) ? "ten klucz" : "klucz " + Path.GetFileName(Connection.KeyPath)
-        : "hasło";
+        ? SshKeyBatch.SamePath(Connection.KeyPath, keyPath) ? L.T("ten klucz") : L.T($"klucz {Path.GetFileName(Connection.KeyPath)}")
+        : L.T("hasło");
 
     /// <summary>Przez co instalujemy: „pliki SFTP” albo „terminal SSH (jednorazowe SFTP)”.</summary>
-    public string Via => OneOff ? "terminal SSH (jednorazowe SFTP)" : "pliki SFTP";
+    public string Via => OneOff ? L.T("terminal SSH (jednorazowe SFTP)") : L.T("pliki SFTP");
 
     /// <summary>
     /// Host jako cel instalacji: pierwsze pliki SFTP, a bez nich pierwszy terminal SSH. Null = host nie ma ani jednego
@@ -169,10 +169,10 @@ public sealed class SshKeyInstallItem(SshKeyTarget target)
         SshKeyInstallState.Waiting => "czeka",
         SshKeyInstallState.Running => "instalowanie…",
         SshKeyInstallState.Added => "zainstalowano",
-        SshKeyInstallState.AlreadyPresent => "klucz już był",
-        SshKeyInstallState.Skipped => "pominięto",
+        SshKeyInstallState.AlreadyPresent => L.T("klucz już był"),
+        SshKeyInstallState.Skipped => L.T("pominięto"),
         SshKeyInstallState.Cancelled => "przerwano",
-        _ => "błąd",
+        _ => L.T("błąd"),
     } + (string.IsNullOrEmpty(Message) ? "" : ": " + Message);
 }
 
@@ -237,7 +237,7 @@ public sealed class SshKeyBatch
                 catch (RemoteCancelledException)
                 {
                     item.State = SshKeyInstallState.Skipped;
-                    item.Message = "anulowano logowanie (hasło albo klucz serwera)";
+                    item.Message = L.T("anulowano logowanie (hasło albo klucz serwera)");
                 }
                 catch (Exception ex)
                 {
@@ -274,7 +274,7 @@ public sealed class SshKeyBatch
             // Terminal SSH z kluczem hosta, którego serwer nie przyjął: jak ssh - spróbuj hasłem konta.
             c.Auth = RemoteAuth.Password;
             c.KeyPath = null;
-            item.Message = "serwer nie przyjął klucza hosta, zalogowano hasłem";
+            item.Message = L.T("serwer nie przyjął klucza hosta, zalogowano hasłem");
             client = await ConnectAsync(c, AskFor(t), ct).ConfigureAwait(false);
         }
         finally
@@ -343,14 +343,14 @@ public sealed class SshKeyBatch
     /// <summary>Czytelny opis błędu instalacji (bez stosu wywołań).</summary>
     public static string Describe(SshKeyTarget t, Exception ex) => ex switch
     {
-        HostKeyChangedException => $"klucz serwera się zmienił - połączenie zablokowane (oczekiwany {((HostKeyChangedException)ex).Expected}). " +
-                                   (t.OneOff ? "Jeśli wiesz, że serwer zmienił klucz: menu hosta → „Zapomnij klucz serwera (terminal SSH)…”."
-                                             : "Jeśli wiesz, że serwer zmienił klucz: menu hosta → „Zapomnij klucz serwera…”."),
-        SshOperationTimeoutException => $"serwer {t.Connection.Host}:{t.Connection.Port} nie odpowiada",
-        SocketException se => $"nie można połączyć z {t.Connection.Host}:{t.Connection.Port} ({se.Message})",
-        Renci.SshNet.Common.SftpPermissionDeniedException => "brak uprawnień do ~/.ssh albo authorized_keys na serwerze",
+        HostKeyChangedException => L.T($"klucz serwera się zmienił - połączenie zablokowane (oczekiwany {((HostKeyChangedException)ex).Expected}). ") +
+                                   (t.OneOff ? L.T("Jeśli wiesz, że serwer zmienił klucz: menu hosta → „Zapomnij klucz serwera (terminal SSH)…”.")
+                                             : L.T("Jeśli wiesz, że serwer zmienił klucz: menu hosta → „Zapomnij klucz serwera…”.")),
+        SshOperationTimeoutException => L.T($"serwer {t.Connection.Host}:{t.Connection.Port} nie odpowiada"),
+        SocketException se => L.T($"nie można połączyć z {t.Connection.Host}:{t.Connection.Port} ({se.Message})"),
+        Renci.SshNet.Common.SftpPermissionDeniedException => L.T("brak uprawnień do ~/.ssh albo authorized_keys na serwerze"),
         SshConnectionException sc when sc.Message.Contains("subsystem", StringComparison.OrdinalIgnoreCase) =>
-            "serwer nie ma usługi SFTP (subsystem sftp) - klucz trzeba dopisać ręcznie",
+            L.T("serwer nie ma usługi SFTP (subsystem sftp) - klucz trzeba dopisać ręcznie"),
         _ => ex.Message.Replace("\r", "").Replace("\n\n", " ").Replace('\n', ' '),
     };
 

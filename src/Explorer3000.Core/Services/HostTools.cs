@@ -324,7 +324,7 @@ public static class HostEdit
         if (m.Kind == HostMethodKind.Files && m.Connection is { } c)
         {
             parts.Add($"{c.ProtocolName} :{port}");
-            parts.Add(c.Auth switch { RemoteAuth.Key => "kluczem", RemoteAuth.Anonymous => "anonimowo", _ => "hasłem" });
+            parts.Add(c.Auth switch { RemoteAuth.Key => L.T("kluczem"), RemoteAuth.Anonymous => L.T("anonimowo"), _ => L.T("hasłem") });
             if (!string.IsNullOrEmpty(c.StartPath)) parts.Add(c.StartPath);
         }
         else if (m.Kind == HostMethodKind.Web) parts.Add(string.IsNullOrWhiteSpace(m.Url) ? "https://" + h.Address : m.Url!);
@@ -337,8 +337,8 @@ public static class HostEdit
         }
         else if (m.Kind == HostMethodKind.Custom) parts.Add(m.Program ?? "");
         else if (port > 0) parts.Add(":" + port);
-        if (m.Kind == HostMethodKind.Ssh) parts.Add(m.PasswordLogin ? "hasłem" : !string.IsNullOrEmpty(h.KeyPath) ? "kluczem" : "");
-        if (!string.IsNullOrWhiteSpace(m.User)) parts.Add("użytkownik " + m.User);
+        if (m.Kind == HostMethodKind.Ssh) parts.Add(m.PasswordLogin ? L.T("hasłem") : !string.IsNullOrEmpty(h.KeyPath) ? L.T("kluczem") : "");
+        if (!string.IsNullOrWhiteSpace(m.User)) parts.Add(L.T($"użytkownik {m.User}"));
         return string.Join(" · ", parts.Where(p => p.Length > 0));
     }
 
@@ -361,7 +361,7 @@ public static class HostEdit
 
     /// <summary>Opis domyślnego sposobu do listy w oknie hosta: „domyślny” albo „domyślny (automatycznie)”; null = nie ten.</summary>
     public static string? DefaultBadge(HostEntry h, HostMethod m) =>
-        !ReferenceEquals(DefaultMethod(h), m) ? null : m.IsDefault ? "★ domyślny" : "★ domyślny (automatycznie)";
+        !ReferenceEquals(DefaultMethod(h), m) ? null : m.IsDefault ? L.T("★ domyślny") : L.T("★ domyślny (automatycznie)");
 
     /// <summary>
     /// Przed zapisem: grupa znormalizowana, połączenia plikowe dostają adres, użytkownika, klucz i nazwę z hosta.
@@ -451,16 +451,16 @@ public static class HostEdit
             {
                 var where = $"{m.DisplayName} · {c.Host}:{c.Port}";
                 if (c.HostKeySha256 != null)
-                    list.Add(new TrustedServerKey(m, where, "Klucz serwera SSH", $"{c.HostKeyAlgorithm} {c.HostKeySha256}".Trim(), () =>
+                    list.Add(new TrustedServerKey(m, where, L.T("Klucz serwera SSH"), $"{c.HostKeyAlgorithm} {c.HostKeySha256}".Trim(), () =>
                     {
                         c.HostKeyAlgorithm = null;
                         c.HostKeySha256 = null;
                     }));
                 if (c.CertificateSha256 != null)
-                    list.Add(new TrustedServerKey(m, where, "Certyfikat TLS (SHA256)", c.CertificateSha256, () => c.CertificateSha256 = null));
+                    list.Add(new TrustedServerKey(m, where, L.T("Certyfikat TLS (SHA256)"), c.CertificateSha256, () => c.CertificateSha256 = null));
             }
             else if (m.Kind == HostMethodKind.Ssh && m.HostKeySha256 != null)
-                list.Add(new TrustedServerKey(m, $"{m.DisplayName} · {h.Address}:{h.PortFor(m)}", "Klucz serwera SSH (instalacja kluczy)",
+                list.Add(new TrustedServerKey(m, $"{m.DisplayName} · {h.Address}:{h.PortFor(m)}", L.T("Klucz serwera SSH (instalacja kluczy)"),
                     $"{m.HostKeyAlgorithm} {m.HostKeySha256}".Trim(), () =>
                     {
                         m.HostKeyAlgorithm = null;
@@ -473,23 +473,23 @@ public static class HostEdit
     /// <summary>Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>.</summary>
     public static string? Problem(HostEntry h)
     {
-        if (h.Address.Length == 0) return "Podaj adres hosta (nazwę DNS albo IP).";
-        if (h.Address.Any(char.IsWhiteSpace)) return "Adres hosta nie może zawierać spacji.";
-        if (h.KeyPath != null && !File.Exists(h.KeyPath)) return "Plik klucza nie istnieje: " + h.KeyPath;
+        if (h.Address.Length == 0) return L.T("Podaj adres hosta (nazwę DNS albo IP).");
+        if (h.Address.Any(char.IsWhiteSpace)) return L.T("Adres hosta nie może zawierać spacji.");
+        if (h.KeyPath != null && !File.Exists(h.KeyPath)) return L.T($"Plik klucza nie istnieje: {h.KeyPath}");
         foreach (var m in h.Methods)
         {
-            if (m.Port is int p && p is < 1 or > 65535) return $"{m.DisplayName}: port musi być liczbą od 1 do 65535.";
+            if (m.Port is int p && p is < 1 or > 65535) return L.T($"{m.DisplayName}: port musi być liczbą od 1 do 65535.");
             switch (m.Kind)
             {
                 case HostMethodKind.Files when m.Connection is { } c:
-                    if (c.Port is < 1 or > 65535) return $"{m.DisplayName}: port musi być liczbą od 1 do 65535.";
-                    if (c.Auth != RemoteAuth.Anonymous && c.User.Length == 0) return $"{m.DisplayName}: podaj użytkownika (w hoście albo w tym sposobie połączenia).";
-                    if (c.Auth == RemoteAuth.Key && h.KeyPath == null) return $"{m.DisplayName}: logowanie kluczem wymaga pliku klucza w hoście.";
+                    if (c.Port is < 1 or > 65535) return L.T($"{m.DisplayName}: port musi być liczbą od 1 do 65535.");
+                    if (c.Auth != RemoteAuth.Anonymous && c.User.Length == 0) return L.T($"{m.DisplayName}: podaj użytkownika (w hoście albo w tym sposobie połączenia).");
+                    if (c.Auth == RemoteAuth.Key && h.KeyPath == null) return L.T($"{m.DisplayName}: logowanie kluczem wymaga pliku klucza w hoście.");
                     break;
                 case HostMethodKind.Files:
-                    return $"{m.DisplayName}: brak ustawień połączenia.";
+                    return L.T($"{m.DisplayName}: brak ustawień połączenia.");
                 case HostMethodKind.Custom when string.IsNullOrWhiteSpace(m.Program) && !m.UsesLauncher:
-                    return $"{m.DisplayName}: podaj program.";
+                    return L.T($"{m.DisplayName}: podaj program.");
             }
         }
         return null;
@@ -500,7 +500,7 @@ public static class HostEdit
     {
         var copy = h.Clone();
         copy.Id = Guid.NewGuid().ToString("N");
-        copy.Name = h.DisplayName + " (kopia)";
+        copy.Name = h.DisplayName + L.T(" (kopia)");
         foreach (var m in copy.Methods)
         {
             m.Id = Guid.NewGuid().ToString("N");

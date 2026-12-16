@@ -50,21 +50,21 @@ public static class HostCommand
 
     public static string? CheckHost(string? host)
     {
-        if (string.IsNullOrEmpty(host)) return "Host nie ma adresu.";
-        if (host.StartsWith('-')) return "Adres hosta nie może zaczynać się od „-”.";
-        if (host.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return "Adres hosta nie może zawierać spacji ani znaków sterujących.";
-        if (host.Length > 253) return "Adres hosta jest za długi.";
+        if (string.IsNullOrEmpty(host)) return L.T("Host nie ma adresu.");
+        if (host.StartsWith('-')) return L.T("Adres hosta nie może zaczynać się od „-”.");
+        if (host.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return L.T("Adres hosta nie może zawierać spacji ani znaków sterujących.");
+        if (host.Length > 253) return L.T("Adres hosta jest za długi.");
         var bare = host.StartsWith('[') && host.EndsWith(']') ? host[1..^1] : host;
         if (bare.Contains(':') || host.StartsWith('['))
         {
             return IPAddress.TryParse(bare, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6
                 ? null
-                : "Nieprawidłowy adres IPv6. Port wpisz w polu „Port”, nie w adresie.";
+                : L.T("Nieprawidłowy adres IPv6. Port wpisz w polu „Port”, nie w adresie.");
         }
         foreach (var c in bare)
         {
             if (!char.IsLetterOrDigit(c) && c is not ('.' or '-' or '_'))
-                return $"Adres hosta zawiera niedozwolony znak „{c}”. Wpisz samą nazwę albo adres IP (bez http://, ścieżki i portu).";
+                return L.T($"Adres hosta zawiera niedozwolony znak „{c}”. Wpisz samą nazwę albo adres IP (bez http://, ścieżki i portu).");
         }
         return null;
     }
@@ -73,35 +73,35 @@ public static class HostCommand
     /// a w Remminie i FreeRDP jest jednym argumentem). Inne odstępy (tabulator itp.) i spacje na brzegach - nadal nie.</param>
     public static string? CheckUser(string? user, bool required, bool allowSpaces = false)
     {
-        if (string.IsNullOrEmpty(user)) return required ? "Podaj użytkownika (w hoście albo w tym sposobie połączenia)." : null;
-        if (user.StartsWith('-')) return "Nazwa użytkownika nie może zaczynać się od „-”.";
+        if (string.IsNullOrEmpty(user)) return required ? L.T("Podaj użytkownika (w hoście albo w tym sposobie połączenia).") : null;
+        if (user.StartsWith('-')) return L.T("Nazwa użytkownika nie może zaczynać się od „-”.");
         if (allowSpaces)
         {
             if (user != user.Trim() || user.Any(c => char.IsControl(c) || (char.IsWhiteSpace(c) && c != ' ')))
-                return "Nazwa użytkownika nie może zawierać znaków sterujących ani spacji na początku i końcu.";
+                return L.T("Nazwa użytkownika nie może zawierać znaków sterujących ani spacji na początku i końcu.");
         }
-        else if (user.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return "Nazwa użytkownika nie może zawierać spacji ani znaków sterujących.";
-        if (user.Length > 256) return "Nazwa użytkownika jest za długa.";
+        else if (user.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return L.T("Nazwa użytkownika nie może zawierać spacji ani znaków sterujących.");
+        if (user.Length > 256) return L.T("Nazwa użytkownika jest za długa.");
         var bad = user.FirstOrDefault(c => UserForbidden.Contains(c));
-        if (bad != '\0') return $"Nazwa użytkownika zawiera niedozwolony znak „{bad}”.";
+        if (bad != '\0') return L.T($"Nazwa użytkownika zawiera niedozwolony znak „{bad}”.");
         return null;
     }
 
-    public static string? CheckPort(int port) => port is < 1 or > 65535 ? "Port musi być liczbą od 1 do 65535." : null;
+    public static string? CheckPort(int port) => port is < 1 or > 65535 ? L.T("Port musi być liczbą od 1 do 65535.") : null;
 
     public static string? CheckKeyPath(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
-        if (key.StartsWith('-')) return "Ścieżka klucza nie może zaczynać się od „-”.";
-        if (key.Any(char.IsControl) || key.Contains('"')) return "Ścieżka klucza zawiera niedozwolone znaki.";
+        if (key.StartsWith('-')) return L.T("Ścieżka klucza nie może zaczynać się od „-”.");
+        if (key.Any(char.IsControl) || key.Contains('"')) return L.T("Ścieżka klucza zawiera niedozwolone znaki.");
         return null;
     }
 
     public static string? CheckProgram(string? program)
     {
-        if (string.IsNullOrWhiteSpace(program)) return "Podaj program do uruchomienia.";
-        if (program.StartsWith('-')) return "Nazwa programu nie może zaczynać się od „-”.";
-        if (program.Any(char.IsControl) || program.Contains('"')) return "Nazwa programu zawiera niedozwolone znaki (cudzysłów, znaki sterujące).";
+        if (string.IsNullOrWhiteSpace(program)) return L.T("Podaj program do uruchomienia.");
+        if (program.StartsWith('-')) return L.T("Nazwa programu nie może zaczynać się od „-”.");
+        if (program.Any(char.IsControl) || program.Contains('"')) return L.T("Nazwa programu zawiera niedozwolone znaki (cudzysłów, znaki sterujące).");
         return null;
     }
 
@@ -170,12 +170,12 @@ public static class HostCommand
             }
             else
             {
-                if (char.IsControl(c)) throw new HostCommandException("Argumenty zawierają znak sterujący.");
+                if (char.IsControl(c)) throw new HostCommandException(L.T("Argumenty zawierają znak sterujący."));
                 sb.Append(c);
                 inToken = true;
             }
         }
-        if (quote != '\0') throw new HostCommandException("Argumenty: niezamknięty cudzysłów.");
+        if (quote != '\0') throw new HostCommandException(L.T("Argumenty: niezamknięty cudzysłów."));
         if (inToken) result.Add(new TemplateArg(sb.ToString(), quoted));
         return result;
     }
@@ -254,7 +254,7 @@ public static class HostCommand
     /// <summary>gvncviewer (gtk-vnc) zna tylko „host:ekran” (port 5900 + ekran).</summary>
     public static LaunchCommand GVncViewer(string path, HostTarget t)
     {
-        if (t.Port is < 5900 or > 5999) throw new HostCommandException("gvncviewer łączy się tylko z portami 5900–5999. Zainstaluj Remmina albo vncviewer (TigerVNC).");
+        if (t.Port is < 5900 or > 5999) throw new HostCommandException(L.T("gvncviewer łączy się tylko z portami 5900–5999. Zainstaluj Remmina albo vncviewer (TigerVNC)."));
         return new LaunchCommand(path, new[] { t.HostForUri + ":" + (t.Port - 5900) });
     }
 
@@ -295,7 +295,7 @@ public static class HostCommand
             foreach (var name in used)
             {
                 var bad = values[name].FirstOrDefault(c => BatchForbidden.Contains(c));
-                if (bad != '\0') throw new HostCommandException($"Wartość {{{name}}} zawiera znak „{bad}”, którego nie można bezpiecznie przekazać do pliku .bat/.cmd.");
+                if (bad != '\0') throw new HostCommandException(L.T($"Wartość {"{" + name + "}"} zawiera znak „{bad}”, którego nie można bezpiecznie przekazać do pliku .bat/.cmd."));
             }
         }
         return new LaunchCommand(program, ExpandTemplate(template, values));
@@ -319,10 +319,10 @@ public static class HostCommand
         if (!string.IsNullOrEmpty(raw))
         {
             if (raw.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
-                throw new HostCommandException("Adres strony nie może zawierać spacji ani znaków sterujących.");
+                throw new HostCommandException(L.T("Adres strony nie może zawierać spacji ani znaków sterujących."));
             if (!raw.Contains("://")) raw = "https://" + raw;
             if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) || string.IsNullOrEmpty(u.Host))
-                throw new HostCommandException("Dozwolone są tylko adresy stron http:// i https://.");
+                throw new HostCommandException(L.T("Dozwolone są tylko adresy stron http:// i https://."));
             return u;
         }
         var address = (host.Address ?? "").Trim();
@@ -333,7 +333,7 @@ public static class HostCommand
         var t = new HostTarget(address, port, "", null);
         var scheme = port == 80 ? "http" : "https";
         var text = port is 80 or 443 ? $"{scheme}://{t.HostForUri}/" : $"{scheme}://{t.HostPort}/";
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var built)) throw new HostCommandException("Nie udało się zbudować adresu strony.");
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var built)) throw new HostCommandException(L.T("Nie udało się zbudować adresu strony."));
         return built;
     }
 
