@@ -36,6 +36,8 @@ OutputBaseFilename=Explorer3000-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
 UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\Assets\app.ico
 UninstallDisplayName={#AppName}
@@ -44,13 +46,28 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
+; Język instalatora wybierany wg języka systemu (polski tylko przy polskim Windows), z oknem wyboru.
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
+
+[CustomMessages]
+english.TaskDefaultExplorer=Set Explorer3000 as the default file explorer (folders and Win+E)
+polish.TaskDefaultExplorer=Ustaw Explorer3000 jako domyślny eksplorator (foldery i Win+E)
+english.GroupIntegration=Windows integration:
+polish.GroupIntegration=Integracja z Windows:
+english.TaskRecommended=Show recommended programs after launch (Everything, 7-Zip, Notepad++, Sysinternals...)
+polish.TaskRecommended=Pokaż polecane programy po uruchomieniu (Everything, 7-Zip, Notepad++, Sysinternals...)
+english.GroupAfterInstall=After installation:
+polish.GroupAfterInstall=Po instalacji:
+english.RestoreExplorerName=Restore Windows File Explorer
+polish.RestoreExplorerName=Przywróć Eksplorator Windows
+english.RestoreExplorerComment=Restores Windows File Explorer as the default, in case Explorer3000 does not work
+polish.RestoreExplorerComment=Przywraca Eksplorator Windows jako domyślny, gdyby Explorer3000 nie działał
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "defaultexplorer"; Description: "Ustaw Explorer3000 jako domyślny eksplorator (foldery i Win+E)"; GroupDescription: "Integracja z Windows:"; Flags: unchecked
-Name: "recommended"; Description: "Pokaż polecane programy po uruchomieniu (Everything, 7-Zip, Notepad++, Sysinternals...)"; GroupDescription: "Po instalacji:"
+Name: "defaultexplorer"; Description: "{cm:TaskDefaultExplorer}"; GroupDescription: "{cm:GroupIntegration}"; Flags: unchecked
+Name: "recommended"; Description: "{cm:TaskRecommended}"; GroupDescription: "{cm:GroupAfterInstall}"
 
 [Files]
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -59,7 +76,7 @@ Source: "przywroc-explorer.cmd"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
-Name: "{autoprograms}\Przywróć Eksplorator Windows"; Filename: "{app}\przywroc-explorer.cmd"; Comment: "Przywraca Eksplorator Windows jako domyślny, gdyby Explorer3000 nie działał"
+Name: "{autoprograms}\{cm:RestoreExplorerName}"; Filename: "{app}\przywroc-explorer.cmd"; Comment: "{cm:RestoreExplorerComment}"
 
 [Run]
 ; runasoriginaluser: przy instalacji dla wszystkich UAC może podać inne konto (np. "admin") - wpis rejestru

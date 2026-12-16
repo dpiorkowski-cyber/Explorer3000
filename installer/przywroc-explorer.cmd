@@ -11,6 +11,7 @@ reg delete "HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}" 
 if /i not "%~1"=="/quiet" (
   echo.
   echo Przywrocono Eksplorator Windows jako domyslny eksplorator plikow.
+  echo Windows File Explorer is the default file explorer again.
   echo.
   pause
 )

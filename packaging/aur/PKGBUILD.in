@@ -2,7 +2,7 @@
 pkgname=explorer3000-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc="Eksplorator plików z obszarami roboczymi, wieloma panelami i widokiem analityka"
+pkgdesc="File explorer with workspaces, multiple panes and an analyst view"
 arch=('x86_64')
 url="https://github.com/dpiorkowski-cyber/Explorer3000"
 license=('MIT')

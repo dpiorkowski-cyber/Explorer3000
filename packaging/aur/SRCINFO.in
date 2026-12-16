@@ -1,5 +1,5 @@
 pkgbase = explorer3000-bin
-	pkgdesc = Eksplorator plików z obszarami roboczymi, wieloma panelami i widokiem analityka
+	pkgdesc = File explorer with workspaces, multiple panes and an analyst view
 	pkgver = @VERSION@
 	pkgrel = 1
 	url = https://github.com/dpiorkowski-cyber/Explorer3000
