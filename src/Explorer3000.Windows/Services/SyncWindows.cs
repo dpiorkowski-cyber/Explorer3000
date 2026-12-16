@@ -27,7 +27,7 @@ public sealed class WindowsSyncTrash : ISyncTrash
         };
         int rc = NativeMethods.SHFileOperation(ref op);
         foreach (var p in existing)
-            if (PathUtil.Exists(p)) errors[p] = rc != 0 ? $"kod błędu 0x{rc:X}" : "plik jest używany albo brak uprawnień";
+            if (PathUtil.Exists(p)) errors[p] = rc != 0 ? L.T($"kod błędu 0x{rc:X}") : L.T("plik jest używany albo brak uprawnień");
         return errors;
     }
 }
@@ -44,8 +44,8 @@ public static class SyncScheduler
     static string TaskName(SyncJob job)
     {
         var safe = new string(job.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '\\' or '/' ? '_' : c).ToArray()).Trim();
-        if (safe.Length == 0) safe = "zadanie";
-        return $"Synchronizacja {safe} ({job.Id})";
+        if (safe.Length == 0) safe = "zadanie"; // i18n: bez tłumaczenia (nazwa wpisu w Harmonogramie zadań)
+        return $"Synchronizacja {safe} ({job.Id})"; // i18n: bez tłumaczenia (nazwa wpisu; Remove/Exists szukają po „(id)”)
     }
 
     /// <summary>Ustawia wpis zgodnie z <see cref="SyncJob.Schedules"/> - jeden wpis z wyzwalaczem na każdy termin (pusta lista = usuwa).</summary>
@@ -54,7 +54,7 @@ public static class SyncScheduler
         Remove(job);
         if (!job.IsScheduled) return;
 
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
         var user = $"{Environment.UserDomainName}\\{Environment.UserName}";
         string Trigger(SyncSchedule s)
         {
@@ -78,7 +78,7 @@ public static class SyncScheduler
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <RegistrationInfo>
-                <Description>{X($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}): {job.DescribeSchedules()}.")}</Description>
+                <Description>{X(L.T($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}): {job.DescribeSchedules()}."))}</Description>
               </RegistrationInfo>
               <Triggers>{trigger}</Triggers>
               <Principals>
@@ -113,7 +113,7 @@ public static class SyncScheduler
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            throw new InvalidOperationException("Harmonogram zadań: " + ex.Message, ex);
+            throw new InvalidOperationException(L.T($"Harmonogram zadań: {ex.Message}"), ex);
         }
     }
 
@@ -144,7 +144,7 @@ public static class SyncScheduler
     // Harmonogram przez COM (Schedule.Service): nazwy w Unicode, w przeciwieństwie do wyjścia schtasks.exe.
     static dynamic? GetFolder(bool create)
     {
-        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("Harmonogram zadań jest niedostępny.");
+        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException(L.T("Harmonogram zadań jest niedostępny."));
         dynamic service = Activator.CreateInstance(type)!;
         service.Connect();
         try
@@ -186,13 +186,13 @@ public static class SyncHeadless
 
         using var icon = new Forms.NotifyIcon
         {
-            Text = Trim($"Explorer3000: synchronizacja „{job.Name}”…"),
+            Text = Trim(L.T($"Explorer3000: synchronizacja „{job.Name}”…")),
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application,
             Visible = true,
         };
         using var cts = new CancellationTokenSource();
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Przerwij synchronizację", null, (_, _) => cts.Cancel());
+        menu.Items.Add(L.T("Przerwij synchronizację"), null, (_, _) => cts.Cancel());
         icon.ContextMenuStrip = menu;
 
         var task = Task.Run(() => SyncRunner.RunUnattended(job, new WindowsSyncTrash(), cts.Token));
@@ -206,8 +206,8 @@ public static class SyncHeadless
 
         if (!result.Ok)
         {
-            icon.ShowBalloonTip(10_000, $"Synchronizacja „{job.Name}”",
-                result.Cancelled ? "Przerwano. " + result.Summary() : $"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log.",
+            icon.ShowBalloonTip(10_000, L.T($"Synchronizacja „{job.Name}”"),
+                result.Cancelled ? L.T($"Przerwano. {result.Summary()}") : L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."),
                 result.Cancelled ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning);
             var until = DateTime.UtcNow.AddSeconds(10);
             while (DateTime.UtcNow < until)

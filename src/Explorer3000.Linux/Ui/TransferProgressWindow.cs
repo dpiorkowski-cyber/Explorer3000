@@ -20,8 +20,8 @@ public sealed class TransferProgressWindow : DialogWindow
     readonly TextBlock _info = Look.Text("", 13, muted: true);
     readonly ProgressBar _bar = new() { Height = 6, MinHeight = 6, IsIndeterminate = true };
     readonly SyncProgressPanel _progress = new() { IsVisible = false };
-    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu" };
-    readonly CheckBox _closeOnce = new() { Content = "Zamknij to okno po zakończeniu (tylko teraz)" };
+    readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu") };
+    readonly CheckBox _closeOnce = new() { Content = L.T("Zamknij to okno po zakończeniu (tylko teraz)") };
     readonly Button _button;
     readonly CancellationTokenSource _cts = new();
     readonly string _noun;
@@ -40,7 +40,7 @@ public sealed class TransferProgressWindow : DialogWindow
         _save = save;
         ShowInTaskbar = true;
         Opened += (_, _) => _shown.Start();
-        _title = Look.Text($"{noun}: liczenie danych…", 15, bold: true);
+        _title = Look.Text(L.T($"{noun}: liczenie danych…"), 15, bold: true);
         _info.Text = $"{what} → {target}";
         Body.Children.Add(_title);
         Body.Children.Add(_info);
@@ -48,8 +48,8 @@ public sealed class TransferProgressWindow : DialogWindow
         Body.Children.Add(_progress);
 
         _autoClose.IsChecked = cfg.TransferAutoClose;
-        ToolTip.SetTip(_autoClose, "To samo ustawienie jest w ⚙ Ustawieniach");
-        ToolTip.SetTip(_closeOnce, "Tylko ta operacja - ustawienie się nie zmienia");
+        ToolTip.SetTip(_autoClose, L.T("To samo ustawienie jest w ⚙ Ustawieniach"));
+        ToolTip.SetTip(_closeOnce, L.T("Tylko ta operacja - ustawienie się nie zmienia"));
         // Jednorazowo: przy stałym „zamykaj” zbędne - wyłączone.
         void SyncOnce() => _closeOnce.IsEnabled = _autoClose.IsChecked != true;
         _autoClose.IsCheckedChanged += (_, _) =>
@@ -64,7 +64,7 @@ public sealed class TransferProgressWindow : DialogWindow
         checks.Children.Add(_closeOnce);
         Body.Children.Add(checks);
 
-        _button = AddButton("Przerwij", () => { });
+        _button = AddButton(L.T("Przerwij"), () => { });
         _button.Click += (_, _) =>
         {
             if (!_running)
@@ -73,7 +73,7 @@ public sealed class TransferProgressWindow : DialogWindow
                 return;
             }
             _button.IsEnabled = false;
-            _button.Content = "Przerywanie…";
+            _button.Content = L.T("Przerywanie…");
             _cts.Cancel();
         };
         // Zamknięcie okna (też Esc) w trakcie = przerwanie; okno zamknie się po zatrzymaniu.
@@ -118,8 +118,8 @@ public sealed class TransferProgressWindow : DialogWindow
             // Pokazane okno zostaje co najmniej chwilę (z podsumowaniem) - przy „Zawsze” i małej kopii inaczej
             // znikało, zanim dało się je zobaczyć.
             _title.Text = summary;
-            _info.Text = "Gotowe.";
-            _button.Content = "Zamknij";
+            _info.Text = L.T("Gotowe.");
+            _button.Content = L.T("Zamknij");
             _button.IsEnabled = true;
             var wait = MinVisible - _shown.Elapsed;
             if (wait <= TimeSpan.Zero) Close();
@@ -133,8 +133,8 @@ public sealed class TransferProgressWindow : DialogWindow
         _progress.IsVisible = true;
         _title.Text = summary;
         if (!ok) _title.Foreground = Look.Alert;
-        _info.Text = errors.Count == 0 ? "Gotowe." : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? $"\n… i {errors.Count - 12} więcej" : "");
-        _button.Content = "Zamknij";
+        _info.Text = errors.Count == 0 ? L.T("Gotowe.") : string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? L.T($"\n… i {errors.Count - 12} więcej") : "");
+        _button.Content = L.T("Zamknij");
         _button.IsEnabled = true;
         _button.IsDefault = true;
         _closeOnce.IsVisible = false;

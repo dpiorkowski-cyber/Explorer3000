@@ -15,8 +15,8 @@ public static class FfsImport
     public static Imported Load(string file)
     {
         var doc = XDocument.Load(file);
-        var root = doc.Root ?? throw new InvalidDataException("Pusty plik.");
-        if (root.Name.LocalName != "FreeFileSync") throw new InvalidDataException("To nie jest plik konfiguracji FreeFileSync.");
+        var root = doc.Root ?? throw new InvalidDataException(L.T("Pusty plik."));
+        if (root.Name.LocalName != "FreeFileSync") throw new InvalidDataException(L.T("To nie jest plik konfiguracji FreeFileSync."));
 
         var warnings = new List<string>();
         var job = new SyncJob { Name = Path.GetFileNameWithoutExtension(file).Trim() };
@@ -26,7 +26,7 @@ public static class FfsImport
 
         var policy = sync?.Element("DeletionPolicy")?.Value;
         if (policy is not null and not "RecycleBin")
-            warnings.Add($"Usuwanie „{policy}” w FFS - Explorer3000 zawsze przenosi do kosza.");
+            warnings.Add(L.T($"Usuwanie „{policy}” w FFS - Explorer3000 zawsze przenosi do kosza."));
 
         foreach (var item in root.Element("Filter")?.Element("Exclude")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
@@ -36,23 +36,23 @@ public static class FfsImport
         var include = (root.Element("Filter")?.Element("Include")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             .Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToList();
         if (include.Count > 0 && !(include.Count == 1 && include[0] == "*"))
-            warnings.Add("Filtr „uwzględnij” z FFS jest pomijany (synchronizowane jest wszystko poza wykluczeniami).");
+            warnings.Add(L.T("Filtr „uwzględnij” z FFS jest pomijany (synchronizowane jest wszystko poza wykluczeniami)."));
 
         foreach (var pair in root.Element("FolderPairs")?.Elements("Pair") ?? Enumerable.Empty<XElement>())
         {
             var l = pair.Element("Left")?.Value.Trim() ?? "";
             var r = pair.Element("Right")?.Value.Trim() ?? "";
             if (l.Length == 0 || r.Length == 0) continue; // FFS zostawia pustą pierwszą parę
-            if (pair.Element("Synchronize") != null) warnings.Add($"Para {l} ma własne ustawienia kierunków w FFS - użyto ustawień całego zadania.");
+            if (pair.Element("Synchronize") != null) warnings.Add(L.T($"Para {l} ma własne ustawienia kierunków w FFS - użyto ustawień całego zadania."));
             job.Pairs.Add(new SyncPair { Left = l, Right = r });
         }
-        if (job.Pairs.Count == 0) throw new InvalidDataException("Plik nie zawiera żadnej pary folderów.");
+        if (job.Pairs.Count == 0) throw new InvalidDataException(L.T("Plik nie zawiera żadnej pary folderów."));
 
         var shared = job.Pairs.GroupBy(p => PathUtil.Normalize(p.Right), PathUtil.Comparer).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         foreach (var s in shared)
             warnings.Add(job.Mode is SyncMode.TwoWay or SyncMode.Merge
-                ? $"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji w obie strony ich zawartość się wymiesza."
-                : $"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji lustrzanej będą się nawzajem usuwać.");
+                ? L.T($"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji w obie strony ich zawartość się wymiesza.")
+                : L.T($"Kilka par zapisuje do tego samego folderu {s} - przy synchronizacji lustrzanej będą się nawzajem usuwać."));
 
         return new Imported(job, warnings);
     }
@@ -71,7 +71,7 @@ public static class FfsImport
             // Brakujące w obie strony bez usuwania - to scalanie (w „Differences” FFS nie wykrywa usunięć).
             if (A("LeftOnly") == "right" && A("RightOnly") == "left")
                 return SyncMode.Merge;
-            warnings.Add("Nietypowe ustawienia kierunków w FFS - przyjęto synchronizację lustrzaną. Sprawdź zadanie.");
+            warnings.Add(L.T("Nietypowe ustawienia kierunków w FFS - przyjęto synchronizację lustrzaną. Sprawdź zadanie."));
             return SyncMode.Mirror;
         }
 
@@ -79,18 +79,18 @@ public static class FfsImport
         var changes = sync?.Element("Changes");
         if (changes != null)
         {
-            string L(string n) => (string?)changes.Element("Left")?.Attribute(n) ?? "";
+            string Left(string n) => (string?)changes.Element("Left")?.Attribute(n) ?? "";
             string R(string n) => (string?)changes.Element("Right")?.Attribute(n) ?? "";
             bool rightNone = R("Create") == "none" && R("Update") == "none" && R("Delete") == "none";
-            if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "right" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "left")
+            if (Left("Create") == "right" && Left("Update") == "right" && Left("Delete") == "right" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "left")
                 return SyncMode.TwoWay;
-            if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "none" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "none")
+            if (Left("Create") == "right" && Left("Update") == "right" && Left("Delete") == "none" && R("Create") == "left" && R("Update") == "left" && R("Delete") == "none")
                 return SyncMode.Merge;
-            if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "none" && rightNone)
+            if (Left("Create") == "right" && Left("Update") == "right" && Left("Delete") == "none" && rightNone)
                 return SyncMode.Update;
-            if (L("Create") == "right" && L("Update") == "right" && L("Delete") == "right" && rightNone)
+            if (Left("Create") == "right" && Left("Update") == "right" && Left("Delete") == "right" && rightNone)
                 return SyncMode.Mirror;
-            warnings.Add("Nietypowe ustawienia kierunków w FFS - przyjęto synchronizację obustronną. Sprawdź zadanie.");
+            warnings.Add(L.T("Nietypowe ustawienia kierunków w FFS - przyjęto synchronizację obustronną. Sprawdź zadanie."));
             return SyncMode.TwoWay;
         }
 

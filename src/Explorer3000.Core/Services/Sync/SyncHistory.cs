@@ -13,7 +13,7 @@ public sealed class SyncHistoryEntry
     /// <summary>Początek uruchomienia (czas lokalny).</summary>
     public DateTime Started { get; set; }
     public double Seconds { get; set; }
-    /// <summary>„OK”, „błędy” albo „przerwano” (<see cref="SyncReport.StatusWord"/>).</summary>
+    /// <summary>Kod wyniku: „OK”, „błędy” albo „przerwano” (<see cref="SyncReport.StatusWord"/>), zawsze po polsku.</summary>
     public string Status { get; set; } = "";
     public bool Scheduled { get; set; }
     /// <summary>Pliki skopiowane, zaktualizowane i usunięte.</summary>
@@ -33,10 +33,10 @@ public sealed class SyncHistoryEntry
     [JsonIgnore] public string FilesText => Files.ToString("N0");
     [JsonIgnore] public string StatusText => Status switch
     {
-        "OK" => "bez błędów",
-        "przerwano" => "przerwano",
-        _ => Errors > 0 ? $"błędy ({Errors})" : "błędy",
-    } + (Scheduled ? " · harmonogram" : "");
+        "OK" => L.T("bez błędów"),
+        "przerwano" => L.T("przerwano"),
+        _ => Errors > 0 ? L.T($"błędy ({Errors})") : L.T("błędy"),
+    } + (Scheduled ? L.T(" · harmonogram") : "");
 }
 
 /// <summary>

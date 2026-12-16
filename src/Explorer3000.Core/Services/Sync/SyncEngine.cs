@@ -87,7 +87,7 @@ public sealed class SyncPlan
 public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current, string Target = "")
 {
     /// <summary>Opis pod tytułem okna: przy kopii skąd i dokąd (dwie linie), przy innych czynnościach sama ścieżka.</summary>
-    public string Describe() => Target.Length > 0 ? $"Z:   {Current}\nDo: {Target}" : Current;
+    public string Describe() => Target.Length > 0 ? L.T($"Z:   {Current}\nDo: {Target}") : Current;
 }
 
 /// <summary>Postęp analizy: para <see cref="Pair"/> z <see cref="Pairs"/>, ile plików i bajtów policzono po każdej stronie.</summary>
@@ -120,15 +120,15 @@ public sealed class SyncResult
     public string Summary()
     {
         var parts = new List<string>();
-        if (Copied > 0) parts.Add($"skopiowano {Copied}");
-        if (Overwritten > 0) parts.Add($"zaktualizowano {Overwritten}");
-        if (Deleted > 0) parts.Add($"usunięto {Deleted}");
-        if (CreatedDirs > 0) parts.Add($"utworzono folderów {CreatedDirs}");
-        if (parts.Count == 0) parts.Add("bez zmian");
+        if (Copied > 0) parts.Add(L.T($"skopiowano {Copied}"));
+        if (Overwritten > 0) parts.Add(L.T($"zaktualizowano {Overwritten}"));
+        if (Deleted > 0) parts.Add(L.T($"usunięto {Deleted}"));
+        if (CreatedDirs > 0) parts.Add(L.T($"utworzono folderów {CreatedDirs}"));
+        if (parts.Count == 0) parts.Add(L.T("bez zmian"));
         if (Bytes > 0) parts.Add(Fmt.Size(Bytes));
-        if (Conflicts > 0) parts.Add($"pominięto konfliktów {Conflicts}");
-        if (Errors.Count > 0) parts.Add($"błędów {Errors.Count}");
-        if (Cancelled) parts.Add("przerwano");
+        if (Conflicts > 0) parts.Add(L.T($"pominięto konfliktów {Conflicts}"));
+        if (Errors.Count > 0) parts.Add(L.T($"błędów {Errors.Count}"));
+        if (Cancelled) parts.Add(L.T("przerwano"));
         return string.Join(", ", parts);
     }
 }
@@ -275,70 +275,70 @@ public static class SyncEngine
 
         if (left.Length == 0 || right.Length == 0)
         {
-            pp.Fatal = "Para folderów jest niepełna.";
+            pp.Fatal = L.T("Para folderów jest niepełna.");
             return pp;
         }
         if (PathUtil.IsSameOrInside(left, right) || PathUtil.IsSameOrInside(right, left))
         {
-            pp.Fatal = $"Foldery leżą jeden w drugim: {left} ↔ {right}";
+            pp.Fatal = L.T($"Foldery leżą jeden w drugim: {left} ↔ {right}");
             return pp;
         }
         if (!Directory.Exists(left))
         {
-            pp.Fatal = $"Folder nie istnieje: {left}";
+            pp.Fatal = L.T($"Folder nie istnieje: {left}");
             return pp;
         }
         bool rightExists = Directory.Exists(right);
         if (!rightExists && job.Mode == SyncMode.TwoWay)
         {
-            pp.Fatal = $"Folder nie istnieje: {right}";
+            pp.Fatal = L.T($"Folder nie istnieje: {right}");
             return pp;
         }
         if (!rightExists && !CanCreate(right))
         {
-            pp.Fatal = $"Nie da się utworzyć folderu docelowego (dysk odłączony?): {right}";
+            pp.Fatal = L.T($"Nie da się utworzyć folderu docelowego (dysk odłączony?): {right}");
             return pp;
         }
 
-        var (L, R) = ScanBoth(left, rightExists ? right : null, filter, pp.ScanErrors, ct, report, pp.Skipped);
-        pp.ScannedFiles = L.Values.Count(e => !e.IsDir) + R.Values.Count(e => !e.IsDir);
+        var (leftItems, rightItems) = ScanBoth(left, rightExists ? right : null, filter, pp.ScanErrors, ct, report, pp.Skipped);
+        pp.ScannedFiles = leftItems.Values.Count(e => !e.IsDir) + rightItems.Values.Count(e => !e.IsDir);
         pp.HourShift = job.IgnoreHourShift || FileSystems.IsFat(left) || FileSystems.IsFat(right);
 
         switch (job.Mode)
         {
             case SyncMode.Mirror:
-                if (L.Count == 0 && R.Count > 0 && !allowEmptySide)
+                if (leftItems.Count == 0 && rightItems.Count > 0 && !allowEmptySide)
                 {
-                    pp.Fatal = $"Folder źródłowy jest pusty, a cel nie - synchronizacja usunęłaby wszystko z celu (odłączony dysk?). Pominięto: {left}";
+                    pp.Fatal = L.T($"Folder źródłowy jest pusty, a cel nie - synchronizacja usunęłaby wszystko z celu (odłączony dysk?). Pominięto: {left}");
                     pp.Overridable = true;
                     return pp;
                 }
-                PlanOneWay(pp, L, R, mirror: true);
+                PlanOneWay(pp, leftItems, rightItems, mirror: true);
                 break;
             case SyncMode.Update:
-                PlanOneWay(pp, L, R, mirror: false);
+                PlanOneWay(pp, leftItems, rightItems, mirror: false);
                 break;
             case SyncMode.Merge:
                 // Obustronna bez stanu: nic nie wygląda na usunięte, więc wszystko, czego brakuje, jest kopiowane.
                 // Niczego nie usuwa, więc zabezpieczenie „pusta strona” nie jest potrzebne.
-                PlanTwoWay(pp, L, R, new Dictionary<string, Entry>(PathUtil.Comparer));
+                PlanTwoWay(pp, leftItems, rightItems, new Dictionary<string, Entry>(PathUtil.Comparer));
                 break;
             default:
                 var db = LoadState(pp.StateFile!);
-                if (db.Count > 0 && (L.Count == 0) != (R.Count == 0) && !allowEmptySide)
+                if (db.Count > 0 && (leftItems.Count == 0) != (rightItems.Count == 0) && !allowEmptySide)
                 {
-                    pp.Fatal = $"Folder jest pusty, a przy poprzedniej synchronizacji nie był (odłączony dysk?) - synchronizacja usunęłaby wszystko po drugiej stronie. Pominięto: {(L.Count == 0 ? left : right)}";
+                    pp.Fatal = L.T($"Folder jest pusty, a przy poprzedniej synchronizacji nie był (odłączony dysk?) - synchronizacja usunęłaby wszystko po drugiej stronie. Pominięto: {(leftItems.Count == 0 ? left : right)}");
                     pp.Overridable = true;
                     return pp;
                 }
-                PlanTwoWay(pp, L, R, db);
+                PlanTwoWay(pp, leftItems, rightItems, db);
                 break;
         }
 
         if (!OperatingSystem.IsWindows())
         {
             bool twoWay = job.Mode is SyncMode.TwoWay or SyncMode.Merge;
-            MarkCaseClashes(pp, L, R, rightCaseInsensitive: !FileSystems.IsCaseSensitive(ExistingDir(right)),
+            MarkCaseClashes(pp, leftItems, rightItems, rightCaseInsensitive: !FileSystems.IsCaseSensitive(ExistingDir(right)),
                 leftCaseInsensitive: twoWay && !FileSystems.IsCaseSensitive(left));
         }
 
@@ -348,9 +348,9 @@ public static class SyncEngine
             var a = pp.Actions[i];
             var side = a.Kind switch
             {
-                SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteLeft => L,
-                SyncActionKind.CopyToLeft or SyncActionKind.CreateDirLeft or SyncActionKind.DeleteRight => R,
-                _ => L.ContainsKey(a.Relative) ? L : R,
+                SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteLeft => leftItems,
+                SyncActionKind.CopyToLeft or SyncActionKind.CreateDirLeft or SyncActionKind.DeleteRight => rightItems,
+                _ => leftItems.ContainsKey(a.Relative) ? leftItems : rightItems,
             };
             if (side.TryGetValue(a.Relative, out var e) && e.Modified != default)
                 pp.Actions[i] = a with { Modified = e.Modified };
@@ -363,12 +363,12 @@ public static class SyncEngine
     /// rozróżniania (FAT/exFAT) do jednego pliku - każda synchronizacja kopiowałaby od nowa. Takie nazwy (z zawartością
     /// folderów) zamiast kopii dostają konflikt z wyjaśnieniem.
     /// </summary>
-    static void MarkCaseClashes(SyncPairPlan pp, Dictionary<string, Entry> L, Dictionary<string, Entry> R,
+    static void MarkCaseClashes(SyncPairPlan pp, Dictionary<string, Entry> leftItems, Dictionary<string, Entry> rightItems,
         bool rightCaseInsensitive, bool leftCaseInsensitive)
     {
         var clashes = new HashSet<string>(StringComparer.Ordinal);
-        if (rightCaseInsensitive) AddClashes(L, clashes);
-        if (leftCaseInsensitive) AddClashes(R, clashes);
+        if (rightCaseInsensitive) AddClashes(leftItems, clashes);
+        if (leftCaseInsensitive) AddClashes(rightItems, clashes);
         if (clashes.Count == 0) return;
 
         bool Hit(string rel) => clashes.Any(c => rel.Equals(c, StringComparison.OrdinalIgnoreCase) ||
@@ -380,9 +380,9 @@ public static class SyncEngine
             bool nested = clashes.Any(o => !ReferenceEquals(o, c) && c.Length > o.Length &&
                 c.StartsWith(o, StringComparison.OrdinalIgnoreCase) && c[o.Length] == Path.DirectorySeparatorChar);
             if (nested) continue;
-            var e = L.GetValueOrDefault(c) ?? R.GetValueOrDefault(c);
+            var e = leftItems.GetValueOrDefault(c) ?? rightItems.GetValueOrDefault(c);
             pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, c, e?.IsDir ?? false, 0, false,
-                "nazwy różnią się tylko wielkością liter, a druga strona jej nie rozróżnia (np. FAT/exFAT) - zmień nazwę jednej z nich"));
+                L.T("nazwy różnią się tylko wielkością liter, a druga strona jej nie rozróżnia (np. FAT/exFAT) - zmień nazwę jednej z nich")));
         }
     }
 
@@ -421,15 +421,15 @@ public static class SyncEngine
 
     // ---------------------------------------------------------------------
 
-    static void PlanOneWay(SyncPairPlan pp, Dictionary<string, Entry> L, Dictionary<string, Entry> R, bool mirror)
+    static void PlanOneWay(SyncPairPlan pp, Dictionary<string, Entry> leftItems, Dictionary<string, Entry> rightItems, bool mirror)
     {
         string? rightDeletedUnder = null; // folder po prawej usuwany w całości - jego zawartość znika razem z nim
-        foreach (var rel in Union(L, R))
+        foreach (var rel in Union(leftItems, rightItems))
         {
             if (rightDeletedUnder != null && !IsUnder(rel, rightDeletedUnder)) rightDeletedUnder = null;
 
-            L.TryGetValue(rel, out var l);
-            R.TryGetValue(rel, out var r);
+            leftItems.TryGetValue(rel, out var l);
+            rightItems.TryGetValue(rel, out var r);
             if (rightDeletedUnder != null) r = null;
             if (l == null && r == null) continue;
 
@@ -443,7 +443,7 @@ public static class SyncEngine
             {
                 if (!mirror) continue;
                 if (r.HasExcluded) continue; // folder zostaje (ma wykluczoną zawartość), usuwamy tylko to, co w nim niewykluczone
-                pp.Actions.Add(new SyncAction(SyncActionKind.DeleteRight, rel, r.IsDir, r.IsDir ? SizeUnder(R, rel) : r.Size, false));
+                pp.Actions.Add(new SyncAction(SyncActionKind.DeleteRight, rel, r.IsDir, r.IsDir ? SizeUnder(rightItems, rel) : r.Size, false));
                 if (r.IsDir) rightDeletedUnder = rel;
             }
             else if (l != null && r != null)
@@ -453,10 +453,10 @@ public static class SyncEngine
                 {
                     if (!mirror || r.HasExcluded)
                     {
-                        pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, l.IsDir, 0, false, "plik po jednej stronie, folder po drugiej"));
+                        pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, l.IsDir, 0, false, L.T("plik po jednej stronie, folder po drugiej")));
                         continue;
                     }
-                    pp.Actions.Add(new SyncAction(SyncActionKind.DeleteRight, rel, r.IsDir, r.IsDir ? SizeUnder(R, rel) : r.Size, false));
+                    pp.Actions.Add(new SyncAction(SyncActionKind.DeleteRight, rel, r.IsDir, r.IsDir ? SizeUnder(rightItems, rel) : r.Size, false));
                     if (r.IsDir) rightDeletedUnder = rel;
                     pp.Actions.Add(l.IsDir
                         ? new SyncAction(SyncActionKind.CreateDirRight, rel, true, 0, false)
@@ -470,16 +470,16 @@ public static class SyncEngine
         }
     }
 
-    static void PlanTwoWay(SyncPairPlan pp, Dictionary<string, Entry> L, Dictionary<string, Entry> R, Dictionary<string, Entry> db)
+    static void PlanTwoWay(SyncPairPlan pp, Dictionary<string, Entry> leftItems, Dictionary<string, Entry> rightItems, Dictionary<string, Entry> db)
     {
         string? skipUnder = null; // folder usuwany w całości - jego zawartość pomijamy
-        foreach (var rel in Union(L, R))
+        foreach (var rel in Union(leftItems, rightItems))
         {
             if (skipUnder != null && IsUnder(rel, skipUnder)) continue;
             skipUnder = null;
 
-            L.TryGetValue(rel, out var l);
-            R.TryGetValue(rel, out var r);
+            leftItems.TryGetValue(rel, out var l);
+            rightItems.TryGetValue(rel, out var r);
             db.TryGetValue(rel, out var d);
 
             if (l != null && r != null)
@@ -487,7 +487,7 @@ public static class SyncEngine
                 if (l.IsDir && r.IsDir) continue;
                 if (l.IsDir != r.IsDir)
                 {
-                    pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, false, 0, false, "plik po jednej stronie, folder po drugiej"));
+                    pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, false, 0, false, L.T("plik po jednej stronie, folder po drugiej")));
                     if (l.IsDir || r.IsDir) skipUnder = rel;
                     continue;
                 }
@@ -498,19 +498,19 @@ public static class SyncEngine
                 if (chL && chR && Math.Abs((l.Modified - r.Modified).TotalSeconds) <= TimeTolerance.TotalSeconds)
                 {
                     // Ten sam czas, inny rozmiar - nie wiadomo, która wersja jest nowsza.
-                    pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, false, 0, false, "zmieniony po obu stronach w tym samym czasie"));
+                    pp.Actions.Add(new SyncAction(SyncActionKind.Conflict, rel, false, 0, false, L.T("zmieniony po obu stronach w tym samym czasie")));
                     continue;
                 }
                 pp.Actions.Add(leftWins
-                    ? new SyncAction(SyncActionKind.CopyToRight, rel, false, l.Size, true, chL && chR ? "zmieniony po obu stronach - wygrywa nowszy" : null)
-                    : new SyncAction(SyncActionKind.CopyToLeft, rel, false, r.Size, true, chL && chR ? "zmieniony po obu stronach - wygrywa nowszy" : null));
+                    ? new SyncAction(SyncActionKind.CopyToRight, rel, false, l.Size, true, chL && chR ? L.T("zmieniony po obu stronach - wygrywa nowszy") : null)
+                    : new SyncAction(SyncActionKind.CopyToLeft, rel, false, r.Size, true, chL && chR ? L.T("zmieniony po obu stronach - wygrywa nowszy") : null));
                 continue;
             }
 
             // Tylko po jednej stronie.
             bool onLeft = l != null;
             var e = (l ?? r)!;
-            var side = onLeft ? L : R;
+            var side = onLeft ? leftItems : rightItems;
             bool wasSynced = d != null && d.IsDir == e.IsDir;
             bool deletedOnOther = wasSynced && (e.IsDir ? Unchanged(side, db, rel, pp.HourShift) : Same(e, d!, pp.HourShift));
 
@@ -529,7 +529,7 @@ public static class SyncEngine
             else
             {
                 pp.Actions.Add(new SyncAction(onLeft ? SyncActionKind.CopyToRight : SyncActionKind.CopyToLeft, rel, false, e.Size, false,
-                    wasSynced ? "zmieniony po jednej stronie, usunięty po drugiej - zmiana wygrywa" : null));
+                    wasSynced ? L.T("zmieniony po jednej stronie, usunięty po drugiej - zmiana wygrywa") : null));
             }
         }
     }
@@ -687,7 +687,7 @@ public static class SyncEngine
             result.Log.Add(new SyncLogItem(DateTime.Now, action, path, 0, message));
         }
 
-        foreach (var fatal in plan.Fatals) Fail("Wstrzymano", "", fatal, fatal);
+        foreach (var fatal in plan.Fatals) Fail(L.T("Wstrzymano"), "", fatal, fatal);
 
         try
         {
@@ -695,9 +695,9 @@ public static class SyncEngine
             {
                 if (pp.Fatal != null) continue;
                 result.Conflicts += pp.Actions.Count(a => a.Kind == SyncActionKind.Conflict);
-                foreach (var se in pp.ScanErrors) Fail("Odczyt", "", se, "Odczyt: " + se);
+                foreach (var se in pp.ScanErrors) Fail(L.T("Odczyt"), "", se, L.T($"Odczyt: {se}"));
 
-                foreach (var s in pp.Skipped) Log("Pominięto (plik specjalny: FIFO, gniazdo lub urządzenie)", s);
+                foreach (var s in pp.Skipped) Log(L.T("Pominięto (plik specjalny: FIFO, gniazdo lub urządzenie)"), s);
 
                 string left = Full(pp.Pair.Left), right = Full(pp.Pair.Right);
                 string RootOf(SyncAction a, bool target) =>
@@ -719,7 +719,7 @@ public static class SyncEngine
                     }
                     catch (Exception ex)
                     {
-                        error = $"{trashError}; kosz synchronizacji ({SyncBin.Name}): {ex.Message}";
+                        error = L.T($"{trashError}; kosz synchronizacji ({SyncBin.Name}): {ex.Message}");
                         return null;
                     }
                 }
@@ -743,16 +743,16 @@ public static class SyncEngine
                         {
                             if (ToBin(a, msg, out var binError) == null)
                             {
-                                Fail("Usuwanie", p, binError!, $"Usuwanie {p}: {binError}");
+                                Fail(L.T("Usuwanie"), p, binError!, L.T($"Usuwanie {p}: {binError}"));
                                 continue;
                             }
                             result.Deleted++;
-                            Log((a.IsDirectory ? "Usunięto folder" : "Usunięto") + $" (do {SyncBin.Name} - kosz systemu odmówił)", p, a.Bytes);
+                            Log(a.IsDirectory ? L.T($"Usunięto folder (do {SyncBin.Name} - kosz systemu odmówił)") : L.T($"Usunięto (do {SyncBin.Name} - kosz systemu odmówił)"), p, a.Bytes);
                         }
                         else
                         {
                             result.Deleted++;
-                            Log(a.IsDirectory ? "Usunięto folder (do kosza)" : "Usunięto (do kosza)", p, a.Bytes);
+                            Log(a.IsDirectory ? L.T("Usunięto folder (do kosza)") : L.T("Usunięto (do kosza)"), p, a.Bytes);
                         }
                     }
                     itemsDone += chunk.Length;
@@ -767,11 +767,11 @@ public static class SyncEngine
                     {
                         Directory.CreateDirectory(dst);
                         result.CreatedDirs++;
-                        Log("Utworzono folder", dst);
+                        Log(L.T("Utworzono folder"), dst);
                     }
                     catch (Exception ex)
                     {
-                        Fail("Tworzenie folderu", dst, ex.Message, $"Folder {dst}: {ex.Message}");
+                        Fail(L.T("Tworzenie folderu"), dst, ex.Message, L.T($"Folder {dst}: {ex.Message}"));
                     }
                     itemsDone++;
                     Report();
@@ -790,8 +790,8 @@ public static class SyncEngine
                         if (errs.TryGetValue(dst, out var msg) && ToBin(a, msg, out var binError) == null)
                         {
                             TryDelete(tmp);
-                            Fail("Aktualizacja", dst, "nie udało się przenieść starej wersji do kosza: " + binError,
-                                $"Nie udało się przenieść starej wersji do kosza: {dst}: {binError}");
+                            Fail(L.T("Aktualizacja"), dst, L.T($"nie udało się przenieść starej wersji do kosza: {binError}"),
+                                L.T($"Nie udało się przenieść starej wersji do kosza: {dst}: {binError}"));
                             continue;
                         }
                         try
@@ -800,12 +800,12 @@ public static class SyncEngine
                             if (a.Overwrite) result.Overwritten++;
                             else result.Copied++;
                             result.Bytes += a.Bytes;
-                            Log(a.Overwrite ? "Zaktualizowano" : "Skopiowano", dst, a.Bytes);
+                            Log(a.Overwrite ? L.T("Zaktualizowano") : L.T("Skopiowano"), dst, a.Bytes);
                         }
                         catch (Exception ex)
                         {
                             TryDelete(tmp);
-                            Fail("Kopiowanie", dst, ex.Message, $"Kopiowanie {dst}: {ex.Message}");
+                            Fail(L.T("Kopiowanie"), dst, ex.Message, L.T($"Kopiowanie {dst}: {ex.Message}"));
                         }
                     }
                     pending.Clear();
@@ -842,7 +842,7 @@ public static class SyncEngine
                         catch (Exception ex)
                         {
                             TryDelete(tmp);
-                            Fail("Kopiowanie", src, ex.Message, $"Kopiowanie {src}: {ex.Message}");
+                            Fail(L.T("Kopiowanie"), src, ex.Message, L.T($"Kopiowanie {src}: {ex.Message}"));
                         }
                         bytesDone = before + a.Bytes;
                         itemsDone++;
@@ -861,7 +861,7 @@ public static class SyncEngine
         catch (OperationCanceledException)
         {
             result.Cancelled = true;
-            Log("Przerwano", "");
+            Log(L.T("Przerwano"), "");
         }
 
         current = target = "";

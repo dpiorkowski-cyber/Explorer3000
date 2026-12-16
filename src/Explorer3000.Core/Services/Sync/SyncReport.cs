@@ -13,52 +13,73 @@ public static class SyncReport
     public const int LogEntriesInFile = 1000;
     public const int LogEntriesOnScreen = 20000;
 
-    public static string StatusWord(SyncResult r) => r.Cancelled ? "przerwano" : r.Ok ? "OK" : "błędy";
+    /// <summary>
+    /// Kod wyniku zapisywany w historii (<see cref="SyncHistoryEntry.Status"/>): „OK”, „błędy” albo „przerwano”.
+    /// Zawsze po polsku, niezależnie od języka interfejsu - do wyświetlenia służy <see cref="StatusLabel"/>.
+    /// </summary>
+    public static string StatusWord(SyncResult r) => r.Cancelled ? "przerwano" : r.Ok ? "OK" : "błędy"; // i18n: bez tłumaczenia
+
+    /// <summary>Kod wyniku (<see cref="StatusWord"/>) w języku interfejsu.</summary>
+    public static string StatusLabel(string status) => status switch
+    {
+        "OK" => "OK",
+        "przerwano" => L.T("przerwano"),
+        _ => L.T("błędy"),
+    };
 
     public static string Markdown(SyncJob job, SyncResult r, bool scheduled, int maxEntries = LogEntriesOnScreen)
     {
         var sb = new StringBuilder();
         sb.Append("## ").Append(r.Started.ToString("yyyy-MM-dd HH:mm:ss")).Append(" · ").Append(Escape(job.Name))
-          .Append(": ").AppendLine(StatusWord(r));
+          .Append(": ").AppendLine(StatusLabel(StatusWord(r)));
         sb.AppendLine();
-        sb.AppendLine($"Tryb: {SyncRunner.ModeName(job.Mode)} · {(scheduled ? "z harmonogramu" : "uruchomione ręcznie")} · {Duration(r.Duration)}");
+        sb.AppendLine(L.T($"Tryb: {SyncRunner.ModeName(job.Mode)} · {(scheduled ? L.T("z harmonogramu") : L.T("uruchomione ręcznie"))} · {Duration(r.Duration)}"));
         sb.AppendLine();
 
-        sb.AppendLine("| Podsumowanie | |");
+        sb.AppendLine(L.T("| Podsumowanie | |"));
         sb.AppendLine("|---|---:|");
-        sb.AppendLine($"| Wynik | {(r.Cancelled ? "przerwano" : r.Ok ? "bez błędów" : "zakończono z błędami")} |");
-        if (r.Copied > 0) sb.AppendLine($"| Skopiowano | {r.Copied} |");
-        if (r.Overwritten > 0) sb.AppendLine($"| Zaktualizowano | {r.Overwritten} |");
-        if (r.Deleted > 0) sb.AppendLine($"| Usunięto (do kosza) | {r.Deleted} |");
-        if (r.CreatedDirs > 0) sb.AppendLine($"| Utworzono folderów | {r.CreatedDirs} |");
-        if (r.Copied + r.Overwritten + r.Deleted + r.CreatedDirs == 0 && r.Ok) sb.AppendLine("| Zmiany | brak |");
-        if (r.Bytes > 0) sb.AppendLine($"| Przesłano | {Fmt.Size(r.Bytes)} |");
-        if (r.Conflicts > 0) sb.AppendLine($"| Pominięte konflikty | {r.Conflicts} |");
-        if (r.Errors.Count > 0) sb.AppendLine($"| Błędy | {r.Errors.Count} |");
-        sb.AppendLine($"| Czas trwania | {Duration(r.Duration)} |");
+        sb.AppendLine(L.T($"| Wynik | {(r.Cancelled ? L.T("przerwano") : r.Ok ? L.T("bez błędów") : L.T("zakończono z błędami"))} |"));
+        if (r.Copied > 0) sb.AppendLine(L.T($"| Skopiowano | {r.Copied} |"));
+        if (r.Overwritten > 0) sb.AppendLine(L.T($"| Zaktualizowano | {r.Overwritten} |"));
+        if (r.Deleted > 0) sb.AppendLine(L.T($"| Usunięto (do kosza) | {r.Deleted} |"));
+        if (r.CreatedDirs > 0) sb.AppendLine(L.T($"| Utworzono folderów | {r.CreatedDirs} |"));
+        if (r.Copied + r.Overwritten + r.Deleted + r.CreatedDirs == 0 && r.Ok) sb.AppendLine(L.T("| Zmiany | brak |"));
+        if (r.Bytes > 0) sb.AppendLine(L.T($"| Przesłano | {Fmt.Size(r.Bytes)} |"));
+        if (r.Conflicts > 0) sb.AppendLine(L.T($"| Pominięte konflikty | {r.Conflicts} |"));
+        if (r.Errors.Count > 0) sb.AppendLine(L.T($"| Błędy | {r.Errors.Count} |"));
+        sb.AppendLine(L.T($"| Czas trwania | {Duration(r.Duration)} |"));
         sb.AppendLine();
 
-        sb.AppendLine("**Pary folderów**");
+        sb.AppendLine(L.T("**Pary folderów**"));
         sb.AppendLine();
         foreach (var p in job.Pairs)
             sb.AppendLine($"- {Code(p.Left)} {SyncRunner.PairArrow(job.Mode)} {Code(p.Right)}");
         sb.AppendLine();
 
         // Dziennik albo (gdy wynik nie ma dziennika, np. błąd analizy) same błędy.
-        var log = r.Log.Count > 0 ? r.Log : r.Errors.Select(e => new SyncLogItem(r.Started, "Błąd", "", 0, e)).ToList();
-        sb.AppendLine("### Dziennik");
+        var log = r.Log.Count > 0 ? r.Log : r.Errors.Select(e => new SyncLogItem(r.Started, L.T("Błąd"), "", 0, e)).ToList();
+        sb.AppendLine(L.T("### Dziennik")); // ten sam tekst co JournalHeading
         sb.AppendLine();
-        if (log.Count == 0) sb.AppendLine("Nic nie zrobiono - foldery były zsynchronizowane.");
+        if (log.Count == 0) sb.AppendLine(L.T("Nic nie zrobiono - foldery były zsynchronizowane."));
         // Błędy najpierw, żeby nie zginęły w długiej liście.
         foreach (var e in log.Where(e => e.Error != null).Concat(log.Where(e => e.Error == null)).Take(maxEntries))
             sb.AppendLine(Entry(e));
-        if (log.Count > maxEntries) sb.AppendLine($"- … i {log.Count - maxEntries} więcej");
+        if (log.Count > maxEntries) sb.AppendLine(L.T($"- … i {log.Count - maxEntries} więcej"));
         sb.AppendLine();
         return sb.ToString();
     }
 
-    public const string JournalHeading = "### Dziennik";
-    const string LegacyHeading = "## Wcześniejszy log";
+    /// <summary>Nagłówek dziennika (kluczem tłumaczenia jest polski tekst). Plik zapisany w jednym języku czyta się też w drugim.</summary>
+    public const string JournalHeading = "### Dziennik"; // i18n: bez tłumaczenia (zapis: L.T w Markdown)
+    const string LegacyHeading = "## Wcześniejszy log (sprzed wersji 1.1)"; // i18n: bez tłumaczenia (zapis: L.T w LegacySection)
+
+    // Te same nagłówki po angielsku (jak w Localization/en/synchronizacja.json). Raporty i logi mogły powstać
+    // w każdym z języków, więc rozpoznawane są oba, niezależnie od bieżącego. Nie przez L.EnglishDictionary:
+    // jego odczyt w polskiej wersji włącza tłumaczenia (L._en).
+    const string JournalHeadingEn = "### Event log";
+    const string LegacyHeadingEn = "## Earlier log (before version 1.1)";
+    static readonly string[] JournalHeadings = { JournalHeading, JournalHeadingEn };
+    static readonly string[] LegacyHeadings = { LegacyHeading, LegacyHeadingEn };
 
     /// <summary>
     /// Raport albo log bez dzienników zdarzeń (i bez starego logu tekstowego): nagłówki uruchomień, podsumowania
@@ -73,7 +94,9 @@ public static class SyncReport
         foreach (var raw in markdown.Split('\n'))
         {
             var line = raw.TrimEnd('\r');
-            if (line == JournalHeading || line.StartsWith(LegacyHeading, StringComparison.Ordinal)) skip = true;
+            if (JournalHeadings.Contains(line) || LegacyHeadings.Any(h => line.StartsWith(h, StringComparison.Ordinal)) ||
+                line == L.T("### Dziennik") || line == L.T("## Wcześniejszy log (sprzed wersji 1.1)"))
+                skip = true;
             else if (skip && line.StartsWith("## ", StringComparison.Ordinal)) skip = false;
             if (skip)
             {
@@ -86,16 +109,15 @@ public static class SyncReport
     }
 
     /// <summary>Zdanie pod podsumowaniem w oknie raportu: gdzie jest dziennik, którego okno nie pokazuje.</summary>
-    public static string JournalNote(int removed) =>
-        "Pełny raport z dziennikiem zdarzeń"
-        + (removed > 0 ? $" ({removed:N0} {SyncPreview.Pl(removed, "wpis", "wpisy", "wpisów")})" : "")
-        + " jest dostępny w pliku raportu: przyciski „Otwórz w Markdown” i „Pokaż plik raportu” poniżej.";
+    public static string JournalNote(int removed) => removed > 0
+        ? L.T($"Pełny raport z dziennikiem zdarzeń ({removed:N0} {SyncPreview.Pl(removed, "wpis", "wpisy", "wpisów")}) jest dostępny w pliku raportu: przyciski „Otwórz w Markdown” i „Pokaż plik raportu” poniżej.")
+        : L.T("Pełny raport z dziennikiem zdarzeń jest dostępny w pliku raportu: przyciski „Otwórz w Markdown” i „Pokaż plik raportu” poniżej.");
 
     static string Entry(SyncLogItem e)
     {
         var sb = new StringBuilder("- ");
         sb.Append(e.Time.ToString("HH:mm:ss")).Append(' ');
-        if (e.Error != null) sb.Append("**Błąd:** ");
+        if (e.Error != null) sb.Append(L.T("**Błąd:** "));
         sb.Append(e.Action);
         if (e.Path.Length > 0) sb.Append(' ').Append(Code(e.Path));
         if (e.Bytes > 0) sb.Append(" (").Append(Fmt.Size(e.Bytes)).Append(')');
@@ -104,7 +126,7 @@ public static class SyncReport
     }
 
     public static string Duration(TimeSpan d) =>
-        d.TotalHours >= 1 ? d.ToString(@"h\:mm\:ss") : d.TotalSeconds >= 10 ? d.ToString(@"m\:ss") + " min" : $"{d.TotalSeconds:0.#} s";
+        d.TotalHours >= 1 ? d.ToString(@"h\:mm\:ss") : d.TotalSeconds >= 10 ? d.ToString(@"m\:ss") + " min" : $"{d.TotalSeconds:0.#} s"; // i18n: bez tłumaczenia (jednostki jak po angielsku)
 
     /// <summary>Ścieżka jako kod (nie psuje jej ani <c>*</c>, ani <c>_</c>, ani <c>|</c>).</summary>
     public static string Code(string text) =>
@@ -124,7 +146,6 @@ public static class SyncReport
 
     // ------------------------------------------------------------------ log zadania
 
-    public const string LogHeaderPrefix = "# Log synchronizacji: ";
 
     /// <summary>
     /// Nowy log: nagłówek, najnowsze uruchomienie na górze, potem wcześniejsze. Przycinany od końca
@@ -132,7 +153,7 @@ public static class SyncReport
     /// </summary>
     public static string PrependRun(SyncJob job, string? existing, string run, int maxChars = 1_000_000)
     {
-        var header = LogHeaderPrefix + Escape(job.Name) + "\n\nNajnowsze uruchomienie na górze.\n\n";
+        var header = L.T($"# Log synchronizacji: {Escape(job.Name)}") + "\n\n" + L.T("Najnowsze uruchomienie na górze.") + "\n\n";
         var older = "";
         if (!string.IsNullOrEmpty(existing))
         {
@@ -150,5 +171,5 @@ public static class SyncReport
 
     /// <summary>Stary log tekstowy (przed 1.1) jako ostatnia sekcja nowego logu.</summary>
     public static string LegacySection(string legacy) =>
-        "## Wcześniejszy log (sprzed wersji 1.1)\n\n```\n" + legacy.Replace("```", "'''").TrimEnd() + "\n```\n";
+        L.T("## Wcześniejszy log (sprzed wersji 1.1)") + "\n\n```\n" + legacy.Replace("```", "'''").TrimEnd() + "\n```\n";
 }

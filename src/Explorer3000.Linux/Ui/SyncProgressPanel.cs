@@ -77,8 +77,8 @@ public sealed class SyncProgressPanel : StackPanel
     static readonly Color BytesColor = Color.Parse("#12907F");
     static readonly Color ItemsColor = Color.Parse("#3F8FD8");
 
-    readonly Metric _bytes = new("Dane", BytesColor);
-    readonly Metric _items = new("Elementy", ItemsColor);
+    readonly Metric _bytes = new(L.T("Dane"), BytesColor);
+    readonly Metric _items = new(L.T("Elementy"), ItemsColor);
     readonly TextBlock _time = Look.Text("", 13, muted: true);
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly Stopwatch _clock = new();
@@ -110,8 +110,8 @@ public sealed class SyncProgressPanel : StackPanel
         _last = p;
         _bytes.Bar.Value = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal * 1000 : p.ItemsTotal > 0 && p.ItemsDone == p.ItemsTotal ? 1000 : 0;
         _items.Bar.Value = p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal * 1000 : 0;
-        _bytes.Amount.Text = p.BytesTotal > 0 ? $"{Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : "nic do kopiowania";
-        _items.Amount.Text = $"{p.ItemsDone:N0} z {p.ItemsTotal:N0}";
+        _bytes.Amount.Text = p.BytesTotal > 0 ? $"{Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}" : L.T("nic do kopiowania");
+        _items.Amount.Text = L.T($"{p.ItemsDone:N0} z {p.ItemsTotal:N0}");
     }
 
     void Sample()
@@ -121,15 +121,15 @@ public sealed class SyncProgressPanel : StackPanel
         {
             _meter.Add(t.TotalSeconds, p.BytesDone, p.ItemsDone);
             _bytes.Rate.Text = SyncSpeedMeter.Rate(_meter.BytesPerSecond);
-            _items.Rate.Text = $"{_meter.ItemsPerSecond:0.#} elementów/s";
+            _items.Rate.Text = L.T($"{_meter.ItemsPerSecond:0.#} elementów/s");
             _bytes.Graph.SetValues(_meter.ByteRateHistory);
             _items.Graph.SetValues(_meter.ItemRateHistory);
             var rem = _meter.Remaining(t.TotalSeconds, p.BytesDone, p.BytesTotal, p.ItemsDone, p.ItemsTotal);
-            _time.Text = $"Czas: {SyncSpeedMeter.Clock(t)}    Pozostało: {(rem is { } r ? "ok. " + SyncSpeedMeter.Clock(r) : "szacowanie…")}";
+            _time.Text = L.T($"Czas: {SyncSpeedMeter.Clock(t)}    Pozostało: {(rem is { } r ? "ok. " + SyncSpeedMeter.Clock(r) : "szacowanie…")}");
         }
         else
         {
-            _time.Text = $"Czas: {SyncSpeedMeter.Clock(t)}";
+            _time.Text = L.T($"Czas: {SyncSpeedMeter.Clock(t)}");
         }
     }
 
@@ -144,9 +144,9 @@ public sealed class SyncProgressPanel : StackPanel
         Sample();
         _clock.Stop();
         double secs = Math.Max(duration.TotalSeconds, 0.001);
-        _bytes.Rate.Text = "średnio " + SyncSpeedMeter.Rate(bytes / secs);
-        _items.Rate.Text = $"średnio {items / secs:0.#} elementów/s";
-        _time.Text = $"Czas: {SyncSpeedMeter.Clock(duration)}";
+        _bytes.Rate.Text = L.T($"średnio {SyncSpeedMeter.Rate(bytes / secs)}");
+        _items.Rate.Text = L.T($"średnio {items / secs:0.#} elementów/s");
+        _time.Text = L.T($"Czas: {SyncSpeedMeter.Clock(duration)}");
     }
 
     public void Stop() => _timer.Stop();

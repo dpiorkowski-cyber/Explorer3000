@@ -69,12 +69,12 @@ public static class SyncScheduler
     {
         var psi = new ProcessStartInfo("loginctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add(on ? "enable-linger" : "disable-linger");
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić loginctl.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić loginctl."));
         p.StandardOutput.ReadToEnd();
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit(60_000);
         if (p.ExitCode != 0) throw new InvalidOperationException("loginctl: " + (err.Trim().Length > 0 ? err.Trim() : $"kod {p.ExitCode}"));
-        if (LingerEnabled() != on) throw new InvalidOperationException("System nie zmienił ustawienia (brak uprawnień?).");
+        if (LingerEnabled() != on) throw new InvalidOperationException(L.T("System nie zmienił ustawienia (brak uprawnień?)."));
     }
 
     /// <summary>Działa systemd użytkownika (Mint, Ubuntu, Fedora…): <c>systemctl --user</c> odpowiada.</summary>
@@ -107,7 +107,7 @@ public static class SyncScheduler
         var psi = new ProcessStartInfo("systemctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("--user");
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić systemctl.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić systemctl."));
         p.StandardOutput.ReadToEnd();
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit(20_000);
@@ -138,9 +138,11 @@ public static class SyncScheduler
         Directory.CreateDirectory(UnitDir);
         var name = job.Name.Replace('\n', ' ').Replace("%", "%%");
         var unit = UnitBase(job);
+        // Opisy (Description=) w języku interfejsu - widać je w „systemctl --user list-timers”; nazwy plików są stałe.
+        var description = L.T($"Explorer3000: synchronizacja {name}");
         File.WriteAllText(Path.Combine(UnitDir, unit + ".service"), $"""
             [Unit]
-            Description=Explorer3000: synchronizacja {name}
+            Description={description}
 
             [Service]
             Type=oneshot
@@ -153,7 +155,7 @@ public static class SyncScheduler
             var timer = $"{unit}-{i + 1}.timer";
             File.WriteAllText(Path.Combine(UnitDir, timer), $"""
                 [Unit]
-                Description=Explorer3000: synchronizacja {name} ({timed[i].Describe()})
+                Description={description} ({timed[i].Describe()})
 
                 [Timer]
                 OnCalendar={OnCalendar(timed[i])}
@@ -270,16 +272,18 @@ public static class SyncScheduler
     {
         Remove(job);
         if (!job.IsScheduled) return;
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
 
         if (job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon))
         {
             Directory.CreateDirectory(AutostartDir);
             var exec = exe.Contains(' ') ? $"\"{exe}\"" : exe;
+            var title = L.T($"Explorer3000: synchronizacja {job.Name.Replace('\n', ' ')}");
+            // i18n: bez tłumaczenia (plik .desktop; tłumaczony jest tylko Name)
             File.WriteAllText(AutostartFile(job), $"""
                 [Desktop Entry]
                 Type=Application
-                Name=Explorer3000: synchronizacja {job.Name.Replace('\n', ' ')}
+                Name={title}
                 Exec={exec} {SyncRunner.Flag} {job.Id}
                 Terminal=false
                 NoDisplay=true
@@ -297,7 +301,7 @@ public static class SyncScheduler
             return;
         }
         if (Desktop.Which("crontab") == null)
-            throw new InvalidOperationException("Brak systemd użytkownika i programu crontab. Zainstaluj pakiet cron (np. sudo apt install cron).");
+            throw new InvalidOperationException(L.T("Brak systemd użytkownika i programu crontab. Zainstaluj pakiet cron (np. sudo apt install cron)."));
         // Cron nie ma zmiennych sesji: magistrala D-Bus dla powiadomień i kosza na pulpicie.
         var uid = Desktop.Capture("id", "-u") ?? "1000";
         var command = $"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus {ShellQuote(exe)} {SyncRunner.Flag} {job.Id} >/dev/null 2>&1 {Marker}{job.Id}";
@@ -333,7 +337,7 @@ public static class SyncScheduler
     {
         var psi = new ProcessStartInfo("crontab") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-l");
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić crontab.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab."));
         var output = p.StandardOutput.ReadToEnd();
         p.StandardError.ReadToEnd();
         p.WaitForExit(10_000);
@@ -350,7 +354,7 @@ public static class SyncScheduler
         }
         var psi = new ProcessStartInfo("crontab") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-");
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić crontab.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab."));
         p.StandardInput.Write(string.Join("\n", lines) + "\n");
         p.StandardInput.Close();
         var err = p.StandardError.ReadToEnd();
@@ -370,7 +374,7 @@ public static class SyncHeadless
         var job = cfg.SyncJobs.FirstOrDefault(j => j.Id.Equals(jobId, StringComparison.OrdinalIgnoreCase));
         if (job == null)
         {
-            Console.Error.WriteLine($"Nie ma zadania synchronizacji {jobId}.");
+            Console.Error.WriteLine(L.T($"Nie ma zadania synchronizacji {jobId}."));
             return 2;
         }
         using var cts = new CancellationTokenSource();
@@ -382,14 +386,14 @@ public static class SyncHeadless
         var result = SyncRunner.RunUnattended(job, new LinuxSyncTrash(), cts.Token);
         if (result == null)
         {
-            Console.Error.WriteLine("To zadanie już trwa.");
+            Console.Error.WriteLine(L.T("To zadanie już trwa."));
             return 0;
         }
         Console.WriteLine($"{job.Name}: {result.Summary()}");
         foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine("  ! " + e);
         if (!result.Ok && Desktop.Which("notify-send") is { } notify)
-            Desktop.Run(notify, new[] { "-a", "Explorer3000", "-i", "dialog-warning", $"Synchronizacja „{job.Name}”",
-                $"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log." });
+            Desktop.Run(notify, new[] { "-a", "Explorer3000", "-i", "dialog-warning", L.T($"Synchronizacja „{job.Name}”"),
+                L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log.") });
         return result.Ok ? 0 : 1;
     }
 }

@@ -206,10 +206,10 @@ public static class SyncRunner
 
     public static string ModeName(SyncMode mode) => mode switch
     {
-        SyncMode.TwoWay => "obustronna",
-        SyncMode.Mirror => "lustrzana",
-        SyncMode.Merge => "scalanie",
-        _ => "uaktualnij",
+        SyncMode.TwoWay => L.T("obustronna"),
+        SyncMode.Mirror => L.T("lustrzana"),
+        SyncMode.Merge => L.T("scalanie"),
+        _ => L.T("uaktualnij"),
     };
 
     /// <summary>Kolejność trybów w kreatorze.</summary>
@@ -228,18 +228,18 @@ public static class SyncRunner
 
     public static string ModeTitle(SyncMode mode) => mode switch
     {
-        SyncMode.TwoWay => "Obustronna",
-        SyncMode.Merge => "Scalanie",
-        SyncMode.Update => "Uaktualnij",
-        _ => "Lustrzana",
+        SyncMode.TwoWay => L.T("Obustronna"),
+        SyncMode.Merge => L.T("Scalanie"),
+        SyncMode.Update => L.T("Uaktualnij"),
+        _ => L.T("Lustrzana"),
     } + "  " + ModeGlyph(mode);
 
     public static string ModeDescription(SyncMode mode) => mode switch
     {
-        SyncMode.TwoWay => "Zmiany z obu stron trafiają na drugą stronę. Usunięcie po jednej stronie usuwa plik po drugiej (do kosza). Gdy plik zmienił się po obu stronach, wygrywa nowszy.",
-        SyncMode.Mirror => "Prawy folder staje się dokładną kopią lewego. Pliki, których nie ma po lewej, są usuwane z prawego (do kosza).",
-        SyncMode.Merge => "Oba foldery dostają pliki z drugiej strony, których im brakuje. Gdy plik różni się po obu stronach, wygrywa nowszy (starsza wersja do kosza). Nic nie jest usuwane: plik skasowany po jednej stronie wraca z drugiej.",
-        _ => "Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane.",
+        SyncMode.TwoWay => L.T("Zmiany z obu stron trafiają na drugą stronę. Usunięcie po jednej stronie usuwa plik po drugiej (do kosza). Gdy plik zmienił się po obu stronach, wygrywa nowszy."),
+        SyncMode.Mirror => L.T("Prawy folder staje się dokładną kopią lewego. Pliki, których nie ma po lewej, są usuwane z prawego (do kosza)."),
+        SyncMode.Merge => L.T("Oba foldery dostają pliki z drugiej strony, których im brakuje. Gdy plik różni się po obu stronach, wygrywa nowszy (starsza wersja do kosza). Nic nie jest usuwane: plik skasowany po jednej stronie wraca z drugiej."),
+        _ => L.T("Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane."),
     };
 
     /// <summary>
@@ -263,7 +263,7 @@ public static class SyncRunner
         var trimmed = folder.TrimEnd('\\', '/');
         var name = Path.GetFileName(trimmed);
         if (name.Length == 0) name = trimmed.TrimEnd(':');
-        return name.Length == 0 ? "kopia" : name;
+        return name.Length == 0 ? L.T("kopia") : name;
     }
 
     /// <summary>Id zadania z linii poleceń: <c>--sync abc123</c>.</summary>

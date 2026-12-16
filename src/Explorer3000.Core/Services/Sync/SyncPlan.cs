@@ -45,15 +45,15 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
     public DateTime LastScheduledSort => LastScheduled ?? DateTime.MinValue;
     public DateTime NextRunSort => NextRun ?? DateTime.MaxValue;
 
-    public string LastRunText => LastRun is { } t ? Relative(t) : "jeszcze nie";
+    public string LastRunText => LastRun is { } t ? Relative(t) : L.T("jeszcze nie");
     public string LastManualText => LastManual is { } t ? Relative(t) : "-";
-    public string LastScheduledText => LastScheduled is { } t ? Relative(t) : "jeszcze nie";
+    public string LastScheduledText => LastScheduled is { } t ? Relative(t) : L.T("jeszcze nie");
     public string NextRunText => NextRun is { } t ? Relative(t)
-        : Job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon) ? "przy logowaniu" : "";
+        : Job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon) ? L.T("przy logowaniu") : "";
     public string StatusText => LastOk switch
     {
         true => "OK",
-        false => "błędy",
+        false => L.T("błędy"),
         null => "",
     };
     public string StatusKey => LastOk switch { true => "OK", false => "ERR", null => "" };
@@ -97,9 +97,9 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
         var today = DateTime.Today;
         var day = t.Date;
         string at = t.ToString("HH:mm");
-        if (day == today) return "dziś " + at;
-        if (day == today.AddDays(1)) return "jutro " + at;
-        if (day == today.AddDays(-1)) return "wczoraj " + at;
+        if (day == today) return L.T($"dziś {at}");
+        if (day == today.AddDays(1)) return L.T($"jutro {at}");
+        if (day == today.AddDays(-1)) return L.T($"wczoraj {at}");
         return t.ToString("yyyy-MM-dd HH:mm");
     }
 }
