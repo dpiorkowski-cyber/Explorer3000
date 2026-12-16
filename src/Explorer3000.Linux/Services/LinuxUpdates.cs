@@ -34,10 +34,10 @@ public static class LinuxUpdates
     /// <summary>Opis sposobu instalacji do menu ⚙ → Aktualizacje.</summary>
     public static string InstallKind => Kind switch
     {
-        Method.Deb => "pakiet .deb",
-        Method.Pacman => "pakiet AUR",
+        Method.Deb => L.T("pakiet .deb"),
+        Method.Pacman => L.T("pakiet AUR"),
         Method.Tarball => "tar.gz",
-        _ => "tar.gz, folder tylko do odczytu",
+        _ => L.T("tar.gz, folder tylko do odczytu"),
     };
 
     /// <summary>Plik programu po rozwiązaniu dowiązań (np. /usr/bin/explorer3000 -> /opt/explorer3000/explorer3000).</summary>
@@ -119,8 +119,8 @@ public static class LinuxUpdates
     /// <summary>Podpowiedź, gdy aktualizacji nie instalujemy sami.</summary>
     public static string? ManualHint => Kind switch
     {
-        Method.Pacman => "Zaktualizuj przez menedżer pakietów, np. yay -Syu albo paru -Syu.",
-        Method.Other => "Folder programu jest tylko do odczytu - pobierz nowe archiwum ze strony wydania.",
+        Method.Pacman => L.T("Zaktualizuj przez menedżer pakietów, np. yay -Syu albo paru -Syu."),
+        Method.Other => L.T("Folder programu jest tylko do odczytu - pobierz nowe archiwum ze strony wydania."),
         _ => null,
     };
 
@@ -131,7 +131,7 @@ public static class LinuxUpdates
     {
         Method.Deb => await InstallDebAsync(downloaded, downgrade, ct).ConfigureAwait(false),
         Method.Tarball => await Task.Run(() => ApplyTarball(downloaded), ct).ConfigureAwait(false),
-        _ => "Ten sposób instalacji nie aktualizuje się automatycznie.",
+        _ => L.T("Ten sposób instalacji nie aktualizuje się automatycznie."),
     };
 
     /// <summary>
@@ -142,7 +142,7 @@ public static class LinuxUpdates
     public static string? ApplyTarball(string archive, string? appDir = null)
     {
         appDir ??= Path.GetDirectoryName(ResolvedExe ?? "");
-        if (string.IsNullOrEmpty(appDir) || Path.GetDirectoryName(appDir) is not { } parent) return "Nie znaleziono folderu programu.";
+        if (string.IsNullOrEmpty(appDir) || Path.GetDirectoryName(appDir) is not { } parent) return L.T("Nie znaleziono folderu programu.");
         var name = Path.GetFileName(appDir);
         var staging = Path.Combine(parent, $".{name}-update");
         var old = Path.Combine(parent, $".{name}-old");
@@ -157,7 +157,7 @@ public static class LinuxUpdates
 
             var fresh = Path.Combine(staging, Package);
             var freshExe = Path.Combine(fresh, Package);
-            if (!File.Exists(freshExe) || !IsTarballLayout(fresh)) return "Archiwum nie zawiera programu w oczekiwanym układzie.";
+            if (!File.Exists(freshExe) || !IsTarballLayout(fresh)) return L.T("Archiwum nie zawiera programu w oczekiwanym układzie.");
             // Prawa wykonywania z archiwum; na wszelki wypadek ustawiamy je jawnie.
             File.SetUnixFileMode(freshExe, File.GetUnixFileMode(freshExe) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 
@@ -211,7 +211,7 @@ public static class LinuxUpdates
     public static async Task<string?> AptInstallAsync(IEnumerable<string> packagesOrDebs, CancellationToken ct = default, bool allowDowngrades = false)
     {
         var apt = AptPath;
-        if (apt == null) return "Nie znaleziono programu apt.";
+        if (apt == null) return L.T("Nie znaleziono programu apt.");
 
         var psi = new ProcessStartInfo(Pkexec)
         {
@@ -226,7 +226,7 @@ public static class LinuxUpdates
         foreach (var item in packagesOrDebs) psi.ArgumentList.Add(item);
 
         using var p = Process.Start(psi);
-        if (p == null) return "Nie udało się uruchomić pkexec.";
+        if (p == null) return L.T("Nie udało się uruchomić pkexec.");
         var stdout = p.StandardOutput.ReadToEndAsync(ct);
         var stderr = p.StandardError.ReadToEndAsync(ct);
         await p.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -236,9 +236,11 @@ public static class LinuxUpdates
         return p.ExitCode switch
         {
             0 => null,
-            126 => "Anulowano podawanie hasła.",
-            127 => "Brak uprawnień do instalacji pakietu.",
-            _ => "apt zakończył się kodem " + p.ExitCode + (LastErrorLine(err) is { } line ? ": " + line : "."),
+            126 => L.T("Anulowano podawanie hasła."),
+            127 => L.T("Brak uprawnień do instalacji pakietu."),
+            _ => LastErrorLine(err) is { } line
+                ? L.T($"apt zakończył się kodem {p.ExitCode}: {line}")
+                : L.T($"apt zakończył się kodem {p.ExitCode}."),
         };
     }
 
@@ -258,7 +260,7 @@ public static class LinuxUpdates
         return Desktop.Run("sh", new[]
         {
             "-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"", // i18n: bez tłumaczenia (skrypt sh)
             "sh",
             Environment.ProcessId.ToString(),
             exe,

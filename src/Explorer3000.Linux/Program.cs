@@ -25,11 +25,11 @@ public static class Program
         // Proces po nieobsłużonym wyjątku i tak się kończy, ale zostaje zapis do zgłoszenia.
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
         {
-            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, "wątek w tle");
+            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, L.T("wątek w tle"));
         };
         TaskScheduler.UnobservedTaskException += (_, a) =>
         {
-            ErrorLog.Write(a.Exception, "nieobserwowane zadanie");
+            ErrorLog.Write(a.Exception, L.T("nieobserwowane zadanie"));
             a.SetObserved();
         };
 
@@ -40,7 +40,7 @@ public static class Program
             Console.WriteLine($"Downloads = {KnownPaths.Downloads}");
             Console.WriteLine($"Documents = {KnownPaths.Documents}");
             Console.WriteLine($"Desktop   = {KnownPaths.Desktop}");
-            Console.WriteLine($"XDG docs  = {KnownPaths.XdgUserDir("XDG_DOCUMENTS_DIR") ?? "(brak)"}");
+            Console.WriteLine($"XDG docs  = {KnownPaths.XdgUserDir("XDG_DOCUMENTS_DIR") ?? L.T("(brak)")}");
             Console.WriteLine($"Config    = {ConfigService.Dir}");
             foreach (var m in Mounts.List()) Console.WriteLine($"Mount     = {m.Name} [{m.Type}]");
             foreach (var line in PortalSetup.Describe(PortalSetup.Status())) Console.WriteLine("Portal    = " + line);
@@ -59,10 +59,10 @@ public static class Program
                 if (File.Exists(PortalSetup.LegacyPortalFile))
                 {
                     var (ok, msg) = PortalSetup.RemoveLegacyPortalFileAsync().GetAwaiter().GetResult();
-                    Console.WriteLine(ok ? "Usunięty plik: " + PortalSetup.LegacyPortalFile : "Nie usunięto " + PortalSetup.LegacyPortalFile + ": " + msg);
+                    Console.WriteLine(ok ? L.T($"Usunięty plik: {PortalSetup.LegacyPortalFile}") : L.T($"Nie usunięto {PortalSetup.LegacyPortalFile}: {msg}"));
                 }
                 var (restarted, err) = PortalSetup.RestartPortalAsync().GetAwaiter().GetResult();
-                Console.WriteLine(restarted ? "Usługa portalu uruchomiona ponownie: okna otwierania i zapisu są znowu systemowe." : "Uruchom ponownie usługę: " + PortalSetup.RestartCommand + " (" + err + ")");
+                Console.WriteLine(restarted ? L.T("Usługa portalu uruchomiona ponownie: okna otwierania i zapisu są znowu systemowe.") : L.T($"Uruchom ponownie usługę: {PortalSetup.RestartCommand} ({err})"));
                 return 0;
             }
             catch (Exception ex)

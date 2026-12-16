@@ -26,11 +26,11 @@ public partial class App : Application
         // Błędy poza wątkiem okna: ślad do bledy.log (proces może się i tak zakończyć, ale zostaje zapis).
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
         {
-            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, "wątek w tle");
+            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, L.T("wątek w tle"));
         };
         TaskScheduler.UnobservedTaskException += (_, a) =>
         {
-            ErrorLog.Write(a.Exception, "nieobserwowane zadanie");
+            ErrorLog.Write(a.Exception, L.T("nieobserwowane zadanie"));
             a.SetObserved();
         };
 
@@ -38,7 +38,9 @@ public partial class App : Application
         {
             // Pełny ślad do pliku: sam komunikat (np. „Wartość zero parametru Hwnd…”) nie mówi, skąd błąd.
             var log = LogError(args.Exception);
-            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message + (log != null ? $"\n\nSzczegóły: {log}" : ""),
+            MessageBox.Show(log != null
+                    ? L.T($"Nieoczekiwany błąd:\n\n{args.Exception.Message}\n\nSzczegóły: {log}")
+                    : L.T($"Nieoczekiwany błąd:\n\n{args.Exception.Message}"),
                 "Explorer3000", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };

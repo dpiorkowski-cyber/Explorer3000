@@ -30,7 +30,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex)
             {
-                SetStatus("Pasek folderów nie działa: " + ex.Message);
+                SetStatus(L.T($"Pasek folderów nie działa: {ex.Message}"));
             }
         }
         else if (!App.Config.FolderBarEnabled && _folderWatcher != null)

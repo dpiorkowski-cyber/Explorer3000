@@ -40,7 +40,7 @@ public static class DefaultExplorer
             using var shell = Registry.CurrentUser.CreateSubKey(cls);
             shell.SetValue(null, Verb);
             using var verb = shell.CreateSubKey(Verb);
-            verb.SetValue(null, "Otwórz w Explorer3000");
+            verb.SetValue(null, L.T("Otwórz w Explorer3000"));
             verb.SetValue("Icon", $"\"{exePath}\",0");
             using var command = verb.CreateSubKey("command");
             command.SetValue(null, $"\"{exePath}\" \"%1\"");

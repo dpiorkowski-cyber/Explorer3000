@@ -43,9 +43,9 @@ public sealed class TrayIcon : IDisposable
     public TrayIcon(Action open, Action exit)
     {
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Otwórz Explorer3000", null, (_, _) => open());
+        menu.Items.Add(L.T("Otwórz Explorer3000"), null, (_, _) => open());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Zakończ", null, (_, _) => exit());
+        menu.Items.Add(L.T("Zakończ"), null, (_, _) => exit());
 
         _icon = new Forms.NotifyIcon
         {
