@@ -1533,6 +1533,10 @@ public sealed partial class FilePane : UserControl
             var here = RemotePath.ServerPath(State.CurrentPath);
             Add(L.T("Terminal SSH tutaj"), () => HostActions.OpenSshHere(conn, here));
         }
+        // Synchronizacja z folderem serwera: zaznaczony folder albo bieżący.
+        var syncFolder = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath : State.CurrentPath;
+        if (SyncRunner.CanShowFolder(syncFolder))
+            Add(L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(syncFolder));
         Add(L.T("Odśwież"), HardRefresh, "F5");
         cm.Open(_grid);
     }
