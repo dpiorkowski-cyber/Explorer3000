@@ -56,12 +56,12 @@ public sealed partial class Sidebar : UserControl
         };
 
         // Nagłówek „Miejsca” nad sekcjami, jak „Przypięte” niżej i „Ulubione” / „Synchronizacja” po prawej.
-        var placesTitle = new TextBlock { Text = "Miejsca", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var placesTitle = new TextBlock { Text = L.T("Miejsca"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         placesTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         // Po prawej: zwiń / rozwiń wszystkie sekcje naraz.
         var placesHeader = new DockPanel { Margin = new Thickness(12, 6, 8, 4), LastChildFill = true };
-        var expandAll = HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, "Rozwiń wszystkie sekcje", () => SetAllSections(true));
-        var collapseAll = HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, "Zwiń wszystkie sekcje", () => SetAllSections(false));
+        var expandAll = HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, L.T("Rozwiń wszystkie sekcje"), () => SetAllSections(true));
+        var collapseAll = HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, L.T("Zwiń wszystkie sekcje"), () => SetAllSections(false));
         DockPanel.SetDock(expandAll, Dock.Right);
         DockPanel.SetDock(collapseAll, Dock.Right);
         placesHeader.Children.Add(expandAll);
@@ -86,7 +86,7 @@ public sealed partial class Sidebar : UserControl
             ResizeBehavior = GridResizeBehavior.PreviousAndNext,
             Cursor = Cursors.SizeNS,
             Margin = new Thickness(6, 2, 6, 2),
-            ToolTip = "Przeciągnij, żeby zmienić podział",
+            ToolTip = L.T("Przeciągnij, żeby zmienić podział"),
         };
         _splitter.SetResourceReference(BackgroundProperty, "E3AccentBrush");
         _splitter.DragCompleted += (_, _) =>
@@ -243,7 +243,7 @@ public sealed partial class Sidebar : UserControl
     /// </summary>
     FrameworkElement BuildPinnedHeader()
     {
-        var header = new TextBlock { Text = "Przypięte", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var header = new TextBlock { Text = L.T("Przypięte"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         header.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         _pinChevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         var title = new StackPanel { Orientation = Orientation.Horizontal };
@@ -253,9 +253,9 @@ public sealed partial class Sidebar : UserControl
         var icons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Arrow };
         foreach (var icon in new[]
                  {
-                     HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, "Rozwiń wszystkie grupy", () => SetAllPinGroups(false)),
-                     HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, "Zwiń wszystkie grupy", () => SetAllPinGroups(true)),
-                     HeaderIcon(SymbolRegular.FolderAdd24, "Nowa grupa…", () => NewPinGroup("")),
+                     HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, L.T("Rozwiń wszystkie grupy"), () => SetAllPinGroups(false)),
+                     HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, L.T("Zwiń wszystkie grupy"), () => SetAllPinGroups(true)),
+                     HeaderIcon(SymbolRegular.FolderAdd24, L.T("Nowa grupa…"), () => NewPinGroup("")),
                  })
         {
             icon.Margin = new Thickness(4, 0, 4, 0);
@@ -265,7 +265,7 @@ public sealed partial class Sidebar : UserControl
         DockPanel.SetDock(icons, Dock.Right);
         line.Children.Add(icons);
         line.Children.Add(title);
-        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = "Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy" };
+        var box = new Border { Child = line, Background = Brushes.Transparent, Padding = new Thickness(8, 6, 6, 4), Cursor = Cursors.Hand, ToolTip = L.T("Zwiń / rozwiń\nPrawy klik: nowa grupa, zwiń / rozwiń grupy") };
         box.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -294,7 +294,7 @@ public sealed partial class Sidebar : UserControl
 
         // --- Ten komputer + dyski
         bool pcOpen = _cfg.SidebarThisPcExpanded;
-        var pcRow = MakeRow(0, "Ten komputer", null, SymbolRegular.Desktop24, pcOpen, v =>
+        var pcRow = MakeRow(0, L.T("Ten komputer"), null, SymbolRegular.Desktop24, pcOpen, v =>
         {
             _cfg.SidebarThisPcExpanded = v;
             Rebuild();
@@ -331,12 +331,12 @@ public sealed partial class Sidebar : UserControl
             var children = new (string Name, string Path)[]
             {
                 ("AppData", KnownPaths.AppData),
-                ("Pobrane", KnownPaths.Downloads),
-                ("Pulpit", KnownPaths.Desktop),
-                ("Dokumenty", KnownPaths.Documents),
-                ("Obrazy", KnownPaths.Pictures),
-                ("Muzyka", KnownPaths.Music),
-                ("Wideo", KnownPaths.Videos),
+                (L.T("Pobrane"), KnownPaths.Downloads),
+                (L.T("Pulpit"), KnownPaths.Desktop),
+                (L.T("Dokumenty"), KnownPaths.Documents),
+                (L.T("Obrazy"), KnownPaths.Pictures),
+                (L.T("Muzyka"), KnownPaths.Music),
+                (L.T("Wideo"), KnownPaths.Videos),
             };
             AddSection("user", children.Where(c => !string.IsNullOrEmpty(c.Path) && Directory.Exists(c.Path))
                 .Select(c => (c.Path, (Func<Border>)(() =>
@@ -352,7 +352,7 @@ public sealed partial class Sidebar : UserControl
         if (_cloud.Count > 0)
         {
             bool open = _cfg.SidebarCloudExpanded;
-            _rows.Children.Add(SectionRow("Chmura", SymbolRegular.Cloud24, open, v => _cfg.SidebarCloudExpanded = v));
+            _rows.Children.Add(SectionRow(L.T("Chmura"), SymbolRegular.Cloud24, open, v => _cfg.SidebarCloudExpanded = v));
             if (open)
             {
                 AddSection("cloud", _cloud.Select(c => (c.Key, (Func<Border>)(() =>
@@ -360,7 +360,7 @@ public sealed partial class Sidebar : UserControl
                     if (c.Offline)
                     {
                         var off = MakeRow(1, c.Name + " (offline)", null, SymbolRegular.CloudOff24, null, null,
-                            tooltip: $"{c.Name} nie jest uruchomiony.\nKliknij, aby go uruchomić - dysk pojawi się na liście po chwili.");
+                            tooltip: L.T($"{c.Name} nie jest uruchomiony.\nKliknij, aby go uruchomić - dysk pojawi się na liście po chwili."));
                         off.Opacity = 0.55;
                         off.MouseLeftButtonUp += (_, e) =>
                         {
@@ -371,7 +371,7 @@ public sealed partial class Sidebar : UserControl
                         {
                             e.Handled = true;
                             var cm = new ContextMenu { PlacementTarget = off, Placement = PlacementMode.MousePoint };
-                            var run = new MenuItem { Header = $"Uruchom {c.Name}" };
+                            var run = new MenuItem { Header = L.T($"Uruchom {c.Name}") };
                             run.Click += (_, _) => LaunchCloud(c);
                             cm.Items.Add(run);
                             AddOrderMenu(cm, off);
@@ -390,14 +390,14 @@ public sealed partial class Sidebar : UserControl
         // --- Sieć
         {
             bool open = _cfg.SidebarNetworkExpanded;
-            var netRow = SectionRow("Sieć", SymbolRegular.Globe24, open, v => _cfg.SidebarNetworkExpanded = v);
+            var netRow = SectionRow(L.T("Sieć"), SymbolRegular.Globe24, open, v => _cfg.SidebarNetworkExpanded = v);
             netRow.MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 ShowNetworkAddMenu(netRow);
             };
             // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Dodaj…” pod listą.
-            AddHeaderIcon(netRow, SymbolRegular.Add24, "Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)", () => ShowNetworkAddMenu(netRow));
+            AddHeaderIcon(netRow, SymbolRegular.Add24, L.T("Mapuj dysk sieciowy albo dodaj lokalizację (np. \\\\truenas\\dane)"), () => ShowNetworkAddMenu(netRow));
             _rows.Children.Add(netRow);
             if (open)
             {
@@ -405,7 +405,7 @@ public sealed partial class Sidebar : UserControl
                 {
                     var row = MakeRow(1, m.DisplayName, m.Connected ? ShellPathIcons.Get(m.Root) : null,
                         m.Connected ? null : SymbolRegular.PlugDisconnected24, null, null,
-                        tooltip: m.Connected ? $"{m.Remote}\nDysk sieciowy {m.Letter}" : $"{m.Remote}\nOdłączony - kliknij, aby połączyć");
+                        tooltip: m.Connected ? L.T($"{m.Remote}\nDysk sieciowy {m.Letter}") : L.T($"{m.Remote}\nOdłączony - kliknij, aby połączyć"));
                     if (!m.Connected) row.Opacity = 0.6;
                     AttachMappedDrive(row, m);
                     if (m.Connected) AttachFileDrop(row, m.Root, m.DisplayName);
@@ -429,13 +429,13 @@ public sealed partial class Sidebar : UserControl
         if (_wsl.Count > 0)
         {
             bool open = _cfg.SidebarVirtualExpanded;
-            _rows.Children.Add(SectionRow("WSL i kontenery", SymbolRegular.Box24, open, v => _cfg.SidebarVirtualExpanded = v));
+            _rows.Children.Add(SectionRow(L.T("WSL i kontenery"), SymbolRegular.Box24, open, v => _cfg.SidebarVirtualExpanded = v));
             if (open)
             {
                 AddSection("wsl", _wsl.Select(w => (w.Path, (Func<Border>)(() =>
                 {
                     var row = MakeRow(1, w.Name, null, w.Name.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ? SymbolRegular.Cube24 : SymbolRegular.WindowConsole20, null, null,
-                        tooltip: $"{w.Path}\nOtwarcie uruchamia system w WSL, jeśli nie działa");
+                        tooltip: L.T($"{w.Path}\nOtwarcie uruchamia system w WSL, jeśli nie działa"));
                     AttachNavigation(row, w.Path, pinnable: true);
                     AttachFileDrop(row, w.Path, w.Name);
                     return row;
@@ -488,22 +488,22 @@ public sealed partial class Sidebar : UserControl
 
         var groups = new List<(string, IReadOnlyList<(string, string)>)>
         {
-            ("Ten komputer", Ordered("pc", _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => !c.Offline && PathUtil.SamePath(c.Path, d.Root)))
+            (L.T("Ten komputer"), Ordered("pc", _drives.Where(d => d.Type != DriveType.Network && !_cloud.Any(c => !c.Offline && PathUtil.SamePath(c.Path, d.Root)))
                 .Select(d => (d.Root, d.DisplayName, d.Root)))),
             (Environment.UserName, new[]
                 {
                     (Environment.UserName, KnownPaths.Profile),
-                    ("Pobrane", KnownPaths.Downloads),
-                    ("Pulpit", KnownPaths.Desktop),
-                    ("Dokumenty", KnownPaths.Documents),
-                    ("Obrazy", KnownPaths.Pictures),
-                    ("Muzyka", KnownPaths.Music),
-                    ("Wideo", KnownPaths.Videos),
+                    (L.T("Pobrane"), KnownPaths.Downloads),
+                    (L.T("Pulpit"), KnownPaths.Desktop),
+                    (L.T("Dokumenty"), KnownPaths.Documents),
+                    (L.T("Obrazy"), KnownPaths.Pictures),
+                    (L.T("Muzyka"), KnownPaths.Music),
+                    (L.T("Wideo"), KnownPaths.Videos),
                 }.Where(c => !string.IsNullOrEmpty(c.Item2) && Directory.Exists(c.Item2)).ToList()),
-            ("Chmura", Ordered("cloud", _cloud.Where(c => !c.Offline).Select(c => (c.Key, c.Name, c.Path)))),
-            ("Sieć", Ordered("net", _mapped.Where(m => m.Connected).Select(m => ("drive:" + m.Letter, m.DisplayName, m.Root))
+            (L.T("Chmura"), Ordered("cloud", _cloud.Where(c => !c.Offline).Select(c => (c.Key, c.Name, c.Path)))),
+            (L.T("Sieć"), Ordered("net", _mapped.Where(m => m.Connected).Select(m => ("drive:" + m.Letter, m.DisplayName, m.Root))
                 .Concat(_cfg.NetworkPlaces.Where(p => !Network.IsServerRoot(p)).Select(p => (p, Network.ShareName(p), p))))),
-            ("WSL i kontenery", Ordered("wsl", _wsl.Select(w => (w.Path, w.Name, w.Path)))),
+            (L.T("WSL i kontenery"), Ordered("wsl", _wsl.Select(w => (w.Path, w.Name, w.Path)))),
         };
         return groups.Where(g => g.Item2.Count > 0).ToList();
     }
@@ -549,9 +549,9 @@ public sealed partial class Sidebar : UserControl
         if (!_orderOf.TryGetValue(row, out var o) || !_sectionKeys.TryGetValue(o.Section, out var keys) || keys.Count < 2) return;
         int i = keys.FindIndex(k => k.Equals(o.Key, StringComparison.OrdinalIgnoreCase));
         cm.Items.Add(new Separator());
-        var up = new MenuItem { Header = "Przesuń wyżej", IsEnabled = i > 0 };
+        var up = new MenuItem { Header = L.T("Przesuń wyżej"), IsEnabled = i > 0 };
         up.Click += (_, _) => MoveItem(o.Section, o.Key, i - 1);
-        var down = new MenuItem { Header = "Przesuń niżej", IsEnabled = i < keys.Count - 1 };
+        var down = new MenuItem { Header = L.T("Przesuń niżej"), IsEnabled = i < keys.Count - 1 };
         down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
         cm.Items.Add(up);
         cm.Items.Add(down);
@@ -637,10 +637,10 @@ public sealed partial class Sidebar : UserControl
         try { Process.Start(new ProcessStartInfo(place.Launch!) { UseShellExecute = true }); }
         catch (Exception ex)
         {
-            App.Ops.Warn($"Nie udało się uruchomić {place.Name}:\n{ex.Message}");
+            App.Ops.Warn(L.T($"Nie udało się uruchomić {place.Name}:\n{ex.Message}"));
             return;
         }
-        App.Ops.Status($"Uruchamianie {place.Name}… dysk pojawi się na pasku po zalogowaniu programu.");
+        App.Ops.Status(L.T($"Uruchamianie {place.Name}… dysk pojawi się na pasku po zalogowaniu programu."));
         for (int i = 0; i < 20; i++)
         {
             await Task.Delay(3000);
@@ -712,12 +712,12 @@ public sealed partial class Sidebar : UserControl
     void ShowNetworkAddMenu(FrameworkElement anchor)
     {
         var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        var map = new MenuItem { Header = "Mapuj dysk sieciowy…" };
+        var map = new MenuItem { Header = L.T("Mapuj dysk sieciowy…") };
         map.Click += (_, _) =>
         {
             if (Network.ShowMapDialog(OwnerHandle)) RefreshDrives();
         };
-        var place = new MenuItem { Header = "Dodaj lokalizację sieciową…" };
+        var place = new MenuItem { Header = L.T("Dodaj lokalizację sieciową…") };
         place.Click += (_, _) => AddNetworkPlace();
         cm.Items.Add(map);
         cm.Items.Add(place);
@@ -730,7 +730,7 @@ public sealed partial class Sidebar : UserControl
     /// </summary>
     void AddNetworkPlace()
     {
-        var dlg = new InputDialog("Dodaj lokalizację sieciową", "Adres serwera albo udziału, np. \\\\truenas albo \\\\truenas\\dane:", @"\\")
+        var dlg = new InputDialog(L.T("Dodaj lokalizację sieciową"), L.T("Adres serwera albo udziału, np. \\\\truenas albo \\\\truenas\\dane:"), @"\\")
         {
             Owner = Window.GetWindow(this),
         };
@@ -738,7 +738,7 @@ public sealed partial class Sidebar : UserControl
         var unc = ToUnc(dlg.Value);
         if (unc == null)
         {
-            App.Ops.Warn("To nie wygląda na adres sieciowy. Wpisz np. \\\\truenas albo \\\\truenas\\dane.");
+            App.Ops.Warn(L.T("To nie wygląda na adres sieciowy. Wpisz np. \\\\truenas albo \\\\truenas\\dane."));
             return;
         }
         if (!_cfg.NetworkPlaces.Any(p => p.Equals(unc, StringComparison.OrdinalIgnoreCase)))
@@ -771,7 +771,7 @@ public sealed partial class Sidebar : UserControl
                 var err = Network.Reconnect(OwnerHandle, m);
                 if (err != null)
                 {
-                    if (err.Length > 0) App.Ops.Warn($"Nie udało się połączyć z {m.Remote}:\n{err}");
+                    if (err.Length > 0) App.Ops.Warn(L.T($"Nie udało się połączyć z {m.Remote}:\n{err}"));
                     return;
                 }
                 RefreshDrives();
@@ -788,20 +788,20 @@ public sealed partial class Sidebar : UserControl
                 mi.Click += (_, _) => action();
                 cm.Items.Add(mi);
             }
-            Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(m.Root), m.Connected);
-            Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(m.Root), m.Connected);
+            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(m.Root), m.Connected);
+            Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(m.Root), m.Connected);
             cm.Items.Add(new Separator());
-            if (IsPinned(m.Root)) Add("Odepnij z paska", () => Unpin(m.Root));
-            else Add("Przypnij do paska", () => Pin(m.Root), m.Connected);
+            if (IsPinned(m.Root)) Add(L.T("Odepnij z paska"), () => Unpin(m.Root));
+            else Add(L.T("Przypnij do paska"), () => Pin(m.Root), m.Connected);
             cm.Items.Add(new Separator());
-            Add($"Odłącz dysk {m.Letter}", () =>
+            Add(L.T($"Odłącz dysk {m.Letter}"), () =>
             {
                 var err = Network.Disconnect(m.Letter, force: false);
                 if (err != null && MessageBox.Show(Window.GetWindow(this),
-                        $"Nie udało się odłączyć {m.Letter}:\n{err}\n\nOdłączyć mimo to? Otwarte pliki z tego dysku mogą stracić niezapisane zmiany.",
-                        "Odłącz dysk sieciowy", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                        L.T($"Nie udało się odłączyć {m.Letter}:\n{err}\n\nOdłączyć mimo to? Otwarte pliki z tego dysku mogą stracić niezapisane zmiany."),
+                        L.T("Odłącz dysk sieciowy"), MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
                     err = Network.Disconnect(m.Letter, force: true);
-                if (err != null) App.Ops.Warn($"Nie udało się odłączyć {m.Letter}:\n{err}");
+                if (err != null) App.Ops.Warn(L.T($"Nie udało się odłączyć {m.Letter}:\n{err}"));
                 RefreshDrives();
             });
             AddOrderMenu(cm, row);
@@ -880,11 +880,11 @@ public sealed partial class Sidebar : UserControl
             {
                 if (DriveList.IsLocked(path))
                 {
-                    if (DriveList.Unlock(path)) App.Ops.Status($"Odblokuj dysk {path.TrimEnd('\\')} w oknie BitLockera");
-                    else App.Ops.Warn($"Dysk {path.TrimEnd('\\')} jest zablokowany (BitLocker).");
+                    if (DriveList.Unlock(path)) App.Ops.Status(L.T($"Odblokuj dysk {path.TrimEnd('\\')} w oknie BitLockera"));
+                    else App.Ops.Warn(L.T($"Dysk {path.TrimEnd('\\')} jest zablokowany (BitLocker)."));
                     return;
                 }
-                App.Ops.Warn($"Folder jest niedostępny:\n{path}");
+                App.Ops.Warn(L.T($"Folder jest niedostępny:\n{path}"));
                 return;
             }
             NavigateRequested?.Invoke(path);
@@ -903,39 +903,39 @@ public sealed partial class Sidebar : UserControl
             }
 
             bool exists = Available(path);
-            Add("Otwórz w aktywnym panelu", () => NavigateRequested?.Invoke(path), exists);
+            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), exists);
             if (!KnownPaths.IsThisPc(path))
-                Add("Otwórz w nowym obszarze", () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
+                Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
 
             if (pin != null)
             {
                 cm.Items.Add(new Separator());
-                Add("Zmień nazwę wyświetlaną…", () => RenamePin(pin));
+                Add(L.T("Zmień nazwę wyświetlaną…"), () => RenamePin(pin));
                 // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
                 var tree = PinTree;
-                Add("Przesuń wyżej", () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
-                Add("Przesuń niżej", () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+                Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
+                Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
                 cm.Items.Add(PinMoveToGroupMenu(pin));
                 cm.Items.Add(new Separator());
-                Add("Odepnij", () => Unpin(pin.Path));
+                Add(L.T("Odepnij"), () => Unpin(pin.Path));
             }
             else if (pinnable)
             {
                 cm.Items.Add(new Separator());
-                if (IsPinned(path)) Add("Odepnij z paska", () => Unpin(path));
-                else Add("Przypnij do paska", () => Pin(path), exists);
+                if (IsPinned(path)) Add(L.T("Odepnij z paska"), () => Unpin(path));
+                else Add(L.T("Przypnij do paska"), () => Pin(path), exists);
             }
 
             if (networkPlace != null)
             {
                 cm.Items.Add(new Separator());
-                Add("Zaloguj się jako inny użytkownik…", () =>
+                Add(L.T("Zaloguj się jako inny użytkownik…"), () =>
                 {
                     var err = Network.Connect(OwnerHandle, networkPlace, prompt: true);
                     if (err == null) NavigateRequested?.Invoke(networkPlace);
-                    else if (err.Length > 0) App.Ops.Warn($"Nie udało się połączyć z {networkPlace}:\n{err}");
+                    else if (err.Length > 0) App.Ops.Warn(L.T($"Nie udało się połączyć z {networkPlace}:\n{err}"));
                 });
-                Add("Usuń z listy", () =>
+                Add(L.T("Usuń z listy"), () =>
                 {
                     _cfg.NetworkPlaces.RemoveAll(p => p.Equals(networkPlace, StringComparison.OrdinalIgnoreCase));
                     Rebuild();
@@ -944,7 +944,7 @@ public sealed partial class Sidebar : UserControl
             }
 
             cm.Items.Add(new Separator());
-            Add("Pokaż w Eksploratorze Windows", () =>
+            Add(L.T("Pokaż w Eksploratorze Windows"), () =>
             {
                 try
                 {
@@ -961,7 +961,7 @@ public sealed partial class Sidebar : UserControl
     void RenamePin(PinnedFolder pin)
     {
         var current = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var dlg = new InputDialog("Nazwa na pasku", "Nazwa wyświetlana (puste = nazwa folderu):", current)
+        var dlg = new InputDialog(L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current)
         {
             Owner = Window.GetWindow(this),
         };
@@ -1007,7 +1007,7 @@ public sealed partial class Sidebar : UserControl
                 return;
             }
             row.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
-            ShowLabel(e, (effect == DragDropEffects.Copy ? "Kopiuj do: " : "Przenieś do: ") + name);
+            ShowLabel(e, (effect == DragDropEffects.Copy ? L.T($"Kopiuj do: {name}") : L.T($"Przenieś do: {name}")));
         }
 
         row.DragEnter += Over;

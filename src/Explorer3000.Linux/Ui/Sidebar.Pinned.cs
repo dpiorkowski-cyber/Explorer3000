@@ -69,7 +69,7 @@ public sealed partial class Sidebar
             Background = Brushes.Transparent,
             MinHeight = 60,
             Padding = new Thickness(8, 6),
-            Child = Look.Text(_cfg.Pinned.Count == 0 ? "Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska" : "Przeciągnij tu folder, aby go przypiąć", 11, muted: true),
+            Child = Look.Text(_cfg.Pinned.Count == 0 ? L.T("Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska") : L.T("Przeciągnij tu folder, aby go przypiąć"), 11, muted: true),
         };
         AttachPinTarget(hint, PinDrop.End, "");
         _pinRows.Children.Add(hint);
@@ -80,7 +80,7 @@ public sealed partial class Sidebar
         bool exists = Available(pin.Path);
         var name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
         var row = MakeRow(level, name, Look.Icon(Look.PinGeo, exists ? Look.Accent : Look.Muted), null, null,
-            exists ? pin.Path : $"{pin.Path}\n(folder niedostępny)");
+            exists ? pin.Path : L.T($"{pin.Path}\n(folder niedostępny)"));
         if (!exists) row.Opacity = 0.55;
         AttachNavigation(row, pin.Path, pinnable: true, pin: pin);
         // Najpierw przestawianie przypiętych (oznacza zdarzenie jako obsłużone), potem upuszczanie plików do folderu.
@@ -95,7 +95,7 @@ public sealed partial class Sidebar
     {
         void Toggle() => SetPinGroupCollapsed(g.Path, !collapsed);
         var row = MakeRow(level, g.Name, Look.Icon(Look.FolderGeo, Look.Accent), !collapsed, _ => Toggle(),
-            $"{g.Path.Replace("/", " › ")}\n{FolderCount(g.Total)}\nPrzeciągnij tu folder albo grupę, żeby włożyć do grupy");
+            L.T($"{g.Path.Replace("/", " › ")}\n{FolderCount(g.Total)}\nPrzeciągnij tu folder albo grupę, żeby włożyć do grupy"));
         OnLeft(row, Toggle);
         OnRight(row, () => ShowPinGroupMenu(row, g, collapsed));
         PinDragSource(row, "g:" + g.Path);
@@ -104,7 +104,7 @@ public sealed partial class Sidebar
     }
 
     static string FolderCount(int n) =>
-        n + " " + (n == 1 ? "folder" : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? "foldery" : "folderów");
+        n + " " + L.Pl(n, "folder", "foldery", "folderów");
 
     // ---------------------------------------------------------- menu
 
@@ -119,10 +119,10 @@ public sealed partial class Sidebar
             cm.Items.Add(mi);
         }
         bool any = _cfg.PinnedGroups.Count > 0;
-        Add("Nowa grupa…", () => _ = NewPinGroup(""));
+        Add(L.T("Nowa grupa…"), () => _ = NewPinGroup(""));
         cm.Items.Add(new Separator());
-        Add("Rozwiń wszystkie grupy", () => SetAllPinGroups(false), any);
-        Add("Zwiń wszystkie grupy", () => SetAllPinGroups(true), any);
+        Add(L.T("Rozwiń wszystkie grupy"), () => SetAllPinGroups(false), any);
+        Add(L.T("Zwiń wszystkie grupy"), () => SetAllPinGroups(true), any);
         cm.Open(anchor);
     }
 
@@ -135,18 +135,18 @@ public sealed partial class Sidebar
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        Add(collapsed ? "Rozwiń" : "Zwiń", () => SetPinGroupCollapsed(g.Path, !collapsed));
-        Add("Nowa podgrupa…", () => _ = NewPinGroup(g.Path));
-        Add("Zmień nazwę…", () => RenamePinGroup(g.Path));
+        Add(collapsed ? L.T("Rozwiń") : L.T("Zwiń"), () => SetPinGroupCollapsed(g.Path, !collapsed));
+        Add(L.T("Nowa podgrupa…"), () => _ = NewPinGroup(g.Path));
+        Add(L.T("Zmień nazwę…"), () => RenamePinGroup(g.Path));
         cm.Items.Add(new Separator());
-        Add(g.Total > 0 ? "Usuń grupę (foldery zostają przypięte)" : "Usuń grupę", () => DeletePinGroup(g.Path));
+        Add(g.Total > 0 ? L.T("Usuń grupę (foldery zostają przypięte)") : L.T("Usuń grupę"), () => DeletePinGroup(g.Path));
         cm.Open(anchor);
     }
 
     /// <summary>„Przenieś do grupy ▸” z listą wszystkich grup (wcięte jak w drzewie) i „Bez grupy”.</summary>
     MenuItem PinMoveToGroupMenu(PinnedFolder pin)
     {
-        var parent = new MenuItem { Header = "Przenieś do grupy" };
+        var parent = new MenuItem { Header = L.T("Przenieś do grupy") };
         var current = pin.Group ?? "";
         void Item(string header, string group)
         {
@@ -162,11 +162,11 @@ public sealed partial class Sidebar
             };
             parent.Items.Add(mi);
         }
-        Item("Bez grupy", "");
+        Item(L.T("Bez grupy"), "");
         if (_cfg.PinnedGroups.Count > 0) parent.Items.Add(new Separator());
         foreach (var g in _cfg.PinnedGroups)
             Item(PinGroups.LeafOf(g), g);
-        var create = new MenuItem { Header = "Nowa grupa…" };
+        var create = new MenuItem { Header = L.T("Nowa grupa…") };
         create.Click += async (_, _) =>
         {
             if (await NewPinGroup("") is string g && PinTree.MoveItem(pin, g)) PinChanged();
@@ -196,12 +196,12 @@ public sealed partial class Sidebar
     /// <summary>Pyta o nazwę i tworzy grupę w <paramref name="parent"/>; zwraca jej ścieżkę albo null.</summary>
     async Task<string?> NewPinGroup(string parent)
     {
-        var name = await AskPinGroupName(parent.Length == 0 ? "Nowa grupa" : "Nowa podgrupa", "");
+        var name = await AskPinGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "");
         if (name == null) return null;
         var path = parent.Length == 0 ? name : parent + "/" + name;
         if (!PinTree.AddGroup(path))
         {
-            App.Ops.Warn($"Grupa „{name}” już tu jest.");
+            App.Ops.Warn(L.T($"Grupa „{name}” już tu jest."));
             return null;
         }
         // Nową grupę ma być widać - także gdy całe „Przypięte” było zwinięte.
@@ -217,14 +217,14 @@ public sealed partial class Sidebar
     async void RenamePinGroup(string path)
     {
         var leaf = PinGroups.LeafOf(path);
-        var name = await AskPinGroupName("Nazwa grupy", leaf);
+        var name = await AskPinGroupName(L.T("Nazwa grupy"), leaf);
         if (name == null || name == leaf) return;
         var parent = PinGroups.ParentOf(path);
         var to = parent.Length == 0 ? name : parent + "/" + name;
         var tree = PinTree;
         bool exists = !to.Equals(path, StringComparison.OrdinalIgnoreCase) && tree.HasGroup(to);
         if (exists && (OwnerWindow is not { } w ||
-                       !await Dialogs.Confirm(w, "Przypięte", $"Grupa „{name}” już tu jest. Połączyć obie grupy?", "Połącz", "Anuluj")))
+                       !await Dialogs.Confirm(w, L.T("Przypięte"), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"), L.T("Połącz grupy"), L.T("Anuluj"))))
             return;
         if (tree.RenameGroup(path, to)) PinChanged();
     }
@@ -235,8 +235,8 @@ public sealed partial class Sidebar
         PinTree.DeleteGroup(path);
         var parent = PinGroups.ParentOf(path);
         App.Ops.Status(parent.Length == 0
-            ? $"Usunięto grupę „{PinGroups.LeafOf(path)}” - jej foldery są teraz bez grupy"
-            : $"Usunięto grupę „{PinGroups.LeafOf(path)}” - jej zawartość przeszła do „{PinGroups.LeafOf(parent)}”");
+            ? L.T($"Usunięto grupę „{PinGroups.LeafOf(path)}” - jej foldery są teraz bez grupy")
+            : L.T($"Usunięto grupę „{PinGroups.LeafOf(path)}” - jej zawartość przeszła do „{PinGroups.LeafOf(parent)}”"));
         PinChanged();
     }
 
@@ -246,10 +246,10 @@ public sealed partial class Sidebar
         if (OwnerWindow is not { } w) return null;
         while (true)
         {
-            var name = (await Dialogs.Input(w, title, "Nazwa grupy:", current))?.Trim();
+            var name = (await Dialogs.Input(w, title, L.T("Nazwa grupy:"), current))?.Trim();
             if (string.IsNullOrEmpty(name)) return null;
             if (!name.Contains('/') && !name.Contains('\\')) return name;
-            await Dialogs.Info(w, "Explorer3000", "Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę.");
+            await Dialogs.Info(w, "Explorer3000", L.T("Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę."));
             current = name.Replace("/", " ").Replace("\\", " ");
         }
     }
@@ -293,7 +293,12 @@ public sealed partial class Sidebar
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
-    static string PinGroupLabel(string group) => group.Length == 0 ? "bez grupy" : $"do „{PinGroups.LeafOf(group)}”";
+    static string PinGroupLabel(string group) => group.Length == 0 ? L.T("bez grupy") : L.T($"do „{PinGroups.LeafOf(group)}”");
+
+    // Całe zdania (nie „Przenieś ” + etykieta grupy), żeby dało się je przetłumaczyć.
+    static string MoveLabel(string group) => group.Length == 0 ? L.T("Przenieś bez grupy") : L.T($"Przenieś do „{PinGroups.LeafOf(group)}”");
+    static string MoveGroupLabel(string group) => group.Length == 0 ? L.T("Przenieś grupę bez grupy") : L.T($"Przenieś grupę do „{PinGroups.LeafOf(group)}”");
+    static string SubgroupLabel(string group) => group.Length == 0 ? L.T("Zrób podgrupę bez grupy") : L.T($"Zrób podgrupę do „{PinGroups.LeafOf(group)}”");
 
     /// <summary>
     /// Cel upuszczenia w „Przypiętych”. Przeciągnięty wiersz (folder albo grupa) robi to, co mówi plan; na nagłówek,
@@ -342,18 +347,18 @@ public sealed partial class Sidebar
                         bool below = y > h / 2;
                         var before = below ? next : pin;
                         if (ReferenceEquals(before, it)) return null; // już tam jest
-                        return ("Przenieś " + PinGroupLabel(group), below ? 2 : 1, () => tree.MoveItem(it, group, before));
+                        return (MoveLabel(group), below ? 2 : 1, () => tree.MoveItem(it, group, before));
                     }
                     case PinDrop.Group:
-                        return ("Przenieś " + PinGroupLabel(group), 3, () => tree.MoveItem(it, group));
+                        return (MoveLabel(group), 3, () => tree.MoveItem(it, group));
                     case PinDrop.Header:
                     {
                         var first = _cfg.Pinned.FirstOrDefault(f => string.IsNullOrEmpty(f.Group));
                         if (ReferenceEquals(first, it)) return null;
-                        return ("Przenieś na początek (bez grupy)", 3, () => tree.MoveItem(it, "", first));
+                        return (L.T("Przenieś na początek (bez grupy)"), 3, () => tree.MoveItem(it, "", first));
                     }
                     default:
-                        return ("Przenieś na koniec (bez grupy)", 3, () => tree.MoveItem(it, ""));
+                        return (L.T("Przenieś na koniec (bez grupy)"), 3, () => tree.MoveItem(it, ""));
                 }
             }
             if (!s.StartsWith("g:")) return null;
@@ -364,27 +369,27 @@ public sealed partial class Sidebar
                     // Na folder w grupie: grupa staje się podgrupą tej grupy.
                     if (group.Length > 0 && PinGroups.CanPlaceGroupInto(g, group) &&
                         !PinGroups.ParentOf(g).Equals(group, StringComparison.OrdinalIgnoreCase))
-                        return ("Przenieś grupę " + PinGroupLabel(group), 3, () => tree.PlaceGroupInto(g, group));
+                        return (MoveGroupLabel(group), 3, () => tree.PlaceGroupInto(g, group));
                     return null;
                 case PinDrop.Group:
                     if (g.Equals(group, StringComparison.OrdinalIgnoreCase)) return null;
                     // Górne 30% wiersza = przed, dolne 30% = za, środek = do środka (podgrupa).
                     if (y < h * 0.3 && PinGroups.CanPlaceGroup(g, group))
-                        return ("Przed „" + PinGroups.LeafOf(group) + "”", 1, () => tree.PlaceGroup(g, group, after: false));
+                        return (L.T($"Przed „{PinGroups.LeafOf(group)}”"), 1, () => tree.PlaceGroup(g, group, after: false));
                     if (y > h * 0.7 && PinGroups.CanPlaceGroup(g, group))
-                        return ("Za „" + PinGroups.LeafOf(group) + "”", 2, () => tree.PlaceGroup(g, group, after: true));
+                        return (L.T($"Za „{PinGroups.LeafOf(group)}”"), 2, () => tree.PlaceGroup(g, group, after: true));
                     if (PinGroups.CanPlaceGroupInto(g, group))
-                        return ("Zrób podgrupę " + PinGroupLabel(group), 3, () => tree.PlaceGroupInto(g, group));
+                        return (SubgroupLabel(group), 3, () => tree.PlaceGroupInto(g, group));
                     return null;
                 case PinDrop.Header:
                 {
                     var first = _cfg.PinnedGroups.FirstOrDefault(x => !x.Contains('/'));
                     if (first == null || first.Equals(g, StringComparison.OrdinalIgnoreCase)) return null;
-                    return ("Przenieś grupę na początek", 3, () => tree.PlaceGroup(g, first, after: false));
+                    return (L.T("Przenieś grupę na początek"), 3, () => tree.PlaceGroup(g, first, after: false));
                 }
                 default:
                     return PinGroups.CanPlaceGroupInto(g, "")
-                        ? ("Przenieś grupę na najwyższy poziom", 3, () => tree.PlaceGroupInto(g, ""))
+                        ? (L.T("Przenieś grupę na najwyższy poziom"), 3, () => tree.PlaceGroupInto(g, ""))
                         : null;
             }
         }
@@ -417,7 +422,7 @@ public sealed partial class Sidebar
             e.Handled = true;
             Mark(folders.Length > 0 ? 3 : 0);
             var where = kind == PinDrop.Group ? $" ({PinGroupLabel(group)})" : "";
-            if (folders.Length > 0) App.Ops.Status((folders.Length == 1 ? "Przypnij do paska" : $"Przypnij {folders.Length} foldery") + where);
+            if (folders.Length > 0) App.Ops.Status((folders.Length == 1 ? L.T("Przypnij do paska") : L.T($"Przypnij {folders.Length} foldery")) + where);
         }
         row.AddHandler(DragDrop.DragEnterEvent, Over);
         row.AddHandler(DragDrop.DragOverEvent, Over);

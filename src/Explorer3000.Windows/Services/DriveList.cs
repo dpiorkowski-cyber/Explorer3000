@@ -25,16 +25,16 @@ public static class DriveList
                 string letter = d.Name.TrimEnd('\\');
                 string type = d.DriveType switch
                 {
-                    DriveType.Fixed => "Dysk lokalny",
-                    DriveType.Removable => "Dysk wymienny",
-                    DriveType.Network => "Dysk sieciowy",
-                    DriveType.CDRom => "Napęd CD/DVD",
-                    _ => "Dysk",
+                    DriveType.Fixed => L.T("Dysk lokalny"),
+                    DriveType.Removable => L.T("Dysk wymienny"),
+                    DriveType.Network => L.T("Dysk sieciowy"),
+                    DriveType.CDRom => L.T("Napęd CD/DVD"),
+                    _ => L.T("Dysk"),
                 };
                 if (!d.IsReady)
                 {
                     if (d.DriveType is DriveType.Fixed or DriveType.Removable && IsBitLockerLocked(d.Name))
-                        list.Add(new Drive(d.Name, letter, "Dysk zablokowany", "Zablokowany (BitLocker)", d.DriveType, true, 0, 0));
+                        list.Add(new Drive(d.Name, letter, L.T("Dysk zablokowany"), L.T("Zablokowany (BitLocker)"), d.DriveType, true, 0, 0));
                     continue; // np. pusty napęd DVD albo czytnik kart
                 }
                 var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? type : d.VolumeLabel;
