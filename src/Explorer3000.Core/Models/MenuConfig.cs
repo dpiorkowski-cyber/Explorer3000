@@ -35,7 +35,7 @@ public sealed class MenuEntry
 public sealed class CustomAction
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
-    public string Name { get; set; } = "Nowa akcja";
+    public string Name { get; set; } = L.T("Nowa akcja");
     public string Program { get; set; } = "";
     public string Arguments { get; set; } = "\"{path}\"";
     public string WorkingDirectory { get; set; } = "{dir}";
@@ -85,12 +85,13 @@ public sealed class MenuConfig
         S();
         B("pin"); B("favorite"); B("addSync"); B("newFolder"); B("refresh"); B("setHome");
         S();
-        // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu)
-        W("Otwórz za pomocą"); W("Open with");
+        // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu). Id = nazwa pozycji w natywnym menu
+        // (w języku systemu, nie programu), dlatego obie wersje i bez tłumaczenia.
+        W("Otwórz za pomocą"); W("Open with"); // i18n: bez tłumaczenia
         W("7-Zip");
-        W("Otwórz za pomocą Code"); W("Open with Code");
-        W("Wyślij do"); W("Send to");
-        W("Nowy"); W("New");
+        W("Otwórz za pomocą Code"); W("Open with Code"); // i18n: bez tłumaczenia
+        W("Wyślij do"); W("Send to"); // i18n: bez tłumaczenia
+        W("Nowy"); W("New"); // i18n: bez tłumaczenia
         S();
         // 3. Własne akcje użytkownika trafiają tutaj (przed dodatkowymi)
         // 4. Dodatkowe od nas
@@ -167,39 +168,39 @@ public static class MenuCatalog
 {
     public static readonly Dictionary<string, (string Label, string Gesture)> Builtins = new()
     {
-        ["open"] = ("Otwórz", "Enter"),
-        ["cut"] = ("Wytnij", "Ctrl+X"),
-        ["copy"] = ("Kopiuj", "Ctrl+C"),
-        ["paste"] = ("Wklej", "Ctrl+V"),
-        ["rename"] = ("Zmień nazwę", "F2"),
-        ["delete"] = ("Usuń", "Del"),
-        ["deletePermanent"] = ("Usuń trwale", "Shift+Del"),
-        ["copyPath"] = ("Kopiuj ścieżkę", "Ctrl+Shift+C"),
-        ["pin"] = ("Przypnij do paska / Odepnij", ""),
-        ["favorite"] = ("Dodaj do ulubionych / Usuń z ulubionych", "Ctrl+D"),
-        ["addSync"] = ("Dodaj do synchronizacji…", ""),
-        ["newFolder"] = ("Nowy folder", "Ctrl+Shift+N"),
-        ["refresh"] = ("Odśwież", "F5"),
-        ["setHome"] = ("Ustaw ten folder jako domowy panelu", ""),
-        ["showInExplorer"] = ("Pokaż w Eksploratorze Windows", ""),
+        ["open"] = (L.T("Otwórz"), "Enter"),
+        ["cut"] = (L.T("Wytnij"), "Ctrl+X"),
+        ["copy"] = (L.T("Kopiuj"), "Ctrl+C"),
+        ["paste"] = (L.T("Wklej"), "Ctrl+V"),
+        ["rename"] = (L.T("Zmień nazwę"), "F2"),
+        ["delete"] = (L.T("Usuń"), "Del"),
+        ["deletePermanent"] = (L.T("Usuń trwale"), "Shift+Del"),
+        ["copyPath"] = (L.T("Kopiuj ścieżkę"), "Ctrl+Shift+C"),
+        ["pin"] = (L.T("Przypnij do paska / Odepnij"), ""),
+        ["favorite"] = (L.T("Dodaj do ulubionych / Usuń z ulubionych"), "Ctrl+D"),
+        ["addSync"] = (L.T("Dodaj do synchronizacji…"), ""),
+        ["newFolder"] = (L.T("Nowy folder"), "Ctrl+Shift+N"),
+        ["refresh"] = (L.T("Odśwież"), "F5"),
+        ["setHome"] = (L.T("Ustaw ten folder jako domowy panelu"), ""),
+        ["showInExplorer"] = (L.T("Pokaż w Eksploratorze Windows"), ""),
     };
 
     public static readonly Dictionary<string, (string Label, string Description)> Extras = new()
     {
-        ["terminal"] = ("Otwórz terminal tutaj", "Windows Terminal albo PowerShell w bieżącym folderze"),
-        ["notepadpp"] = ("Otwórz w Notepad++", "Tylko jeśli Notepad++ jest zainstalowany"),
-        ["obsidian"] = ("Otwórz w Obsidianie", "Pliki .md leżące w jednym z vaultów Obsidiana"),
-        ["notepad"] = ("Otwórz w Notatniku", "Podgląd dowolnego pliku jako tekstu"),
-        ["zip"] = ("Utwórz archiwum ZIP", "Wbudowane, bez 7-Zipa"),
-        ["unzip"] = ("Rozpakuj tutaj", "Pliki .zip do folderu o tej samej nazwie"),
-        ["compare"] = ("Porównaj…", "Dwa zaznaczone foldery albo pliki, albo element zaznaczony tu z elementem zaznaczonym w drugim panelu"),
-        ["diskUsage"] = ("Analizuj zajętość…", "Drzewo folderów od największego, największe pliki i typy plików"),
-        ["hash"] = ("Oblicz hash", "SHA-256, SHA-1 i MD5 z kopiowaniem"),
-        ["virustotal"] = ("Sprawdź w VirusTotal", "Wyszukuje sam hash SHA-256, plik nie jest wysyłany"),
-        ["signature"] = ("Sprawdź podpis cyfrowy", "Wystawca, ważność i łańcuch certyfikatów"),
-        ["motw"] = ("Pokaż Mark-of-the-Web", "Strefa i adres pobrania, z opcją odblokowania"),
-        ["ads"] = ("Pokaż strumienie ADS", "Alternatywne strumienie danych pliku"),
-        ["properties"] = ("Właściwości", "Natywne okno właściwości Windows"),
+        ["terminal"] = (L.T("Otwórz terminal tutaj"), L.T("Windows Terminal albo PowerShell w bieżącym folderze")),
+        ["notepadpp"] = (L.T("Otwórz w Notepad++"), L.T("Tylko jeśli Notepad++ jest zainstalowany")),
+        ["obsidian"] = (L.T("Otwórz w Obsidianie"), L.T("Pliki .md leżące w jednym z vaultów Obsidiana")),
+        ["notepad"] = (L.T("Otwórz w Notatniku"), L.T("Podgląd dowolnego pliku jako tekstu")),
+        ["zip"] = (L.T("Utwórz archiwum ZIP"), L.T("Wbudowane, bez 7-Zipa")),
+        ["unzip"] = (L.T("Rozpakuj tutaj"), L.T("Pliki .zip do folderu o tej samej nazwie")),
+        ["compare"] = (L.T("Porównaj…"), L.T("Dwa zaznaczone foldery albo pliki, albo element zaznaczony tu z elementem zaznaczonym w drugim panelu")),
+        ["diskUsage"] = (L.T("Analizuj zajętość…"), L.T("Drzewo folderów od największego, największe pliki i typy plików")),
+        ["hash"] = (L.T("Oblicz hash"), L.T("SHA-256, SHA-1 i MD5 z kopiowaniem")),
+        ["virustotal"] = (L.T("Sprawdź w VirusTotal"), L.T("Wyszukuje sam hash SHA-256, plik nie jest wysyłany")),
+        ["signature"] = (L.T("Sprawdź podpis cyfrowy"), L.T("Wystawca, ważność i łańcuch certyfikatów")),
+        ["motw"] = (L.T("Pokaż Mark-of-the-Web"), L.T("Strefa i adres pobrania, z opcją odblokowania")),
+        ["ads"] = (L.T("Pokaż strumienie ADS"), L.T("Alternatywne strumienie danych pliku")),
+        ["properties"] = (L.T("Właściwości"), L.T("Natywne okno właściwości Windows")),
     };
 
     public static string Describe(MenuEntry e, MenuConfig cfg) => e.Kind switch
@@ -207,10 +208,10 @@ public static class MenuCatalog
         MenuEntryKind.Builtin => Builtins.TryGetValue(e.Id, out var b) ? b.Label : e.Id,
         MenuEntryKind.Extra => Extras.TryGetValue(e.Id, out var x) ? x.Label : e.Id,
         MenuEntryKind.Windows => $"Windows: {e.Id}",
-        MenuEntryKind.Custom => "Własna: " + (cfg.CustomActions.FirstOrDefault(c => c.Id == e.Id)?.Name ?? e.Id),
-        MenuEntryKind.Separator => "──────── separator ────────",
-        MenuEntryKind.AnalystGroup => "Akcje analityka ▸ (podmenu)",
-        MenuEntryKind.WindowsAll => "Wszystkie opcje Windows ▸",
+        MenuEntryKind.Custom => L.T($"Własna: {cfg.CustomActions.FirstOrDefault(c => c.Id == e.Id)?.Name ?? e.Id}"),
+        MenuEntryKind.Separator => L.T("──────── separator ────────"),
+        MenuEntryKind.AnalystGroup => L.T("Akcje analityka ▸ (podmenu)"),
+        MenuEntryKind.WindowsAll => L.T("Wszystkie opcje Windows ▸"),
         _ => e.Id,
     };
 }

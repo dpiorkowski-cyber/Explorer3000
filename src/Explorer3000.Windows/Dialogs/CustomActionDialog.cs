@@ -20,23 +20,23 @@ public sealed class CustomActionDialog : DialogBase
     readonly TextBox _exts = new();
     readonly ComboBox _appliesTo = new();
     readonly ComboBox _multi = new();
-    readonly CheckBox _admin = new() { Content = "Uruchom jako administrator" };
-    readonly CheckBox _hide = new() { Content = "Ukryj okno konsoli" };
-    readonly CheckBox _confirm = new() { Content = "Zapytaj przed uruchomieniem" };
+    readonly CheckBox _admin = new() { Content = L.T("Uruchom jako administrator") };
+    readonly CheckBox _hide = new() { Content = L.T("Ukryj okno konsoli") };
+    readonly CheckBox _confirm = new() { Content = L.T("Zapytaj przed uruchomieniem") };
 
     static readonly (string Id, string Label)[] AppliesOptions =
     {
-        ("files", "Pliki"), ("folders", "Foldery"), ("both", "Pliki i foldery"), ("background", "Puste miejsce w folderze"),
+        ("files", L.T("Pliki")), ("folders", L.T("Foldery")), ("both", L.T("Pliki i foldery")), ("background", L.T("Puste miejsce w folderze")),
     };
 
     static readonly (string Id, string Label)[] MultiOptions =
     {
-        ("each", "Osobno dla każdego zaznaczonego"), ("once", "Raz dla wszystkich ({paths})"),
+        ("each", L.T("Osobno dla każdego zaznaczonego")), ("once", L.T("Raz dla wszystkich ({paths})")),
     };
 
     public CustomAction Result => _a;
 
-    public CustomActionDialog(CustomAction action) : base("Własna akcja", 680)
+    public CustomActionDialog(CustomAction action) : base(L.T("Własna akcja"), 680)
     {
         _a = action.Clone();
         SizeToContent = SizeToContent.Height;
@@ -83,22 +83,22 @@ public sealed class CustomActionDialog : DialogBase
             }
         }
 
-        var browse = new Button { Content = "Przeglądaj…" };
+        var browse = new Button { Content = L.T("Przeglądaj…") };
         browse.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Filter = "Programy|*.exe;*.cmd;*.bat;*.ps1|Wszystkie pliki|*.*", Title = "Wybierz program" };
+            var dlg = new OpenFileDialog { Filter = L.T("Programy|*.exe;*.cmd;*.bat;*.ps1|Wszystkie pliki|*.*"), Title = L.T("Wybierz program") };
             if (dlg.ShowDialog(this) == true) _program.Text = dlg.FileName;
         };
 
-        Row("Nazwa w menu", _name);
-        Row("Program", _program, browse);
-        Row("Argumenty", _args);
-        Row("Folder roboczy", _workDir);
-        Row("Pokazuj dla", _appliesTo);
-        Row("Tylko rozszerzenia", _exts);
-        Row("Wiele zaznaczonych", _multi);
+        Row(L.T("Nazwa w menu"), _name);
+        Row(L.T("Program"), _program, browse);
+        Row(L.T("Argumenty"), _args);
+        Row(L.T("Folder roboczy"), _workDir);
+        Row(L.T("Pokazuj dla"), _appliesTo);
+        Row(L.T("Tylko rozszerzenia"), _exts);
+        Row(L.T("Wiele zaznaczonych"), _multi);
 
-        var help = Label("Zmienne: {path} zaznaczony element · {paths} wszystkie zaznaczone (w cudzysłowach) · {dir} bieżący folder · {name} · {nameNoExt} · {ext}. Rozszerzenia oddziel średnikiem, np. .exe;.dll (puste = wszystkie).", secondary: true, size: 12);
+        var help = Label(L.T("Zmienne: {path} zaznaczony element · {paths} wszystkie zaznaczone (w cudzysłowach) · {dir} bieżący folder · {name} · {nameNoExt} · {ext}. Rozszerzenia oddziel średnikiem, np. .exe;.dll (puste = wszystkie)."), secondary: true, size: 12);
         help.Margin = new Thickness(0, 8, 0, 8);
 
         var checks = new StackPanel();
@@ -106,12 +106,12 @@ public sealed class CustomActionDialog : DialogBase
         checks.Children.Add(_hide);
         checks.Children.Add(_confirm);
 
-        var examples = new Button { Content = "Przykłady ▾" };
+        var examples = new Button { Content = L.T("Przykłady ▾") };
         examples.Click += (_, _) => ShowExamples(examples);
 
-        var ok = new Wpf.Ui.Controls.Button { Content = "Zapisz", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Wpf.Ui.Controls.Button { Content = L.T("Zapisz"), Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => Save();
-        var cancel = new Button { Content = "Anuluj", IsCancel = true, MinWidth = 90 };
+        var cancel = new Button { Content = L.T("Anuluj"), IsCancel = true, MinWidth = 90 };
 
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -156,11 +156,11 @@ public sealed class CustomActionDialog : DialogBase
             };
             cm.Items.Add(mi);
         }
-        Add("Otwórz w VS Code", "Otwórz w VS Code", "code", "\"{path}\"", "both", hide: true);
-        Add("sigcheck: wersja, podpis, hashe", "sigcheck", "cmd.exe", "/k sigcheck -a -h \"{path}\"", "files", ".exe;.dll;.sys");
-        Add("strings: teksty z pliku binarnego", "strings", "cmd.exe", "/k strings -n 6 \"{path}\" | more", "files");
-        Add("Mój skrypt PowerShell na zaznaczonych", "Mój skrypt", "powershell.exe", "-NoExit -File \"C:\\skrypty\\skrypt.ps1\" {paths}", "both", multi: "once");
-        Add("PowerShell tutaj jako administrator", "PowerShell (admin)", "powershell.exe", "-NoExit -Command Set-Location -LiteralPath '{dir}'", "background", admin: true);
+        Add(L.T("Otwórz w VS Code"), L.T("Otwórz w VS Code"), "code", "\"{path}\"", "both", hide: true);
+        Add(L.T("sigcheck: wersja, podpis, hashe"), "sigcheck", "cmd.exe", "/k sigcheck -a -h \"{path}\"", "files", ".exe;.dll;.sys");
+        Add(L.T("strings: teksty z pliku binarnego"), "strings", "cmd.exe", "/k strings -n 6 \"{path}\" | more", "files");
+        Add(L.T("Mój skrypt PowerShell na zaznaczonych"), L.T("Mój skrypt"), "powershell.exe", "-NoExit -File \"C:\\skrypty\\skrypt.ps1\" {paths}", "both", multi: "once");
+        Add(L.T("PowerShell tutaj jako administrator"), "PowerShell (admin)", "powershell.exe", "-NoExit -Command Set-Location -LiteralPath '{dir}'", "background", admin: true);
         cm.IsOpen = true;
     }
 
@@ -168,7 +168,7 @@ public sealed class CustomActionDialog : DialogBase
     {
         if (string.IsNullOrWhiteSpace(_name.Text) || string.IsNullOrWhiteSpace(_program.Text))
         {
-            System.Windows.MessageBox.Show(this, "Podaj nazwę i program.", "Własna akcja", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(this, L.T("Podaj nazwę i program."), L.T("Własna akcja"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         _a.Name = _name.Text.Trim();

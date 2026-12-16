@@ -25,9 +25,9 @@ public sealed class MenuEditorDialog : DialogBase
     MenuConfig _menu;
     readonly ListBox _list = new() { SelectionMode = SelectionMode.Single, AllowDrop = true };
     readonly TextBlock _preview = new() { FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, LineHeight = 20 };
-    readonly Button _editCustom = new() { Content = "Edytuj akcję…" };
-    readonly Button _remove = new() { Content = "Usuń z listy" };
-    readonly Button _toAnalyst = new() { Content = "Do / z podmenu analityka" };
+    readonly Button _editCustom = new() { Content = L.T("Edytuj akcję…") };
+    readonly Button _remove = new() { Content = L.T("Usuń z listy") };
+    readonly Button _toAnalyst = new() { Content = L.T("Do / z podmenu analityka") };
     Point _dragStart;
     int _dragIndex = -1;
 
@@ -39,7 +39,7 @@ public sealed class MenuEditorDialog : DialogBase
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public MenuEditorDialog(MenuConfig menu) : base("Edytor menu kontekstowego", 1040)
+    public MenuEditorDialog(MenuConfig menu) : base(L.T("Edytor menu kontekstowego"), 1040)
     {
         _menu = menu;
         Height = 760;
@@ -94,9 +94,9 @@ public sealed class MenuEditorDialog : DialogBase
         }
 
         var side = new StackPanel { Width = 230, Margin = new Thickness(12, 0, 0, 0) };
-        side.Children.Add(B("▲  W górę", () => MoveSelected(-1)));
-        side.Children.Add(B("▼  W dół", () => MoveSelected(+1)));
-        side.Children.Add(B("Wstaw separator", InsertSeparator));
+        side.Children.Add(B(L.T("▲  W górę"), () => MoveSelected(-1)));
+        side.Children.Add(B(L.T("▼  W dół"), () => MoveSelected(+1)));
+        side.Children.Add(B(L.T("Wstaw separator"), InsertSeparator));
         _toAnalyst.HorizontalAlignment = HorizontalAlignment.Stretch;
         _toAnalyst.Margin = new Thickness(0, 0, 0, 6);
         _toAnalyst.Click += (_, _) => ToggleAnalyst();
@@ -106,23 +106,23 @@ public sealed class MenuEditorDialog : DialogBase
         _remove.Click += (_, _) => RemoveSelected();
         side.Children.Add(_remove);
 
-        side.Children.Add(Label("Z menu Windows", secondary: true, size: 12));
-        side.Children.Add(B("Wczytaj z pliku…", () => LoadFromWindows(background: false, folder: false)));
-        side.Children.Add(B("Wczytaj z folderu…", () => LoadFromWindows(background: false, folder: true)));
-        side.Children.Add(B("Wczytaj z pustego miejsca…", () => LoadFromWindows(background: true, folder: true)));
+        side.Children.Add(Label(L.T("Z menu Windows"), secondary: true, size: 12));
+        side.Children.Add(B(L.T("Wczytaj z pliku…"), () => LoadFromWindows(background: false, folder: false)));
+        side.Children.Add(B(L.T("Wczytaj z folderu…"), () => LoadFromWindows(background: false, folder: true)));
+        side.Children.Add(B(L.T("Wczytaj z pustego miejsca…"), () => LoadFromWindows(background: true, folder: true)));
 
         side.Children.Add(new FrameworkElement { Height = 10 });
-        side.Children.Add(Label("Własne akcje", secondary: true, size: 12));
-        side.Children.Add(B("Dodaj własną akcję…", AddCustom));
+        side.Children.Add(Label(L.T("Własne akcje"), secondary: true, size: 12));
+        side.Children.Add(B(L.T("Dodaj własną akcję…"), AddCustom));
         _editCustom.HorizontalAlignment = HorizontalAlignment.Stretch;
         _editCustom.Margin = new Thickness(0, 0, 0, 16);
         _editCustom.Click += (_, _) => EditCustom();
         side.Children.Add(_editCustom);
 
-        side.Children.Add(Label("Konfiguracja", secondary: true, size: 12));
-        side.Children.Add(B("Eksportuj menu…", Export));
-        side.Children.Add(B("Importuj menu…", Import));
-        side.Children.Add(B("Przywróć domyślne", ResetDefaults));
+        side.Children.Add(Label(L.T("Konfiguracja"), secondary: true, size: 12));
+        side.Children.Add(B(L.T("Eksportuj menu…"), Export));
+        side.Children.Add(B(L.T("Importuj menu…"), Import));
+        side.Children.Add(B(L.T("Przywróć domyślne"), ResetDefaults));
 
         // --- podgląd
         var previewBox = new Border
@@ -137,7 +137,7 @@ public sealed class MenuEditorDialog : DialogBase
         previewBox.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         _preview.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var previewPanel = new DockPanel();
-        var previewTitle = Label("Podgląd (kolejność pozycji)", secondary: true, size: 12);
+        var previewTitle = Label(L.T("Podgląd (kolejność pozycji)"), secondary: true, size: 12);
         previewTitle.Margin = new Thickness(12, 0, 0, 6);
         DockPanel.SetDock(previewTitle, Dock.Top);
         previewPanel.Children.Add(previewTitle);
@@ -150,12 +150,12 @@ public sealed class MenuEditorDialog : DialogBase
         center.Children.Add(side);
         center.Children.Add(listBorder);
 
-        var hint = Label("Zaznacz, co ma się pokazywać. Kolejność zmieniasz przeciąganiem albo strzałkami. Pozycje „Windows: …” pojawiają się tylko wtedy, gdy są w natywnym menu danego pliku; resztę zawsze znajdziesz w „Wszystkie opcje Windows ▸”.", secondary: true, size: 12);
+        var hint = Label(L.T("Zaznacz, co ma się pokazywać. Kolejność zmieniasz przeciąganiem albo strzałkami. Pozycje „Windows: …” pojawiają się tylko wtedy, gdy są w natywnym menu danego pliku; resztę zawsze znajdziesz w „Wszystkie opcje Windows ▸”."), secondary: true, size: 12);
         hint.Margin = new Thickness(0, 0, 0, 10);
 
-        var ok = new Wpf.Ui.Controls.Button { Content = "Zapisz", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 110, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Wpf.Ui.Controls.Button { Content = L.T("Zapisz"), Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 110, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => DialogResult = true;
-        var cancel = new Button { Content = "Anuluj", IsCancel = true, MinWidth = 90 };
+        var cancel = new Button { Content = L.T("Anuluj"), IsCancel = true, MinWidth = 90 };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         footer.Children.Add(ok);
         footer.Children.Add(cancel);
@@ -239,22 +239,28 @@ public sealed class MenuEditorDialog : DialogBase
             {
                 case MenuEntryKind.AnalystGroup:
                     if (analyst.Count == 0) continue;
-                    lines.Add("Akcje analityka  ▸");
-                    foreach (var a in analyst) lines.Add("      " + Clean(MenuCatalog.Describe(a, _menu)));
+                    lines.Add(L.T("Akcje analityka  ▸"));
+                    foreach (var a in analyst) lines.Add("      " + PreviewLabel(a));
                     break;
                 case MenuEntryKind.WindowsAll:
-                    lines.Add("Wszystkie opcje Windows  ▸");
+                    lines.Add(L.T("Wszystkie opcje Windows  ▸"));
                     break;
                 default:
-                    lines.Add(Clean(MenuCatalog.Describe(e, _menu)));
+                    lines.Add(PreviewLabel(e));
                     break;
             }
         }
         lines.Add("────────────");
-        lines.Add("Dostosuj to menu…");
+        lines.Add(L.T("Dostosuj to menu…"));
         _preview.Text = string.Join("\n", lines);
 
-        static string Clean(string s) => s.Replace("Własna: ", "").Replace("Windows: ", "⊞ ");
+        // Podgląd jak w prawdziwym menu: własna akcja samą nazwą, pozycja Windows ze znaczkiem.
+        string PreviewLabel(MenuEntry e) => e.Kind switch
+        {
+            MenuEntryKind.Custom => _menu.CustomActions.FirstOrDefault(c => c.Id == e.Id)?.Name ?? e.Id,
+            MenuEntryKind.Windows => "⊞ " + e.Id,
+            _ => MenuCatalog.Describe(e, _menu),
+        };
     }
 
     void Move(int from, int to)
@@ -295,7 +301,7 @@ public sealed class MenuEditorDialog : DialogBase
         if (e.Kind == MenuEntryKind.Custom)
         {
             var name = _menu.CustomActions.FirstOrDefault(a => a.Id == e.Id)?.Name ?? "";
-            if (MessageBox.Show(this, $"Usunąć własną akcję „{name}”?", "Edytor menu", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            if (MessageBox.Show(this, L.T($"Usunąć własną akcję „{name}”?"), L.T("Edytor menu"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
             _menu.CustomActions.RemoveAll(a => a.Id == e.Id);
         }
@@ -333,12 +339,12 @@ public sealed class MenuEditorDialog : DialogBase
         string? path;
         if (folder)
         {
-            var dlg = new OpenFolderDialog { Title = background ? "Wybierz folder (menu pustego miejsca)" : "Wybierz przykładowy folder" };
+            var dlg = new OpenFolderDialog { Title = background ? L.T("Wybierz folder (menu pustego miejsca)") : L.T("Wybierz przykładowy folder") };
             path = dlg.ShowDialog(this) == true ? dlg.FolderName : null;
         }
         else
         {
-            var dlg = new OpenFileDialog { Title = "Wybierz przykładowy plik (np. .exe, .zip, .txt)" };
+            var dlg = new OpenFileDialog { Title = L.T("Wybierz przykładowy plik (np. .exe, .zip, .txt)") };
             path = dlg.ShowDialog(this) == true ? dlg.FileName : null;
         }
         if (path == null) return;
@@ -346,7 +352,7 @@ public sealed class MenuEditorDialog : DialogBase
         var labels = ShellContextMenu.ReadNativeLabels(this, new List<string> { path }, background);
         if (labels.Count == 0)
         {
-            MessageBox.Show(this, "Nie udało się odczytać menu Windows dla tego elementu.", "Edytor menu", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, L.T("Nie udało się odczytać menu Windows dla tego elementu."), L.T("Edytor menu"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -384,7 +390,7 @@ public sealed class MenuEditorDialog : DialogBase
 
     void Export()
     {
-        var dlg = new SaveFileDialog { Filter = "Menu Explorer3000 (*.json)|*.json", FileName = "explorer3000-menu.json" };
+        var dlg = new SaveFileDialog { Filter = L.T("Menu Explorer3000 (*.json)|*.json"), FileName = "explorer3000-menu.json" };
         if (dlg.ShowDialog(this) != true) return;
         try
         {
@@ -393,13 +399,13 @@ public sealed class MenuEditorDialog : DialogBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Nie udało się zapisać pliku:\n" + ex.Message, "Eksport", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T($"Nie udało się zapisać pliku:\n{ex.Message}"), L.T("Eksport"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     void Import()
     {
-        var dlg = new OpenFileDialog { Filter = "Menu Explorer3000 (*.json)|*.json|Wszystkie pliki|*.*" };
+        var dlg = new OpenFileDialog { Filter = L.T("Menu Explorer3000 (*.json)|*.json|Wszystkie pliki|*.*") };
         if (dlg.ShowDialog(this) != true) return;
 
         MenuExport? data;
@@ -409,27 +415,26 @@ public sealed class MenuEditorDialog : DialogBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "To nie jest poprawny plik menu:\n" + ex.Message, "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T($"To nie jest poprawny plik menu:\n{ex.Message}"), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (data == null || data.Format != "Explorer3000.Menu" || data.Entries.Count == 0)
         {
-            MessageBox.Show(this, "To nie jest plik menu Explorer3000.", "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T("To nie jest plik menu Explorer3000."), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         // Cudzy plik menu to w praktyce cudzy skrypt: pokaż dokładnie, co będzie uruchamiane.
-        var text = "Import zastąpi obecne menu.";
+        var text = L.T("Import zastąpi obecne menu.");
         if (data.CustomActions.Count > 0)
         {
-            text += $"\n\nPlik zawiera {data.CustomActions.Count} akcji uruchamiających programy:\n\n" +
-                    string.Join("\n", data.CustomActions.Take(20).Select(a =>
-                        $"• {a.Name}{(a.RunAsAdmin ? "  [JAKO ADMINISTRATOR]" : "")}\n    {a.Program} {a.Arguments}")) +
-                    (data.CustomActions.Count > 20 ? $"\n…i {data.CustomActions.Count - 20} więcej" : "") +
-                    "\n\nImportuj tylko pliki z zaufanego źródła.";
+            var list = string.Join("\n", data.CustomActions.Take(20).Select(a =>
+                           $"• {a.Name}{(a.RunAsAdmin ? L.T("  [JAKO ADMINISTRATOR]") : "")}\n    {a.Program} {a.Arguments}")) +
+                       (data.CustomActions.Count > 20 ? L.T($"\n…i {data.CustomActions.Count - 20} więcej") : "");
+            text += L.T($"\n\nPlik zawiera {data.CustomActions.Count} akcji uruchamiających programy:\n\n{list}\n\nImportuj tylko pliki z zaufanego źródła.");
         }
-        text += "\n\nZaimportować?";
-        if (MessageBox.Show(this, text, "Import menu", MessageBoxButton.YesNo,
+        text += L.T("\n\nZaimportować?");
+        if (MessageBox.Show(this, text, L.T("Import menu"), MessageBoxButton.YesNo,
                 data.CustomActions.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
@@ -447,7 +452,7 @@ public sealed class MenuEditorDialog : DialogBase
 
     void ResetDefaults()
     {
-        if (MessageBox.Show(this, "Przywrócić domyślne menu? Własne akcje zostaną zachowane.", "Edytor menu",
+        if (MessageBox.Show(this, L.T("Przywrócić domyślne menu? Własne akcje zostaną zachowane."), L.T("Edytor menu"),
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         var def = MenuConfig.CreateDefault();
@@ -467,7 +472,7 @@ public sealed class WindowsItemsPicker : DialogBase
 
     public List<(string Label, bool On)> Choices => _boxes.Select(b => (b.Label, b.Box.IsChecked == true)).ToList();
 
-    public WindowsItemsPicker(List<string> labels, Func<string, bool> isOn, string sample) : base("Pozycje z menu Windows", 520)
+    public WindowsItemsPicker(List<string> labels, Func<string, bool> isOn, string sample) : base(L.T("Pozycje z menu Windows"), 520)
     {
         SizeToContent = SizeToContent.Height;
         MaxHeight = 760;
@@ -480,12 +485,12 @@ public sealed class WindowsItemsPicker : DialogBase
             list.Children.Add(cb);
         }
 
-        var intro = Label($"Pozycje natywnego menu dla „{sample}”. Zaznaczone pojawią się w głównym menu, pozostałe zostaną w „Wszystkie opcje Windows ▸”.", secondary: true, size: 13);
+        var intro = Label(L.T($"Pozycje natywnego menu dla „{sample}”. Zaznaczone pojawią się w głównym menu, pozostałe zostaną w „Wszystkie opcje Windows ▸”."), secondary: true, size: 13);
         intro.Margin = new Thickness(0, 0, 0, 10);
 
-        var ok = new Wpf.Ui.Controls.Button { Content = "Zastosuj", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Wpf.Ui.Controls.Button { Content = L.T("Zastosuj"), Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => DialogResult = true;
-        var cancel = new Button { Content = "Anuluj", IsCancel = true, MinWidth = 90 };
+        var cancel = new Button { Content = L.T("Anuluj"), IsCancel = true, MinWidth = 90 };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         footer.Children.Add(ok);
         footer.Children.Add(cancel);

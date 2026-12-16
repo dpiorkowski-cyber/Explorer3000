@@ -37,7 +37,7 @@ public static class Trash
     {
         get
         {
-            var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); // i18n: bez tłumaczenia
             if (string.IsNullOrEmpty(dataHome)) dataHome = Path.Combine(KnownPaths.Profile, ".local/share");
             return Path.Combine(dataHome, "Trash");
         }
@@ -122,7 +122,7 @@ public static class Trash
             }
             return new Entry(path, target, infoPath);
         }
-        throw new IOException("Kosz jest przepełniony nazwami tego pliku.");
+        throw new IOException(L.T("Kosz jest przepełniony nazwami tego pliku."));
     }
 
     public static string Restore(Entry e)
