@@ -1713,6 +1713,7 @@ public sealed partial class MainWindow : Window
                 DefaultFileManager.Enable(Cfg);
                 SetStatus(L.T("Explorer3000 jest teraz domyślnym menedżerem plików"));
             }
+            UpdateFileManagerBus(enable);
             ScheduleSave();
             return true;
         }

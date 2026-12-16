@@ -25,9 +25,20 @@ public partial class MainWindow
     DateTime _shellWindowDefaultChecked;
     static readonly int TaskbarCreatedMessage = RegisterWindowMessage("TaskbarCreated");
 
+    /// <summary>Diagnostyka „Pokaż w folderze”: ścieżka pliku w zmiennej EXPLORER3000_SHELL_TRACE (bez niej nic się nie zapisuje).</summary>
+    static readonly string? ShellTracePath = Environment.GetEnvironmentVariable("EXPLORER3000_SHELL_TRACE");
+
+    internal static void ShellTrace(string text)
+    {
+        if (ShellTracePath == null) return;
+        try { File.AppendAllText(ShellTracePath, $"{DateTime.Now:HH:mm:ss.fff} [{Environment.CurrentManagedThreadId}] {text}{Environment.NewLine}"); }
+        catch { }
+    }
+
     void StartShellWindowRegistration()
     {
         if (_shellWindow != null) return;
+        if (ShellTracePath != null) ShellWindowRegistration.Trace = ShellTrace;
         try
         {
             var hwnd = new WindowInteropHelper(this).EnsureHandle();
@@ -93,7 +104,8 @@ public partial class MainWindow
         var folder = ShellWindowFolder();
         if (!force && string.Equals(folder, _shellWindowFolder, StringComparison.OrdinalIgnoreCase)) return;
         _shellWindowFolder = folder; // także po nieudanej próbie: bez ponawiania co 250 ms
-        try { _shellWindow.Update(folder, force); }
+        ShellTrace($"update {folder ?? "(brak)"} force={force}");
+        try { ShellTrace("update -> " + _shellWindow.Update(folder, force)); }
         catch (Exception ex) { ErrorLog.Write(ex, "ShellWindowRegistration.Update"); }
     }
 
@@ -111,6 +123,7 @@ public partial class MainWindow
     /// </summary>
     void SelectFromShell(string path, bool add)
     {
+        ShellTrace($"select {path} add={add}");
         if (add) return;
         try
         {

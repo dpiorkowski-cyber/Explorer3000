@@ -110,7 +110,8 @@ public static class Program
         }
 
         args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
-        BackgroundStart = Has(AppFlags.Background);
+        // Start przez D-Bus („Pokaż w folderze”, gdy program nie działał): jak start w tle - okno pokaże samo wywołanie.
+        BackgroundStart = Has(AppFlags.Background) || Has(FileManagerBus.ActivationFlag);
         StartupPath = SingleInstance.ExtractPath(args);
         if (!SingleInstance.TryBecomePrimary())
         {

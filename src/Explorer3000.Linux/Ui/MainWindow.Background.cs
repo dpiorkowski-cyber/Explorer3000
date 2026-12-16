@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     {
         ApplyBackgroundMode();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
+        StartFileManagerBus(); // „Pokaż w folderze” z przeglądarek zaznacza plik u nas
     }
 
     void ApplyBackgroundMode()
@@ -93,7 +94,11 @@ public sealed partial class MainWindow
         Close();
     }
 
-    void StopBackgroundServices() => RemoveTray();
+    void StopBackgroundServices()
+    {
+        RemoveTray();
+        StopFileManagerBus();
+    }
 
     MenuItem BuildBackgroundMenuItem()
     {

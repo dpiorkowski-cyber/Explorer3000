@@ -997,6 +997,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>Folder (albo plik) otwarty spoza aplikacji: dwuklik na pulpicie, Win+E, drugi start programu.</summary>
     public void OpenExternal(string message)
     {
+        ShellTrace("open-external " + message);
         BringToFront();
         if (string.IsNullOrWhiteSpace(message)) return;
 

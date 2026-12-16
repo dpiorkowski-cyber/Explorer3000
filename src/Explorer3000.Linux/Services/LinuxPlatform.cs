@@ -502,6 +502,14 @@ public static class DefaultFileManager
         EnsureDesktopEntry();
         if (Desktop.Capture("xdg-mime", "default", DesktopFile, Mime) == null)
             throw new InvalidOperationException(L.T("Nie udało się uruchomić xdg-mime."));
+        TryActivationFile(FileManagerBus.EnsureActivationFile);
+    }
+
+    /// <summary>Plik aktywacji „Pokaż w folderze” (D-Bus): błąd zapisu nie blokuje ustawienia domyślnego menedżera.</summary>
+    static void TryActivationFile(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { ErrorLog.Write(ex, "FileManager1.service"); }
     }
 
     public static void Disable(AppConfig cfg)
@@ -511,6 +519,7 @@ public static class DefaultFileManager
             target = new[] { "nemo.desktop", "org.gnome.Nautilus.desktop", "org.kde.dolphin.desktop", "thunar.desktop", "caja-folder-handler.desktop", "pcmanfm.desktop" }
                 .FirstOrDefault(DesktopEntryExists) ?? "nemo.desktop";
         Desktop.Capture("xdg-mime", "default", target, Mime);
+        TryActivationFile(FileManagerBus.RemoveActivationFile);
     }
 
     static bool DesktopEntryExists(string name)
