@@ -67,13 +67,13 @@ public static class RemoteFiles
                 return;
             }
             if (total >= RemoteOpenGuard.AskAbove && MessageBox.Show(Application.Current.MainWindow, RemoteOpenGuard.Question(TempRoot, name, total),
-                    "Otwieranie pliku z serwera", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    L.T("Otwieranie pliku z serwera"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
-            using var card = App.Ops.StartProgress($"Pobieranie {name} do folderu tymczasowego", delayMs: 700);
+            using var card = App.Ops.StartProgress(L.T($"Pobieranie {name} do folderu tymczasowego"), delayMs: 700);
             try
             {
-                App.Ops.Status($"Pobieranie {name} do {Path.GetDirectoryName(local)}…");
+                App.Ops.Status(L.T($"Pobieranie {name} do {Path.GetDirectoryName(local)}…"));
                 Directory.CreateDirectory(Path.GetDirectoryName(local)!);
                 var progress = new Progress<ulong>(n => card.Report(total > 0 ? $"{Fmt.Size((long)n)} z {Fmt.Size(total)}" : Fmt.Size((long)n),
                     total > 0 ? (double)n / total : null));
@@ -94,13 +94,13 @@ public static class RemoteFiles
             }
             catch (OperationCanceledException)
             {
-                App.Ops.Status(card.Token.IsCancellationRequested ? $"Przerwano pobieranie {name}" : "");
+                App.Ops.Status(card.Token.IsCancellationRequested ? L.T($"Przerwano pobieranie {name}") : "");
                 return;
             }
             catch (Exception ex)
             {
                 App.Ops.Status("");
-                App.Ops.Warn($"Nie udało się pobrać pliku:\n{ex.Message}");
+                App.Ops.Warn(L.T($"Nie udało się pobrać pliku:\n{ex.Message}"));
                 return;
             }
             finally
@@ -118,7 +118,7 @@ public static class RemoteFiles
         }
         catch (Exception ex)
         {
-            App.Ops.Warn($"Nie można otworzyć pliku:\n{ex.Message}");
+            App.Ops.Warn(L.T($"Nie można otworzyć pliku:\n{ex.Message}"));
         }
     }
 
@@ -160,7 +160,7 @@ public static class RemoteFiles
         s.Asking = true;
         try
         {
-            var text = $"Plik {Path.GetFileName(s.Local)} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{s.Uri}";
+            var text = L.T($"Plik {Path.GetFileName(s.Local)} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{s.Uri}");
             var answer = AskOnTop(text);
             if (answer != MessageBoxResult.Yes)
             {
@@ -170,17 +170,17 @@ public static class RemoteFiles
             var fi = new FileInfo(s.Local);
             var write = fi.LastWriteTimeUtc;
             var length = fi.Length;
-            App.Ops.Status($"Wysyłanie {fi.Name}…");
+            App.Ops.Status(L.T($"Wysyłanie {fi.Name}…"));
             await using (var fs = new FileStream(s.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 await Remote.UploadAsync(fs, s.Uri, overwrite: true, null);
             s.SyncedWrite = write;
             s.SyncedLength = length;
-            App.Ops.Status($"Wysłano {fi.Name} na serwer");
+            App.Ops.Status(L.T($"Wysłano {fi.Name} na serwer"));
         }
         catch (Exception ex)
         {
             App.Ops.Status("");
-            App.Ops.Warn($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}");
+            App.Ops.Warn(L.T($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}"));
         }
         finally
         {
@@ -217,7 +217,7 @@ public static class RemoteFiles
             var handle = new System.Windows.Interop.WindowInteropHelper(host).Handle;
             SetForegroundWindow(handle);
             host.Activate();
-            return MessageBox.Show(host, text, "Plik z serwera", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            return MessageBox.Show(host, text, L.T("Plik z serwera"), MessageBoxButton.YesNo, MessageBoxImage.Question);
         }
         finally
         {

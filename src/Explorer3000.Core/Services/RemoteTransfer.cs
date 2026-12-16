@@ -39,7 +39,7 @@ public static class RemoteTransfer
         foreach (var src in sources)
         {
             var target = Join(targetDir, NameOf(src));
-            if (SameOrInside(target, src)) throw new InvalidOperationException($"Nie można skopiować „{NameOf(src)}” do niego samego.");
+            if (SameOrInside(target, src)) throw new InvalidOperationException(L.T($"Nie można skopiować „{NameOf(src)}” do niego samego."));
             await AddAsync(src, target, steps, ct).ConfigureAwait(false);
         }
         return new RemotePlan(steps, sources.ToList(), isMove);
@@ -58,7 +58,7 @@ public static class RemoteTransfer
         ct.ThrowIfCancellationRequested();
         if (RemotePath.IsRemote(src))
         {
-            var e = await Remote.StatAsync(src, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("Nie ma już na serwerze: " + src);
+            var e = await Remote.StatAsync(src, ct).ConfigureAwait(false) ?? throw new FileNotFoundException(L.T($"Nie ma już na serwerze: {src}"));
             bool dir = e.IsDirectory && !e.IsLink || e.IsLink && (await Remote.ListAsync(RemotePath.Parent(src) ?? src, ct).ConfigureAwait(false)).FirstOrDefault(x => x.Name == e.Name)?.IsDirectory == true;
             steps.Add(new RemoteStep(src, target, dir, dir ? 0 : e.Length, e.Modified, await ExistsAsync(target, ct).ConfigureAwait(false)));
             if (!dir) return;
@@ -81,7 +81,7 @@ public static class RemoteTransfer
         }
         else
         {
-            throw new FileNotFoundException("Nie ma już: " + src);
+            throw new FileNotFoundException(L.T($"Nie ma już: {src}"));
         }
     }
 
@@ -212,7 +212,7 @@ public static class RemoteTransfer
                     }
                     try { await Remote.DeleteAsync(t, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested) { cancelled = kept = true; break; }
-                    catch (Exception ex) { errors.Add($"Nie usunięto źródła {NameOf(t)}: {ex.Message}"); }
+                    catch (Exception ex) { errors.Add(L.T($"Nie usunięto źródła {NameOf(t)}: {ex.Message}")); }
                 }
                 if (!cancelled && local.Count > 0 && deleteLocal != null) await deleteLocal(local).ConfigureAwait(false);
                 else if (cancelled && local.Count > 0) kept = true;
@@ -304,22 +304,25 @@ public static class RemoteTransfer
     /// <summary>Podsumowanie na pasek stanu (wspólne dla Windows i Linuksa), także po przerwaniu.</summary>
     public static string Summary(RemoteResult r, bool isMove, string targetName)
     {
-        string past = isMove ? "Przeniesiono" : "Skopiowano";
-        string s = r.Cancelled
-            ? $"{(isMove ? "Przenoszenie" : "Kopiowanie")} przerwane: {past.ToLowerInvariant()} {r.Done} z {Fmt.Count(r.Files)}"
-            : $"{past} {Fmt.Count(r.Done)}";
-        if (r.Skipped > 0) s += $", pominięto {r.Skipped}";
-        if (r.Errors.Count > 0) s += $", błędy: {r.Errors.Count}";
+        string s = (r.Cancelled, isMove) switch
+        {
+            (true, true) => L.T($"Przenoszenie przerwane: przeniesiono {r.Done} z {Fmt.Count(r.Files)}"),
+            (true, false) => L.T($"Kopiowanie przerwane: skopiowano {r.Done} z {Fmt.Count(r.Files)}"),
+            (false, true) => L.T($"Przeniesiono {Fmt.Count(r.Done)}"),
+            _ => L.T($"Skopiowano {Fmt.Count(r.Done)}"),
+        };
+        if (r.Skipped > 0) s += L.T($", pominięto {r.Skipped}");
+        if (r.Errors.Count > 0) s += L.T($", błędy: {r.Errors.Count}");
         s += " → " + targetName;
-        if (r.SourcesKept) s += " (oryginały zostały na miejscu)";
+        if (r.SourcesKept) s += L.T(" (oryginały zostały na miejscu)");
         return s;
     }
 
     /// <summary>Ostrzeżenie o plikach, których zastępowanie przerwano; null, gdy takich nie ma.</summary>
     public static string? IncompleteWarning(RemoteResult r) =>
         r.Incomplete is { Count: > 0 } list
-            ? "Przerwano w trakcie zastępowania istniejącego pliku. Ten plik może być teraz niekompletny:\n\n" +
-              string.Join("\n", list.Take(10).Select(NameOf)) + (list.Count > 10 ? $"\n…i {list.Count - 10} więcej" : "")
+            ? L.T("Przerwano w trakcie zastępowania istniejącego pliku. Ten plik może być teraz niekompletny:\n\n") +
+              string.Join("\n", list.Take(10).Select(NameOf)) + (list.Count > 10 ? L.T($"\n…i {list.Count - 10} więcej") : "")
             : null;
 
     static async Task TrySetRemoteTime(string uri, DateTime utc, CancellationToken ct)

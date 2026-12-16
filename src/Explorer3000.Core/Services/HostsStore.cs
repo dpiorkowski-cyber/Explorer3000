@@ -195,7 +195,7 @@ public sealed class HostsStore
     {
         lock (_gate)
         {
-            if (IsLocked) throw new InvalidOperationException("Baza hostów jest zablokowana.");
+            if (IsLocked) throw new InvalidOperationException(L.T("Baza hostów jest zablokowana."));
             change(_db);
             _db.Secrets = null;
         }
@@ -206,7 +206,7 @@ public sealed class HostsStore
     {
         lock (_gate)
         {
-            if (IsLocked) throw new InvalidOperationException("Baza hostów jest zablokowana.");
+            if (IsLocked) throw new InvalidOperationException(L.T("Baza hostów jest zablokowana."));
             CleanGroups(_db);
             _db.Secrets = null;
             byte[] json;
@@ -241,7 +241,7 @@ public sealed class HostsStore
     /// </summary>
     public void SetPassword(string password)
     {
-        if (IsLocked) throw new InvalidOperationException("Najpierw odblokuj bazę hostów.");
+        if (IsLocked) throw new InvalidOperationException(L.T("Najpierw odblokuj bazę hostów."));
         var key = SecureBox.DeriveKey(password);
         lock (_gate)
         {
@@ -272,7 +272,7 @@ public sealed class HostsStore
     /// </summary>
     public void RemovePassword()
     {
-        if (IsLocked) throw new InvalidOperationException("Najpierw odblokuj bazę hostów.");
+        if (IsLocked) throw new InvalidOperationException(L.T("Najpierw odblokuj bazę hostów."));
         lock (_gate)
         {
             IsEncrypted = false;
@@ -294,7 +294,7 @@ public sealed class HostsStore
         string aside;
         lock (_gate)
         {
-            if (!IsEncrypted) throw new InvalidOperationException("Baza hostów nie jest zaszyfrowana.");
+            if (!IsEncrypted) throw new InvalidOperationException(L.T("Baza hostów nie jest zaszyfrowana."));
             aside = EncryptedPath + ".odlozona-" + DateTime.Now.ToString("yyyy-MM-dd_HHmmss");
             File.Move(EncryptedPath, aside);
         }
@@ -350,7 +350,7 @@ public sealed class HostsStore
     {
         lock (_gate)
         {
-            if (!IsEncrypted || _key == null) throw new InvalidOperationException("Baza hostów jest zablokowana - hasło nie zostało zapamiętane.");
+            if (!IsEncrypted || _key == null) throw new InvalidOperationException(L.T("Baza hostów jest zablokowana - hasło nie zostało zapamiętane."));
             foreach (var (target, user, secret) in items)
             {
                 var plain = Encoding.UTF8.GetBytes(secret);

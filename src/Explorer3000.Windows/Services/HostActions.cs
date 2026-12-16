@@ -18,7 +18,7 @@ public static class HostActions
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zapisać bazy hostów:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zapisać bazy hostów:\n{ex.Message}"));
             return false;
         }
     }
@@ -95,13 +95,13 @@ public static class HostActions
         }
         if (!string.IsNullOrEmpty(key) && !File.Exists(key))
         {
-            App.Ops.Warn("Plik klucza nie istnieje:\n" + key);
+            App.Ops.Warn(L.T($"Plik klucza nie istnieje:\n{key}"));
             return;
         }
         var ssh = SshExe();
         if (ssh == null)
         {
-            App.Ops.Warn("Nie znaleziono klienta SSH (ssh.exe).\nZainstaluj go: Ustawienia → System → Funkcje opcjonalne → „Klient OpenSSH”.");
+            App.Ops.Warn(L.T("Nie znaleziono klienta SSH (ssh.exe).\nZainstaluj go: Ustawienia → System → Funkcje opcjonalne → „Klient OpenSSH”."));
             return;
         }
         var wt = WindowsTerminal();
@@ -111,7 +111,7 @@ public static class HostActions
             if (SshCommand.WindowsTerminalArgs(title, ssh, sshArgs) is { } wtArgs && Start(wt, wtArgs)) return;
         }
         if (!Start(ssh, SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath), passwordLogin)))
-            App.Ops.Warn("Nie udało się uruchomić ssh.exe.");
+            App.Ops.Warn(L.T("Nie udało się uruchomić ssh.exe."));
     }
 
     static bool Start(string exe, List<string> args)

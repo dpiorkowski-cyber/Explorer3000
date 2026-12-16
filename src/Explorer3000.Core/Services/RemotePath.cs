@@ -98,7 +98,7 @@ public static class RemotePath
 
     public static string Combine(string uri, string name)
     {
-        if (!TryParse(uri, out var p)) throw new ArgumentException("To nie jest adres zdalny: " + uri);
+        if (!TryParse(uri, out var p)) throw new ArgumentException(L.T($"To nie jest adres zdalny: {uri}"));
         return p.Authority + Normalize(p.Path.TrimEnd('/') + "/" + name);
     }
 
