@@ -27,7 +27,7 @@ public sealed class FolderPickerWindow : Window
 
     readonly bool _allowRemote;
     readonly TextBox _path = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBox _filter = new() { Width = 240, Margin = new Thickness(8, 0, 0, 0), Watermark = L.T("Szukaj w tym folderze…"), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _filter = new() { Width = 240, Margin = new Thickness(8, 0, 0, 0), PlaceholderText = L.T("Szukaj w tym folderze…"), VerticalAlignment = VerticalAlignment.Center };
     readonly Button _up;
     readonly Sidebar _places;
     readonly ListBox _items = new();
