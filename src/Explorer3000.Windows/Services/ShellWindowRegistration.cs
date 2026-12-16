@@ -35,6 +35,8 @@ public sealed class ShellWindowRegistration : IDisposable
     readonly Browser _browser;
     IShellWindows? _windows;
     int _cookie;
+    /// <summary>Dodatkowe wpisy tego samego okna: inne postacie PIDL folderu (np. Pobrane jako znany folder).</summary>
+    readonly List<int> _extraCookies = new();
     string? _folder;
     bool _disposed;
 
@@ -121,15 +123,91 @@ public sealed class ShellWindowRegistration : IDisposable
         _folder = folder;
         _browser.FolderPidl = pidl;
         Trace?.Invoke($"registered {folder} (cookie {_cookie})");
+
+        // Ten sam folder może mieć inną postać PIDL, której system nie uznaje za równą (ILIsEqual): Pobrane ze ścieżki
+        // to „Ten komputer\Pobrane” ({088E3905…}), a jako znany folder - FOLDERID_Downloads. Przeglądarki (Vivaldi,
+        // Chrome) podają tę drugą; bez osobnego wpisu system nie znajduje okna i po 20 s się poddaje.
+        foreach (var alt in AlternatePidls(folder, pidl))
+        {
+            object altLoc = alt, altRoot = null!;
+            try
+            {
+                // Jak wpis główny: folder znany od razu przy rejestracji (na to czeka system po uruchomieniu programu).
+                Check(_windows.RegisterPending(GetCurrentThreadId(), ref altLoc, ref altRoot, SWC_BROWSER, out var altPending), "RegisterPending");
+                int extra;
+                try
+                {
+                    Check(_windows.Register(_browser, (int)_hwnd.ToInt64(), SWC_BROWSER, out extra), "Register");
+                }
+                catch
+                {
+                    try { _windows.Revoke(altPending); } catch { }
+                    throw;
+                }
+                _extraCookies.Add(extra);
+                if (extra != altPending)
+                {
+                    try { _windows.Revoke(altPending); } catch { }
+                    Check(_windows.OnNavigate(extra, ref altLoc), "OnNavigate");
+                }
+                Trace?.Invoke($"registered alt (cookie {extra}, pending {altPending})");
+            }
+            catch (Exception ex)
+            {
+                Trace?.Invoke("alt: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>Znane foldery (FOLDERID_*), które mają drugą postać PIDL obok tej ze ścieżki.</summary>
+    static readonly Guid[] KnownFolders =
+    {
+        new("374DE290-123F-4565-9164-39C4925E467B"), // Downloads
+        new("FDD39AD0-238F-46AF-ADB4-6C85480369C7"), // Documents
+        new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641"), // Desktop
+        new("33E28130-4E1E-4676-835A-98395C3BC3BB"), // Pictures
+        new("4BD8D571-6D19-48D3-BE97-422220080E43"), // Music
+        new("18989B1D-99B5-455B-841C-AB7C74E4DDFC"), // Videos
+        new("5E6C858F-0E22-4760-9AFE-EA3317B67173"), // Profile
+        new("A52BBA46-E9E1-435F-B3D9-28DAA648C0F6"), // OneDrive
+        new("DFDF76A2-C82A-4D63-906A-5644AC457385"), // Public
+    };
+
+    /// <summary>Inne postacie PIDL tego folderu (znany folder), różne od <paramref name="main"/>.</summary>
+    static List<byte[]> AlternatePidls(string folder, byte[] main)
+    {
+        var list = new List<byte[]>();
+        foreach (var id in KnownFolders)
+        {
+            var g = id;
+            if (SHGetKnownFolderPath(ref g, 0, IntPtr.Zero, out var pathPtr) != 0) continue;
+            string? path;
+            try { path = Marshal.PtrToStringUni(pathPtr); }
+            finally { Marshal.FreeCoTaskMem(pathPtr); }
+            if (path == null || !string.Equals(path.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+            if (SHGetKnownFolderIDList(ref g, 0, IntPtr.Zero, out var p) != 0 || p == IntPtr.Zero) continue;
+            try
+            {
+                var bytes = new byte[ILGetSize(p)];
+                Marshal.Copy(p, bytes, 0, bytes.Length);
+                if (!bytes.AsSpan().SequenceEqual(main) && !list.Any(b => b.AsSpan().SequenceEqual(bytes))) list.Add(bytes);
+            }
+            finally { Marshal.FreeCoTaskMem(p); }
+        }
+        return list;
     }
 
     void Revoke()
     {
-        if (_cookie != 0 && _windows != null)
+        if (_windows != null)
         {
-            try { _windows.Revoke(_cookie); }
-            catch (Exception ex) { Trace?.Invoke("Revoke: " + ex.Message); }
+            foreach (var c in _extraCookies.Prepend(_cookie).Where(c => c != 0))
+            {
+                try { _windows.Revoke(c); }
+                catch (Exception ex) { Trace?.Invoke("Revoke: " + ex.Message); }
+            }
         }
+        _extraCookies.Clear();
         _cookie = 0;
         _folder = null;
         _browser.FolderPidl = null;
@@ -138,6 +216,7 @@ public sealed class ShellWindowRegistration : IDisposable
     void ReleaseWindows()
     {
         _cookie = 0;
+        _extraCookies.Clear();
         _folder = null;
         if (_windows != null)
         {
@@ -570,6 +649,12 @@ public sealed class ShellWindowRegistration : IDisposable
 
     [DllImport("shell32.dll")]
     static extern uint ILGetSize(IntPtr pidl);
+
+    [DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
+
+    [DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderIDList(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppidl);
 
     [DllImport("shell32.dll")]
     static extern IntPtr ILCombine(IntPtr pidl1, IntPtr pidl2);
