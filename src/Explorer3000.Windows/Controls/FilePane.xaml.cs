@@ -538,7 +538,9 @@ public partial class FilePane : UserControl
                     : L.T($"Nie można połączyć z {path}.\n{err}"));
                 return;
             }
-            ShowError(L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
+            ShowError(ex is UnauthorizedAccessException
+                ? L.T($"Brak uprawnień do tego folderu.\n{path}")
+                : L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
@@ -581,7 +583,9 @@ public partial class FilePane : UserControl
         bool showHidden = App.Config?.ShowHidden == true;
         var opts = new EnumerationOptions
         {
-            IgnoreInaccessible = true,
+            // false: bez rekurencji dotyczy tylko samego folderu, a przy true folder bez uprawnień
+            // wyglądał jak pusty (zamiast komunikatu o braku dostępu).
+            IgnoreInaccessible = false,
             AttributesToSkip = showHidden ? 0 : FileAttributes.Hidden | FileAttributes.System,
         };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))

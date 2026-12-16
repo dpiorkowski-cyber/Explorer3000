@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -359,6 +360,13 @@ public static class Dialogs
         w.Opened += (_, _) => box.Focus();
         await w.ShowDialog<bool>(owner);
         return answer;
+    }
+
+    /// <summary>„Otwórz terminal tutaj” z komunikatem, gdy się nie udało (wcześniej błąd znikał bez śladu).</summary>
+    public static void OpenTerminal(Visual from, string dir)
+    {
+        if (Desktop.OpenTerminal(dir) is { } error && TopLevel.GetTopLevel(from) is Window owner)
+            _ = Info(owner, L.T("Terminal"), error);
     }
 
     public static async Task Info(Window owner, string title, string text)

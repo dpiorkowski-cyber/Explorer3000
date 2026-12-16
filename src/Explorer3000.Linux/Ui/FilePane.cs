@@ -817,7 +817,9 @@ public sealed partial class FilePane : UserControl
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError(L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
+                ShowError(ex is UnauthorizedAccessException
+                    ? L.T($"Brak uprawnień do tego folderu.\n{path}")
+                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
@@ -849,7 +851,9 @@ public sealed partial class FilePane : UserControl
     {
         var list = new List<FileItem>();
         // Na Linuksie .NET oznacza pliki od kropki jako Hidden - jedno ustawienie dla obu systemów.
-        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = App.Config?.ShowHidden == true ? 0 : FileAttributes.Hidden | FileAttributes.System };
+        // IgnoreInaccessible = false: bez rekurencji dotyczy tylko samego folderu, a przy true folder bez
+        // uprawnień wyglądał jak pusty (zamiast komunikatu o braku dostępu).
+        var opts = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = App.Config?.ShowHidden == true ? 0 : FileAttributes.Hidden | FileAttributes.System };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
         {
             ct.ThrowIfCancellationRequested();
@@ -1540,7 +1544,7 @@ public sealed partial class FilePane : UserControl
         if (!background)
         {
             Add(cm, L.T("Otwórz"), OpenSelected, "Enter");
-            if (singleFile) Add(cm, L.T("Otwórz w terminalu tutaj"), () => Desktop.OpenTerminal(State.CurrentPath));
+            if (singleFile) Add(cm, L.T("Otwórz w terminalu tutaj"), () => Dialogs.OpenTerminal(this, State.CurrentPath));
         }
 
         // Własne akcje użytkownika (z konfiguracji wspólnej z Windows).
@@ -1586,7 +1590,7 @@ public sealed partial class FilePane : UserControl
             var target = folderTarget;
             if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska"), () => App.Ops.Unpin(target));
             else Add(cm, background ? L.T("Przypnij ten folder do paska") : L.T("Przypnij do paska"), () => App.Ops.Pin(target));
-            Add(cm, L.T("Otwórz terminal tutaj"), () => Desktop.OpenTerminal(target));
+            Add(cm, L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, target));
             if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }

@@ -667,7 +667,7 @@ public sealed partial class Sidebar : UserControl
         if (!KnownPaths.IsThisPc(path))
         {
             cm.Items.Add(new Separator());
-            Add(L.T("Otwórz terminal tutaj"), () => Desktop.OpenTerminal(path), exists && gvfs == null);
+            Add(L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, path), exists && gvfs == null);
             Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
         }
         if (gvfs != null)

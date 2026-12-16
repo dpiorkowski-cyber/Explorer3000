@@ -376,11 +376,34 @@ public static class Desktop
 
     public static string? TerminalName => Terminals.FirstOrDefault(t => Which(t) != null);
 
-    public static bool OpenTerminal(string dir)
+    /// <summary>Otwiera terminal w folderze. Zwraca null albo powód, dla którego się nie udało (do pokazania).</summary>
+    public static string? OpenTerminal(string dir)
     {
         var t = TerminalName;
-        return t != null && Run(t, Array.Empty<string>(), dir);
+        if (t == null) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
+        // Terminal startuje w tym folderze: bez prawa wejścia (x) proces w ogóle by nie ruszył.
+        if (!CanEnter(dir)) return L.T($"Brak uprawnień do folderu:\n{dir}");
+        try
+        {
+            var psi = new ProcessStartInfo(t) { UseShellExecute = false, WorkingDirectory = dir };
+            Process.Start(psi);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return L.T($"Nie udało się uruchomić terminala ({t}):\n{ex.Message}");
+        }
     }
+
+    /// <summary>Czy bieżący użytkownik może wejść do folderu (prawo x, jak <c>cd</c>).</summary>
+    public static bool CanEnter(string dir)
+    {
+        try { return access(dir, 1 /* X_OK */) == 0; }
+        catch { return Directory.Exists(dir); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    static extern int access(string path, int mode);
 
     /// <summary>Uruchamia polecenie powłoki w terminalu; każdy emulator ma trochę inną składnię.</summary>
     public static bool RunInTerminal(string command, string dir)
