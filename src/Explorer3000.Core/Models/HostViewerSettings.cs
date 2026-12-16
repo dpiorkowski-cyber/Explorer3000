@@ -114,9 +114,9 @@ public sealed class HostLauncher
     public static string BaseKindName(HostMethodKind k) => k switch
     {
         HostMethodKind.Vnc => "VNC",
-        HostMethodKind.Rdp => "Pulpit zdalny (RDP)",
+        HostMethodKind.Rdp => L.T("Pulpit zdalny (RDP)"),
         HostMethodKind.Ssh => "SSH",
-        _ => "Inne",
+        _ => L.T("Inne"),
     };
 
     /// <summary>Port, gdy sposób go nie podaje.</summary>
@@ -133,7 +133,7 @@ public sealed class HostLauncher
         Arguments = (Arguments ?? "").Trim();
         if (!BaseKinds.Contains(BaseKind)) BaseKind = HostMethodKind.Custom;
         if (Port is < 1 or > 65535) Port = null;
-        if (Name.Length == 0) Name = Program.Length > 0 ? ProgramName(Program) : "Własny rodzaj";
+        if (Name.Length == 0) Name = Program.Length > 0 ? ProgramName(Program) : L.T("Własny rodzaj");
     }
 
     /// <summary>Nazwa pliku programu bez folderu i rozszerzenia (ukośniki obu rodzajów, niezależnie od systemu).</summary>

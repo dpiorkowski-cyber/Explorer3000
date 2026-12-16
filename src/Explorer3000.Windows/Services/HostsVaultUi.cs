@@ -20,7 +20,7 @@ namespace Explorer3000.Services;
 public static class HostsVaultUi
 {
     /// <summary>Pozycja w menu „Hosty” i w Ustawieniach (na górze, pogrubiona).</summary>
-    public const string MenuHeader = "Baza hostów: hasło główne, kopie zapasowe…";
+    public static string MenuHeader => L.T("Baza hostów: hasło główne, kopie zapasowe…");
 
     static VaultSecretStore? _vault;
     static AutoLock? _autoLock;
@@ -36,7 +36,7 @@ public static class HostsVaultUi
     public static ISecretStore? Quiet => _vault?.Quiet ?? Remote.Secrets;
 
     /// <summary>Gdzie teraz trafiają zapamiętane hasła (do tekstów w oknach).</summary>
-    public static string SecretsPlace => App.Hosts?.IsEncrypted == true ? "zaszyfrowanej bazie hostów" : "Menedżerze poświadczeń Windows";
+    public static string SecretsPlace => App.Hosts?.IsEncrypted == true ? L.T("zaszyfrowanej bazie hostów") : L.T("Menedżerze poświadczeń Windows");
 
     static Dispatcher Ui => Application.Current.Dispatcher;
 
@@ -64,7 +64,7 @@ public static class HostsVaultUi
 
         _backups = new HostsBackupScheduler(hosts, () => Remote.Secrets, () => App.Config.HostsVault,
             () => app.Dispatcher.BeginInvoke(SaveConfig));
-        _backups.Done += path => app.Dispatcher.BeginInvoke(() => App.Ops?.Status("Kopia zapasowa bazy hostów: " + path));
+        _backups.Done += path => app.Dispatcher.BeginInvoke(() => App.Ops?.Status(L.T($"Kopia zapasowa bazy hostów: {path}")));
         _backups.Failed += message => app.Dispatcher.BeginInvoke(() => App.Ops?.Status(message));
         hosts.Changed += () =>
         {
@@ -97,19 +97,19 @@ public static class HostsVaultUi
 
     static void Tick()
     {
-        if (_autoLock?.Tick() == true) App.Ops?.Status("Baza hostów zablokowana po bezczynności");
+        if (_autoLock?.Tick() == true) App.Ops?.Status(L.T("Baza hostów zablokowana po bezczynności"));
         _backups?.Check();
     }
 
     static void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
-            LockFromSystem("blokada ekranu");
+            LockFromSystem(L.T("blokada ekranu"));
     }
 
     static void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Suspend) LockFromSystem("uśpienie");
+        if (e.Mode == PowerModes.Suspend) LockFromSystem(L.T("uśpienie"));
     }
 
     /// <summary>Zdarzenia systemu mogą przyjść z wątku zdarzeń systemowych - blokada w wątku UI, a gdy ten nie odpowie, wprost.</summary>
@@ -131,7 +131,7 @@ public static class HostsVaultUi
     {
         if (!App.Hosts.IsEncrypted || App.Hosts.IsLocked) return;
         App.Hosts.Lock();
-        App.Ops?.Status($"Baza hostów zablokowana ({why})");
+        App.Ops?.Status(L.T($"Baza hostów zablokowana ({why})"));
     }
 
     /// <summary>Przed blokadą: rozłącza połączenia, które wzięły hasło z bazy (bez tych z trwającym kopiowaniem).</summary>
@@ -169,8 +169,8 @@ public static class HostsVaultUi
         bool ok = false;
         try
         {
-            var dlg = new PasswordPromptDialog("Baza hostów",
-                "Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł.",
+            var dlg = new PasswordPromptDialog(L.T("Baza hostów"),
+                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."),
                 async pw =>
                 {
                     try
@@ -178,12 +178,11 @@ public static class HostsVaultUi
                         await Task.Run(() => App.Hosts.Unlock(pw));
                         return null;
                     }
-                    catch (WrongPasswordException) { return "Złe hasło. Spróbuj jeszcze raz."; }
-                    catch (Exception ex) { return "Nie udało się otworzyć bazy: " + ex.Message; }
+                    catch (WrongPasswordException) { return L.T("Złe hasło. Spróbuj jeszcze raz."); }
+                    catch (Exception ex) { return L.T($"Nie udało się otworzyć bazy: {ex.Message}"); }
                 },
-                hint: "Hasła głównego nie da się odzyskać ani zresetować. Jeśli go nie pamiętasz, możesz odłożyć zaszyfrowaną bazę " +
-                      "i przywrócić hosty z kopii zapasowej (.e3kbak, ma osobne hasło).",
-                extra: "Nie pamiętam hasła…");
+                hint: L.T("Hasła głównego nie da się odzyskać ani zresetować. Jeśli go nie pamiętasz, możesz odłożyć zaszyfrowaną bazę i przywrócić hosty z kopii zapasowej (.e3kbak, ma osobne hasło)."),
+                extra: L.T("Nie pamiętam hasła…"));
             dlg.Owner = owner ?? Owner();
             ok = dlg.ShowDialog() == true && !App.Hosts.IsLocked;
             // „Nie pamiętam hasła…”: okno hasła się zamyka, dalej wyjaśnienie i ewentualnie odłożenie bazy.
@@ -205,25 +204,20 @@ public static class HostsVaultUi
     public static void ForgotPassword(Window? owner)
     {
         owner ??= Owner();
-        var text = "Hasła głównego nie da się odzyskać ani zresetować - to jedyny klucz do pliku bazy. Program go nie zna i nigdzie nie wysyła.\n\n" +
-                   "Co możesz zrobić:\n" +
-                   "• spróbować jeszcze raz (wielkość liter, układ klawiatury),\n" +
-                   "• przywrócić hosty z kopii zapasowej (.e3kbak) - kopie mają osobne hasło kopii.\n\n" +
-                   "Odłożyć zaszyfrowaną bazę i zacząć od pustej? Plik zostanie na dysku pod inną nazwą (gdyby hasło się przypomniało), " +
-                   "a w oknie „Baza hostów” zaimportujesz kopię.";
+        var text = L.T("Hasła głównego nie da się odzyskać ani zresetować - to jedyny klucz do pliku bazy. Program go nie zna i nigdzie nie wysyła.\n\nCo możesz zrobić:\n• spróbować jeszcze raz (wielkość liter, układ klawiatury),\n• przywrócić hosty z kopii zapasowej (.e3kbak) - kopie mają osobne hasło kopii.\n\nOdłożyć zaszyfrowaną bazę i zacząć od pustej? Plik zostanie na dysku pod inną nazwą (gdyby hasło się przypomniało), a w oknie „Baza hostów” zaimportujesz kopię.");
         var answer = owner != null
-            ? MessageBox.Show(owner, text, "Nie pamiętam hasła głównego", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-            : MessageBox.Show(text, "Nie pamiętam hasła głównego", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            ? MessageBox.Show(owner, text, L.T("Nie pamiętam hasła głównego"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            : MessageBox.Show(text, L.T("Nie pamiętam hasła głównego"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
         try
         {
             var aside = App.Hosts.SetAsideEncrypted();
-            App.Ops?.Status("Zaszyfrowana baza odłożona: " + aside);
+            App.Ops?.Status(L.T($"Zaszyfrowana baza odłożona: {aside}"));
             Show(owner);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Nie udało się odłożyć pliku bazy:\n" + ex.Message, "Baza hostów", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T($"Nie udało się odłożyć pliku bazy:\n{ex.Message}"), L.T("Baza hostów"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

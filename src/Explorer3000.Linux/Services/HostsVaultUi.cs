@@ -25,7 +25,7 @@ namespace Explorer3000.Linux.Services;
 public static class HostsVaultUi
 {
     /// <summary>Pozycja w menu „Hosty” i w Ustawieniach (na górze, pogrubiona).</summary>
-    public const string MenuHeader = "Baza hostów: hasło główne, kopie zapasowe…";
+    public static string MenuHeader => L.T("Baza hostów: hasło główne, kopie zapasowe…");
 
     static VaultSecretStore? _vault;
     static AutoLock? _autoLock;
@@ -41,7 +41,7 @@ public static class HostsVaultUi
     public static ISecretStore? Quiet => _vault?.Quiet ?? Remote.Secrets;
 
     /// <summary>Gdzie teraz trafiają zapamiętane hasła (do tekstów w oknach).</summary>
-    public static string SecretsPlace => App.Hosts?.IsEncrypted == true ? "zaszyfrowanej bazie hostów" : "pęku kluczy systemu (Secret Service)";
+    public static string SecretsPlace => App.Hosts?.IsEncrypted == true ? L.T("zaszyfrowanej bazie hostów") : L.T("pęku kluczy systemu (Secret Service)");
 
     static IReadOnlyList<Window> Windows =>
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? (IReadOnlyList<Window>)Array.Empty<Window>();
@@ -64,7 +64,7 @@ public static class HostsVaultUi
 
         _backups = new HostsBackupScheduler(hosts, () => Remote.Secrets, () => App.Config.HostsVault,
             () => Dispatcher.UIThread.Post(SaveConfig));
-        _backups.Done += path => Dispatcher.UIThread.Post(() => App.Ops?.Status("Kopia zapasowa bazy hostów: " + path));
+        _backups.Done += path => Dispatcher.UIThread.Post(() => App.Ops?.Status(L.T($"Kopia zapasowa bazy hostów: {path}")));
         _backups.Failed += message => Dispatcher.UIThread.Post(() => App.Ops?.Status(message));
         hosts.Changed += () =>
         {
@@ -93,7 +93,7 @@ public static class HostsVaultUi
 
     static void Tick()
     {
-        if (_autoLock?.Tick() == true) App.Ops?.Status("Baza hostów zablokowana po bezczynności");
+        if (_autoLock?.Tick() == true) App.Ops?.Status(L.T("Baza hostów zablokowana po bezczynności"));
         _backups?.Check();
     }
 
@@ -102,7 +102,7 @@ public static class HostsVaultUi
     {
         if (!App.Hosts.IsEncrypted || App.Hosts.IsLocked) return;
         App.Hosts.Lock();
-        Dispatcher.UIThread.Post(() => App.Ops?.Status($"Baza hostów zablokowana ({why})"));
+        Dispatcher.UIThread.Post(() => App.Ops?.Status(L.T($"Baza hostów zablokowana ({why})")));
     }
 
     /// <summary>„Zablokuj teraz” i blokada po bezczynności.</summary>
@@ -110,7 +110,7 @@ public static class HostsVaultUi
     {
         if (!App.Hosts.IsEncrypted || App.Hosts.IsLocked) return;
         App.Hosts.Lock();
-        App.Ops?.Status($"Baza hostów zablokowana ({why})");
+        App.Ops?.Status(L.T($"Baza hostów zablokowana ({why})"));
     }
 
     /// <summary>Przed blokadą: rozłącza połączenia, które wzięły hasło z bazy (bez tych z trwającym kopiowaniem).</summary>
@@ -144,8 +144,8 @@ public static class HostsVaultUi
         bool ok = false;
         try
         {
-            var result = await VaultDialogs.PasswordPrompt(owner ?? Owner(), "Baza hostów",
-                "Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł.",
+            var result = await VaultDialogs.PasswordPrompt(owner ?? Owner(), L.T("Baza hostów"),
+                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."),
                 async pw =>
                 {
                     try
@@ -153,12 +153,11 @@ public static class HostsVaultUi
                         await Task.Run(() => App.Hosts.Unlock(pw));
                         return null;
                     }
-                    catch (WrongPasswordException) { return "Złe hasło. Spróbuj jeszcze raz."; }
-                    catch (Exception ex) { return "Nie udało się otworzyć bazy: " + ex.Message; }
+                    catch (WrongPasswordException) { return L.T("Złe hasło. Spróbuj jeszcze raz."); }
+                    catch (Exception ex) { return L.T($"Nie udało się otworzyć bazy: {ex.Message}"); }
                 },
-                hint: "Hasła głównego nie da się odzyskać ani zresetować. Jeśli go nie pamiętasz, możesz odłożyć zaszyfrowaną bazę " +
-                      "i przywrócić hosty z kopii zapasowej (.e3kbak, ma osobne hasło).",
-                extra: "Nie pamiętam hasła…");
+                hint: L.T("Hasła głównego nie da się odzyskać ani zresetować. Jeśli go nie pamiętasz, możesz odłożyć zaszyfrowaną bazę i przywrócić hosty z kopii zapasowej (.e3kbak, ma osobne hasło)."),
+                extra: L.T("Nie pamiętam hasła…"));
             ok = result == PromptResult.Ok && !App.Hosts.IsLocked;
             if (result == PromptResult.Extra) await ForgotPasswordAsync(owner);
         }
@@ -179,22 +178,17 @@ public static class HostsVaultUi
     {
         owner ??= Owner();
         if (owner == null) return;
-        var text = "Hasła głównego nie da się odzyskać ani zresetować - to jedyny klucz do pliku bazy. Program go nie zna i nigdzie nie wysyła.\n\n" +
-                   "Co możesz zrobić:\n" +
-                   "• spróbować jeszcze raz (wielkość liter, układ klawiatury),\n" +
-                   "• przywrócić hosty z kopii zapasowej (.e3kbak) - kopie mają osobne hasło kopii.\n\n" +
-                   "Odłożyć zaszyfrowaną bazę i zacząć od pustej? Plik zostanie na dysku pod inną nazwą (gdyby hasło się przypomniało), " +
-                   "a w oknie „Baza hostów” zaimportujesz kopię.";
-        if (!await Dialogs.Confirm(owner, "Nie pamiętam hasła głównego", text, "Odłóż i zacznij od pustej", "Anuluj")) return;
+        var text = L.T("Hasła głównego nie da się odzyskać ani zresetować - to jedyny klucz do pliku bazy. Program go nie zna i nigdzie nie wysyła.\n\nCo możesz zrobić:\n• spróbować jeszcze raz (wielkość liter, układ klawiatury),\n• przywrócić hosty z kopii zapasowej (.e3kbak) - kopie mają osobne hasło kopii.\n\nOdłożyć zaszyfrowaną bazę i zacząć od pustej? Plik zostanie na dysku pod inną nazwą (gdyby hasło się przypomniało), a w oknie „Baza hostów” zaimportujesz kopię.");
+        if (!await Dialogs.Confirm(owner, L.T("Nie pamiętam hasła głównego"), text, L.T("Odłóż i zacznij od pustej"), L.T("Anuluj"))) return;
         try
         {
             var aside = App.Hosts.SetAsideEncrypted();
-            App.Ops?.Status("Zaszyfrowana baza odłożona: " + aside);
+            App.Ops?.Status(L.T($"Zaszyfrowana baza odłożona: {aside}"));
             await ShowAsync(owner);
         }
         catch (Exception ex)
         {
-            await Dialogs.Info(owner, "Baza hostów", "Nie udało się odłożyć pliku bazy:\n" + ex.Message);
+            await Dialogs.Info(owner, L.T("Baza hostów"), L.T($"Nie udało się odłożyć pliku bazy:\n{ex.Message}"));
         }
     }
 
@@ -247,11 +241,11 @@ public static class ProcessHardening
         try
         {
             if (Prctl(PR_SET_DUMPABLE, dumpable ? 1UL : 0UL, 0, 0, 0) != 0)
-                Trace.WriteLine($"prctl(PR_SET_DUMPABLE, {(dumpable ? 1 : 0)}) nie powiódł się: errno {Marshal.GetLastWin32Error()}");
+                Trace.WriteLine(L.T($"prctl(PR_SET_DUMPABLE, {(dumpable ? 1 : 0)}) nie powiódł się: errno {Marshal.GetLastWin32Error()}"));
         }
         catch (Exception ex)
         {
-            Trace.WriteLine("prctl niedostępny: " + ex.Message);
+            Trace.WriteLine(L.T($"prctl niedostępny: {ex.Message}"));
         }
     }
 
@@ -292,12 +286,12 @@ static class LockSignals
                 await conn.ConnectAsync();
                 _connections.Add(conn);
                 foreach (var iface in new[] { "org.cinnamon.ScreenSaver", "org.freedesktop.ScreenSaver", "org.gnome.ScreenSaver", "org.mate.ScreenSaver" })
-                    await WatchBool(conn, iface, "ActiveChanged", active => { if (active) onLock("blokada ekranu"); });
+                    await WatchBool(conn, iface, "ActiveChanged", active => { if (active) onLock(L.T("blokada ekranu")); });
             }
         }
         catch (Exception ex)
         {
-            Trace.WriteLine("Sygnały wygaszacza (D-Bus sesji) niedostępne: " + ex.Message);
+            Trace.WriteLine(L.T($"Sygnały wygaszacza (D-Bus sesji) niedostępne: {ex.Message}"));
         }
         try
         {
@@ -306,15 +300,15 @@ static class LockSignals
                 var conn = new DBusConnection(system);
                 await conn.ConnectAsync();
                 _connections.Add(conn);
-                await WatchBool(conn, "org.freedesktop.login1.Manager", "PrepareForSleep", sleeping => { if (sleeping) onLock("uśpienie"); });
+                await WatchBool(conn, "org.freedesktop.login1.Manager", "PrepareForSleep", sleeping => { if (sleeping) onLock(L.T("uśpienie")); });
                 var rule = new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.login1.Session", Member = "Lock" };
                 _subscriptions.Add(await conn.AddMatchAsync(rule, static (Message _, object? _) => true,
-                    (Notification<bool> n) => { if (n.HasValue) onLock("blokada sesji"); }, emitOnCapturedContext: false, ObserverFlags.None, null));
+                    (Notification<bool> n) => { if (n.HasValue) onLock(L.T("blokada sesji")); }, emitOnCapturedContext: false, ObserverFlags.None, null));
             }
         }
         catch (Exception ex)
         {
-            Trace.WriteLine("Sygnały logind (D-Bus systemowy) niedostępne: " + ex.Message);
+            Trace.WriteLine(L.T($"Sygnały logind (D-Bus systemowy) niedostępne: {ex.Message}"));
         }
     }
 

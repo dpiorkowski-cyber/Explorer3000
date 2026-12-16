@@ -18,24 +18,24 @@ public static class HostLaunchDialogs
     /// <summary>Hasło dla xfreerdp (idzie na standardowe wejście programu); null = anulowano.</summary>
     public static async Task<(string Password, bool Remember)?> AskRdpPassword(Window owner, HostTarget t, bool canRemember)
     {
-        var w = new DialogWindow("Pulpit zdalny", 460);
-        w.Body.Children.Add(Look.Text($"Hasło dla {t.User} na {t.HostPort}"));
+        var w = new DialogWindow(L.T("Pulpit zdalny"), 460);
+        w.Body.Children.Add(Look.Text(L.T($"Hasło dla {t.User} na {t.HostPort}")));
         var box = new TextBox { PasswordChar = '•' };
         w.Body.Children.Add(box);
         var remember = new CheckBox
         {
-            Content = canRemember ? "Zapamiętaj w pęku kluczy systemu" : "Zapamiętaj (wymaga pakietu libsecret-tools)",
+            Content = canRemember ? L.T("Zapamiętaj w pęku kluczy systemu") : L.T("Zapamiętaj (wymaga pakietu libsecret-tools)"),
             IsEnabled = canRemember,
         };
         w.Body.Children.Add(remember);
-        w.Body.Children.Add(Look.Text("Hasło trafia do xfreerdp przez standardowe wejście, nie w linii poleceń.", 12, muted: true));
+        w.Body.Children.Add(Look.Text(L.T("Hasło trafia do xfreerdp przez standardowe wejście, nie w linii poleceń."), 12, muted: true));
         (string, bool)? answer = null;
-        w.AddButton("Połącz", () =>
+        w.AddButton(L.T("Połącz"), () =>
         {
             answer = (box.Text ?? "", remember.IsChecked == true);
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) => box.Focus();
         await w.ShowDialog<bool>(owner);
         return answer;
@@ -47,11 +47,10 @@ public static class HostLaunchDialogs
     /// <param name="launcherName">Własny rodzaj połączenia (ustawienia tego komputera); null = program zapisany w bazie hostów.</param>
     public static async Task<bool> ApproveCommand(Window owner, HostEntry host, HostMethod method, LaunchCommand cmd, string template, string? launcherName = null)
     {
-        var w = new DialogWindow("Uruchomić program?", 640);
+        var w = new DialogWindow(L.T("Uruchomić program?"), 640);
         var intro = Look.Text(launcherName != null
-            ? $"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program rodzaju połączenia „{launcherName}” (Programy połączeń na tym komputerze). " +
-              "Sprawdź go przed pierwszym uruchomieniem."
-            : $"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program z bazy hostów. Sprawdź go przed pierwszym uruchomieniem.");
+            ? L.T($"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program rodzaju połączenia „{launcherName}” (Programy połączeń na tym komputerze). Sprawdź go przed pierwszym uruchomieniem.")
+            : L.T($"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program z bazy hostów. Sprawdź go przed pierwszym uruchomieniem."));
         intro.TextWrapping = TextWrapping.Wrap;
         w.Body.Children.Add(intro);
         var mono = new FontFamily("monospace");
@@ -70,27 +69,25 @@ public static class HostLaunchDialogs
             grid.Children.Add(l);
             grid.Children.Add(v);
         }
-        Row("Program", cmd.Program);
-        Row("Argumenty", cmd.Arguments.Count == 0 ? "(brak)" : string.Join("\n", cmd.Arguments.Select((a, i) => $"{i + 1}: {a}")));
-        Row("Szablon", template);
+        Row(L.T("Program"), cmd.Program);
+        Row(L.T("Argumenty"), cmd.Arguments.Count == 0 ? L.T("(brak)") : string.Join("\n", cmd.Arguments.Select((a, i) => $"{i + 1}: {a}")));
+        Row(L.T("Szablon"), template);
         w.Body.Children.Add(grid);
         w.Body.Children.Add(new TextBlock
         {
             Text = launcherName != null
-                ? "Uruchom tylko, jeśli znasz ten program i jego argumenty. Adres, port i użytkownik pochodzą z hosta. " +
-                  "Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów rodzaju program zapyta ponownie."
-                : "Uruchom tylko, jeśli znasz ten program i jego argumenty. Baza hostów zaimportowana od kogoś innego może zawierać szkodliwe polecenie. " +
-                  "Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów program zapyta ponownie.",
+                ? L.T("Uruchom tylko, jeśli znasz ten program i jego argumenty. Adres, port i użytkownik pochodzą z hosta. Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów rodzaju program zapyta ponownie.")
+                : L.T("Uruchom tylko, jeśli znasz ten program i jego argumenty. Baza hostów zaimportowana od kogoś innego może zawierać szkodliwe polecenie. Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów program zapyta ponownie."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = StatusMissing,
         });
         bool run = false;
-        var runButton = new Button { Content = "Uruchom", MinWidth = 90 };
+        var runButton = new Button { Content = L.T("Uruchom"), MinWidth = 90 };
         runButton.Click += (_, _) =>
         {
             run = true;
             w.Close(true);
         };
-        var cancel = new Button { Content = "Anuluj", MinWidth = 90, IsDefault = true };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 90, IsDefault = true };
         cancel.Classes.Add("accent");
         cancel.Click += (_, _) => w.Close(false);
         w.Footer.Children.Add(runButton);
@@ -136,14 +133,14 @@ public static class HostLaunchDialogs
     public static async Task<HostViewerSettings?> ViewerSettings(Window owner, HostViewerSettings current)
     {
         var s = current.Clone();
-        var w = new DialogWindow("Programy połączeń", 680);
+        var w = new DialogWindow(L.T("Programy połączeń"), 680);
 
         // RDP
-        w.Body.Children.Add(Look.Text("Pulpit zdalny (RDP)", 14, bold: true));
+        w.Body.Children.Add(Look.Text(L.T("Pulpit zdalny (RDP)"), 14, bold: true));
         string[] rdpModes = [HostViewerSettings.Auto, HostViewerSettings.Remmina, HostViewerSettings.FreeRdp];
         var rdp = new ComboBox
         {
-            ItemsSource = new[] { "Automatycznie (Remmina, potem xfreerdp)", "Remmina", "xfreerdp (FreeRDP)" },
+            ItemsSource = new[] { L.T("Automatycznie (Remmina, potem xfreerdp)"), "Remmina", "xfreerdp (FreeRDP)" },
             SelectedIndex = Math.Max(0, Array.IndexOf(rdpModes, s.RdpLinux)), HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         w.Body.Children.Add(rdp);
@@ -151,32 +148,31 @@ public static class HostLaunchDialogs
         var remminaRdp = HostLaunch.Remmina("rdp");
         var remminaVnc = HostLaunch.Remmina("vnc");
         var freerdp = HostLaunch.FreeRdp;
-        w.Body.Children.Add(Status(remmina == null ? "Remmina: nie znaleziono (sudo apt install remmina remmina-plugin-rdp remmina-plugin-vnc)"
-            : remminaRdp != null ? $"Remmina: znaleziono w {remmina}" : $"Remmina: znaleziono w {remmina}, ale bez wtyczki RDP (sudo apt install remmina-plugin-rdp)",
+        w.Body.Children.Add(Status(remmina == null ? L.T("Remmina: nie znaleziono (sudo apt install remmina remmina-plugin-rdp remmina-plugin-vnc)")
+            : remminaRdp != null ? L.T($"Remmina: znaleziono w {remmina}") : L.T($"Remmina: znaleziono w {remmina}, ale bez wtyczki RDP (sudo apt install remmina-plugin-rdp)"),
             remminaRdp != null));
-        w.Body.Children.Add(Status(freerdp != null ? $"FreeRDP: znaleziono w {freerdp} (hasło przez standardowe wejście, certyfikat zapamiętany przy pierwszym połączeniu)"
-            : "FreeRDP: nie znaleziono (sudo apt install freerdp2-x11 albo freerdp3-x11)", freerdp != null));
+        w.Body.Children.Add(Status(freerdp != null ? L.T($"FreeRDP: znaleziono w {freerdp} (hasło przez standardowe wejście, certyfikat zapamiętany przy pierwszym połączeniu)")
+            : L.T("FreeRDP: nie znaleziono (sudo apt install freerdp2-x11 albo freerdp3-x11)"), freerdp != null));
 
         // VNC: domyślny program
         var vncHeader = Look.Text("VNC", 14, bold: true);
         vncHeader.Margin = new Thickness(0, 10, 0, 0);
         w.Body.Children.Add(vncHeader);
         var vnc = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-        ToolTip.SetTip(vnc, "Program dla sposobów VNC z „Program: domyślny z ustawień”. Inny program dla jednego hosta wybierzesz w oknie sposobu.");
+        ToolTip.SetTip(vnc, L.T("Program dla sposobów VNC z „Program: domyślny z ustawień”. Inny program dla jednego hosta wybierzesz w oknie sposobu."));
         w.Body.Children.Add(vnc);
-        w.Body.Children.Add(Status(remmina == null ? "Remmina: nie znaleziono"
-            : remminaVnc != null ? $"Remmina: znaleziono w {remmina}" : "Remmina: bez wtyczki VNC (sudo apt install remmina-plugin-vnc)", remminaVnc != null));
+        w.Body.Children.Add(Status(remmina == null ? L.T("Remmina: nie znaleziono")
+            : remminaVnc != null ? L.T($"Remmina: znaleziono w {remmina}") : L.T("Remmina: bez wtyczki VNC (sudo apt install remmina-plugin-vnc)"), remminaVnc != null));
         var vncviewer = Desktop.Which("vncviewer");
-        w.Body.Children.Add(Status(vncviewer != null ? $"vncviewer: znaleziono w {vncviewer}" : "vncviewer: nie znaleziono (sudo apt install tigervnc-viewer)", vncviewer != null));
+        w.Body.Children.Add(Status(vncviewer != null ? L.T($"vncviewer: znaleziono w {vncviewer}") : L.T("vncviewer: nie znaleziono (sudo apt install tigervnc-viewer)"), vncviewer != null));
         var gvnc = Desktop.Which("gvncviewer");
-        w.Body.Children.Add(Status(gvnc != null ? $"gvncviewer: znaleziono w {gvnc}" : "gvncviewer: nie znaleziono (sudo apt install gvncviewer)", gvnc != null));
+        w.Body.Children.Add(Status(gvnc != null ? L.T($"gvncviewer: znaleziono w {gvnc}") : L.T("gvncviewer: nie znaleziono (sudo apt install gvncviewer)"), gvnc != null));
 
         // Własne rodzaje
-        var launchersHeader = Look.Text("Własne rodzaje połączeń", 14, bold: true);
+        var launchersHeader = Look.Text(L.T("Własne rodzaje połączeń"), 14, bold: true);
         launchersHeader.Margin = new Thickness(0, 10, 0, 0);
         w.Body.Children.Add(launchersHeader);
-        var about = Look.Text("Rodzaj to program z argumentami, np. Remmina dla jednych hostów, vncviewer dla innych. W oknie hosta: „Dodaj ▾” pokazuje rodzaje " +
-                              "pod wbudowanymi, a sposób VNC / RDP może wybrać rodzaj jako program.", 12, muted: true);
+        var about = Look.Text(L.T("Rodzaj to program z argumentami, np. Remmina dla jednych hostów, vncviewer dla innych. W oknie hosta: „Dodaj ▾” pokazuje rodzaje pod wbudowanymi, a sposób VNC / RDP może wybrać rodzaj jako program."), 12, muted: true);
         about.TextWrapping = TextWrapping.Wrap;
         w.Body.Children.Add(about);
         var list = new ListBox { Height = 170 };
@@ -194,7 +190,7 @@ public static class HostLaunchDialogs
                 info.TextTrimming = TextTrimming.CharacterEllipsis;
                 line.Children.Add(info);
                 if (HostLaunch.ResolveProgram(l.Program) == null)
-                    line.Children.Add(new TextBlock { Text = "nie znaleziono programu", FontSize = 12, Foreground = StatusMissing });
+                    line.Children.Add(new TextBlock { Text = L.T("nie znaleziono programu"), FontSize = 12, Foreground = StatusMissing });
                 ToolTip.SetTip(line, $"{l.Program}\n{l.Arguments}");
                 return line;
             }).ToList();
@@ -203,7 +199,7 @@ public static class HostLaunchDialogs
             // Domyślny program VNC: wybór po Id (lista budowana od nowa).
             filling = true;
             var vncLaunchers = HostLaunchers.ForKind(s, HostMethodKind.Vnc);
-            vnc.ItemsSource = new[] { "Automatycznie (Remmina, vncviewer, gvncviewer)" }
+            vnc.ItemsSource = new[] { L.T("Automatycznie (Remmina, vncviewer, gvncviewer)") }
                 .Concat(vncLaunchers.Select(l => $"{l.Name}  ({HostLauncher.BaseKindName(l.BaseKind)})")).ToList();
             int index = vncLaunchers.FindIndex(l => l.Id == vncChoice);
             vnc.SelectedIndex = index + 1;
@@ -237,20 +233,20 @@ public static class HostLaunchDialogs
         }
         list.DoubleTapped += async (_, _) => await Edit();
 
-        var add = new Button { Content = "Dodaj ▾" };
+        var add = new Button { Content = L.T("Dodaj ▾") };
         add.Click += (_, _) =>
         {
             var menu = new ContextMenu();
             var templates = HostLaunch.DetectTemplates();
             foreach (var t in templates)
             {
-                var mi = new MenuItem { Header = $"{t.Name} (znaleziono)" };
+                var mi = new MenuItem { Header = L.T($"{t.Name} (znaleziono)") };
                 ToolTip.SetTip(mi, t.Program);
                 mi.Click += async (_, _) => await Add(t.Create());
                 menu.Items.Add(mi);
             }
             if (templates.Count > 0) menu.Items.Add(new Separator());
-            var other = new MenuItem { Header = "Inny program…" };
+            var other = new MenuItem { Header = L.T("Inny program…") };
             other.Click += async (_, _) => await Add(new HostLauncher { BaseKind = HostMethodKind.Vnc, Arguments = HostViewerSettings.DefaultVncArguments });
             menu.Items.Add(other);
             menu.Open(add);
@@ -262,8 +258,8 @@ public static class HostLaunchDialogs
             buttons.Children.Add(b);
         }
         Btn(add);
-        Btn(Look.Button("Edytuj…", async () => await Edit()));
-        Btn(Look.Button("Usuń", async () =>
+        Btn(Look.Button(L.T("Edytuj…"), async () => await Edit()));
+        Btn(Look.Button(L.T("Usuń"), async () =>
         {
             if (Selected() is not { } l) return;
             int used = 0;
@@ -273,9 +269,9 @@ public static class HostLaunchDialogs
             }
             catch { }
             var text = used > 0
-                ? $"Usunąć rodzaj „{l.Name}”?\n\nUżywa go {used} {(used == 1 ? "sposób" : "sposobów")} w hostach - po usunięciu pokażą „brak programu”, dopóki nie dodasz rodzaju o tej nazwie albo nie wybierzesz innego."
-                : $"Usunąć rodzaj „{l.Name}”?";
-            if (!await Dialogs.Confirm(w, "Programy połączeń", text)) return;
+                ? L.T($"Usunąć rodzaj „{l.Name}”?\n\nUżywa go {used} {L.Pl(used, "sposób", "sposoby", "sposobów")} w hostach - po usunięciu pokażą „brak programu”, dopóki nie dodasz rodzaju o tej nazwie albo nie wybierzesz innego.")
+                : L.T($"Usunąć rodzaj „{l.Name}”?");
+            if (!await Dialogs.Confirm(w, L.T("Programy połączeń"), text)) return;
             int i = s.Launchers.IndexOf(l);
             s.Launchers.RemoveAt(i);
             Refresh(i);
@@ -287,17 +283,16 @@ public static class HostLaunchDialogs
             (s.Launchers[i], s.Launchers[j]) = (s.Launchers[j], s.Launchers[i]);
             Refresh(j);
         }
-        Btn(Look.Button("W górę", () => Move(-1)));
-        Btn(Look.Button("W dół", () => Move(1)));
+        Btn(Look.Button(L.T("W górę"), () => Move(-1)));
+        Btn(Look.Button(L.T("W dół"), () => Move(1)));
         w.Body.Children.Add(buttons);
         Refresh(0);
 
         // Zgody
-        var approvalsHeader = Look.Text("Zgody", 14, bold: true);
+        var approvalsHeader = Look.Text(L.T("Zgody"), 14, bold: true);
         approvalsHeader.Margin = new Thickness(0, 10, 0, 0);
         w.Body.Children.Add(approvalsHeader);
-        var approvals = Look.Text("Własny rodzaj i program zapisany w hoście (sposób „Własny program” albo inny program RDP/VNC) przy pierwszym uruchomieniu " +
-                                  "i po każdej zmianie programu albo argumentów pokazują dokładne polecenie i czekają na zgodę.", 12, muted: true);
+        var approvals = Look.Text(L.T("Własny rodzaj i program zapisany w hoście (sposób „Własny program” albo inny program RDP/VNC) przy pierwszym uruchomieniu i po każdej zmianie programu albo argumentów pokazują dokładne polecenie i czekają na zgodę."), 12, muted: true);
         approvals.TextWrapping = TextWrapping.Wrap;
         w.Body.Children.Add(approvals);
         w.Body.Children.Add(new StackPanel
@@ -305,16 +300,16 @@ public static class HostLaunchDialogs
             Orientation = Orientation.Horizontal,
             Children =
             {
-                Look.Button("Cofnij wszystkie zgody…", async () =>
+                Look.Button(L.T("Cofnij wszystkie zgody…"), async () =>
                 {
-                    if (await Dialogs.Confirm(w, "Programy połączeń", "Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?"))
+                    if (await Dialogs.Confirm(w, L.T("Programy połączeń"), L.T("Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?")))
                         HostLaunch.ResetApprovals();
                 }),
             },
         });
 
         bool saved = false;
-        w.AddButton("Zapisz", () =>
+        w.AddButton(L.T("Zapisz"), () =>
         {
             s.RdpLinux = rdpModes[Math.Max(0, rdp.SelectedIndex)];
             if (vncChoice != null && s.FindLauncher(vncChoice) != null)
@@ -331,7 +326,7 @@ public static class HostLaunchDialogs
             saved = true;
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         return saved ? s : null;
     }
@@ -340,15 +335,15 @@ public static class HostLaunchDialogs
     public static async Task<HostLauncher?> EditLauncher(Window owner, HostLauncher launcher, List<HostLauncher> all, bool isNew)
     {
         var l = launcher.Clone();
-        var w = new DialogWindow(isNew ? "Nowy rodzaj połączenia" : "Rodzaj połączenia", 620);
-        var name = new TextBox { Text = l.Name, PlaceholderText = "np. Remmina VNC, TigerVNC" };
-        ToolTip.SetTip(name, "Nazwa w menu „Dodaj ▾” w oknie hosta i w menu hosta. Po tej nazwie baza z innego komputera znajduje rodzaj.");
+        var w = new DialogWindow(isNew ? L.T("Nowy rodzaj połączenia") : L.T("Rodzaj połączenia"), 620);
+        var name = new TextBox { Text = l.Name, PlaceholderText = L.T("np. Remmina VNC, TigerVNC") };
+        ToolTip.SetTip(name, L.T("Nazwa w menu „Dodaj ▾” w oknie hosta i w menu hosta. Po tej nazwie baza z innego komputera znajduje rodzaj."));
         var kind = new ComboBox
         {
             ItemsSource = HostLauncher.BaseKinds.Select(HostLauncher.BaseKindName).ToList(),
             SelectedIndex = Math.Max(0, Array.IndexOf(HostLauncher.BaseKinds, l.BaseKind)), HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var program = new TextBox { Text = l.Program, PlaceholderText = "np. remmina albo /usr/bin/vncviewer" };
+        var program = new TextBox { Text = l.Program, PlaceholderText = L.T("np. remmina albo /usr/bin/vncviewer") };
         var args = new TextBox { Text = l.Arguments, FontFamily = new FontFamily("monospace") };
         var port = new TextBox { Width = 90, Text = l.Port?.ToString() ?? (HostMethod.DefaultPort(l.BaseKind) is int dp and > 0 ? dp.ToString() : "") };
         var portHint = Look.Text("", 12, muted: true);
@@ -357,13 +352,13 @@ public static class HostLaunchDialogs
         portLine.Children.Add(port);
         portLine.Children.Add(portHint);
         HostMethodKind Kind() => HostLauncher.BaseKinds[Math.Max(0, kind.SelectedIndex)];
-        void Hint() => portHint.Text = HostMethod.DefaultPort(Kind()) is int p and > 0 ? $"domyślnie {p}" : "puste = bez portu";
+        void Hint() => portHint.Text = HostMethod.DefaultPort(Kind()) is int p and > 0 ? L.T($"domyślnie {p}") : L.T("puste = bez portu");
 
         var templates = HostLaunch.DetectTemplates();
         if (templates.Count > 0)
         {
             var wrap = new WrapPanel();
-            var label = Look.Text("Gotowe szablony:", 12, muted: true);
+            var label = Look.Text(L.T("Gotowe szablony:"), 12, muted: true);
             label.VerticalAlignment = VerticalAlignment.Center;
             label.Margin = new Thickness(0, 0, 8, 4);
             wrap.Children.Add(label);
@@ -386,17 +381,15 @@ public static class HostLaunchDialogs
             w.Body.Children.Add(wrap);
         }
 
-        var browse = new Button { Content = "Przeglądaj…" };
+        var browse = new Button { Content = L.T("Przeglądaj…") };
         var grid = Form(out var row);
-        row("Nazwa", name, null);
-        row("Rodzaj bazowy", kind, null);
-        row("Program", program, browse);
-        row("Argumenty", args, null);
-        row("Domyślny port", portLine, null);
+        row(L.T("Nazwa"), name, null);
+        row(L.T("Rodzaj bazowy"), kind, null);
+        row(L.T("Program"), program, browse);
+        row(L.T("Argumenty"), args, null);
+        row(L.T("Domyślny port"), portLine, null);
         w.Body.Children.Add(grid);
-        var help = Look.Text("Zmienne: {host} i {address} (adres), {name} (nazwa hosta), {port}, {user}, {key} (plik klucza). Argumenty dzielą spacje, \"…\" grupuje; " +
-                             "wartości zawsze zostają w jednym argumencie (bez powłoki). Hasła nigdy nie trafiają do argumentów. " +
-                             "Rodzaj bazowy ustala domyślny port i domyślne argumenty (VNC: {host}::{port}, RDP: /v:{host}:{port}).", 12, muted: true);
+        var help = Look.Text(L.T("Zmienne: {host} i {address} (adres), {name} (nazwa hosta), {port}, {user}, {key} (plik klucza). Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie (bez powłoki). Hasła nigdy nie trafiają do argumentów. Rodzaj bazowy ustala domyślny port i domyślne argumenty (VNC: {host}::{port}, RDP: /v:{host}:{port})."), 12, muted: true);
         help.TextWrapping = TextWrapping.Wrap;
         w.Body.Children.Add(help);
         var error = new TextBlock { Foreground = Brushes.IndianRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
@@ -414,7 +407,7 @@ public static class HostLaunchDialogs
         };
         browse.Click += async (_, _) =>
         {
-            var files = await w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Wybierz program" });
+            var files = await w.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = L.T("Wybierz program") });
             if (files.Count == 0 || files[0].TryGetLocalPath() is not { } p) return;
             program.Text = p;
             if ((name.Text ?? "").Trim().Length == 0) name.Text = HostLauncher.ProgramName(p);
@@ -422,7 +415,7 @@ public static class HostLaunchDialogs
         Hint();
 
         bool saved = false;
-        w.AddButton(isNew ? "Dodaj" : "Zapisz", () =>
+        w.AddButton(isNew ? L.T("Dodaj") : L.T("Zapisz"), () =>
         {
             int? portValue = null;
             var pt = (port.Text ?? "").Trim();
@@ -430,7 +423,7 @@ public static class HostLaunchDialogs
             {
                 if (!int.TryParse(pt, out int p) || p is < 1 or > 65535)
                 {
-                    error.Text = "Port musi być liczbą od 1 do 65535 (albo pusty).";
+                    error.Text = L.T("Port musi być liczbą od 1 do 65535 (albo pusty).");
                     error.IsVisible = true;
                     return;
                 }
@@ -443,7 +436,7 @@ public static class HostLaunchDialogs
             candidate.Arguments = (args.Text ?? "").Trim();
             candidate.Port = portValue == HostMethod.DefaultPort(Kind()) ? null : portValue;
             var problem = HostLaunchers.Problem(candidate, all);
-            if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = $"Nie znaleziono programu „{candidate.Program}”.";
+            if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = L.T($"Nie znaleziono programu „{candidate.Program}”.");
             if (problem != null)
             {
                 error.Text = problem;
@@ -455,7 +448,7 @@ public static class HostLaunchDialogs
             saved = true;
             w.Close(true);
         }, primary: true);
-        w.AddButton("Anuluj", () => w.Close(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) => ((name.Text ?? "").Length == 0 ? name : program).Focus();
         await w.ShowDialog<bool>(owner);
         return saved ? l : null;

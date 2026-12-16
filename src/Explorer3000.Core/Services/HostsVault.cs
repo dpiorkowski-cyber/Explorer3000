@@ -80,12 +80,12 @@ public sealed class VaultSecretStore : ISecretStore
     {
         if (!_hosts.IsEncrypted)
         {
-            if (System == null) throw new InvalidOperationException("Brak magazynu haseł - hasło nie zostało zapamiętane.");
+            if (System == null) throw new InvalidOperationException(L.T("Brak magazynu haseł - hasło nie zostało zapamiętane."));
             System.Set(target, user, secret);
             return;
         }
         if (_hosts.IsLocked && !TryUnlock())
-            throw new InvalidOperationException("Baza hostów jest zablokowana - hasło nie zostało zapamiętane.");
+            throw new InvalidOperationException(L.T("Baza hostów jest zablokowana - hasło nie zostało zapamiętane."));
         _hosts.SetSecret(target, user, secret);
     }
 
@@ -163,7 +163,7 @@ public sealed class VaultSecretStore : ISecretStore
     public DisableResult DisablePassword(bool dropUnmovable)
     {
         if (!_hosts.IsEncrypted) return new DisableResult(true, 0, Array.Empty<string>());
-        if (_hosts.IsLocked) throw new InvalidOperationException("Najpierw odblokuj bazę hostów.");
+        if (_hosts.IsLocked) throw new InvalidOperationException(L.T("Najpierw odblokuj bazę hostów."));
         var moved = new List<string>();
         var failed = new List<string>();
         foreach (var target in _hosts.SecretTargets)
@@ -246,13 +246,13 @@ public sealed record HostsImportSummary(MergeResult Merge, int Secrets, int Keys
     {
         var lines = new List<string>
         {
-            $"Dodane hosty: {Merge.Added}",
-            $"Zastąpione: {Merge.Replaced}",
-            $"Pominięte (już były): {Merge.Skipped}",
-            $"Hasła zapisane: {Secrets}",
-            $"Klucze SSH zapisane: {KeysWritten}",
+            L.T($"Dodane hosty: {Merge.Added}"),
+            L.T($"Zastąpione: {Merge.Replaced}"),
+            L.T($"Pominięte (już były): {Merge.Skipped}"),
+            L.T($"Hasła zapisane: {Secrets}"),
+            L.T($"Klucze SSH zapisane: {KeysWritten}"),
         };
-        if (KeysRenamed.Count > 0) lines.Add("Klucze zapisane pod nową nazwą (stary plik został): " + string.Join(", ", KeysRenamed.Select(Path.GetFileName)));
+        if (KeysRenamed.Count > 0) lines.Add(L.T($"Klucze zapisane pod nową nazwą (stary plik został): {string.Join(", ", KeysRenamed.Select(Path.GetFileName))}"));
         return string.Join("\n", lines);
     }
 }
@@ -284,9 +284,9 @@ public static class HostsVault
     public static string? PasswordWarning(string password)
     {
         if (password.Length == 0) return null;
-        if (password.Length < 8) return $"Bardzo krótkie hasło ({password.Length} znaków). Ktoś z kopią pliku może je zgadnąć - lepiej co najmniej 12 znaków albo kilka słów.";
-        if (password.Length < 12) return $"Krótkie hasło ({password.Length} znaków). Zalecane co najmniej 12 znaków albo kilka przypadkowych słów.";
-        if (password.Distinct().Count() < 5) return "Mało różnych znaków - takie hasło łatwiej zgadnąć.";
+        if (password.Length < 8) return L.T($"Bardzo krótkie hasło ({password.Length} {L.Pl(password.Length, "znak", "znaki", "znaków")}). Ktoś z kopią pliku może je zgadnąć - lepiej co najmniej 12 znaków albo kilka słów.");
+        if (password.Length < 12) return L.T($"Krótkie hasło ({password.Length} znaków). Zalecane co najmniej 12 znaków albo kilka przypadkowych słów.");
+        if (password.Distinct().Count() < 5) return L.T("Mało różnych znaków - takie hasło łatwiej zgadnąć.");
         return null;
     }
 
@@ -404,8 +404,8 @@ public sealed class HostsBackupScheduler
     string? RunCore()
     {
         var s = _settings();
-        if (string.IsNullOrWhiteSpace(s.BackupFolder)) throw new InvalidOperationException("Nie wybrano folderu kopii.");
-        if (_store.IsLocked) throw new InvalidOperationException("Baza hostów jest zablokowana.");
+        if (string.IsNullOrWhiteSpace(s.BackupFolder)) throw new InvalidOperationException(L.T("Nie wybrano folderu kopii."));
+        if (_store.IsLocked) throw new InvalidOperationException(L.T("Baza hostów jest zablokowana."));
         _startupPending = false;
         if (_store.Database.Hosts.Count == 0) return null;
         var secrets = _secrets();
@@ -421,7 +421,7 @@ public sealed class HostsBackupScheduler
 }
 
 public sealed class BackupPasswordMissingException()
-    : Exception("Kopia zapasowa bazy hostów: brak hasła kopii. Ustaw je w oknie „Baza hostów” → Kopie zapasowe.");
+    : Exception(L.T("Kopia zapasowa bazy hostów: brak hasła kopii. Ustaw je w oknie „Baza hostów” → Kopie zapasowe."));
 
 /// <summary>
 /// Automatyczna blokada zaszyfrowanej bazy po bezczynności. Aktywność: klawiatura i mysz w oknach programu

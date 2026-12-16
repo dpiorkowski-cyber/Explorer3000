@@ -80,7 +80,7 @@ public sealed class CredentialStore : ISecretStore
             {
                 Type = CRED_TYPE_GENERIC,
                 TargetName = target,
-                Comment = "Explorer3000: hasło połączenia",
+                Comment = L.T("Explorer3000: hasło połączenia"),
                 CredentialBlobSize = bytes.Length,
                 CredentialBlob = blob,
                 Persist = CRED_PERSIST_LOCAL_MACHINE,

@@ -185,10 +185,10 @@ public static class HostLaunchers
     /// <summary>Co nie pozwala zapisać rodzaju; null = w porządku. Istnienie programu sprawdza aplikacja.</summary>
     public static string? Problem(HostLauncher l, IEnumerable<HostLauncher> others)
     {
-        if (string.IsNullOrWhiteSpace(l.Name)) return "Podaj nazwę rodzaju.";
-        if (l.Name.Any(char.IsControl)) return "Nazwa rodzaju zawiera znaki sterujące.";
+        if (string.IsNullOrWhiteSpace(l.Name)) return L.T("Podaj nazwę rodzaju.");
+        if (l.Name.Any(char.IsControl)) return L.T("Nazwa rodzaju zawiera znaki sterujące.");
         if (others.Any(o => o.Id != l.Id && string.Equals(o.Name.Trim(), l.Name.Trim(), StringComparison.CurrentCultureIgnoreCase)))
-            return $"Rodzaj „{l.Name.Trim()}” już jest. Nazwy muszą się różnić (po nazwie baza z innego komputera znajduje rodzaj).";
+            return L.T($"Rodzaj „{l.Name.Trim()}” już jest. Nazwy muszą się różnić (po nazwie baza z innego komputera znajduje rodzaj).");
         if (HostCommand.CheckProgram(l.Program) is { } p) return p;
         try { HostCommand.SplitTemplate(l.Arguments); }
         catch (HostCommandException ex) { return ex.Message; }
@@ -217,7 +217,7 @@ public static class HostLaunchers
                                      && t.BaseKind == HostMethodKind.Vnc
                                      && (t.Folder.Length == 0 || program.Contains(t.Folder, StringComparison.OrdinalIgnoreCase)));
             var name = known?.Name ?? HostLauncher.ProgramName(program);
-            if (name.Length == 0) name = "Program VNC";
+            if (name.Length == 0) name = L.T("Program VNC");
             var baseName = name;
             for (int i = 2; s.Launchers.Any(l => string.Equals(l.Name, name, StringComparison.CurrentCultureIgnoreCase)); i++) name = $"{baseName} ({i})";
             existing = new HostLauncher { Name = name, BaseKind = HostMethodKind.Vnc, Program = program, Arguments = args };
@@ -241,7 +241,7 @@ public static class HostLaunchers
             new("RealVNC", HostMethodKind.Vnc, HostViewerSettings.DefaultVncArguments, "vncviewer.exe", @"RealVNC\VNC Viewer"),
             new("UltraVNC", HostMethodKind.Vnc, HostViewerSettings.DefaultVncArguments, "vncviewer.exe", @"uvnc bvba\UltraVNC"),
             new("TigerVNC", HostMethodKind.Vnc, HostViewerSettings.DefaultVncArguments, "vncviewer.exe", "TigerVNC"),
-            new("PuTTY", HostMethodKind.Ssh, "-ssh {user}@{host} -P {port}", "putty.exe", "PuTTY"),
+            new("PuTTY", HostMethodKind.Ssh, "-ssh {user}@{host} -P {port}", "putty.exe", "PuTTY"), // i18n: bez tłumaczenia (argumenty programu)
             new("WinSCP", HostMethodKind.Ssh, "sftp://{user}@{host}:{port}/", "WinSCP.exe", "WinSCP"),
         }
         : new Known[]
@@ -249,7 +249,7 @@ public static class HostLaunchers
             new("Remmina (VNC)", HostMethodKind.Vnc, "-c vnc://{host}:{port}", "remmina", ""),
             new("Remmina (RDP)", HostMethodKind.Rdp, "-c rdp://{host}:{port}", "remmina", ""),
             new("vncviewer (TigerVNC)", HostMethodKind.Vnc, HostViewerSettings.DefaultVncArguments, "vncviewer", ""),
-            new("gvncviewer (port 5900)", HostMethodKind.Vnc, "{host}", "gvncviewer", ""),
+            new("gvncviewer (port 5900)", HostMethodKind.Vnc, "{host}", "gvncviewer", ""), // i18n: bez tłumaczenia (nazwa szablonu = nazwa rodzaju, po niej inny komputer znajduje rodzaj)
         };
 
     /// <summary>
@@ -291,10 +291,9 @@ public static class HostLaunchers
     public static string MissingMessage(HostMethod m)
     {
         var name = string.IsNullOrWhiteSpace(m.LauncherName) ? null : m.LauncherName!.Trim();
-        return $"Sposób „{m.DisplayName}” używa własnego rodzaju połączenia{(name != null ? $" „{name}”" : "")}, którego nie ma na tym komputerze " +
-               "(np. baza hostów pochodzi z innego komputera albo rodzaj został usunięty).\n\n" +
-               (name != null ? $"Dodaj w „Programy połączeń” rodzaj o nazwie „{name}” albo wybierz inny w oknie hosta (Edytuj…)."
-                             : "Dodaj rodzaj w „Programy połączeń” i wybierz go w oknie hosta (Edytuj…).");
+        return name != null
+            ? L.T($"Sposób „{m.DisplayName}” używa własnego rodzaju połączenia „{name}”, którego nie ma na tym komputerze (np. baza hostów pochodzi z innego komputera albo rodzaj został usunięty).\n\nDodaj w „Programy połączeń” rodzaj o nazwie „{name}” albo wybierz inny w oknie hosta (Edytuj…).")
+            : L.T($"Sposób „{m.DisplayName}” używa własnego rodzaju połączenia, którego nie ma na tym komputerze (np. baza hostów pochodzi z innego komputera albo rodzaj został usunięty).\n\nDodaj rodzaj w „Programy połączeń” i wybierz go w oknie hosta (Edytuj…).");
     }
 
     /// <summary>Opis programu sposobu do listy w oknie hosta i podpowiedzi; null = sposób bez rodzaju.</summary>
@@ -302,7 +301,7 @@ public static class HostLaunchers
     {
         if (!m.UsesLauncher) return null;
         var l = Find(s, m);
-        if (l == null) return $"brak programu „{(string.IsNullOrWhiteSpace(m.LauncherName) ? "?" : m.LauncherName!.Trim())}” na tym komputerze";
-        return m.Kind == HostMethodKind.Custom ? HostLauncher.ProgramName(l.Program) : "przez " + l.Name;
+        if (l == null) return L.T($"brak programu „{(string.IsNullOrWhiteSpace(m.LauncherName) ? "?" : m.LauncherName!.Trim())}” na tym komputerze");
+        return m.Kind == HostMethodKind.Custom ? HostLauncher.ProgramName(l.Program) : L.T($"przez {l.Name}");
     }
 }

@@ -68,9 +68,9 @@ public static class HostLaunch
         var r = HostLaunchers.Resolve(Settings, new HostEntry(), m);
         return r.Source switch
         {
-            LaunchSource.MissingLauncher => "brak programu",
-            LaunchSource.Launcher or LaunchSource.SettingsProgram when ResolveProgram(r.Program) == null => "brak programu",
-            LaunchSource.Builtin when !CanLaunch(m.Kind) => "brak programu",
+            LaunchSource.MissingLauncher => L.T("brak programu"),
+            LaunchSource.Launcher or LaunchSource.SettingsProgram when ResolveProgram(r.Program) == null => L.T("brak programu"),
+            LaunchSource.Builtin when !CanLaunch(m.Kind) => L.T("brak programu"),
             _ => null,
         };
     }
@@ -104,7 +104,7 @@ public static class HostLaunch
                     LaunchVnc(owner, host, method);
                     break;
                 default:
-                    Warn(owner, $"„{method.DisplayName}” nie uruchamia się stąd.");
+                    Warn(owner, L.T($"„{method.DisplayName}” nie uruchamia się stąd."));
                     break;
             }
         }
@@ -114,7 +114,7 @@ public static class HostLaunch
         }
         catch (Exception ex)
         {
-            Warn(owner, $"Nie udało się uruchomić „{method.DisplayName}” dla {host.DisplayName}:\n\n{ex.Message}");
+            Warn(owner, L.T($"Nie udało się uruchomić „{method.DisplayName}” dla {host.DisplayName}:\n\n{ex.Message}"));
         }
     }
 
@@ -171,7 +171,7 @@ public static class HostLaunch
     static async Task LaunchRdpAsync(Window? owner, HostEntry host, HostMethod method)
     {
         var t = HostCommand.Target(host, method);
-        if (!File.Exists(MstscPath)) throw new HostCommandException("Nie znaleziono Pulpitu zdalnego (mstsc.exe) w folderze systemowym.");
+        if (!File.Exists(MstscPath)) throw new HostCommandException(L.T("Nie znaleziono Pulpitu zdalnego (mstsc.exe) w folderze systemowym."));
         var cmd = HostCommand.Mstsc(MstscPath, t);
         if (t.User.Length > 0)
         {
@@ -191,7 +191,7 @@ public static class HostLaunch
                 {
                     password = dlg.Password;
                     try { Remote.Secrets?.Set(target, t.User, password); }
-                    catch (Exception ex) { Warn(owner, "Hasło nie zostało zapamiętane w programie:\n" + ex.Message); }
+                    catch (Exception ex) { Warn(owner, L.T($"Hasło nie zostało zapamiętane w programie:\n{ex.Message}")); }
                 }
                 else
                 {
@@ -221,8 +221,8 @@ public static class HostLaunch
             if (resolved == null)
             {
                 OfferSettings(owner, program == null
-                    ? "Nie wskazano programu VNC."
-                    : $"Nie znaleziono programu VNC „{program}”.");
+                    ? L.T("Nie wskazano programu VNC.")
+                    : L.T($"Nie znaleziono programu VNC „{program}”."));
                 return;
             }
             cmd = HostCommand.Custom(resolved, Settings.VncArguments, t);
@@ -232,8 +232,7 @@ public static class HostLaunch
             var tight = FindTightVnc();
             if (tight == null)
             {
-                OfferSettings(owner, "Nie znaleziono TightVNC Viewer (tvnviewer.exe w Program Files).\n\n" +
-                                     $"Pobierz go z {TightVncDownload} (wystarczy „TightVNC Viewer”, bez serwera) albo wskaż inny program VNC.");
+                OfferSettings(owner, L.T($"Nie znaleziono TightVNC Viewer (tvnviewer.exe w Program Files).\n\nPobierz go z {TightVncDownload} (wystarczy „TightVNC Viewer”, bez serwera) albo wskaż inny program VNC."));
                 return;
             }
             cmd = HostCommand.VncViewer(tight, t);
@@ -244,8 +243,8 @@ public static class HostLaunch
     static void OfferSettings(Window? owner, string message)
     {
         var answer = owner != null
-            ? MessageBox.Show(owner, message + "\n\nOtworzyć „Programy połączeń”?", "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information)
-            : MessageBox.Show(message + "\n\nOtworzyć „Programy połączeń”?", "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            ? MessageBox.Show(owner, message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information)
+            : MessageBox.Show(message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information);
         if (answer == MessageBoxResult.Yes) ShowSettings(owner);
     }
 
@@ -276,10 +275,10 @@ public static class HostLaunch
         {
             if (r.Launcher != null)
             {
-                OfferSettings(owner, $"Nie znaleziono programu „{r.Program}” (rodzaj połączenia „{r.Launcher.Name}”).");
+                OfferSettings(owner, L.T($"Nie znaleziono programu „{r.Program}” (rodzaj połączenia „{r.Launcher.Name}”)."));
                 return;
             }
-            throw new HostCommandException($"Nie znaleziono programu „{r.Program}”.");
+            throw new HostCommandException(L.T($"Nie znaleziono programu „{r.Program}”."));
         }
         // Na pełnej ścieżce: „run” znalezione jako run.bat też podlega zasadom dla .bat/.cmd.
         var cmd = HostLaunchers.Command(r, t, resolved);
@@ -398,7 +397,7 @@ static class RdpCredential
             {
                 Type = CRED_TYPE_DOMAIN_PASSWORD,
                 TargetName = target,
-                Comment = "Explorer3000: Pulpit zdalny",
+                Comment = L.T("Explorer3000: Pulpit zdalny"),
                 CredentialBlobSize = bytes.Length,
                 CredentialBlob = blob,
                 Persist = CRED_PERSIST_SESSION,
