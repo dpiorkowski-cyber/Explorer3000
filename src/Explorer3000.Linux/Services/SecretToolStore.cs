@@ -56,9 +56,9 @@ public sealed class SecretToolStore : ISecretStore
 
     public void Set(string target, string user, string secret)
     {
-        if (!Available) throw new InvalidOperationException("Brak secret-tool (sudo apt install libsecret-tools) - hasło nie zostało zapamiętane.");
+        if (!Available) throw new InvalidOperationException(L.T("Brak secret-tool (sudo apt install libsecret-tools) - hasło nie zostało zapamiętane."));
         var (code, _) = Run(secret, "store", "--label=Explorer3000: " + target, Attr, target, "user", user);
-        if (code != 0) throw new InvalidOperationException("Nie udało się zapisać hasła w magazynie haseł (secret-tool).");
+        if (code != 0) throw new InvalidOperationException(L.T("Nie udało się zapisać hasła w magazynie haseł (secret-tool)."));
     }
 
     public void Delete(string target)
@@ -78,7 +78,7 @@ public sealed class SecretToolStore : ISecretStore
         }
         catch (Exception ex)
         {
-            Trace.WriteLine("Secret Service (D-Bus) niedostępny, sprawdzam przez secret-tool: " + ex.Message);
+            Trace.WriteLine(L.T($"Secret Service (D-Bus) niedostępny, sprawdzam przez secret-tool: {ex.Message}"));
             return Get(target) != null;
         }
     }
@@ -92,7 +92,7 @@ public sealed class SecretToolStore : ISecretStore
         }
         catch (Exception ex)
         {
-            Trace.WriteLine("Lista Secret Service (D-Bus) niedostępna: " + ex.Message);
+            Trace.WriteLine(L.T($"Lista Secret Service (D-Bus) niedostępna: {ex.Message}"));
             return null;
         }
     }
@@ -159,7 +159,7 @@ static class SecretServiceBus
             var conn = _conn;
             if (conn == null)
             {
-                var address = DBusAddress.Session ?? throw new InvalidOperationException("Brak szyny sesji D-Bus.");
+                var address = DBusAddress.Session ?? throw new InvalidOperationException(L.T("Brak szyny sesji D-Bus."));
                 conn = new DBusConnection(address);
                 try { await conn.ConnectAsync().ConfigureAwait(false); }
                 catch
@@ -235,7 +235,7 @@ static class SecretServiceBus
         {
             var r = m.GetBodyReader();
             var sig = r.ReadSignatureAsString();
-            if (sig != "ao") throw new InvalidDataException("Nieoczekiwany typ właściwości: " + sig);
+            if (sig != "ao") throw new InvalidDataException(L.T($"Nieoczekiwany typ właściwości: {sig}"));
             return ReadPaths(ref r);
         }, null);
 
@@ -244,7 +244,7 @@ static class SecretServiceBus
         {
             var r = m.GetBodyReader();
             var sig = r.ReadSignatureAsString();
-            if (sig != "a{ss}") throw new InvalidDataException("Nieoczekiwany typ atrybutów: " + sig);
+            if (sig != "a{ss}") throw new InvalidDataException(L.T($"Nieoczekiwany typ atrybutów: {sig}"));
             var d = new Dictionary<string, string>(StringComparer.Ordinal);
             var end = r.ReadDictionaryStart();
             while (r.HasNext(end))
@@ -262,7 +262,7 @@ static class SecretServiceBus
         var end = r.ReadArrayStart(DBusType.ObjectPath);
         while (r.HasNext(end))
         {
-            if (list.Count >= MaxItems) throw new InvalidDataException("Za dużo wpisów.");
+            if (list.Count >= MaxItems) throw new InvalidDataException(L.T("Za dużo wpisów."));
             list.Add(r.ReadObjectPathAsString());
         }
         return list;

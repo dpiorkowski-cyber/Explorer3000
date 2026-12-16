@@ -26,18 +26,16 @@ public sealed class SavedPasswordsDialog : DialogBase
     int _generation;
     readonly Action _onChanged;
 
-    const string SystemPlace = "Menedżer poświadczeń Windows";
+    static string SystemPlace => L.T("Menedżer poświadczeń Windows");
     static HostsStore Hosts => App.Hosts;
 
-    public SavedPasswordsDialog() : base("Zapisane hasła", 680)
+    public SavedPasswordsDialog() : base(L.T("Zapisane hasła"), 680)
     {
         SizeToContent = SizeToContent.Height;
         MaxHeight = SystemParameters.WorkArea.Height - 40;
         ResizeMode = ResizeMode.NoResize;
 
-        _body.Children.Add(VaultUi.Note("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. " +
-                                        "Samych haseł lista nie pokazuje ani nie kopiuje. Każdy sposób połączenia ma własny wpis " +
-                                        "(np. pliki SFTP na dwóch portach to dwa hasła)."));
+        _body.Children.Add(VaultUi.Note(L.T("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. Samych haseł lista nie pokazuje ani nie kopiuje. Każdy sposób połączenia ma własny wpis (np. pliki SFTP na dwóch portach to dwa hasła).")));
         _frame = new Border
         {
             BorderThickness = new Thickness(1),
@@ -50,7 +48,7 @@ public sealed class SavedPasswordsDialog : DialogBase
         _body.Children.Add(_frame);
         _body.Children.Add(_note);
         _body.Children.Add(_actions);
-        var close = new Button { Content = "Zamknij", IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var close = new Button { Content = L.T("Zamknij"), IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         close.Click += (_, _) => Close();
         _body.Children.Add(close);
         SetBody(_body);
@@ -80,12 +78,12 @@ public sealed class SavedPasswordsDialog : DialogBase
         if (Hosts.IsLocked)
         {
             _frame.Visibility = Visibility.Collapsed;
-            _note.Text = "Baza hostów jest zablokowana. Lista zapisanych haseł pokaże się po odblokowaniu.";
-            _actions.Children.Add(Small("Odblokuj…", () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
+            _note.Text = L.T("Baza hostów jest zablokowana. Lista zapisanych haseł pokaże się po odblokowaniu.");
+            _actions.Children.Add(Small(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
             return;
         }
         _frame.Visibility = Visibility.Visible;
-        _note.Text = "Sprawdzanie zapisanych haseł…";
+        _note.Text = L.T("Sprawdzanie zapisanych haseł…");
         var candidates = SavedPasswords.Candidates(Hosts.Database, App.Config.RemoteConnections.ToList());
         var system = HostsVaultUi.Vault?.System;
         SavedPasswordScan scan;
@@ -95,7 +93,7 @@ public sealed class SavedPasswordsDialog : DialogBase
         }
         catch (Exception ex)
         {
-            if (generation == _generation) _note.Text = "Nie udało się sprawdzić zapisanych haseł: " + ex.Message;
+            if (generation == _generation) _note.Text = L.T($"Nie udało się sprawdzić zapisanych haseł: {ex.Message}");
             return;
         }
         if (generation != _generation) return;
@@ -112,18 +110,18 @@ public sealed class SavedPasswordsDialog : DialogBase
         _list.Children.Clear();
         _rows.Clear();
         if (scan.Items.Count == 0)
-            _list.Children.Add(VaultUi.Note("Brak zapisanych haseł.", size: 13));
+            _list.Children.Add(VaultUi.Note(L.T("Brak zapisanych haseł."), size: 13));
         else if (!scan.Items.Any(i => i.Section == SavedPasswordSection.Hosts))
-            _list.Children.Add(VaultUi.Note("Żaden host nie ma zapisanego hasła.", size: 13));
+            _list.Children.Add(VaultUi.Note(L.T("Żaden host nie ma zapisanego hasła."), size: 13));
         foreach (var section in scan.Items.GroupBy(i => i.Section))
         {
             var head = new TextBlock
             {
                 Text = section.Key switch
                 {
-                    SavedPasswordSection.Hosts => "Hosty",
-                    SavedPasswordSection.Backup => "Kopie zapasowe bazy hostów",
-                    _ => "Bez hosta",
+                    SavedPasswordSection.Hosts => L.T("Hosty"),
+                    SavedPasswordSection.Backup => L.T("Kopie zapasowe bazy hostów"),
+                    _ => L.T("Bez hosta"),
                 },
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
@@ -133,7 +131,7 @@ public sealed class SavedPasswordsDialog : DialogBase
             _list.Children.Add(head);
             if (section.Key == SavedPasswordSection.Orphan)
             {
-                var note = VaultUi.Note("Wpisy programu, których nie używa żaden host (host usunięty albo zmieniony adres, użytkownik lub port). Można je zapomnieć.");
+                var note = VaultUi.Note(L.T("Wpisy programu, których nie używa żaden host (host usunięty albo zmieniony adres, użytkownik lub port). Można je zapomnieć."));
                 note.Margin = new Thickness(0, 0, 0, 4);
                 _list.Children.Add(note);
             }
@@ -144,7 +142,7 @@ public sealed class SavedPasswordsDialog : DialogBase
                 {
                     var title = new TextBlock
                     {
-                        Text = $"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? $"   · grupa {group}" : "")}",
+                        Text = $"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? L.T($"   · grupa {group}") : "")}",
                         FontWeight = FontWeights.SemiBold,
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 6, 0, 0),
@@ -158,36 +156,36 @@ public sealed class SavedPasswordsDialog : DialogBase
                 foreach (var item in section) AddRow(item, indent: 0, showHost: true);
         }
 
-        var lines = new List<string> { scan.Items.Count == 0 ? "" : $"Zapisane: {SavedPasswords.CountText(scan.Items.Count)}." };
-        if (scan.SystemError != null) lines.Add("Menedżer poświadczeń: nie wszystko udało się sprawdzić (" + scan.SystemError + ").");
-        else if (scan.SystemChecked && !scan.SystemListed) lines.Add("Menedżer poświadczeń nie podał listy wpisów - wpisy bez hosta mogą się nie pokazać.");
+        var lines = new List<string> { scan.Items.Count == 0 ? "" : L.T($"Zapisane: {SavedPasswords.CountText(scan.Items.Count)}.") };
+        if (scan.SystemError != null) lines.Add(L.T($"Menedżer poświadczeń: nie wszystko udało się sprawdzić ({scan.SystemError})."));
+        else if (scan.SystemChecked && !scan.SystemListed) lines.Add(L.T("Menedżer poświadczeń nie podał listy wpisów - wpisy bez hosta mogą się nie pokazać."));
         _note.Text = string.Join(" ", lines.Where(l => l.Length > 0));
 
         _actions.Children.Clear();
-        _forget = Small("Zapomnij zaznaczone…", () => _ = ForgetSelectedAsync(), "Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają");
+        _forget = Small(L.T("Zapomnij zaznaczone…"), () => _ = ForgetSelectedAsync(), L.T("Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają"));
         _forget.IsEnabled = false;
         _actions.Children.Add(_forget);
         if (_rows.Count > 1)
-            _actions.Children.Add(Small("Zaznacz wszystkie", () =>
+            _actions.Children.Add(Small(L.T("Zaznacz wszystkie"), () =>
             {
                 bool all = _rows.All(r => r.Box.IsChecked == true);
                 foreach (var (b, _) in _rows) b.IsChecked = !all;
-            }, "Drugie kliknięcie odznacza wszystkie"));
-        _actions.Children.Add(Small("Odśwież", () => _ = RefreshAsync()));
+            }, L.T("Drugie kliknięcie odznacza wszystkie")));
+        _actions.Children.Add(Small(L.T("Odśwież"), () => _ = RefreshAsync()));
     }
 
     void AddRow(SavedPassword item, double indent, bool showHost)
     {
         var title = new TextBlock
         {
-            Text = showHost ? item.HostName + (item.Group.Length > 0 ? $"   (grupa {item.Group})" : "") : item.KindName,
+            Text = showHost ? item.HostName + (item.Group.Length > 0 ? L.T($"   (grupa {item.Group})") : "") : item.KindName,
             FontWeight = showHost ? FontWeights.SemiBold : FontWeights.Normal,
             TextWrapping = TextWrapping.Wrap,
         };
         var parts = new List<string>();
         if (showHost) parts.Add(item.KindName);
         if (SavedPasswords.AddressOf(item) is { } address) parts.Add(address);
-        else if (item.User.Length > 0) parts.Add("użytkownik " + item.User);
+        else if (item.User.Length > 0) parts.Add(L.T($"użytkownik {item.User}"));
         parts.Add(item.LocationName);
         var sub = new TextBlock { Text = string.Join("   ·   ", parts), FontSize = 12, TextWrapping = TextWrapping.Wrap };
         sub.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
@@ -195,7 +193,7 @@ public sealed class SavedPasswordsDialog : DialogBase
         {
             Content = new StackPanel { Children = { title, sub } },
             Margin = new Thickness(indent, 2, 0, 4),
-            ToolTip = "Wpis: " + item.Target,
+            ToolTip = L.T($"Wpis: {item.Target}"),
         };
         box.Checked += (_, _) => UpdateForgetButton();
         box.Unchecked += (_, _) => UpdateForgetButton();
@@ -208,7 +206,7 @@ public sealed class SavedPasswordsDialog : DialogBase
         if (_forget == null) return;
         int n = _rows.Count(r => r.Box.IsChecked == true);
         _forget.IsEnabled = n > 0;
-        _forget.Content = n > 1 ? $"Zapomnij zaznaczone ({n})…" : "Zapomnij zaznaczone…";
+        _forget.Content = n > 1 ? L.T($"Zapomnij zaznaczone ({n})…") : L.T("Zapomnij zaznaczone…");
     }
 
     async Task ForgetSelectedAsync()
@@ -239,7 +237,7 @@ public sealed class SavedPasswordsDialog : DialogBase
         }
         catch (Exception ex)
         {
-            Warn("Nie udało się zapomnieć haseł:\n" + ex.Message);
+            Warn(L.T($"Nie udało się zapomnieć haseł:\n{ex.Message}"));
             return;
         }
         finally
@@ -250,10 +248,9 @@ public sealed class SavedPasswordsDialog : DialogBase
 
         var busyNote = DisconnectUsing(result.RemovedTargets);
         if (result.Removed.Count > 0)
-            App.Ops.Status(result.Removed.Count == 1 ? "Zapomniano zapisane hasło" : $"Zapomniano zapisane hasła: {result.Removed.Count}");
+            App.Ops.Status(result.Removed.Count == 1 ? L.T("Zapomniano zapisane hasło") : L.T($"Zapomniano zapisane hasła: {result.Removed.Count}"));
         if (result.Failed.Count > 0)
-            Warn($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n" +
-                 string.Join("\n", result.Failed.Take(10).Select(f => "• " + f.Item.Describe() + ": " + f.Error)) + busyNote);
+            Warn(L.T($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n{string.Join("\n", result.Failed.Take(10).Select(f => $"• {f.Item.Describe()}: {f.Error}"))}") + busyNote);
         else if (busyNote.Length > 0)
             MessageBox.Show(this, busyNote.Trim(), Title, MessageBoxButton.OK, MessageBoxImage.Information);
         await RefreshAsync();
@@ -281,7 +278,6 @@ public sealed class SavedPasswordsDialog : DialogBase
                 }
             });
         return busy.Count == 0 ? ""
-            : "\n\nPołączenia z trwającym kopiowaniem zostają do jego końca (" + string.Join(", ", busy.Select(c => c.DisplayName)) +
-              ") - potem rozłącz je w menu hosta, żeby program zapomniał hasło także w pamięci.";
+            : "\n\n" + L.T($"Połączenia z trwającym kopiowaniem zostają do jego końca ({string.Join(", ", busy.Select(c => c.DisplayName))}) - potem rozłącz je w menu hosta, żeby program zapomniał hasło także w pamięci.");
     }
 }

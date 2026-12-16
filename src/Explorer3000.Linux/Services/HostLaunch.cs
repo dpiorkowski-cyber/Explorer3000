@@ -67,9 +67,9 @@ public static class HostLaunch
         var r = HostLaunchers.Resolve(Settings, new HostEntry(), m);
         return r.Source switch
         {
-            LaunchSource.MissingLauncher => "brak programu",
-            LaunchSource.Launcher or LaunchSource.SettingsProgram when ResolveProgram(r.Program) == null => "brak programu",
-            LaunchSource.Builtin when !CanLaunch(m.Kind) => "brak programu",
+            LaunchSource.MissingLauncher => L.T("brak programu"),
+            LaunchSource.Launcher or LaunchSource.SettingsProgram when ResolveProgram(r.Program) == null => L.T("brak programu"),
+            LaunchSource.Builtin when !CanLaunch(m.Kind) => L.T("brak programu"),
             _ => null,
         };
     }
@@ -99,7 +99,7 @@ public static class HostLaunch
                 case HostMethodKind.Web:
                     var uri = HostCommand.WebUrl(host, method);
                     if (!Desktop.Run("xdg-open", new[] { uri.AbsoluteUri }))
-                        throw new HostCommandException("Nie udało się otworzyć przeglądarki (brak xdg-open?).");
+                        throw new HostCommandException(L.T("Nie udało się otworzyć przeglądarki (brak xdg-open?)."));
                     break;
                 case HostMethodKind.Rdp:
                     await LaunchRdpAsync(w, host, method);
@@ -108,7 +108,7 @@ public static class HostLaunch
                     await LaunchVncAsync(w, host, method);
                     break;
                 default:
-                    await Dialogs.Info(w, "Explorer3000", $"„{method.DisplayName}” nie uruchamia się stąd.");
+                    await Dialogs.Info(w, "Explorer3000", L.T($"„{method.DisplayName}” nie uruchamia się stąd."));
                     break;
             }
         }
@@ -118,7 +118,7 @@ public static class HostLaunch
         }
         catch (Exception ex)
         {
-            await Dialogs.Info(w, "Explorer3000", $"Nie udało się uruchomić „{method.DisplayName}” dla {host.DisplayName}:\n\n{ex.Message}");
+            await Dialogs.Info(w, "Explorer3000", L.T($"Nie udało się uruchomić „{method.DisplayName}” dla {host.DisplayName}:\n\n{ex.Message}"));
         }
     }
 
@@ -217,9 +217,8 @@ public static class HostLaunch
         if (freerdp == null)
         {
             await OfferSettings(owner, mode == HostViewerSettings.Remmina
-                ? "Nie znaleziono Remminy z obsługą RDP. Zainstaluj: sudo apt install remmina remmina-plugin-rdp"
-                : "Nie znaleziono programu do RDP. Zainstaluj Remminę (sudo apt install remmina remmina-plugin-rdp) " +
-                  "albo FreeRDP (sudo apt install freerdp2-x11 lub freerdp3-x11).");
+                ? L.T("Nie znaleziono Remminy z obsługą RDP. Zainstaluj: sudo apt install remmina remmina-plugin-rdp")
+                : L.T("Nie znaleziono programu do RDP. Zainstaluj Remminę (sudo apt install remmina remmina-plugin-rdp) albo FreeRDP (sudo apt install freerdp2-x11 lub freerdp3-x11)."));
             return;
         }
 
@@ -247,7 +246,7 @@ public static class HostLaunch
                     }
                     catch (Exception ex) { return ex.Message; }
                 });
-                if (error != null) await Dialogs.Info(owner, "Explorer3000", "Hasło nie zostało zapamiętane:\n" + error);
+                if (error != null) await Dialogs.Info(owner, "Explorer3000", L.T($"Hasło nie zostało zapamiętane:\n{error}"));
             }
         }
         Start(cmd, password, owner);
@@ -264,7 +263,7 @@ public static class HostLaunch
             var resolved = program != null ? ResolveProgram(program) : null;
             if (resolved == null)
             {
-                await OfferSettings(owner, program == null ? "Nie wskazano programu VNC." : $"Nie znaleziono programu VNC „{program}”.");
+                await OfferSettings(owner, program == null ? L.T("Nie wskazano programu VNC.") : L.T($"Nie znaleziono programu VNC „{program}”."));
                 return;
             }
             Start(HostCommand.Custom(resolved, Settings.VncArguments, t), null);
@@ -274,13 +273,12 @@ public static class HostLaunch
         else if (Desktop.Which("vncviewer") is { } viewer) Start(HostCommand.VncViewer(viewer, t), null);
         else if (Desktop.Which("gvncviewer") is { } gvnc) Start(HostCommand.GVncViewer(gvnc, t), null);
         else
-            await OfferSettings(owner, "Nie znaleziono przeglądarki VNC. Zainstaluj Remminę (sudo apt install remmina remmina-plugin-vnc) " +
-                                       "albo TigerVNC (sudo apt install tigervnc-viewer).");
+            await OfferSettings(owner, L.T("Nie znaleziono przeglądarki VNC. Zainstaluj Remminę (sudo apt install remmina remmina-plugin-vnc) albo TigerVNC (sudo apt install tigervnc-viewer)."));
     }
 
     static async Task OfferSettings(Window owner, string message)
     {
-        if (await Dialogs.Confirm(owner, "Explorer3000", message + "\n\nOtworzyć „Programy połączeń”?", "Otwórz", "Zamknij"))
+        if (await Dialogs.Confirm(owner, "Explorer3000", message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), L.T("Otwórz"), L.T("Zamknij")))
             await ShowSettingsAsync(owner);
     }
 
@@ -311,10 +309,10 @@ public static class HostLaunch
         {
             if (r.Launcher != null)
             {
-                await OfferSettings(owner, $"Nie znaleziono programu „{r.Program}” (rodzaj połączenia „{r.Launcher.Name}”).");
+                await OfferSettings(owner, L.T($"Nie znaleziono programu „{r.Program}” (rodzaj połączenia „{r.Launcher.Name}”)."));
                 return;
             }
-            throw new HostCommandException($"Nie znaleziono programu „{r.Program}”.");
+            throw new HostCommandException(L.T($"Nie znaleziono programu „{r.Program}”."));
         }
         var cmd = HostLaunchers.Command(r, t, resolved);
         if (!HostLaunchers.IsApproved(ApprovalKey, r, method))
@@ -375,7 +373,7 @@ public static class HostLaunch
             psi.RedirectStandardError = true;
             psi.StandardInputEncoding = new UTF8Encoding(false);
         }
-        var p = Process.Start(psi) ?? throw new HostCommandException($"Nie udało się uruchomić {Path.GetFileName(cmd.Program)}.");
+        var p = Process.Start(psi) ?? throw new HostCommandException(L.T($"Nie udało się uruchomić {Path.GetFileName(cmd.Program)}."));
         if (!stdin)
         {
             p.Dispose();
@@ -414,8 +412,7 @@ public static class HostLaunch
                 if (p.ExitCode == 0 || DateTime.UtcNow - started > TimeSpan.FromSeconds(20)) return;
                 string text;
                 lock (tail) text = string.Join("\n", tail);
-                var message = $"{name} zakończył się błędem (kod {p.ExitCode}). Najczęściej: złe hasło, serwer niedostępny albo zmieniony certyfikat serwera " +
-                              "(FreeRDP pamięta certyfikat po pierwszym połączeniu).\n\n" + text;
+                var message = L.T($"{name} zakończył się błędem (kod {p.ExitCode}). Najczęściej: złe hasło, serwer niedostępny albo zmieniony certyfikat serwera (FreeRDP pamięta certyfikat po pierwszym połączeniu).\n\n{text}");
                 Avalonia.Threading.Dispatcher.UIThread.Post(async () => await Dialogs.Info(owner ?? App.Ops.Owner, "Explorer3000", message));
             }
         });
