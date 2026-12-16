@@ -356,7 +356,7 @@ public sealed partial class MainWindow : Window
                 Padding = new Thickness(12, 6),
                 Child = new TextBlock
                 {
-                    Text = L.T("Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj."),
+                    Text = L.T("Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj. Ustawienia zmienione w tym oknie nie są zapamiętywane."),
                     Foreground = Brushes.White,
                     FontWeight = FontWeight.SemiBold,
                     TextWrapping = TextWrapping.Wrap,
