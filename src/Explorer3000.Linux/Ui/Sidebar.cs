@@ -668,6 +668,12 @@ public sealed partial class Sidebar : UserControl
         {
             cm.Items.Add(new Separator());
             Add(L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, path), exists && gvfs == null);
+            if (AdminMode.Available && gvfs == null)
+                Add(L.T("Otwórz jako administrator"), () =>
+                {
+                    if (AdminMode.Launch(path) is { } error && TopLevel.GetTopLevel(this) is Window owner)
+                        _ = Dialogs.Info(owner, L.T("Otwórz jako administrator"), error);
+                }, exists);
             Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
         }
         if (gvfs != null)

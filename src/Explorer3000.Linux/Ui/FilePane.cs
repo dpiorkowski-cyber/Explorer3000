@@ -44,6 +44,9 @@ public sealed partial class FilePane : UserControl
     readonly ComboBox _searchScope;
     readonly TextBlock _searchStatus;
     readonly TextBlock _error;
+    readonly StackPanel _errorBox;
+    /// <summary>Pod komunikatem o braku uprawnień: okno administratora w tym folderze (pkexec, jak w Nemo).</summary>
+    readonly Button _errorAdmin = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     readonly Canvas _overlay;
     readonly Border _dragLabel;
     readonly TextBlock _dragText;
@@ -276,6 +279,15 @@ public sealed partial class FilePane : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = Look.Muted,
         };
+        _errorAdmin.Click += (_, _) => OpenAsAdmin(State.CurrentPath);
+        _errorBox = new StackPanel
+        {
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _error, _errorAdmin },
+        };
+        _error.IsVisible = true;
 
         // ---------------- etykieta przeciągania
         _dragText = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeight.SemiBold };
@@ -286,13 +298,13 @@ public sealed partial class FilePane : UserControl
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         Grid.SetRow(_searchBar, 1);
         Grid.SetRow(gridHost, 2);
-        Grid.SetRow(_error, 2);
+        Grid.SetRow(_errorBox, 2);
         Grid.SetRowSpan(_overlay, 3);
         Grid.SetRowSpan(_renameCanvas, 3);
         body.Children.Add(header);
         body.Children.Add(_searchBar);
         body.Children.Add(gridHost);
-        body.Children.Add(_error);
+        body.Children.Add(_errorBox);
         body.Children.Add(_renameCanvas);
         body.Children.Add(_overlay);
         InitInlineRename();
@@ -817,9 +829,12 @@ public sealed partial class FilePane : UserControl
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError(ex is UnauthorizedAccessException
+            {
+                bool denied = ex is UnauthorizedAccessException;
+                ShowError(denied
                     ? L.T($"Brak uprawnień do tego folderu.\n{path}")
-                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
+                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"), offerAdmin: denied && AdminMode.Available);
+            }
             return;
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
@@ -836,7 +851,7 @@ public sealed partial class FilePane : UserControl
         if (App.Ops.HasCut)
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
 
-        _error.IsVisible = false;
+        _errorBox.IsVisible = false;
         _grid.IsVisible = true;
         _folderItems = items;
         if (_resultsMode) return;
@@ -1024,7 +1039,7 @@ public sealed partial class FilePane : UserControl
             foreach (var item in _items) item.IsCut = App.Ops.IsCut(item.FullPath);
     }
 
-    void ShowError(string text)
+    void ShowError(string text, bool offerAdmin = false)
     {
         _items = new List<FileItem>();
         _folderItems = _items;
@@ -1033,8 +1048,17 @@ public sealed partial class FilePane : UserControl
         _grid.ItemsSource = null;
         _grid.IsVisible = false;
         _error.Text = text;
-        _error.IsVisible = true;
+        _errorAdmin.Content = L.T("Otwórz jako administrator");
+        _errorAdmin.IsVisible = offerAdmin;
+        _errorBox.IsVisible = true;
         InfoChanged?.Invoke(this);
+    }
+
+    /// <summary>Nowe okno Explorer3000 jako root w tym folderze; pkexec pyta o hasło w oknie systemowym.</summary>
+    void OpenAsAdmin(string folder)
+    {
+        if (AdminMode.Launch(folder) is { } error && TopLevel.GetTopLevel(this) is Window owner)
+            _ = Dialogs.Info(owner, L.T("Otwórz jako administrator"), error);
     }
 
     // =====================================================================
@@ -1591,6 +1615,7 @@ public sealed partial class FilePane : UserControl
             if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska"), () => App.Ops.Unpin(target));
             else Add(cm, background ? L.T("Przypnij ten folder do paska") : L.T("Przypnij do paska"), () => App.Ops.Pin(target));
             Add(cm, L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, target));
+            if (AdminMode.Available && Directory.Exists(target)) Add(cm, L.T("Otwórz jako administrator"), () => OpenAsAdmin(target));
             if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }

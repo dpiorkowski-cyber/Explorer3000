@@ -18,6 +18,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        args = AdminMode.Prepare(args); // okno administratora (pkexec): ekran i własna konfiguracja, przed wszystkim
         ConfigService.InitLanguage(); // przed pierwszym tekstem, także w trybach bez okna (portal, --sync, wiersz poleceń)
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
@@ -107,6 +108,13 @@ public static class Program
                 Console.Error.WriteLine(ex.Message);
                 return 1;
             }
+        }
+
+        // Okno administratora: zawsze osobne okno, bez pojedynczej instancji (to inny użytkownik).
+        if (AdminMode.Active)
+        {
+            StartupPath = SingleInstance.ExtractPath(args);
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
 
         args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka

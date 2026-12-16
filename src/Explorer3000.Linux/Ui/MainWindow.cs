@@ -346,6 +346,25 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_prompt);
 
         var root = new DockPanel();
+        // Okno administratora (pkexec): czerwony pasek na górze, jak w Nemo - zmiany idą jako root.
+        if (AdminMode.Active)
+        {
+            Title = L.T("Explorer3000 - administrator");
+            var banner = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#C42B1C")),
+                Padding = new Thickness(12, 6),
+                Child = new TextBlock
+                {
+                    Text = L.T("Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj."),
+                    Foreground = Brushes.White,
+                    FontWeight = FontWeight.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            };
+            DockPanel.SetDock(banner, Dock.Top);
+            root.Children.Add(banner);
+        }
         DockPanel.SetDock(topArea, Dock.Top);
         DockPanel.SetDock(statusBar, Dock.Bottom);
         root.Children.Add(topArea);

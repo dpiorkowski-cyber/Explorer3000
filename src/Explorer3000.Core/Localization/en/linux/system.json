@@ -2,5 +2,9 @@
   "Dysk lokalny": "Local drive",
   "Dysk wymienny": "Removable drive",
   "Plik {0}": "{0} file",
-  "Ten komputer": "Computer"
+  "Ten komputer": "Computer",
+  "Brak programu pkexec (pakiet policykit-1 / pkexec), więc nie da się otworzyć okna administratora.": "pkexec is not installed (package policykit-1 / pkexec), so the administrator window cannot be opened.",
+  "Otwórz jako administrator": "Open as administrator",
+  "Explorer3000 - administrator": "Explorer3000 - administrator",
+  "Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj.": "Administrator mode: file changes are made as root. Be careful."
 }

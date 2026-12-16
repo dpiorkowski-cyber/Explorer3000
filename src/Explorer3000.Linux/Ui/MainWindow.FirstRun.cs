@@ -8,6 +8,7 @@ public sealed partial class MainWindow
     /// <summary>Pierwsze pokazanie okna: najpierw okno powitalne (nowa instalacja), potem sprawdzenie aktualizacji z już wybranym ustawieniem.</summary>
     async Task FirstOpenAsync()
     {
+        if (AdminMode.Active) return; // okno administratora: bez kreatora i bez aktualizacji jako root
         if (!Cfg.FirstRunDone)
         {
             await Task.Delay(300); // okno główne niech się najpierw narysuje pod oknem powitalnym

@@ -181,6 +181,13 @@ public sealed class App : Application
         // Harmonogram synchronizacji z crona na timery systemd (nadrabianie terminów); w tle, bo woła procesy.
         var jobs = Config.SyncJobs.ToList();
         // Przy okazji sprząta timery bez zadania albo bez terminu (np. po przerwanym zapisie harmonogramu).
+        // Okno administratora: harmonogram, praca w tle i kreator należą do użytkownika, nie do roota.
+        if (AdminMode.Active)
+        {
+            Config.FirstRunDone = true;
+            Config.RunInBackground = false;
+            jobs.Clear();
+        }
         if (jobs.Count > 0)
             Task.Run(() => Explorer3000.Linux.Services.SyncScheduler.MigrateFromCron(jobs));
 
@@ -193,13 +200,14 @@ public sealed class App : Application
             window.Closed += (_, _) => desktop.Shutdown();
             bool hidden = Program.BackgroundStart && Program.StartupPath == null && Config.RunInBackground;
             if (!hidden) desktop.MainWindow = window; // MainWindow lifetime pokazuje przy starcie
-            window.StartBackgroundServices();
+            if (!AdminMode.Active) window.StartBackgroundServices();
             window.Opened += (_, _) =>
             {
                 if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);
             };
-            SingleInstance.StartServer(message =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => window.OpenExternal(message)));
+            if (!AdminMode.Active)
+                SingleInstance.StartServer(message =>
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => window.OpenExternal(message)));
         }
         base.OnFrameworkInitializationCompleted();
     }
