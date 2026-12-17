@@ -181,7 +181,15 @@ public static class RemoteProbe
                     if (line.Contains("AUTH TLS", StringComparison.OrdinalIgnoreCase) || line.Contains("AUTH SSL", StringComparison.OrdinalIgnoreCase)) tls = true;
                     if (line.StartsWith("211 ", StringComparison.Ordinal) || line.StartsWith("500", StringComparison.Ordinal) || line.StartsWith("502", StringComparison.Ordinal)) break;
                 }
-                await stream.WriteAsync(Encoding.ASCII.GetBytes("QUIT\r\n"), ct).ConfigureAwait(false);
+                // Nie każdy serwer wpisuje AUTH TLS do FEAT (np. vsftpd 3.0.5), choć je obsługuje: wprost pytanie.
+                // „234” = gotów na TLS; potem już tylko rozłączenie (bez QUIT, bo czeka na uzgodnienie TLS).
+                if (!tls)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("AUTH TLS\r\n"), ct).ConfigureAwait(false);
+                    var reply = await ReadLineAsync(stream, GreetingTimeout, ct).ConfigureAwait(false);
+                    tls = reply?.StartsWith("234", StringComparison.Ordinal) == true;
+                }
+                if (!tls) await stream.WriteAsync(Encoding.ASCII.GetBytes("QUIT\r\n"), ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { }

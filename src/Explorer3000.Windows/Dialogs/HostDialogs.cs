@@ -601,6 +601,13 @@ public sealed class HostMethodDialog : DialogBase
             _implicit.IsChecked = false;
             _port.Text = p.ToString(); // ten sam port, tylko z szyfrowaniem
         };
+        // Wpisany port: sprawdzenie po chwili bez pisania (nie przy każdym znaku).
+        _port.TextChanged += async (_, _) =>
+        {
+            var typed = _port.Text;
+            await Task.Delay(600);
+            if (typed == _port.Text) CheckFtpTls();
+        };
         string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
             : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null) filesBox.Children.Add(Label(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), secondary: true, size: 12));

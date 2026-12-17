@@ -613,6 +613,13 @@ public static class HostDialogs
             ftpWarning.Text = L.T($"Uwaga: wybrano FTP bez szyfrowania, a serwer na porcie {p} obsługuje FTPS - hasło i pliki pójdą jawnym tekstem. Pewnie chodziło o FTPS.");
             toFtps.IsVisible = true;
         }
+        // Wpisany port: sprawdzenie po chwili bez pisania (nie przy każdym znaku).
+        port.TextChanged += async (_, _) =>
+        {
+            var typed = port.Text;
+            await Task.Delay(600);
+            if (typed == port.Text) CheckFtpTls();
+        };
         string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
             : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null) filesBox.Children.Add(Look.Text(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), 12, muted: true));
