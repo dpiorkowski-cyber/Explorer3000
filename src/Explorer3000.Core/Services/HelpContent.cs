@@ -62,8 +62,10 @@ public static class HelpContent
                 L.T("Folder po każdej stronie pary może leżeć na serwerze (SFTP, FTP, FTPS): „…” przy polu → Serwer, potem dopisz ścieżkę. Usunięte i nadpisane pliki na serwerze trafiają do .explorer3000-kosz/<data> w folderze pary (czyszczone po 30 dniach). Harmonogram łączy się tylko z zapamiętanym hasłem i potwierdzonym kluczem serwera. Serwer FTP bez poleceń MLSD i MFMT jest porównywany tylko po rozmiarze."),
                 windows
                     ? L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do Harmonogramu zadań Windows (folder \\Explorer3000\\) i biegnie bez okna.")
-                    : L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do crontab (a „przy logowaniu” do autostartu) i biegnie bez okna."),
+                    : L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do timerów systemd użytkownika - termin przegapiony, gdy komputer był wyłączony, wykona się raz po włączeniu (bez systemd: crontab, bez nadrabiania); „przy logowaniu” do autostartu. Biegnie bez okna."),
                 (windows ? L.T("Usunięte i nadpisane pliki trafiają do Kosza.") : L.T("Usunięte i nadpisane pliki trafiają do Kosza (tego samego co w Nemo/Nautilusie).")) + " " + L.T("Gdy jedna strona jest nagle pusta (np. odłączony dysk), synchronizacja się wstrzymuje. Jeśli to zamierzone, w oknie podglądu jest „Synchronizuj mimo to”. Harmonogram w takiej sytuacji zawsze pomija parę."),
+                L.T("Wersjonowanie: w oknie zadania „Usunięte i zastąpione pliki → Do folderu wersji” - zamiast do kosza każda stara wersja trafia do folderu wersji z datą w nazwie (np. plan.xlsx 2026-12-17 153012.xlsx), obok poprzednich. Puste pole folderu = .explorer3000-wersje w synchronizowanym folderze; wersje starsze niż podana liczba dni są usuwane."),
+                L.T("„Uwzględnij tylko”: synchronizowane są tylko pasujące pliki i foldery (np. *.jpg albo \\Dokumenty\\), reszta nie jest ani kopiowana, ani usuwana. Pusta lista = wszystko; wykluczenia działają dalej."),
             }),
             new(L.T("Wyszukiwanie"), new[]
             {

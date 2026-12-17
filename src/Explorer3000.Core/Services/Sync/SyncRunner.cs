@@ -234,11 +234,25 @@ public static class SyncRunner
         _ => L.T("Lustrzana"),
     } + "  " + ModeGlyph(mode);
 
+    /// <summary>Nagłówek zwiniętej sekcji „Filtry” w oknie zadania, np. „8 wykluczeń · uwzględnij: wszystko”.</summary>
+    public static string FiltersSummary(int excludes, int includes) =>
+        (excludes == 0 ? L.T("bez wykluczeń") : L.T($"wykluczenia: {excludes}")) + " · " +
+        (includes == 0 ? L.T("uwzględnij: wszystko") : L.T($"uwzględnij: {includes}"));
+
+    /// <summary>Nagłówek zwiniętej sekcji „Usuwanie i porównanie”, np. „do kosza” albo „do folderu wersji, 30 dni”.</summary>
+    public static string OptionsSummary(bool versioning, string keepDays, bool hourShift)
+    {
+        var s = !versioning ? L.T("usunięte i zastąpione do kosza")
+            : keepDays.Trim() == "0" ? L.T("do folderu wersji, bez limitu")
+            : L.T($"do folderu wersji, {keepDays.Trim()} dni");
+        return hourShift ? s + " · " + L.T("godzina różnicy = ten sam plik") : s;
+    }
+
     public static string ModeDescription(SyncMode mode) => mode switch
     {
-        SyncMode.TwoWay => L.T("Zmiany z obu stron trafiają na drugą stronę. Usunięcie po jednej stronie usuwa plik po drugiej (do kosza). Gdy plik zmienił się po obu stronach, wygrywa nowszy."),
-        SyncMode.Mirror => L.T("Prawy folder staje się dokładną kopią lewego. Pliki, których nie ma po lewej, są usuwane z prawego (do kosza)."),
-        SyncMode.Merge => L.T("Oba foldery dostają pliki z drugiej strony, których im brakuje. Gdy plik różni się po obu stronach, wygrywa nowszy (starsza wersja do kosza). Nic nie jest usuwane: plik skasowany po jednej stronie wraca z drugiej."),
+        SyncMode.TwoWay => L.T("Zmiany z obu stron trafiają na drugą stronę. Usunięcie po jednej stronie usuwa plik po drugiej. Gdy plik zmienił się po obu stronach, wygrywa nowszy."),
+        SyncMode.Mirror => L.T("Prawy folder staje się dokładną kopią lewego. Pliki, których nie ma po lewej, są usuwane z prawego."),
+        SyncMode.Merge => L.T("Oba foldery dostają pliki z drugiej strony, których im brakuje. Gdy plik różni się po obu stronach, wygrywa nowszy. Nic nie jest usuwane: plik skasowany po jednej stronie wraca z drugiej."),
         _ => L.T("Nowe i nowsze pliki z lewego folderu trafiają do prawego. Nic nie jest usuwane."),
     };
 

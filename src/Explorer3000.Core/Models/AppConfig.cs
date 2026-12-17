@@ -247,6 +247,9 @@ public sealed class AppConfig
             j.Pairs ??= new();
             j.Pairs.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Left) || string.IsNullOrWhiteSpace(p.Right));
             j.Excludes ??= new();
+            j.Includes ??= new();
+            if (j.VersionKeepDays < 0) j.VersionKeepDays = 30;
+            j.VersioningFolder = string.IsNullOrWhiteSpace(j.VersioningFolder) ? null : j.VersioningFolder.Trim();
             j.Schedules ??= new();
             if (j.Schedule != null)
             {

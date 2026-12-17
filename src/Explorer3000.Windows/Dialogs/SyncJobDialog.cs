@@ -26,6 +26,16 @@ public sealed class SyncJobDialog : DialogBase
     readonly List<(TextBox Left, TextBox Right)> _pairBoxes = new();
     readonly CheckBox _hourShift = new();
     readonly TextBox _excludes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinLines = 4, MaxLines = 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas") };
+    readonly TextBox _includes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinLines = 2, MaxLines = 6, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas") };
+    readonly RadioButton _toTrash = new() { GroupName = "deleted" };
+    readonly RadioButton _toVersions = new() { GroupName = "deleted" };
+    readonly StackPanel _versionsPanel = new() { Margin = new Thickness(24, 0, 0, 0) };
+    readonly TextBox _versionsFolder = new();
+    readonly TextBox _keepDays = new() { Width = 60 };
+    readonly Expander _filtersExp = new();
+    readonly Expander _optionsExp = new();
+    readonly TextBlock _filtersSummary = new();
+    readonly TextBlock _optionsSummary = new();
     readonly StackPanel _schedules = new();
     readonly List<ScheduleRow> _scheduleRows = new();
     readonly TextBlock _noSchedule;
@@ -91,20 +101,88 @@ public sealed class SyncJobDialog : DialogBase
         body.Children.Add(addPair);
         body.Children.Add(_overlapWarn);
 
+        // --- filtry i opcje usuwania: zwijane sekcje (okno nie puchnie), podsumowanie w nagłówku
+        var filters = new StackPanel();
+        var options = new StackPanel();
+
         // --- wykluczenia
-        body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
+        filters.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
         var exHelp = Label(L.T(@"\Folder\ - folder w korzeniu pary,  *\thumbs.db - plik w każdym miejscu,  *.tmp - po rozszerzeniu"), secondary: true, size: 12);
         exHelp.Margin = new Thickness(0, 0, 0, 4);
-        body.Children.Add(exHelp);
+        filters.Children.Add(exHelp);
         _excludes.Text = string.Join(Environment.NewLine, src.Excludes);
-        body.Children.Add(_excludes);
+        filters.Children.Add(_excludes);
+
+        // --- uwzględnij
+        filters.Children.Add(Header(L.T("Uwzględnij tylko (puste = wszystko)")));
+        var inHelp = Label(L.T(@"*.jpg - tylko zdjęcia JPG,  \Dokumenty\ - tylko ten folder z zawartością. Wykluczenia działają dalej; reszta plików nie jest ani kopiowana, ani usuwana."), secondary: true, size: 12);
+        inHelp.Margin = new Thickness(0, 0, 0, 4);
+        filters.Children.Add(inHelp);
+        _includes.Text = string.Join(Environment.NewLine, src.Includes);
+        filters.Children.Add(_includes);
+
+        // --- usunięte i zastąpione pliki: kosz albo wersje
+        options.Children.Add(Header(L.T("Usunięte i zastąpione pliki")));
+        _toTrash.Content = L.T("Do kosza");
+        _toVersions.Content = L.T("Do folderu wersji (z datą w nazwie)");
+        _toVersions.ToolTip = L.T("Jak „Wersjonowanie” w FreeFileSync: każda wersja pliku zostaje obok poprzednich, np. plan.xlsx 2026-12-17 153012.xlsx");
+        _toTrash.IsChecked = !src.Versioning;
+        _toVersions.IsChecked = src.Versioning;
+        _toTrash.Margin = new Thickness(0, 0, 18, 0);
+        _toTrash.Checked += (_, _) => UpdateHelp();
+        _toVersions.Checked += (_, _) => UpdateHelp();
+        options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _toTrash, _toVersions } });
+        var vGrid = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        vGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        vGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        vGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var vLabel = Label(L.T("Folder wersji:"), size: 13);
+        vLabel.VerticalAlignment = VerticalAlignment.Center;
+        vLabel.Margin = new Thickness(0, 0, 8, 0);
+        _versionsFolder.Text = src.VersioningFolder ?? "";
+        _versionsFolder.ToolTip = L.T($"Puste = folder {SyncVersions.Name} w każdym synchronizowanym folderze");
+        var vBrowse = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder") };
+        vBrowse.Click += (_, _) =>
+        {
+            if (FolderPickerDialog.Pick(this, L.T("Folder wersji"), _versionsFolder.Text, allowRemote: false) is { } folder)
+                _versionsFolder.Text = folder;
+        };
+        Grid.SetColumn(_versionsFolder, 1);
+        Grid.SetColumn(vBrowse, 2);
+        vGrid.Children.Add(vLabel);
+        vGrid.Children.Add(_versionsFolder);
+        vGrid.Children.Add(vBrowse);
+        var keepRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var keepLabel = Label(L.T("Przechowuj wersje przez"), size: 13);
+        keepLabel.VerticalAlignment = VerticalAlignment.Center;
+        _keepDays.Text = src.VersionKeepDays.ToString();
+        _keepDays.Margin = new Thickness(8, 0, 8, 0);
+        var keepUnit = Label(L.T("dni (0 = bez limitu)"), secondary: true, size: 13);
+        keepUnit.VerticalAlignment = VerticalAlignment.Center;
+        keepRow.Children.Add(keepLabel);
+        keepRow.Children.Add(_keepDays);
+        keepRow.Children.Add(keepUnit);
+        var vHelp = Label(L.T($"Puste pole = folder {SyncVersions.Name} w synchronizowanym folderze (synchronizacja go pomija). Na serwerze (SFTP / FTP) bez zmian: kosz synchronizacji w folderze pary."), secondary: true, size: 12);
+        vHelp.Margin = new Thickness(0, 4, 0, 0);
+        _versionsPanel.Children.Add(vGrid);
+        _versionsPanel.Children.Add(keepRow);
+        _versionsPanel.Children.Add(vHelp);
+        options.Children.Add(_versionsPanel);
 
         // --- porównanie czasu
         _hourShift.IsChecked = src.IgnoreHourShift;
         _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
         _hourShift.ToolTip = L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
         _hourShift.Margin = new Thickness(0, 10, 0, 0);
-        body.Children.Add(_hourShift);
+        options.Children.Add(_hourShift);
+
+        body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
+        body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        _excludes.TextChanged += (_, _) => UpdateSummaries();
+        _includes.TextChanged += (_, _) => UpdateSummaries();
+        _keepDays.TextChanged += (_, _) => UpdateSummaries();
+        _hourShift.Checked += (_, _) => UpdateSummaries();
+        _hourShift.Unchecked += (_, _) => UpdateSummaries();
 
         // --- harmonogram
         body.Children.Add(Header(L.T("Harmonogram (Harmonogram zadań Windows)")));
@@ -161,10 +239,37 @@ public sealed class SyncJobDialog : DialogBase
         return t;
     }
 
+    /// <summary>Zwijana sekcja: tytuł jak nagłówki sekcji, obok szare podsumowanie zawartości.</summary>
+    static Expander Section(Expander exp, string title, TextBlock summary, UIElement content)
+    {
+        var head = new TextBlock { FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis };
+        head.Inlines.Add(new System.Windows.Documents.Run(title) { FontWeight = FontWeights.SemiBold });
+        head.Inlines.Add(new System.Windows.Documents.Run("   "));
+        summary.FontSize = 13;
+        summary.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        head.Inlines.Add(new System.Windows.Documents.InlineUIContainer(summary) { BaselineAlignment = BaselineAlignment.Center });
+        exp.Header = head;
+        exp.Content = content;
+        exp.Margin = new Thickness(0, 14, 0, 0);
+        exp.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return exp;
+    }
+
+    static int Lines(TextBox box) => box.Text.Split('\n').Count(x => x.Trim().Length > 0);
+
+    void UpdateSummaries()
+    {
+        _filtersSummary.Text = SyncRunner.FiltersSummary(Lines(_excludes), Lines(_includes));
+        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text, _hourShift.IsChecked == true);
+    }
+
     void UpdateHelp()
     {
         if (_modes == null || _modeHelp == null || _scheduleWarn == null) return;
-        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + L.T(" Usunięte i nadpisane pliki trafiają do Kosza.");
+        bool versions = _toVersions.IsChecked == true;
+        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + (versions ? L.T(" Usunięte i nadpisane pliki trafiają do folderu wersji.") : L.T(" Usunięte i nadpisane pliki trafiają do Kosza."));
+        _versionsPanel.Visibility = versions ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSummaries();
         foreach (var r in _scheduleRows)
         {
             var kind = KindOf(r);
@@ -432,6 +537,13 @@ public sealed class SyncJobDialog : DialogBase
             // Ten sam termin dwa razy nic nie daje - pomijamy duplikat.
             if (!schedules.Any(x => x.Describe() == s.Describe())) schedules.Add(s);
         }
+        int keepDays = 30;
+        bool versioning = _toVersions.IsChecked == true;
+        if (error == null && versioning && (!int.TryParse(_keepDays.Text.Trim(), out keepDays) || keepDays < 0))
+        {
+            error = L.T("Liczba dni przechowywania wersji: liczba całkowita, 0 = bez limitu.");
+            _optionsExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -440,7 +552,8 @@ public sealed class SyncJobDialog : DialogBase
 
         var name = _name.Text.Trim();
         if (name.Length == 0) name = SyncRunner.FolderName(pairs[0].Left);
-        Result = new SyncJob
+        var folder = _versionsFolder.Text.Trim().Trim('"');
+        var job = new SyncJob
         {
             Id = Result.Id,
             Group = Result.Group,
@@ -448,9 +561,20 @@ public sealed class SyncJobDialog : DialogBase
             Mode = Mode,
             Pairs = pairs,
             Excludes = _excludes.Text.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+            Includes = _includes.Text.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+            Versioning = versioning,
+            VersioningFolder = folder.Length > 0 ? folder : null,
+            VersionKeepDays = versioning ? keepDays : Result.VersionKeepDays,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
         };
+        if (SyncVersions.Problem(job) is { } vErr)
+        {
+            _optionsExp.IsExpanded = true;
+            _error.Text = vErr;
+            return;
+        }
+        Result = job;
         DialogResult = true;
     }
 }

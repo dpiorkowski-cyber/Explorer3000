@@ -27,6 +27,16 @@ public sealed class SyncJobWindow : DialogWindow
     readonly List<(TextBox Left, TextBox Right)> _pairBoxes = new();
     readonly TextBox _excludes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 90, MaxHeight = 160, FontFamily = new FontFamily("monospace") };
     readonly CheckBox _hourShift = new();
+    readonly TextBox _includes = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 56, MaxHeight = 130, FontFamily = new FontFamily("monospace") };
+    readonly RadioButton _toTrash = new() { GroupName = "deleted" };
+    readonly RadioButton _toVersions = new() { GroupName = "deleted" };
+    readonly StackPanel _versionsPanel = new() { Spacing = 6, Margin = new Thickness(24, 4, 0, 0) };
+    readonly TextBox _versionsFolder = new();
+    readonly TextBox _keepDays = new() { Width = 70 };
+    readonly Expander _filtersExp = new();
+    readonly Expander _optionsExp = new();
+    readonly TextBlock _filtersSummary = Look.Text("", 13, muted: true);
+    readonly TextBlock _optionsSummary = Look.Text("", 13, muted: true);
     readonly StackPanel _schedules = new() { Spacing = 6 };
     readonly List<ScheduleRow> _scheduleRows = new();
     readonly TextBlock _noSchedule = Look.Text(L.T("Tylko ręcznie (▶ w panelu)."), 13, muted: true);
@@ -83,15 +93,67 @@ public sealed class SyncJobWindow : DialogWindow
         Body.Children.Add(Look.Button(L.T("+ Dodaj parę folderów"), () => AddPair("", "")));
         Body.Children.Add(_overlapWarn);
 
-        Body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
-        Body.Children.Add(Look.Text(L.T(@"/Folder/ - folder w korzeniu pary,  */.cache/ - folder w każdym miejscu,  *.tmp - po rozszerzeniu"), 12, muted: true));
+        // Filtry i opcje usuwania: zwijane sekcje (okno nie puchnie), podsumowanie w nagłówku.
+        var filters = new StackPanel { Spacing = 6 };
+        var options = new StackPanel { Spacing = 6 };
+        filters.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
+        filters.Children.Add(Look.Text(L.T(@"/Folder/ - folder w korzeniu pary,  */.cache/ - folder w każdym miejscu,  *.tmp - po rozszerzeniu"), 12, muted: true));
         _excludes.Text = string.Join("\n", src.Excludes);
-        Body.Children.Add(_excludes);
+        filters.Children.Add(_excludes);
+
+        filters.Children.Add(Header(L.T("Uwzględnij tylko (puste = wszystko)")));
+        filters.Children.Add(Look.Text(L.T(@"*.jpg - tylko zdjęcia JPG,  /Dokumenty/ - tylko ten folder z zawartością. Wykluczenia działają dalej; reszta plików nie jest ani kopiowana, ani usuwana."), 12, muted: true));
+        _includes.Text = string.Join("\n", src.Includes);
+        filters.Children.Add(_includes);
+
+        options.Children.Add(Header(L.T("Usunięte i zastąpione pliki")));
+        _toTrash.Content = L.T("Do kosza");
+        _toVersions.Content = L.T("Do folderu wersji (z datą w nazwie)");
+        ToolTip.SetTip(_toVersions, L.T("Jak „Wersjonowanie” w FreeFileSync: każda wersja pliku zostaje obok poprzednich, np. plan.xlsx 2026-12-17 153012.xlsx"));
+        _toTrash.IsChecked = !src.Versioning;
+        _toVersions.IsChecked = src.Versioning;
+        _toTrash.IsCheckedChanged += (_, _) => UpdateHelp();
+        _toVersions.IsCheckedChanged += (_, _) => UpdateHelp();
+        options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { _toTrash, _toVersions } });
+        _versionsFolder.Text = src.VersioningFolder ?? "";
+        _versionsFolder.PlaceholderText = L.T($"puste = {SyncVersions.Name} w synchronizowanym folderze");
+        var vBrowse = Look.Button("…", async () =>
+        {
+            if (await FolderPickerWindow.PickAsync(this, L.T("Folder wersji"), _versionsFolder.Text) is { } p) _versionsFolder.Text = p;
+        }, L.T("Wybierz folder"));
+        vBrowse.Margin = new Thickness(6, 0, 0, 0);
+        var vLabel = Look.Text(L.T("Folder wersji:"), 13);
+        vLabel.VerticalAlignment = VerticalAlignment.Center;
+        vLabel.Margin = new Thickness(0, 0, 8, 0);
+        var vRow = new DockPanel();
+        DockPanel.SetDock(vLabel, Dock.Left);
+        DockPanel.SetDock(vBrowse, Dock.Right);
+        vRow.Children.Add(vLabel);
+        vRow.Children.Add(vBrowse);
+        vRow.Children.Add(_versionsFolder);
+        _keepDays.Text = src.VersionKeepDays.ToString();
+        var keepLabel = Look.Text(L.T("Przechowuj wersje przez"), 13);
+        keepLabel.VerticalAlignment = VerticalAlignment.Center;
+        var keepUnit = Look.Text(L.T("dni (0 = bez limitu)"), 13, muted: true);
+        keepUnit.VerticalAlignment = VerticalAlignment.Center;
+        _versionsPanel.Children.Add(vRow);
+        _versionsPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { keepLabel, _keepDays, keepUnit } });
+        var vHelp = Look.Text(L.T($"Puste pole = folder {SyncVersions.Name} w synchronizowanym folderze (synchronizacja go pomija). Na serwerze (SFTP / FTP) bez zmian: kosz synchronizacji w folderze pary."), 12, muted: true);
+        vHelp.TextWrapping = TextWrapping.Wrap;
+        _versionsPanel.Children.Add(vHelp);
+        options.Children.Add(_versionsPanel);
 
         _hourShift.IsChecked = src.IgnoreHourShift;
         _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
         ToolTip.SetTip(_hourShift, L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze."));
-        Body.Children.Add(_hourShift);
+        options.Children.Add(_hourShift);
+
+        Body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
+        Body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        _excludes.TextChanged += (_, _) => UpdateSummaries();
+        _includes.TextChanged += (_, _) => UpdateSummaries();
+        _keepDays.TextChanged += (_, _) => UpdateSummaries();
+        _hourShift.IsCheckedChanged += (_, _) => UpdateSummaries();
 
         // Nagłówek mówi, czego program faktycznie użyje na tym komputerze (cron tylko bez systemd użytkownika).
         Body.Children.Add(Header(SyncScheduler.SystemdAvailable() ? L.T("Harmonogram (timery systemd)") : L.T("Harmonogram (crontab)")));
@@ -138,12 +200,38 @@ public sealed class SyncJobWindow : DialogWindow
         return t;
     }
 
+    /// <summary>Zwijana sekcja: tytuł jak nagłówki sekcji, obok szare podsumowanie zawartości.</summary>
+    static Expander Section(Expander exp, string title, TextBlock summary, Control content)
+    {
+        summary.VerticalAlignment = VerticalAlignment.Center;
+        summary.TextTrimming = TextTrimming.CharacterEllipsis;
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        head.Children.Add(Look.Text(title, 14, bold: true));
+        head.Children.Add(summary);
+        exp.Header = head;
+        exp.Content = content;
+        exp.HorizontalAlignment = HorizontalAlignment.Stretch;
+        exp.Margin = new Thickness(0, 8, 0, 0);
+        return exp;
+    }
+
+    static int Lines(TextBox box) => (box.Text ?? "").Split('\n').Count(x => x.Trim().Length > 0);
+
+    void UpdateSummaries()
+    {
+        _filtersSummary.Text = SyncRunner.FiltersSummary(Lines(_excludes), Lines(_includes));
+        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text ?? "", _hourShift.IsChecked == true);
+    }
+
     static SyncScheduleKind KindOf(ScheduleRow r) => Kinds[Math.Max(0, r.Kind.SelectedIndex)];
 
     void UpdateHelp()
     {
         if (_modes == null) return;
-        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + L.T(" Usunięte i nadpisane pliki trafiają do kosza.");
+        bool versions = _toVersions.IsChecked == true;
+        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + (versions ? L.T(" Usunięte i nadpisane pliki trafiają do folderu wersji.") : L.T(" Usunięte i nadpisane pliki trafiają do kosza."));
+        _versionsPanel.IsVisible = versions;
+        UpdateSummaries();
         foreach (var r in _scheduleRows)
         {
             var kind = KindOf(r);
@@ -382,6 +470,13 @@ public sealed class SyncJobWindow : DialogWindow
             // Ten sam termin dwa razy nic nie daje - pomijamy duplikat.
             if (!schedules.Any(x => x.Describe() == s.Describe())) schedules.Add(s);
         }
+        int keepDays = 30;
+        bool versioning = _toVersions.IsChecked == true;
+        if (error == null && versioning && (!int.TryParse((_keepDays.Text ?? "").Trim(), out keepDays) || keepDays < 0))
+        {
+            error = L.T("Liczba dni przechowywania wersji: liczba całkowita, 0 = bez limitu.");
+            _optionsExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -390,7 +485,9 @@ public sealed class SyncJobWindow : DialogWindow
 
         var name = (_name.Text ?? "").Trim();
         if (name.Length == 0) name = SyncRunner.FolderName(pairs[0].Left);
-        Result = new SyncJob
+        var folder = (_versionsFolder.Text ?? "").Trim().Trim('"', '\'');
+        if (folder.StartsWith('~')) folder = KnownPaths.Profile + folder[1..];
+        var job = new SyncJob
         {
             Id = Result.Id,
             Group = Result.Group,
@@ -398,9 +495,20 @@ public sealed class SyncJobWindow : DialogWindow
             Mode = Mode,
             Pairs = pairs,
             Excludes = (_excludes.Text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+            Includes = (_includes.Text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+            Versioning = versioning,
+            VersioningFolder = folder.Length > 0 ? folder : null,
+            VersionKeepDays = versioning ? keepDays : Result.VersionKeepDays,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
         };
+        if (SyncVersions.Problem(job) is { } vErr)
+        {
+            _optionsExp.IsExpanded = true;
+            _error.Text = vErr;
+            return;
+        }
+        Result = job;
         Close(true);
     }
 }
@@ -684,7 +792,7 @@ public sealed class SyncRunWindow : DialogWindow
         var parts = new List<string>();
         if (plan.Copies > 0) parts.Add(L.T($"skopiuje {plan.Copies}"));
         if (plan.Overwrites > 0) parts.Add(L.T($"zaktualizuje {plan.Overwrites}"));
-        if (plan.Deletes > 0) parts.Add(L.T($"usunie {plan.Deletes} (do kosza)"));
+        if (plan.Deletes > 0) parts.Add(plan.Job.Versioning ? L.T($"usunie {plan.Deletes} (do folderu wersji)") : L.T($"usunie {plan.Deletes} (do kosza)"));
         if (plan.CreatedDirs > 0) parts.Add(L.T($"utworzy folderów {plan.CreatedDirs}"));
         if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
         // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.

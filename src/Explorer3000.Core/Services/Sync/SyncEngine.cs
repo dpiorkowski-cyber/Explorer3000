@@ -168,7 +168,7 @@ public static class SyncEngine
     public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false, IProgress<SyncScanProgress>? progress = null)
     {
         var plan = new SyncPlan { Job = job };
-        var filter = new SyncFilter(job.Excludes);
+        var filter = SyncFilter.For(job);
         var sw = Stopwatch.StartNew();
         long before = 0;
         for (int i = 0; i < job.Pairs.Count; i++)
@@ -590,6 +590,7 @@ public static class SyncEngine
     public static SyncResult Execute(SyncPlan plan, ISyncTrash trash, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
+        var runStamp = DateTime.Now; // jedna data wersji dla całego uruchomienia
         var result = new SyncResult();
         var all = plan.All.Where(a => a.Kind != SyncActionKind.Conflict).ToList();
         long bytesTotal = all.Where(a => a.IsCopy).Sum(a => a.Bytes);
@@ -632,6 +633,13 @@ public static class SyncEngine
                 SyncSide SideOf(SyncAction a, bool target) => ToRight(a) == target ? rs : ls;
                 string PathOf(SyncAction a, bool target) => SideOf(a, target).PathOf(a.Relative);
                 // PathOf(a, true): miejsce, które zmieniamy; PathOf(a, false): źródło kopii.
+
+                // Wersjonowanie: usuwane i zastępowane pliki na dysku do folderu wersji zamiast do kosza systemu
+                // (na serwerze bez zmian - kosz synchronizacji w folderze pary).
+                var versionSides = new[] { ls, rs }.Where(s => !s.IsRemote)
+                    .Select(s => (s.Root, SyncVersions.FolderFor(plan.Job, s.Root))).ToList();
+                var versions = plan.Job.Versioning ? new SyncVersions.Trash(versionSides, runStamp) : null;
+                ISyncTrash pairTrash = versions ?? trash;
 
                 // Kosz systemu odmówił (np. dysk bez prawa zapisu w katalogu głównym): kosz synchronizacji w folderze pary.
                 var binRoots = new HashSet<string>(PathUtil.Comparer);
@@ -696,10 +704,20 @@ public static class SyncEngine
                     current = paths[0];
                     target = "";
                     Report(true);
-                    var errs = trash.Recycle(paths);
+                    var errs = pairTrash.Recycle(paths);
                     foreach (var (a, p) in chunk.Zip(paths))
                     {
-                        if (errs.TryGetValue(p, out var msg))
+                        if (errs.TryGetValue(p, out var msg) && versions != null)
+                        {
+                            Fail(L.T("Usuwanie"), p, msg, L.T($"Usuwanie {p}: {msg}"));
+                            continue;
+                        }
+                        if (versions != null)
+                        {
+                            result.Deleted++;
+                            Log(a.IsDirectory ? L.T("Usunięto folder (do folderu wersji)") : L.T("Usunięto (do folderu wersji)"), p, a.Bytes);
+                        }
+                        else if (errs.TryGetValue(p, out msg))
                         {
                             if (ToBin(a, msg, out var binError) == null)
                             {
@@ -745,10 +763,11 @@ public static class SyncEngine
                 {
                     if (pending.Count == 0) return;
                     var old = pending.Where(p => p.A.Overwrite && File.Exists(p.Dst)).Select(p => p.Dst).ToList();
-                    var errs = old.Count > 0 ? trash.Recycle(old) : new Dictionary<string, string>();
+                    var errs = old.Count > 0 ? pairTrash.Recycle(old) : new Dictionary<string, string>();
                     foreach (var (a, dst, tmp) in pending)
                     {
-                        if (errs.TryGetValue(dst, out var msg) && ToBin(a, msg, out var binError) == null)
+                        string? binError = null;
+                        if (errs.TryGetValue(dst, out var msg) && (versions != null ? (binError = msg) != null : ToBin(a, msg, out binError) == null))
                         {
                             TryDelete(tmp);
                             Fail(L.T("Aktualizacja"), dst, L.T($"nie udało się przenieść starej wersji do kosza: {binError}"),
@@ -864,12 +883,15 @@ public static class SyncEngine
                 }
 
                 foreach (var root in binRoots) SyncBin.Clean(root);
+                if (plan.Job.Versioning)
+                    foreach (var (_, folder) in versionSides)
+                        SyncVersions.Clean(folder, plan.Job.VersionKeepDays, removeEmptyRoot: string.IsNullOrWhiteSpace(plan.Job.VersioningFolder), now: runStamp);
                 foreach (var bin in remoteBins) bin.CleanBin();
                 if (pp.StateFile != null)
                 {
                     try
                     {
-                        SaveState(pp.StateFile, ls, rs, new SyncFilter(plan.Job.Excludes), pp.Compare, ct);
+                        SaveState(pp.StateFile, ls, rs, SyncFilter.For(plan.Job), pp.Compare, ct);
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
