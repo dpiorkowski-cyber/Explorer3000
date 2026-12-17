@@ -31,7 +31,7 @@ public sealed partial class Sidebar
             ConfigChanged?.Invoke();
         }
         var header = MakeRow(0, L.T("Udostępnione"), Look.Symbol(Look.Sym.Share), open, Toggle,
-            L.T("Foldery udostępnione w sieci lokalnej (FTPS)\nPrawy klik na folderze → Udostępnij w sieci…"));
+            L.T("Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS)\nPrawy klik na folderze → Udostępnij w sieci…"));
         OnLeft(header, () => Toggle(!open));
         AddHeaderIcon(header, Look.Sym.Add, L.T("Udostępnij folder w sieci lokalnej…"), () => ShareUi.New(null));
         _rows.Children.Add(header);

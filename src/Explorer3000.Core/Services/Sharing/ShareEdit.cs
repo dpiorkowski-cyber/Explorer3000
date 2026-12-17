@@ -17,8 +17,8 @@ public static class ShareEdit
         _ => "HTTPS",
     };
 
-    /// <summary>Które sposoby są już gotowe (kolejne kroki fazy 1.4: SMB, HTTPS).</summary>
-    public static bool Available(ShareProtocol p) => p == ShareProtocol.Ftps || p == ShareProtocol.Smb && ShareManager.System != null;
+    /// <summary>Czy sposób działa na tej platformie (SMB wymaga obsługi udziałów systemowych).</summary>
+    public static bool Available(ShareProtocol p) => p != ShareProtocol.Smb || ShareManager.System != null;
 
     /// <summary>Krótki opis protokołu do okna (kto się połączy i czym).</summary>
     public static string ProtocolHelp(ShareProtocol p) => p switch

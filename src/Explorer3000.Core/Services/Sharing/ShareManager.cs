@@ -16,6 +16,7 @@ public static class ShareManager
     sealed class Running
     {
         public FtpsShareServer? Ftps;
+        public HttpsShareServer? Https;
         public ShareState State;
         public string? Error;
         public readonly ShareLog Log = new();
@@ -55,7 +56,7 @@ public static class ShareManager
         lock (Items)
         {
             if (!Items.TryGetValue(id, out var r)) return new ShareStatus(ShareState.Stopped, 0, null);
-            return new ShareStatus(r.State, r.Ftps?.ActiveConnections ?? 0, r.Error);
+            return new ShareStatus(r.State, r.Ftps?.ActiveConnections ?? r.Https?.ActiveConnections ?? 0, r.Error);
         }
     }
 
@@ -95,7 +96,7 @@ public static class ShareManager
         try
         {
             lock (Items) r = Get(share.Id);
-            if (r.Ftps != null) { await r.Ftps.StopAsync().ConfigureAwait(false); r.Ftps = null; }
+            await StopServers(r).ConfigureAwait(false);
             Set(share.Id, r, ShareState.Starting, null);
             try
             {
@@ -112,6 +113,17 @@ public static class ShareManager
                         var server = new FtpsShareServer(share, password, cert, r.Log);
                         await server.StartAsync().ConfigureAwait(false);
                         r.Ftps = server;
+                        break;
+                    case ShareProtocol.Https:
+                        var (webPassword, webCert) = await Task.Run(() =>
+                        {
+                            if (NetworkCheck?.Invoke() is { } refused) throw new ShareException(refused);
+                            EnsureUnlocked();
+                            return (share.Login == ShareLogin.Password ? Password(share) : null, ShareCertificate.Get(Secrets));
+                        }).ConfigureAwait(false);
+                        var web = new HttpsShareServer(share, webPassword, webCert, r.Log);
+                        await web.StartAsync().ConfigureAwait(false);
+                        r.Https = web;
                         break;
                     case ShareProtocol.Smb when System is { } sys:
                         // Udział systemowy: okno administratora (Windows) albo net usershare (Linux), poza wątkiem UI.
@@ -148,7 +160,7 @@ public static class ShareManager
             Running? r;
             lock (Items) Items.TryGetValue(id, out r);
             if (r == null) return;
-            if (r.Ftps != null) { await r.Ftps.StopAsync().ConfigureAwait(false); r.Ftps = null; }
+            await StopServers(r).ConfigureAwait(false);
             Set(id, r, ShareState.Stopped, null);
         }
         finally
@@ -241,6 +253,29 @@ public static class ShareManager
             ShareProtocol.Smb when System is { } sys => sys.Addresses(s, lan),
             _ => new List<string>(),
         };
+    }
+
+    /// <summary>
+    /// Adres do kodu QR strony HTTPS: przy logowaniu hasłem z kluczem (logowanie bez wpisywania hasła, ważny do
+    /// zatrzymania). Null - strona nie działa albo komputer nie ma adresu w sieci lokalnej.
+    /// </summary>
+    public static string? QrAddress(SharedFolder s, IReadOnlyList<LanAddress>? lan = null)
+    {
+        string? key;
+        lock (Items)
+        {
+            if (!Items.TryGetValue(s.Id, out var r) || r.Https is not { IsRunning: true } web) return null;
+            key = s.Login == ShareLogin.Password ? web.Key : null;
+        }
+        var first = (lan ?? LanAddresses.Get()).FirstOrDefault();
+        if (first == null) return null;
+        return $"https://{first.Address}:{s.EffectivePort}/" + (key != null ? "?k=" + key : "");
+    }
+
+    static async Task StopServers(Running r)
+    {
+        if (r.Ftps != null) { await r.Ftps.StopAsync().ConfigureAwait(false); r.Ftps = null; }
+        if (r.Https != null) { await r.Https.StopAsync().ConfigureAwait(false); r.Https = null; }
     }
 
     static Running Get(string id)

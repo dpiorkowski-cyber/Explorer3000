@@ -80,12 +80,12 @@ public sealed class ShareDialog : DialogBase
         _ftps = Proto(ShareProtocol.Ftps, L.T("Wbudowany serwer FTPS"));
         _smb = Proto(ShareProtocol.Smb, L.T("Udział systemowy Windows"));
         _https = Proto(ShareProtocol.Https, L.T("Strona dla telefonów i telewizorów"));
-        // Kolejne kroki fazy 1.4: SMB i HTTPS - do czasu wdrożenia wyłączone.
+        // Sposób niedostępny na tym komputerze (np. SMB bez obsługi udziałów systemowych) - wyłączony.
         foreach (var rb in new[] { _smb, _https })
             if (!ShareEdit.Available((ShareProtocol)rb.Tag))
             {
                 rb.IsEnabled = false;
-                rb.ToolTip = L.T("Wkrótce");
+                rb.ToolTip = L.T("Niedostępne na tym komputerze");
                 if (rb.IsChecked == true) _ftps.IsChecked = true;
             }
         body.Children.Add(protoRow);

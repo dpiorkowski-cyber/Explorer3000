@@ -29,7 +29,7 @@ public sealed partial class Sidebar
     {
         bool open = _cfg.SidebarSharesExpanded;
         var header = SectionRow(L.T("Udostępnione"), SymbolRegular.Share24, open, v => _cfg.SidebarSharesExpanded = v);
-        header.ToolTip = L.T("Foldery udostępnione w sieci lokalnej (FTPS)\nPrawy klik na folderze → Udostępnij w sieci…");
+        header.ToolTip = L.T("Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS)\nPrawy klik na folderze → Udostępnij w sieci…");
         AddHeaderIcon(header, SymbolRegular.Add24, L.T("Udostępnij folder w sieci lokalnej…"), () => ShareUi.New(null));
         _rows.Children.Add(header);
         if (!open) return;

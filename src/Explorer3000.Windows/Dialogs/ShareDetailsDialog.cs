@@ -121,6 +121,50 @@ public sealed class ShareDetailsDialog : DialogBase
     static string LogLine(ShareEvent e) =>
         $"{e.Time:HH:mm:ss}  {(e.Client ?? "").PadRight(15)}  {e.Text}";
 
+    /// <summary>Kod QR strony HTTPS z opisem (przy logowaniu hasłem adres zawiera klucz - logowanie bez wpisywania hasła).</summary>
+    static FrameworkElement QrPanel(SharedFolder s, string address)
+    {
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.StreamSource = new System.IO.MemoryStream(ShareQr.Png(address));
+        image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.EndInit();
+        var picture = new System.Windows.Controls.Image { Source = image, Width = 200, Height = 200, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
+        var frame = new Border { Background = Brushes.White, Padding = new Thickness(6), CornerRadius = new CornerRadius(6), Child = picture, VerticalAlignment = VerticalAlignment.Top };
+
+        var text = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
+        var head = Label(L.T("Kod QR dla telefonu"));
+        head.FontWeight = FontWeights.SemiBold;
+        text.Children.Add(head);
+        text.Children.Add(Wrap(s.Login == ShareLogin.Password
+            ? L.T("Zeskanuj aparatem telefonu - strona otworzy się od razu zalogowana. Kod działa do zatrzymania udostępnienia; pokazuj go tylko osobom, którym dajesz dostęp. Telewizor: wpisz adres powyżej i zaloguj się użytkownikiem i hasłem.")
+            : L.T("Zeskanuj aparatem telefonu albo wpisz adres powyżej w przeglądarce telewizora.")));
+        text.Children.Add(Wrap(L.T("Przeglądarka ostrzeże, że połączenie nie jest prywatne - to normalne przy certyfikacie z tego komputera (nie z urzędu certyfikacji). Wybierz „Zaawansowane” → „Przejdź dalej”; połączenie i tak jest szyfrowane. Odcisk certyfikatu powyżej pozwala sprawdzić, że to ten komputer.")));
+        var copy = new Button { Content = L.T("Kopiuj adres z kodu"), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        copy.Click += (_, _) =>
+        {
+            if (App.Ops.SetClipboardText(address)) App.Ops.Status(L.T("Skopiowano"));
+        };
+        text.Children.Add(copy);
+
+        var grid = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(frame);
+        grid.Children.Add(text);
+        return grid;
+
+        static TextBlock Wrap(string t)
+        {
+            var l = Label(t, secondary: true, size: 12);
+            l.TextWrapping = TextWrapping.Wrap;
+            l.Margin = new Thickness(0, 6, 0, 0);
+            return l;
+        }
+    }
+
     void Refresh(bool force = false)
     {
         if (Share is not { } s) return;
@@ -213,9 +257,12 @@ public sealed class ShareDetailsDialog : DialogBase
             }
             else Row(L.T("Hasło"), L.T("brak - ustaw je w „Edytuj…”"), mono: false);
         }
-        if (running && ShareCertificate.CurrentFingerprint is { } fp)
+        if (running && s.Protocol != ShareProtocol.Smb && ShareCertificate.CurrentFingerprint is { } fp)
             Row(L.T("Certyfikat SHA-256"), fp, fp);
         _info.Children.Add(grid);
+
+        if (running && s.Protocol == ShareProtocol.Https && ShareManager.QrAddress(s) is { } qr)
+            _info.Children.Add(QrPanel(s, qr));
 
         if (s.Protocol == ShareProtocol.Smb && s.Login == ShareLogin.Password && ShareManager.System is { } sys)
         {
@@ -223,7 +270,7 @@ public sealed class ShareDetailsDialog : DialogBase
             help.Margin = new Thickness(0, 8, 0, 0);
             _info.Children.Add(help);
         }
-        else if (running)
+        else if (running && s.Protocol == ShareProtocol.Ftps)
         {
             var note = Label(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), secondary: true, size: 12);
             note.Margin = new Thickness(0, 8, 0, 0);

@@ -229,7 +229,7 @@ public static class ShareDialog
         foreach (var p in new[] { ShareProtocol.Ftps, ShareProtocol.Smb, ShareProtocol.Https })
         {
             var rb = new RadioButton { Content = ShareEdit.ProtocolName(p), GroupName = "proto", IsChecked = src.Protocol == p, IsEnabled = ShareEdit.Available(p) };
-            if (!ShareEdit.Available(p)) ToolTip.SetTip(rb, L.T("Wkrótce"));
+            if (!ShareEdit.Available(p)) ToolTip.SetTip(rb, L.T("Niedostępne na tym komputerze"));
             protos.Add((rb, p));
             protoRow.Children.Add(rb);
         }
@@ -512,9 +512,12 @@ public sealed class ShareDetailsWindow : DialogWindow
             }
             else Row(L.T("Hasło"), L.T("brak - ustaw je w „Edytuj…”"), mono: false);
         }
-        if (running && ShareCertificate.CurrentFingerprint is { } fp)
+        if (running && s.Protocol != ShareProtocol.Smb && ShareCertificate.CurrentFingerprint is { } fp)
             Row(L.T("Certyfikat SHA-256"), fp, fp);
         _info.Children.Add(grid);
+
+        if (running && s.Protocol == ShareProtocol.Https && ShareManager.QrAddress(s) is { } qr)
+            _info.Children.Add(QrPanel(s, qr));
 
         if (s.Protocol == ShareProtocol.Smb && ShareManager.System is { } sys)
             _info.Children.Add(Look.Text(sys.LoginHelp(s), 12, muted: true));
@@ -534,7 +537,35 @@ public sealed class ShareDetailsWindow : DialogWindow
             cmdRow.Children.Add(copyCmd);
             _info.Children.Add(cmdRow);
         }
-        if (running && s.Protocol != ShareProtocol.Smb)
+        if (running && s.Protocol == ShareProtocol.Ftps)
             _info.Children.Add(Look.Text(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), 12, muted: true));
+    }
+
+    /// <summary>Kod QR strony HTTPS z opisem (przy logowaniu hasłem adres zawiera klucz - logowanie bez wpisywania hasła).</summary>
+    Control QrPanel(SharedFolder s, string address)
+    {
+        using var png = new MemoryStream(ShareQr.Png(address));
+        var picture = new Image { Source = new Avalonia.Media.Imaging.Bitmap(png), Width = 200, Height = 200, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapInterpolationMode(picture, Avalonia.Media.Imaging.BitmapInterpolationMode.None);
+        var frame = new Border { Background = Brushes.White, Padding = new Thickness(6), CornerRadius = new CornerRadius(6), Child = picture, VerticalAlignment = VerticalAlignment.Top };
+
+        var text = new StackPanel { Spacing = 6, Margin = new Thickness(16, 0, 0, 0) };
+        text.Children.Add(Look.Text(L.T("Kod QR dla telefonu"), 13, bold: true));
+        text.Children.Add(Look.Text(s.Login == ShareLogin.Password
+            ? L.T("Zeskanuj aparatem telefonu - strona otworzy się od razu zalogowana. Kod działa do zatrzymania udostępnienia; pokazuj go tylko osobom, którym dajesz dostęp. Telewizor: wpisz adres powyżej i zaloguj się użytkownikiem i hasłem.")
+            : L.T("Zeskanuj aparatem telefonu albo wpisz adres powyżej w przeglądarce telewizora."), 12, muted: true));
+        text.Children.Add(Look.Text(L.T("Przeglądarka ostrzeże, że połączenie nie jest prywatne - to normalne przy certyfikacie z tego komputera (nie z urzędu certyfikacji). Wybierz „Zaawansowane” → „Przejdź dalej”; połączenie i tak jest szyfrowane. Odcisk certyfikatu powyżej pozwala sprawdzić, że to ten komputer."), 12, muted: true));
+        var copy = new Button { Content = L.T("Kopiuj adres z kodu"), HorizontalAlignment = HorizontalAlignment.Left };
+        copy.Click += async (_, _) =>
+        {
+            if (Clipboard is { } clip) await clip.SetTextAsync(address);
+        };
+        text.Children.Add(copy);
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 8, 0, 0) };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(frame);
+        grid.Children.Add(text);
+        return grid;
     }
 }

@@ -21,6 +21,12 @@
     <PackageReference Include="FubarDev.FtpServer.FileSystem.DotNet" Version="3.1.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.1" />
+    <!-- Kod QR adresu strony HTTPS (MIT; PNG bez System.Drawing - działa też na Linuksie). -->
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Strona HTTPS udostępniania (Kestrel; decyzja właściciela po kroku 0 fazy 1.4, +27 MB). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
     <!-- Słowniki angielskie (klucz = polski tekst z kodu), jeden plik na obszar programu; ładowane wszystkie. -->
