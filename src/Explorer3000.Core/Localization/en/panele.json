@@ -283,5 +283,6 @@
   "Nowa nazwa:": "New name:",
   "Rozmiar miniatur (Ctrl+kółko myszy)": "Thumbnail size (Ctrl+mouse wheel)",
   "Pobieraj miniatury obrazów w tym folderze": "Download image thumbnails in this folder",
-  "Każdy obraz do {0} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa.": "Every image up to {0} is downloaded for its thumbnail - slow on a slow link with large photos."
+  "Każdy obraz do {0} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa.": "Every image up to {0} is downloaded for its thumbnail - slow on a slow link with large photos.",
+  "Za dużo elementów na miniatury ({0}, najwyżej {1}) - zostaje lista.": "Too many items for thumbnails ({0}, at most {1}) - staying with the list."
 }

@@ -78,7 +78,7 @@ public static class Look
             Clock = '', ExpandAll = '', CollapseAll = '', FolderAdd = '', Document = '',
             Server = '', Lock = '', Desktop = '', Cloud = '', CloudOff = '', Globe = '',
             PlugDisconnected = '', FolderGlobe = '', Box = '', Cube = '', Console = '',
-            HardDrive = '', Dismiss = '', Play = '', Sync = '';
+            HardDrive = '', Dismiss = '', Play = '', Sync = '', Grid = '', List = '';
     }
 
     /// <summary>Ikona z czcionki symboli (jak <c>SymbolIcon</c> w WPF-UI). Bez <paramref name="fill"/> - kolor tekstu z motywu.</summary>

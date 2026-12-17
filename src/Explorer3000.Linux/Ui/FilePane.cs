@@ -178,6 +178,7 @@ public sealed partial class FilePane : UserControl
         var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         var searchButton = IconButton(Look.Sym.Search, L.T("Szukaj (Ctrl+F albo zacznij pisać)"), ToggleSearch);
         right.Children.Add(searchButton);
+        BuildThumbControls(right);
         _analystButton = IconButton(Look.Sym.Shield, L.T("Widok analityka (Ctrl+Shift+A)"), ToggleAnalystView);
         right.Children.Add(_analystButton);
         var refreshButton = IconButton(Look.Sym.Refresh, L.T("Odśwież (F5)"), HardRefresh);
@@ -351,7 +352,9 @@ public sealed partial class FilePane : UserControl
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
         Grid.SetRow(_saveHostBar, 1);
         Grid.SetRow(_searchBar, 2);
+        var thumbs = BuildThumbList(gridHost);
         Grid.SetRow(gridHost, 3);
+        Grid.SetRow(thumbs, 3);
         Grid.SetRow(_errorBox, 3);
         Grid.SetRowSpan(_overlay, 4);
         Grid.SetRowSpan(_renameCanvas, 4);
@@ -359,6 +362,7 @@ public sealed partial class FilePane : UserControl
         body.Children.Add(_saveHostBar);
         body.Children.Add(_searchBar);
         body.Children.Add(gridHost);
+        body.Children.Add(thumbs);
         body.Children.Add(_errorBox);
         body.Children.Add(_renameCanvas);
         body.Children.Add(_overlay);
@@ -642,7 +646,11 @@ public sealed partial class FilePane : UserControl
         if (!_isActive) Activated?.Invoke(this);
     }
 
-    public void FocusList() => _grid.Focus();
+    public void FocusList()
+    {
+        if (_thumbMode) _thumbs.Focus();
+        else _grid.Focus();
+    }
 
     public void SetShown(bool shown)
     {
@@ -1086,6 +1094,7 @@ public sealed partial class FilePane : UserControl
 
         _errorBox.IsVisible = false;
         _grid.IsVisible = true;
+        UpdateViewHosts();
         if (navigation) UpdateSaveHostBar();
         _folderItems = items;
         if (_resultsMode) return;
@@ -1202,6 +1211,7 @@ public sealed partial class FilePane : UserControl
         _analysisCts?.Cancel();
         _analysisCts = new CancellationTokenSource();
         _grid.ItemsSource = _shown;
+        ApplyViewMode(); // lista albo miniatury - po wczytaniu, bo limit elementów liczy się dla tego folderu
         UpdateColumns();
 
         FileItem? first = null;
@@ -1214,7 +1224,11 @@ public sealed partial class FilePane : UserControl
                 first ??= item;
             }
         }
-        if (first != null && scrollToSelection) _grid.ScrollIntoView(first, null);
+        if (first != null && scrollToSelection)
+        {
+            _grid.ScrollIntoView(first, null);
+            if (_thumbMode) _thumbs.ScrollIntoView(first);
+        }
         InfoChanged?.Invoke(this);
     }
 
@@ -1284,6 +1298,8 @@ public sealed partial class FilePane : UserControl
         _shownSet = new HashSet<FileItem>();
         _grid.ItemsSource = null;
         _grid.IsVisible = false;
+        _thumbs.ItemsSource = null;
+        UpdateViewHosts();
         _error.Text = text;
         _saveHostBar.IsVisible = false;
         _errorActionHandler = action;
@@ -1343,7 +1359,7 @@ public sealed partial class FilePane : UserControl
     // Analiza
     // =====================================================================
 
-    bool NeedsAnalysis => IsShown && !IsThisPc && !IsVirtual && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
+    bool NeedsAnalysis => IsShown && !IsThisPc && !IsVirtual && !_thumbMode && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     void RequestFullAnalysis()
     {
@@ -1426,7 +1442,8 @@ public sealed partial class FilePane : UserControl
     // =====================================================================
 
     static FileItem? RowItem(object? source) =>
-        (source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext as FileItem;
+        ((source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext
+         ?? (source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext) as FileItem;
 
     void Grid_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -1517,9 +1534,16 @@ public sealed partial class FilePane : UserControl
         _dragCandidate = false;
         _pendingSelectOnly = null;
 
-        var paths = SelectedPaths;
         var press = _pressEvent;
-        if (paths.Count == 0 || IsThisPc || press == null) return;
+        if (press == null) return;
+        await StartDragAsync(press);
+    }
+
+    /// <summary>Przeciąganie zaznaczonych (z listy albo z siatki miniatur).</summary>
+    async Task StartDragAsync(PointerPressedEventArgs press)
+    {
+        var paths = SelectedPaths;
+        if (paths.Count == 0 || IsThisPc) return;
         var data = await DragData(paths);
         try
         {
@@ -1776,6 +1800,18 @@ public sealed partial class FilePane : UserControl
         var syncFolder = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath : State.CurrentPath;
         if (SyncRunner.CanShowFolder(syncFolder))
             Add(L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(syncFolder));
+        if (_thumbMode)
+        {
+            var thumbsItem = new MenuItem
+            {
+                Header = L.T("Pobieraj miniatury obrazów w tym folderze"),
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = _remoteThumbs,
+            };
+            ToolTip.SetTip(thumbsItem, L.T($"Każdy obraz do {Fmt.Size(ViewPrefs.MaxRemoteImageBytes)} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa."));
+            thumbsItem.Click += (_, _) => ToggleRemoteThumbs();
+            cm.Items.Add(thumbsItem);
+        }
         Add(L.T("Odśwież"), HardRefresh, "F5");
         cm.Open(_grid);
     }
@@ -2101,6 +2137,11 @@ public sealed partial class FilePane : UserControl
     /// <summary>Pole edycji nad nazwą elementu. Enter zatwierdza, Esc zostawia starą nazwę, kliknięcie obok zatwierdza.</summary>
     void BeginInlineRename(string name)
     {
+        if (_thumbMode)
+        {
+            RenameWithDialog(name);
+            return;
+        }
         if (_inlineItem != null) EndInlineRename(commit: true, refocus: false);
         var item = _shown.FirstOrDefault(i => i.Name == name);
         if (item == null) return;
