@@ -597,8 +597,9 @@ public partial class FilePane : UserControl
     readonly Dictionary<FrameworkElement, double> _buttonWidths = new();
 
     /// <summary>
-    /// Najpierw „Dyski ▾” skraca się do „▾”, potem znikają przyciski, które mają też inną drogę:
-    /// odśwież (F5), dom (menu dysków) i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
+    /// Gdy przyciski i ścieżka nie mieszczą się w jednym wierszu, ścieżka idzie do własnego wiersza nad przyciskami.
+    /// Gdyby i same przyciski się nie mieściły: „Dyski ▾” skraca się do „▾”, potem znikają przyciski, które mają też
+    /// inną drogę: odśwież (F5), dom (menu dysków) i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
     /// </summary>
     void FitHeader()
     {
@@ -611,14 +612,26 @@ public partial class FilePane : UserControl
         var buttons = HeaderBar.Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, PathBox)).ToList();
         double free = HeaderBar.ActualWidth - buttons.Sum(FullWidth);
 
+        bool twoRows = free < MinPathWidth;
+        if (twoRows != ReferenceEquals(PathRow.Child, PathBox))
+        {
+            bool focused = PathBox.IsKeyboardFocusWithin;
+            if (twoRows) { HeaderBar.Children.Remove(PathBox); PathRow.Child = PathBox; }
+            else { PathRow.Child = null; HeaderBar.Children.Add(PathBox); }
+            PathRow.Visibility = twoRows ? Visibility.Visible : Visibility.Collapsed;
+            HeaderBar.LastChildFill = !twoRows;
+            if (focused) PathBox.Focus();
+        }
+        double minPath = twoRows ? 0 : MinPathWidth;
+
         const double drivesShortWidth = 34;
-        bool shortDrives = free < MinPathWidth;
+        bool shortDrives = free < minPath;
         if (shortDrives) free += FullWidth(DrivesButton) - drivesShortWidth;
         DrivesButton.Content = shortDrives ? DrivesShort : DrivesFull;
 
         foreach (var b in new FrameworkElement[] { RefreshButton, HomeButton, SearchButton })
         {
-            bool hide = free < MinPathWidth;
+            bool hide = free < minPath;
             if (hide) free += FullWidth(b);
             b.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         }

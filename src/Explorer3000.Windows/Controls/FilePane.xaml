@@ -46,8 +46,11 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież -->
-            <DockPanel x:Name="HeaderBar" Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
+            <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież. Wąski panel (FitHeader): ścieżka w osobnym
+                 wierszu nad przyciskami (PathRow). -->
+            <StackPanel Grid.Row="0" Margin="6,6,6,4">
+            <Border x:Name="PathRow" Margin="0,0,0,4" Visibility="Collapsed" />
+            <DockPanel x:Name="HeaderBar" LastChildFill="True">
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
@@ -72,6 +75,7 @@
                          ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
                          KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
+            </StackPanel>
 
             <StackPanel Grid.Row="1">
             <!-- Baner nad listą: udział SMB spoza „Hosty” (zapis) albo FTP bez szyfrowania na serwerze z FTPS (przełączenie) -->
