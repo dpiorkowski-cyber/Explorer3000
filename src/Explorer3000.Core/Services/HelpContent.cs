@@ -43,6 +43,22 @@ public static class HelpContent
                 L.T("Windows: gdy inny program otworzy okno wyboru pliku (np. „Prześlij plik” w przeglądarce), nad nim pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Klik przenosi okno do tego folderu. Wyłączysz go w ustawieniach (⚙)."),
                 L.T("Porównanie folderów: przycisk ⇄ na górnym pasku porównuje foldery dwóch ostatnio klikniętych paneli (▾ obok: wybór na miniaturze układu), a prawy klik → Porównaj… dwa zaznaczone foldery (albo pliki) albo element zaznaczony w jednym panelu z zaznaczonym w drugim. Lista pokazuje, co jest tylko po lewej, tylko po prawej i co się różni (rozmiar, data, na życzenie zawartość)."),
             }),
+            new(L.T("Archiwa jak foldery"), new[]
+            {
+                L.T("Dwuklik na archiwum (zip, 7z, rar, tar, tar.gz, tar.xz, tar.bz2) otwiera je w panelu jak folder; z zainstalowanym 7-Zip także iso, cab, wim i inne. Archiwum w archiwum też się otwiera."),
+                L.T("Archiwa są tylko do odczytu: kopiowanie, przeciąganie i Ctrl+C / Ctrl+V z archiwum wypakowują pliki (konflikty, postęp i Ctrl+Z jak zwykle). Do środka archiwum nie da się nic dodać, usunąć ani zmienić nazwy."),
+                L.T("Archiwum z hasłem (zip AES, 7z) pyta o hasło od razu przy wejściu i pamięta je tylko do zamknięcia programu. Plik otwierany z archiwum to kopia tymczasowa."),
+                L.T("Prawy klik w archiwum: Wypakuj do drugiego panelu, Wypakuj całe archiwum obok, Zamknij archiwum. Na zwykłych plikach: „Spakuj…” (zip, tar.gz, a z 7-Zip także 7z) i „Wypakuj do folderu”. Archiwum na serwerze najpierw się pobiera."),
+            }),
+            new(L.T("Widok miniatur"), new[]
+            {
+                L.T("Przycisk obok lupy w nagłówku panelu przełącza listę i miniatury. Wybór program pamięta dla każdego folderu osobno, domyślnie wszędzie jest lista."),
+                windows
+                    ? L.T("Miniatury jak w Eksploratorze Windows: zdjęcia, PDF, filmy; inne pliki mają ikonę typu. Rozmiar 64-256 px suwakiem w nagłówku, Ctrl+kółkiem myszy albo Ctrl +/-, jeden dla całego programu.")
+                    : L.T("Miniatury z bufora pulpitu (te same co w Nemo, także filmy i PDF), a obrazy program zmniejsza sam; inne pliki mają ikonę typu. Rozmiar 64-256 px suwakiem w nagłówku, Ctrl+kółkiem myszy albo Ctrl +/-, jeden dla całego programu. Folder z ponad 4000 elementów zostaje listą."),
+                L.T("Na serwerze miniatury obrazów wymagają pobrania plików, więc są wyłączone; włącza je prawy klik → „Pobieraj miniatury obrazów w tym folderze” (obrazy do 25 MB, zapamiętane dla folderu)."),
+                L.T("Menu, skróty, przeciąganie i upuszczanie na foldery działają w siatce tak jak w liście; zmiana nazwy otwiera okienko z nazwą."),
+            }),
             new(L.T("Ulubione pliki"), new[]
             {
                 L.T("Gwiazdka przy prawej krawędzi okna (Ctrl+Shift+B) pokazuje panel ulubionych i synchronizacji."),
@@ -95,6 +111,7 @@ public static class HelpContent
                     ? L.T("Import hostów: prawy klik na „Hosty” → z ~/.ssh/config albo z PuTTY (klucze .ppk trzeba wyeksportować w PuTTYgen).")
                     : L.T("Import hostów: prawy klik na „Hosty” → z ~/.ssh/config albo z Remminy.")) + " " +
                 L.T("Podgląd z polami wyboru; hosty trafiają do grupy „Import”, hasła nie są importowane. Połączenia zapisane przed wersją z sekcją Hosty przenoszą się do niej same."),
+                L.T("WebDAV (Nextcloud, Synology, Hetzner Storage Box, dysk WebDAV z udostępnienia Explorer3000): sposób „Pliki (WebDAV)”, adres https://…, a w „Folder startowy” ścieżka, np. /remote.php/dav/files/użytkownik dla Nextcloud. Adres https:// wpisany w pasek ścieżki proponuje zapisanie takiego połączenia. Po zwykłym HTTP hasło idzie tylko metodą Digest."),
                 L.T("SFTP (SSH) i FTPS są szyfrowane. Zwykły FTP przesyła hasło i pliki jawnym tekstem - tylko w zaufanej sieci domowej. FTP i FTPS pozwalają też logować się anonimowo."),
                 L.T("Przy pierwszym połączeniu SFTP porównaj odcisk klucza serwera. Jeśli serwer kiedyś pokaże inny klucz, połączenie zostanie zablokowane."),
                 L.T("FTPS: certyfikat zaufany przez system przechodzi bez pytań. Samopodpisany (np. na NAS-ie) - porównaj odcisk SHA256 z serwerem; po zaufaniu zostaje zapamiętany, a inny certyfikat zablokuje połączenie."),
@@ -137,11 +154,20 @@ public static class HelpContent
                     ? L.T("SMB - udział systemowy Windows (dysk sieciowy, \\\\KOMPUTER\\nazwa). Tworzenie i usuwanie wymaga okna administratora. Logowanie kontem Windows tego komputera (konto Microsoft: e-mail i hasło, nie PIN). Działa także po zamknięciu programu - do zatrzymania.")
                     : L.T("SMB - udział Samby (net usershare, jak w Nemo), smb://komputer.local/nazwa. Wymaga pakietu samba i grupy sambashare - okno podpowie komendy. Logowanie kontem Samby (sudo smbpasswd -a użytkownik) albo gość. Działa także po zamknięciu programu - do zatrzymania."),
                 L.T("HTTPS - strona dla telefonów i telewizorów: lista plików, filmy z przewijaniem, zdjęcia, pobieranie folderu jako zip, wysyłanie plików przy „odczyt i zapis”. Kod QR w oknie szczegółów loguje telefon bez wpisywania hasła (do zatrzymania udostępnienia). Przeglądarka ostrzeże o certyfikacie - to normalne, połączenie jest szyfrowane."),
+                L.T("Dysk sieciowy (WebDAV): to samo udostępnienie HTTPS da się podłączyć jak dysk pod adresem https://komputer:port/dav - na Linuksie davs:// w menedżerze plików, na Windows „Mapuj dysk sieciowy” (najpierw trzeba zaufać certyfikatowi tego komputera - instrukcja i plik certyfikatu są w oknie szczegółów; Windows pobiera tą drogą pliki do 50 MB)."),
+                L.T("„Tylko wysyłanie (skrzynka)”: inni mogą wrzucać pliki, ale nie widzą zawartości folderu ani nie nadpiszą istniejących (plik o zajętej nazwie dostaje „ (2)”). Tylko HTTPS z hasłem."),
+                L.T("Kod dla telewizora: w szczegółach udostępnienia HTTPS z hasłem - 6 cyfr do wpisania na stronie logowania zamiast hasła, ważny 10 minut i jednorazowy."),
+                L.T("Jednorazowy link: prawy klik na pliku albo folderze → „Udostępnij link…”. Ważność 1 godzina, 24 godziny albo 7 dni, jedno pobranie albo bez limitu, kod QR; folder pobiera się jako zip. Link działa bez hasła dla każdego w sieci lokalnej, kto go zna; aktywne linki są w pasku bocznym („Jednorazowe linki”), tam też je unieważnisz. Po ponownym uruchomieniu programu link działa dalej, ale nie da się go już skopiować."),
                 L.T("Bezpiecznie domyślnie: tylko sieć lokalna, tylko szyfrowane połączenia, domyślnie tylko odczyt, gość nigdy nie zapisuje. Losowe hasło w magazynie haseł (przy haśle głównym w zaszyfrowanej bazie). Po 5 złych hasłach adres jest blokowany na 15 minut; wszystko widać w dzienniku połączeń."),
                 L.T("FTPS i HTTPS działają, dopóki działa Explorer3000 (także w tle); „Uruchamiaj razem z Explorer3000” włącza udostępnienie przy starcie programu."),
                 windows
                     ? L.T("Zapora: instalator dodaje regułę dla sieci prywatnych; bez niej program zapyta o jej dodanie. W sieci z profilem „Publiczna” wbudowane serwery nie startują - okno wyjaśni, jak zmienić profil.")
                     : L.T("Zapora: przy włączonym ufw okno szczegółów pokazuje komendę otwierającą port tylko dla sieci lokalnej, do skopiowania do terminala."),
+            }),
+            new(L.T("Skróty w stylu Total Commandera"), new[]
+            {
+                L.T("⚙ → Ustawienia programu → Klawiatura (domyślnie wyłączone): F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś zaznaczone do drugiego panelu, Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń (Shift+F8 trwale). Odświeżanie jest wtedy pod Ctrl+R."),
+                L.T("Drugi panel to ostatnio aktywny inny panel obszaru (przy dwóch panelach - po prostu ten drugi). F5 i F6 działają bez okna potwierdzenia, jak przeciąganie: konflikty nazw, postęp i Ctrl+Z jak zwykle."),
             }),
         };
         if (!windows)
@@ -181,6 +207,8 @@ public static class HelpContent
         ("Alt+P", L.T("Okienko podglądu")),
         ("Ctrl+Shift+N", L.T("Nowy folder")),
         ("F5", L.T("Odśwież")),
+        ("Ctrl+R", L.T("Odśwież (przy skrótach Total Commandera)")),
+        (L.T("Ctrl+kółko, Ctrl +/-"), L.T("Rozmiar miniatur")),
         ("Ctrl+1…9, Ctrl+Tab", L.T("Przełącz obszar roboczy")),
         ("Ctrl+Shift+← / →", L.T("Poprzedni / następny układ paneli")),
         ("Ctrl+B", L.T("Pokaż / ukryj pasek boczny")),
