@@ -805,6 +805,12 @@ public sealed partial class FilePane : UserControl
                 _ = OpenSmbAsync(share, sub);
                 return;
             }
+            // Serwer plików bez zapisanego hosta: okno nowego hosta z polami z adresu, po zapisie - ten adres.
+            if (TypedAddress.UnsavedServer(text, Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()) is { } found)
+            {
+                _ = SaveServerAndOpenAsync(found, text);
+                return;
+            }
             text = TypedAddress.Resolve(text, out var unknown);
             if (unknown != null)
             {
@@ -820,6 +826,46 @@ public sealed partial class FilePane : UserControl
             _grid.Focus();
             e.Handled = true;
         }
+    }
+
+    /// <summary>
+    /// Adres serwera bez zapisanego hosta: okno hosta z wypełnionymi polami, po zapisie otwiera wpisany adres
+    /// (a gdy w oknie zmieniono użytkownika albo port - folder startowy zapisanego połączenia).
+    /// </summary>
+    async Task SaveServerAndOpenAsync(HostEntry found, string typed)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var saved = await HostActions.SaveFoundAsync(owner, found);
+        ShowPath();
+        if (saved == null) return;
+        var path = TypedAddress.Resolve(typed, out var unknown);
+        if (unknown == null && Remote.ConnectionFor(path) != null)
+        {
+            NavigateTo(path);
+            return;
+        }
+        if (HostEdit.FileMethods(saved).Select(x => x.Connection).LastOrDefault() is not { } c) return;
+        try
+        {
+            NavigateTo(await Remote.StartUriAsync(c));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie można połączyć z {c.Host}.\n{ex.Message}"));
+        }
+    }
+
+    /// <summary>Bieżący folder to udział SMB (gvfs) bez hosta w „Hosty”: host do zapisania; inaczej null.</summary>
+    HostEntry? UnsavedShare()
+    {
+        if (HostActions.ShareFromGvfsPath(State.CurrentPath) is not { } h || h.Methods.FirstOrDefault() is not { Share: { } share }) return null;
+        return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, share) == null ? h : null;
+    }
+
+    async void SaveShareToHosts()
+    {
+        if (UnsavedShare() is { } h && TopLevel.GetTopLevel(this) is Window owner) await HostActions.SaveFoundAsync(owner, h);
     }
 
     async Task OpenSmbAsync(string share, string sub)
@@ -1679,6 +1725,7 @@ public sealed partial class FilePane : UserControl
             if (!AdminMode.Active && Explorer3000.Services.Sharing.ShareEdit.CanShare(target))
                 Add(cm, App.Config.SharedFolders.Any(s => PathUtil.SamePath(s.Path, target)) ? L.T("Udostępnione w sieci - szczegóły…") : L.T("Udostępnij w sieci…"),
                     () => ShareUi.New(target));
+            if (background && !AdminMode.Active && UnsavedShare() != null) Add(cm, L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
 

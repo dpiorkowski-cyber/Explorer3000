@@ -531,18 +531,31 @@ public sealed partial class Sidebar : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return null;
         string? mounted = null;
+        // smb://jan@serwer/udział (np. z hosta): użytkownik do swojego pola, w adresie sam serwer i udział.
+        string presetUser = "";
+        if (preset != null && HostEdit.FromAddress(preset) is { } fromPreset && fromPreset.Methods.FirstOrDefault() is { Kind: HostMethodKind.Smb } pm)
+        {
+            presetUser = fromPreset.User;
+            preset = "smb://" + fromPreset.Address + (pm.Share != null ? "/" + pm.Share : "");
+        }
         var w = new DialogWindow(L.T("Połącz z serwerem"), 460);
         var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://truenas/dane" };
-        var user = new TextBox { PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
+        var user = new TextBox { Text = presetUser, PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
         var pass = new TextBox { PasswordChar = '•' };
         var error = Look.Text("", 12);
         error.Foreground = Look.Alert;
+        // Udział jeszcze nie zapisany w „Hosty”: po podłączeniu okno hosta z tym adresem i użytkownikiem.
+        bool Saved(string uri) => App.Hosts.IsLocked
+            || HostEdit.FromAddress(uri) is not { } f || f.Methods.FirstOrDefault()?.Share is not { } s
+            || HostEdit.FindSmb(App.Hosts.Database, f.Address, s) != null;
+        var saveHost = new CheckBox { Content = L.T("Zapisz w Hostach (kliknięcie w pasku bocznym otworzy udział)"), IsChecked = preset == null || !Saved(preset) };
         w.Body.Children.Add(Look.Text(L.T("Adres udziału"), 13));
         w.Body.Children.Add(address);
         w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13));
         w.Body.Children.Add(user);
         w.Body.Children.Add(Look.Text(L.T("Hasło"), 13));
         w.Body.Children.Add(pass);
+        w.Body.Children.Add(saveHost);
         w.Body.Children.Add(error);
         Button? ok = null;
         ok = w.AddButton(L.T("Połącz"), async () =>
@@ -589,6 +602,17 @@ public sealed partial class Sidebar : UserControl
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
+        if (mounted != null && saveHost.IsChecked == true)
+        {
+            var typed = (address.Text ?? "").Trim();
+            if (!typed.Contains("://")) typed = "smb://" + typed.TrimStart('/', '\\').Replace('\\', '/');
+            if (!Saved(typed) && HostEdit.FromAddress(typed) is { } found)
+            {
+                var u = user.Text?.Trim() ?? "";
+                if (u.Length > 0) found.User = u;
+                await HostActions.SaveFoundAsync(owner, found);
+            }
+        }
         return mounted;
     }
 

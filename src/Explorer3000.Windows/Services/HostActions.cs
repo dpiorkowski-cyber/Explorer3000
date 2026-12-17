@@ -23,6 +23,34 @@ public static class HostActions
         }
     }
 
+    /// <summary>
+    /// „Zapisz połączenie”: okno hosta z polami z adresu (<see cref="HostEdit.FromAddress"/>). Jest już host o tym
+    /// adresie - jego edycja z dopisanym sposobem. Null = anulowano albo nie zapisano.
+    /// </summary>
+    public static async Task<HostEntry?> SaveFoundAsync(System.Windows.Window? owner, HostEntry found)
+    {
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner)) return null;
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out bool existing);
+        var dlg = new Dialogs.HostDialog(h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database));
+        if (owner != null) dlg.Owner = owner;
+        if (dlg.ShowDialog() != true) return null;
+        var result = dlg.Result;
+        if (!Save(db =>
+            {
+                int i = db.Hosts.FindIndex(x => x.Id == result.Id);
+                if (i >= 0) db.Hosts[i] = result;
+                else db.Hosts.Add(result);
+                db.CollapsedGroups.RemoveAll(g => result.Group == g || result.Group.StartsWith(g + "/", StringComparison.Ordinal));
+            })) return null;
+        if (!App.Config.SidebarHostsExpanded)
+        {
+            App.Config.SidebarHostsExpanded = true;
+            ConfigService.Save(App.Config);
+        }
+        App.Ops.Status(L.T($"Zapisano w Hostach: {result.DisplayName}"));
+        return result;
+    }
+
     // ---------------------------------------------------------- terminal SSH
 
     /// <summary>Windows Terminal: z PATH albo alias aplikacji w %LOCALAPPDATA%\Microsoft\WindowsApps.</summary>

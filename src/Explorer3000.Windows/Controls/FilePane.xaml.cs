@@ -416,6 +416,13 @@ public partial class FilePane : UserControl
         {
             // smb://serwer/udział (adres z Linuksa) → \\serwer\udział; file:// → ścieżka; ftps://host:port bez
             // użytkownika → zapisany host (np. adres skopiowany z udostępnienia na innym komputerze).
+            // Serwer plików bez zapisanego hosta: okno nowego hosta z polami z adresu, po zapisie - ten adres.
+            if (TypedAddress.UnsavedServer(PathBox.Text, Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()) is { } found)
+            {
+                e.Handled = true;
+                _ = SaveServerAndOpenAsync(found, PathBox.Text);
+                return;
+            }
             string? unknown = null;
             var text = TypedAddress.SmbToUnc(PathBox.Text) ?? TypedAddress.Resolve(PathBox.Text, out unknown);
             if (unknown != null)
@@ -434,6 +441,80 @@ public partial class FilePane : UserControl
             Files.Focus();
             e.Handled = true;
         }
+    }
+
+    /// <summary>
+    /// Adres serwera bez zapisanego hosta: okno hosta z wypełnionymi polami, po zapisie otwiera wpisany adres
+    /// (a gdy w oknie zmieniono użytkownika albo port - folder startowy zapisanego połączenia).
+    /// </summary>
+    async Task SaveServerAndOpenAsync(HostEntry found, string typed)
+    {
+        var saved = await HostActions.SaveFoundAsync(Window.GetWindow(this), found);
+        PathBox.Text = DisplayPath;
+        if (saved == null) return;
+        var path = TypedAddress.Resolve(typed, out var unknown);
+        if (unknown == null && Remote.ConnectionFor(path) != null)
+        {
+            NavigateTo(path);
+            return;
+        }
+        if (HostEdit.FileMethods(saved).Select(x => x.Connection).LastOrDefault() is not { } c) return;
+        try
+        {
+            NavigateTo(await Remote.StartUriAsync(c));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie można połączyć z {c.Host}.\n{ex.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Bieżący folder to udział SMB (<c>\\serwer\udział\…</c>) bez hosta w „Hosty”: host do zapisania; inaczej null.
+    /// </summary>
+    HostEntry? UnsavedShare()
+    {
+        var path = State.CurrentPath;
+        if (!IsUnc(path) || Network.IsServerRoot(path)) return null;
+        if (HostEdit.FromAddress(path) is not { } h || h.Methods.FirstOrDefault() is not { Share: { } share } m) return null;
+        m.Share = share.Split('/')[0]; // sam udział, bez podfolderu, w którym akurat jest panel
+        // Zablokowana baza: nie wiadomo, czy jest zapisany - pozycja zostaje, zapis najpierw poprosi o hasło główne.
+        return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, m.Share) == null ? h : null;
+    }
+
+    /// <summary>
+    /// Po zalogowaniu do udziału kontem: pytanie, czy zapisać go w „Hosty” (z kontem, którym połączył się Windows).
+    /// </summary>
+    async void OfferSaveShare(string path)
+    {
+        if (UnsavedShare() is not { } h || !PathUtil.SamePath(path, State.CurrentPath)) return;
+        if (Network.ConnectedUser(path) is { } user) h.User = user;
+        var owner = Window.GetWindow(this);
+        if (MessageBox.Show(owner, L.T($"Połączono z {Network.ShareRoot(path) ?? path}.\nZapisać ten udział w Hostach? Potem wystarczy kliknąć go w pasku bocznym, a hasło pamięta Windows."),
+                L.T("Zapisz połączenie"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await HostActions.SaveFoundAsync(owner, h);
+    }
+
+    /// <summary>Konto z hosta w „Hosty”, który ma ten udział (do okna logowania Windows); null = brak.</summary>
+    static string? SavedShareUser(string path)
+    {
+        if (App.Hosts.IsLocked || HostEdit.FromAddress(path) is not { } found || found.Methods.FirstOrDefault()?.Share is not { } share) return null;
+        if (HostEdit.FindSmb(App.Hosts.Database, found.Address, share) is not { } h) return null;
+        var first = share.Split('/')[0];
+        var m = h.Methods.FirstOrDefault(x => x.Kind == HostMethodKind.Smb
+            && string.Equals((x.Share ?? "").Split('/')[0], first, StringComparison.OrdinalIgnoreCase));
+        var user = m == null ? h.User : h.UserFor(m);
+        return user.Length > 0 ? user : null;
+    }
+
+    /// <summary>Panel jest w udziale SMB, którego nie ma w „Hosty” (menu folderu: „Zapisz połączenie w Hostach…”).</summary>
+    public bool CanSaveShare => UnsavedShare() != null;
+
+    /// <summary>„Zapisz połączenie w Hostach…” dla udziału SMB (menu folderu, po zalogowaniu kontem).</summary>
+    public async void SaveShareToHosts()
+    {
+        if (UnsavedShare() is { } h) await HostActions.SaveFoundAsync(Window.GetWindow(this), h);
     }
 
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
@@ -559,7 +640,7 @@ public partial class FilePane : UserControl
             {
                 _loginTried = path;
                 var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
-                var err = Network.Connect(owner, path, prompt: false);
+                var err = Network.Connect(owner, path, prompt: false, SavedShareUser(path));
                 if (err == null)
                 {
                     await LoadAsync(navigation, selectName);
@@ -956,10 +1037,11 @@ public partial class FilePane : UserControl
     {
         if (!PathUtil.SamePath(path, State.CurrentPath)) return;
         var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
-        var err = Network.Connect(owner, path, prompt: true);
+        var err = Network.Connect(owner, path, prompt: true, SavedShareUser(path));
         if (err == null)
         {
             _ = LoadAsync(navigation: true);
+            OfferSaveShare(path);
             return;
         }
         if (err.Length == 0) return; // anulowane - komunikat z przyciskiem zostaje

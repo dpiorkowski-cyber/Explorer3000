@@ -23,6 +23,44 @@ public static class HostActions
     }
 
     /// <summary>
+    /// „Zapisz połączenie”: okno hosta z polami z adresu (<see cref="HostEdit.FromAddress"/>). Jest już host o tym
+    /// adresie - jego edycja z dopisanym sposobem. Null = anulowano albo nie zapisano.
+    /// </summary>
+    public static async Task<HostEntry?> SaveFoundAsync(Avalonia.Controls.Window owner, HostEntry found)
+    {
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner)) return null;
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out bool existing);
+        if (await Ui.HostDialogs.EditHost(owner, h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database)) is not { } result) return null;
+        if (!Save(db =>
+            {
+                int i = db.Hosts.FindIndex(x => x.Id == result.Id);
+                if (i >= 0) db.Hosts[i] = result;
+                else db.Hosts.Add(result);
+                db.CollapsedGroups.RemoveAll(g => result.Group == g || result.Group.StartsWith(g + "/", StringComparison.Ordinal));
+            })) return null;
+        if (!App.Config.SidebarHostsExpanded)
+        {
+            App.Config.SidebarHostsExpanded = true;
+            App.Ops.Save();
+        }
+        App.Ops.Status(L.T($"Zapisano w Hostach: {result.DisplayName}"));
+        return result;
+    }
+
+    /// <summary>
+    /// Udział SMB podłączony przez gvfs, w którym leży <paramref name="path"/> (<c>…/gvfs/smb-share:server=…,share=…</c>):
+    /// host do zapisania (adres, użytkownik, udział); null = to nie udział SMB.
+    /// </summary>
+    public static HostEntry? ShareFromGvfsPath(string path)
+    {
+        if (!Gvfs.Contains(path)) return null;
+        var id = path[(Gvfs.Root.Length + 1)..].Split('/')[0];
+        if (!id.StartsWith("smb-share:", StringComparison.Ordinal)) return null;
+        var (_, uri) = Gvfs.Describe(id);
+        return HostEdit.FromAddress(uri);
+    }
+
+    /// <summary>
     /// Terminal: pierwszy znaleziony z <see cref="SshCommand.LinuxTerminals"/>. x-terminal-emulator jest rozpoznawany
     /// po pliku, na który wskazuje (na Mincie gnome-terminal.wrapper → gnome-terminal), żeby użyć właściwej składni.
     /// </summary>

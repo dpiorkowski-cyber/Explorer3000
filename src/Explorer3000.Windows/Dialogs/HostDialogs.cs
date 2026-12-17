@@ -164,6 +164,7 @@ public sealed class HostDialog : DialogBase
         (HostMethodKind.Files, RemoteProtocol.Sftp, L.T("Pliki (SFTP)")),
         (HostMethodKind.Files, RemoteProtocol.Ftps, L.T("Pliki (FTPS)")),
         (HostMethodKind.Files, RemoteProtocol.Ftp, L.T("Pliki (FTP)")),
+        (HostMethodKind.Smb, RemoteProtocol.Sftp, L.T("Udział sieciowy (SMB)")),
         (HostMethodKind.Rdp, RemoteProtocol.Sftp, L.T("Pulpit zdalny (RDP)")),
         (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
         (HostMethodKind.Web, RemoteProtocol.Sftp, L.T("Strona WWW")),
@@ -439,6 +440,9 @@ public sealed class HostMethodDialog : DialogBase
     // terminal SSH: klucz hosta albo hasło
     readonly ComboBox _sshAuth = new();
     readonly FrameworkElement _sshRow;
+    // udział SMB
+    readonly TextBox _share = new();
+    readonly FrameworkElement _smbBox;
     // WWW i własny program
     readonly TextBox _url = new();
     readonly TextBox _program = new();
@@ -455,7 +459,7 @@ public sealed class HostMethodDialog : DialogBase
         Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x2E)),
     };
 
-    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
+    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Smb, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     public HostMethod Result => _m;
@@ -499,6 +503,7 @@ public sealed class HostMethodDialog : DialogBase
         _start.Text = c.StartPath;
         _start.ToolTip = L.T("Folder otwierany po połączeniu; puste = katalog domowy");
         _url.Text = _m.Url ?? "";
+        _share.Text = _m.Share ?? "";
         _program.Text = _m.Program ?? "";
         _args.Text = _m.Arguments ?? "";
         int port = _m.Kind == HostMethodKind.Files ? c.Port : host.PortFor(_m);
@@ -582,6 +587,14 @@ public sealed class HostMethodDialog : DialogBase
         wrow(L.T("Adres strony"), _url, null);
         _url.ToolTip = "Puste = https://adres hosta";
 
+        var smbForm = RemoteUi.Form(out var brow);
+        brow(L.T("Udział"), _share, null);
+        _share.ToolTip = L.T("Nazwa udziału, np. dane albo dane/zdjęcia; puste = lista udziałów serwera");
+        var smbBox = new StackPanel();
+        smbBox.Children.Add(smbForm);
+        smbBox.Children.Add(Label(L.T("Otwiera \\\\adres\\udział w panelu. Hasło pamięta Windows (okno logowania z „Zapamiętaj moje poświadczenia”), użytkownik z hosta albo z tego sposobu jest w nim od razu wpisany."), secondary: true, size: 12));
+        _smbBox = smbBox;
+
         var custom = RemoteUi.Form(out var crow);
         var browse = new Button { Content = L.T("Przeglądaj…") };
         browse.Click += (_, _) =>
@@ -645,6 +658,7 @@ public sealed class HostMethodDialog : DialogBase
         body.Children.Add(commonRest);
         body.Children.Add(sshGrid);
         body.Children.Add(filesBox);
+        body.Children.Add(smbBox);
         body.Children.Add(web);
         body.Children.Add(customBox);
         body.Children.Add(RemoteUi.Footer(isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
@@ -719,6 +733,8 @@ public sealed class HostMethodDialog : DialogBase
     {
         files.Visibility = Kind == HostMethodKind.Files ? Visibility.Visible : Visibility.Collapsed;
         web.Visibility = Kind == HostMethodKind.Web ? Visibility.Visible : Visibility.Collapsed;
+        _smbBox.Visibility = Kind == HostMethodKind.Smb ? Visibility.Visible : Visibility.Collapsed;
+        _port.IsEnabled = Kind != HostMethodKind.Smb; // adres udziału nie ma portu
         _launchRow.Visibility = ShowsLaunch ? Visibility.Visible : Visibility.Collapsed;
         _sshRow.Visibility = Kind == HostMethodKind.Ssh ? Visibility.Visible : Visibility.Collapsed;
         custom.Visibility = Kind == HostMethodKind.Custom && LaunchTag == null ? Visibility.Visible : Visibility.Collapsed;
@@ -763,7 +779,7 @@ public sealed class HostMethodDialog : DialogBase
         }
         var user = _user.Text.Trim();
         // Ta sama reguła co przy uruchamianiu: RDP dopuszcza spacje w środku (konta typu „Jan Kowalski”).
-        if (HostCommand.CheckUser(user, required: false, allowSpaces: Kind == HostMethodKind.Rdp) is { } userProblem)
+        if (HostCommand.CheckUser(user, required: false, allowSpaces: Kind is HostMethodKind.Rdp or HostMethodKind.Smb) is { } userProblem)
         {
             MessageBox.Show(this, userProblem, Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -772,6 +788,7 @@ public sealed class HostMethodDialog : DialogBase
         _m.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : null;
         _m.User = user.Length > 0 ? user : null;
         _m.Url = Kind == HostMethodKind.Web && _url.Text.Trim().Length > 0 ? _url.Text.Trim() : null;
+        _m.Share = Kind == HostMethodKind.Smb && _share.Text.Trim().Trim('\\', '/').Length > 0 ? _share.Text.Trim().Trim('\\', '/') : null;
         _m.PasswordLogin = Kind == HostMethodKind.Ssh && _sshAuth.SelectedIndex == 1;
         _m.Program = _m.Arguments = null;
         _m.LauncherId = _m.LauncherName = null;

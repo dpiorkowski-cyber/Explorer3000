@@ -76,6 +76,19 @@ public static class TypedAddress
         return text;
     }
 
+    /// <summary>
+    /// Adres serwera plików (sftp / ftp / ftps, z użytkownikiem albo bez), którego nie ma w zapisanych hostach:
+    /// host z wypełnionymi polami do okna „nowy host”. Null - zapisany albo to nie adres serwera.
+    /// </summary>
+    public static Models.HostEntry? UnsavedServer(string text, IEnumerable<Models.RemoteConnection> connections)
+    {
+        var t = text.Trim().Trim('"');
+        if (!RemotePath.IsRemote(t)) return null;
+        var list = connections.ToList();
+        if (RemotePath.TryParse(t, out _) ? list.Any(c => RemotePath.BelongsTo(t, c)) : WithSavedUser(t, list) != null) return null;
+        return HostEdit.FromAddress(t);
+    }
+
     /// <summary>Adres serwera bez użytkownika i bez zapisanego hosta: komunikat, co zrobić (inaczej null).</summary>
     public static string? UnknownServer(string text)
     {

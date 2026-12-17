@@ -63,7 +63,7 @@ public static class HostLaunch
     /// </summary>
     public static string? MissingNote(HostMethod m)
     {
-        if (m.Kind is HostMethodKind.Files or HostMethodKind.Ssh or HostMethodKind.Web) return null;
+        if (m.Kind is HostMethodKind.Files or HostMethodKind.Ssh or HostMethodKind.Web or HostMethodKind.Smb) return null;
         var r = HostLaunchers.Resolve(Settings, new HostEntry(), m);
         return r.Source switch
         {

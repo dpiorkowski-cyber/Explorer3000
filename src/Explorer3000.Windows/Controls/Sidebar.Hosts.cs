@@ -376,6 +376,12 @@ public sealed partial class Sidebar
             case HostMethodKind.Ssh:
                 HostActions.OpenSsh(h, m);
                 break;
+            case HostMethodKind.Smb:
+                // \\adres\udział w panelu; logowanie (z kontem hosta wpisanym w oknie) robi panel przy odmowie dostępu.
+                var unc = HostEdit.SmbUnc(h, m);
+                if (newWorkspace) OpenInNewWorkspaceRequested?.Invoke(unc);
+                else NavigateRequested?.Invoke(unc);
+                break;
             default:
                 _ = HostLaunch.LaunchAsync(OwnerWindow, h, m);
                 break;
@@ -399,7 +405,7 @@ public sealed partial class Sidebar
             Add(m.DisplayName + (missing != null ? $"  ({missing})" : ""), () => OpenHost(h, m, newWorkspace: false));
             if (missing != null) ((MenuItem)cm.Items[^1]).Opacity = 0.6;
             if (ReferenceEquals(m, def)) ((MenuItem)cm.Items[^1]).FontWeight = FontWeights.SemiBold;
-            if (m.Kind == HostMethodKind.Files && m.Connection != null)
+            if (m.Kind == HostMethodKind.Files && m.Connection != null || m.Kind == HostMethodKind.Smb)
                 Add(L.T("     … w nowym obszarze"), () => OpenHost(h, m, newWorkspace: true));
         }
         if (h.Methods.Count == 0) Add(L.T("(brak sposobów połączenia)"), () => { }, false);

@@ -328,6 +328,7 @@ public static class HostEdit
             if (!string.IsNullOrEmpty(c.StartPath)) parts.Add(c.StartPath);
         }
         else if (m.Kind == HostMethodKind.Web) parts.Add(string.IsNullOrWhiteSpace(m.Url) ? "https://" + h.Address : m.Url!);
+        else if (m.Kind == HostMethodKind.Smb) parts.Add(OperatingSystem.IsWindows() ? SmbUnc(h, m) : SmbUri(h, m, withUser: false));
         else if (m.UsesLauncher)
         {
             // Własny rodzaj z ustawień tego komputera (albo „brak programu”, gdy go tu nie ma).
@@ -342,12 +343,108 @@ public static class HostEdit
         return string.Join(" · ", parts.Where(p => p.Length > 0));
     }
 
-    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, inaczej terminal SSH, inaczej pierwsza.</summary>
+    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, udział SMB, terminal SSH, inaczej pierwsza.</summary>
     public static HostMethod? DefaultMethod(HostEntry h) =>
         h.Methods.FirstOrDefault(m => m.IsDefault)
         ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Files && m.Connection != null)
+        ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Smb)
         ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Ssh)
         ?? h.Methods.FirstOrDefault();
+
+    /// <summary>Udział sposobu SMB bez ukośników na brzegach („dane/zdjęcia”); puste = sam serwer.</summary>
+    static string SmbShare(HostMethod m) => (m.Share ?? "").Replace('\\', '/').Trim('/');
+
+    /// <summary>Adres udziału na Windows: <c>\\adres\udział\podfolder</c> (bez udziału: <c>\\adres</c>).</summary>
+    public static string SmbUnc(HostEntry h, HostMethod m)
+    {
+        var share = SmbShare(m);
+        return @"\\" + h.Address.Trim() + (share.Length > 0 ? @"\" + share.Replace('/', '\\') : "");
+    }
+
+    /// <summary>
+    /// Adres udziału dla gvfs: <c>smb://[użytkownik@]adres/udział/podfolder</c>, nazwy bez kodowania - jak z
+    /// <see cref="TypedAddress.TryParseSmb"/> (tam podfolder odcina się od udziału).
+    /// </summary>
+    public static string SmbUri(HostEntry h, HostMethod m, bool withUser)
+    {
+        var share = SmbShare(m);
+        var user = h.UserFor(m).Trim();
+        return "smb://" + (withUser && user.Length > 0 ? user + "@" : "") + h.Address.Trim() + (share.Length > 0 ? "/" + share : "");
+    }
+
+    /// <summary>Host z udziałem SMB pod tym adresem (pierwsza część udziału bez wielkości liter); null = nie zapisano.</summary>
+    public static HostEntry? FindSmb(HostsDatabase db, string server, string share)
+    {
+        var first = share.Replace('\\', '/').Trim('/').Split('/')[0];
+        return db.Hosts.FirstOrDefault(h => string.Equals(h.Address.Trim(), server, StringComparison.OrdinalIgnoreCase)
+            && h.Methods.Any(m => m.Kind == HostMethodKind.Smb
+                && string.Equals(SmbShare(m).Split('/')[0], first, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Nowy host z adresu wpisanego w pasek albo otwartego udziału: <c>ftps://[użytkownik@]host:port/ścieżka</c>
+    /// (też sftp, ftp) = pliki z protokołem, portem i folderem startowym (SFTP także terminal SSH);
+    /// <c>smb://[użytkownik@]serwer/udział/…</c> albo <c>\\serwer\udział\…</c> = udział SMB. Null - to nie adres serwera.
+    /// </summary>
+    public static HostEntry? FromAddress(string text)
+    {
+        var t = text.Trim().Trim('"');
+        if (TypedAddress.TryParseSmb(t, out var shareUri, out var sub))
+        {
+            var rest = shareUri[6..]; // [użytkownik@]serwer[/udział]
+            int slash = rest.IndexOf('/');
+            var authority = slash < 0 ? rest : rest[..slash];
+            var share = slash < 0 ? "" : rest[(slash + 1)..];
+            int at = authority.LastIndexOf('@');
+            var smb = new HostEntry { Address = at >= 0 ? authority[(at + 1)..] : authority, User = at >= 0 ? authority[..at] : "" };
+            if (smb.Address.Length == 0) return null;
+            var full = share.Length > 0 && sub.Length > 0 ? share + "/" + sub : share;
+            smb.Methods.Add(new HostMethod { Kind = HostMethodKind.Smb, Share = full.Length > 0 ? full : null });
+            return smb;
+        }
+        string scheme, host, user, path;
+        int port;
+        if (RemotePath.TryParse(t, out var p))
+        {
+            scheme = RemotePath.Scheme(p.Protocol);
+            (host, user, port, path) = (p.Host, p.User, p.Port, p.Path);
+        }
+        else if (TypedAddress.TryHostPort(t, out scheme, out host, out port, out path)) user = "";
+        else return null;
+        RemoteProtocol? protocol = scheme switch { "sftp" => RemoteProtocol.Sftp, "ftps" => RemoteProtocol.Ftps, "ftp" => RemoteProtocol.Ftp, _ => null };
+        if (protocol is not { } proto || host.Length == 0) return null;
+        var h = new HostEntry { Address = host, User = user };
+        var c = new RemoteConnection
+        {
+            Protocol = proto, Port = port, Auth = RemoteAuth.Password,
+            FtpsImplicit = proto == RemoteProtocol.Ftps && port == 990,
+            StartPath = path is "" or "/" ? "" : RemotePath.Normalize(path),
+        };
+        h.Methods.Add(new HostMethod { Kind = HostMethodKind.Files, Connection = c });
+        if (proto == RemoteProtocol.Sftp) h.Methods.Add(new HostMethod { Kind = HostMethodKind.Ssh });
+        return h;
+    }
+
+    /// <summary>
+    /// Host do okna „zapisz połączenie”: jest już host o tym adresie - jego kopia z dopisanymi sposobami z
+    /// <paramref name="found"/> (<paramref name="existing"/> = true, zapis podmienia ten host); inaczej sam <paramref name="found"/>.
+    /// </summary>
+    public static HostEntry ForSaving(HostsDatabase db, HostEntry found, out bool existing)
+    {
+        var same = db.Hosts.FirstOrDefault(h => string.Equals(h.Address.Trim(), found.Address, StringComparison.OrdinalIgnoreCase)
+            && (found.User.Length == 0 || h.User.Length == 0 || string.Equals(h.User, found.User, StringComparison.OrdinalIgnoreCase)));
+        existing = same != null;
+        if (same == null) return found;
+        var copy = same.Clone();
+        if (copy.User.Length == 0) copy.User = found.User;
+        foreach (var m in found.Methods)
+        {
+            if (m.Kind == HostMethodKind.Ssh && copy.Methods.Any(x => x.Kind == HostMethodKind.Ssh)) continue;
+            if (!string.IsNullOrEmpty(found.User) && !string.Equals(found.User, copy.User, StringComparison.OrdinalIgnoreCase)) m.User = found.User;
+            copy.Methods.Add(m);
+        }
+        return copy;
+    }
 
     /// <summary>
     /// Ustawia <paramref name="m"/> jako sposób otwierany kliknięciem (pozostałe tracą znacznik);
@@ -383,6 +480,13 @@ public static class HostEdit
             if (string.IsNullOrEmpty(m.LauncherId)) m.LauncherId = null;
             if (string.IsNullOrWhiteSpace(m.LauncherName)) m.LauncherName = null;
             if (m.Kind is not (HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc)) m.LauncherId = m.LauncherName = null;
+            if (m.Kind == HostMethodKind.Smb)
+            {
+                var share = SmbShare(m);
+                m.Share = share.Length > 0 ? share : null;
+                m.Port = null; // adres udziału nie ma portu
+            }
+            else m.Share = null;
             if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
             defaultSeen |= m.IsDefault;
             // Terminal SSH: klucz serwera z instalacji klucza dotyczył starego adresu albo portu.

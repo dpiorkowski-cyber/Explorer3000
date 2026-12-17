@@ -379,10 +379,27 @@ public sealed partial class Sidebar
             case HostMethodKind.Ssh:
                 HostActions.OpenSsh(h, m);
                 break;
+            case HostMethodKind.Smb:
+                _ = OpenSmbAsync(h, m, newWorkspace);
+                break;
             default:
                 _ = HostLaunch.LaunchAsync(OwnerWindow, h, m);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Udział SMB hosta przez gvfs: najpierw bez pytań (pęk kluczy, gość), potem okno „Połącz z serwerem”
+    /// z użytkownikiem hosta; po podłączeniu folder udziału (z podfolderem) w panelu.
+    /// </summary>
+    async Task OpenSmbAsync(HostEntry h, HostMethod m, bool newWorkspace)
+    {
+        if (!TypedAddress.TryParseSmb(HostEdit.SmbUri(h, m, withUser: true), out var share, out var sub)) return;
+        var root = await MountTypedAsync(share);
+        if (root == null) return;
+        var target = sub.Length > 0 ? Path.Combine(root, sub) : root;
+        if (newWorkspace) OpenInNewWorkspaceRequested?.Invoke(target);
+        else NavigateRequested?.Invoke(target);
     }
 
     async void ShowHostMenu(Border row, HostEntry h)
@@ -403,7 +420,7 @@ public sealed partial class Sidebar
             Add(m.DisplayName + (missing != null ? $"  ({missing})" : ""), () => OpenHost(h, m, newWorkspace: false));
             if (missing != null) ((MenuItem)cm.Items[^1]!).Opacity = 0.6;
             if (ReferenceEquals(m, def)) ((MenuItem)cm.Items[^1]!).FontWeight = Avalonia.Media.FontWeight.SemiBold;
-            if (m.Kind == HostMethodKind.Files && m.Connection != null)
+            if (m.Kind == HostMethodKind.Files && m.Connection != null || m.Kind == HostMethodKind.Smb)
                 Add(L.T("     … w nowym obszarze"), () => OpenHost(h, m, newWorkspace: true));
         }
         if (h.Methods.Count == 0) Add(L.T("(brak sposobów połączenia)"), () => { }, false);

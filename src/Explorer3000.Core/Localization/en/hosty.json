@@ -423,5 +423,15 @@
   "Na porcie {0} działa {1}. Ustawiono: {2}.": "Port {0} runs {1}. Set to: {2}.",
   "Na porcie {0} jest {1}. To nie wygląda na serwer plików - sprawdź port.": "Port {0} has {1}. That doesn't look like a file server - check the port.",
   "Nie udało się sprawdzić portu: {0}": "Couldn't check the port: {0}",
-  "Zalogowano jako {0}@{1} ({2})": "Signed in as {0}@{1} ({2})"
+  "Zalogowano jako {0}@{1} ({2})": "Signed in as {0}@{1} ({2})",
+  "Udział sieciowy (SMB)": "Network share (SMB)",
+  "Zapisz połączenie w Hostach…": "Save connection to Hosts…",
+  "Zapisano w Hostach: {0}": "Saved to Hosts: {0}",
+  "np. dane albo dane/zdjęcia; puste = lista udziałów serwera": "e.g. data or data/photos; empty = list of server shares",
+  "Otwiera smb://adres/udział w panelu (przez gvfs, jak menedżer plików). Hasło pamięta pęk kluczy systemu po pierwszym logowaniu.": "Opens smb://address/share in the pane (through gvfs, like the file manager). The system keyring remembers the password after the first sign-in.",
+  "Zapisz w Hostach (kliknięcie w pasku bocznym otworzy udział)": "Save to Hosts (clicking it in the sidebar opens the share)",
+  "Połączono z {0}.\nZapisać ten udział w Hostach? Potem wystarczy kliknąć go w pasku bocznym, a hasło pamięta Windows.": "Connected to {0}.\nSave this share to Hosts? Then just click it in the sidebar - Windows remembers the password.",
+  "Zapisz połączenie": "Save connection",
+  "Nazwa udziału, np. dane albo dane/zdjęcia; puste = lista udziałów serwera": "Share name, e.g. data or data/photos; empty = list of server shares",
+  "Otwiera \\\\adres\\udział w panelu. Hasło pamięta Windows (okno logowania z „Zapamiętaj moje poświadczenia”), użytkownik z hosta albo z tego sposobu jest w nim od razu wpisany.": "Opens \\\\address\\share in the pane. Windows remembers the password (sign-in window with “Remember my credentials”), with the user from the host or from this method already filled in."
 }

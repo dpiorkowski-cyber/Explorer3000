@@ -20,6 +20,12 @@ public enum HostMethodKind
 
     /// <summary>Własny program z argumentami {host} {address} {name} {port} {user} {key}.</summary>
     Custom,
+
+    /// <summary>
+    /// Udział sieciowy SMB w panelu (Windows: <c>\\adres\udział</c>, Linux: gvfs <c>smb://adres/udział</c>). Hasło
+    /// trzyma system (Menedżer poświadczeń / pęk kluczy gvfs), host - tylko nazwę udziału i użytkownika.
+    /// </summary>
+    Smb,
 }
 
 /// <summary>Jeden sposób połączenia z hostem. Puste pola biorą wartość z hosta (adres, użytkownik, klucz).</summary>
@@ -42,6 +48,10 @@ public sealed class HostMethod
 
     /// <summary>WWW: adres; puste = https://{address}.</summary>
     public string? Url { get; set; }
+
+    /// <summary>SMB: udział i opcjonalnie podfolder („dane” albo „dane/zdjęcia”, ukośnik zwykły); puste = lista udziałów serwera.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Share { get; set; }
 
     /// <summary>Własny program (Custom) albo inna przeglądarka niż domyślna z ustawień (RDP/VNC).</summary>
     public string? Program { get; set; }
@@ -112,7 +122,7 @@ public sealed class HostMethod
         HostMethodKind.Rdp => 3389,
         HostMethodKind.Vnc => 5900,
         HostMethodKind.Web => 443,
-        _ => 0,
+        _ => 0, // SMB: port wybiera system (445), adres udziału nie ma portu
     };
 
     /// <summary>
@@ -134,6 +144,7 @@ public sealed class HostMethod
         HostMethodKind.Rdp => L.T("Pulpit zdalny (RDP)"),
         HostMethodKind.Vnc => "VNC",
         HostMethodKind.Web => L.T("Strona WWW"),
+        HostMethodKind.Smb => L.T("Udział sieciowy (SMB)"),
         _ => L.T("Własny program"),
     };
 

@@ -66,6 +66,7 @@ public static class HostDialogs
         (HostMethodKind.Files, RemoteProtocol.Sftp, L.T("Pliki (SFTP)")),
         (HostMethodKind.Files, RemoteProtocol.Ftps, L.T("Pliki (FTPS)")),
         (HostMethodKind.Files, RemoteProtocol.Ftp, L.T("Pliki (FTP)")),
+        (HostMethodKind.Smb, RemoteProtocol.Sftp, L.T("Udział sieciowy (SMB)")),
         (HostMethodKind.Rdp, RemoteProtocol.Sftp, L.T("Pulpit zdalny (RDP)")),
         (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
         (HostMethodKind.Web, RemoteProtocol.Sftp, L.T("Strona WWW")),
@@ -395,7 +396,7 @@ public static class HostDialogs
     // Sposób połączenia
     // =====================================================================
 
-    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
+    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Smb, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     /// <summary>Jeden sposób połączenia; null = anulowano. Pola zależne od rodzaju; port i logowanie jak w oknie połączenia.</summary>
@@ -424,6 +425,7 @@ public static class HostDialogs
         var auth = new ComboBox { ItemsSource = authItems, SelectedIndex = (int)c.Auth, HorizontalAlignment = HorizontalAlignment.Stretch };
         var start = new TextBox { Text = c.StartPath, PlaceholderText = L.T("puste = katalog domowy") };
         var url = new TextBox { Text = m.Url ?? "", PlaceholderText = "puste = https://" + host.Address };
+        var share = new TextBox { Text = m.Share ?? "", PlaceholderText = L.T("np. dane albo dane/zdjęcia; puste = lista udziałów serwera") };
         var program = new TextBox { Text = m.Program ?? "" };
         var args = new TextBox { Text = m.Arguments ?? "" };
         var ftpWarning = new TextBlock
@@ -567,6 +569,11 @@ public static class HostDialogs
         if (trusted != null) filesBox.Children.Add(Look.Text(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), 12, muted: true));
         var webGrid = Form(out var wrow);
         wrow(L.T("Adres strony"), url, null);
+        var smbGrid = Form(out var brow);
+        brow(L.T("Udział"), share, null);
+        var smbBox = new StackPanel { Spacing = 6 };
+        smbBox.Children.Add(smbGrid);
+        smbBox.Children.Add(Look.Text(L.T("Otwiera smb://adres/udział w panelu (przez gvfs, jak menedżer plików). Hasło pamięta pęk kluczy systemu po pierwszym logowaniu."), 12, muted: true));
         var browse = new Button { Content = L.T("Przeglądaj…") };
         var customGrid = Form(out var crow);
         crow(L.T("Program"), program, browse);
@@ -590,6 +597,8 @@ public static class HostDialogs
             ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
             filesBox.IsVisible = k == HostMethodKind.Files;
             webGrid.IsVisible = k == HostMethodKind.Web;
+            smbBox.IsVisible = k == HostMethodKind.Smb;
+            port.IsEnabled = k != HostMethodKind.Smb; // adres udziału nie ma portu
             sshGrid.IsVisible = k == HostMethodKind.Ssh;
             launchGrid.IsVisible = k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
             customBox.IsVisible = k == HostMethodKind.Custom && LaunchTag() == null;
@@ -643,6 +652,7 @@ public static class HostDialogs
         w.Body.Children.Add(commonRest);
         w.Body.Children.Add(sshGrid);
         w.Body.Children.Add(filesBox);
+        w.Body.Children.Add(smbBox);
         w.Body.Children.Add(webGrid);
         w.Body.Children.Add(customBox);
         var error = Error();
@@ -669,7 +679,7 @@ public static class HostDialogs
             }
             var u = (user.Text ?? "").Trim();
             // Ta sama reguła co przy uruchamianiu: RDP dopuszcza spacje w środku (konta typu „Jan Kowalski”).
-            if (HostCommand.CheckUser(u, required: false, allowSpaces: k == HostMethodKind.Rdp) is { } userProblem)
+            if (HostCommand.CheckUser(u, required: false, allowSpaces: k is HostMethodKind.Rdp or HostMethodKind.Smb) is { } userProblem)
             {
                 Show(error, userProblem);
                 return;
@@ -679,6 +689,7 @@ public static class HostDialogs
             m.User = u.Length > 0 ? u : null;
             m.PasswordLogin = k == HostMethodKind.Ssh && sshAuth.SelectedIndex == 1;
             m.Url = k == HostMethodKind.Web && (url.Text ?? "").Trim() is { Length: > 0 } ur ? ur : null;
+            m.Share = k == HostMethodKind.Smb && (share.Text ?? "").Trim().Trim('\\', '/') is { Length: > 0 } sh ? sh : null;
             m.Program = m.Arguments = null;
             m.LauncherId = m.LauncherName = null;
             switch (k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc ? LaunchTag() : null)
