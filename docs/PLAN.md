@@ -79,7 +79,7 @@ Kod próby: [docs/krok0-ftps/](krok0-ftps/) (`dotnet run -- speed` – trzy prze
 
 - Licencja **MIT**, **+0,7 MB**. `PngByteQRCode` i `SvgQRCode` nie używają System.Drawing, więc działa też na Linuksie. Adres z kluczem (`https://192.168.1.23:8443/?k=…`) to kod 37×37, czytelny.
 
-### Do decyzji właściciela
+### Decyzje właściciela po kroku 0 (2026-12-17)
 
-1. Kestrel (+27,5 MB, ok. +18% rozmiaru) czy własny mały serwer HTTPS (0 MB, więcej ryzyka i pracy)? Rekomendacja: Kestrel.
-2. Zapora Windows: regułę „tylko profil Prywatna” dodaje instalator (i tak działa jako administrator) czy program przy pierwszym udostępnieniu (okno UAC)? Wersja przenośna i tak potrzebuje drugiej drogi. Rekomendacja: instalator + program jako zapas.
+1. HTTPS: **Kestrel** (+27,5 MB).
+2. Zapora Windows: **reguła w instalatorze** (tylko profil „Prywatna”, dla portów programu, usuwana przy odinstalowaniu). Instalator 1.4 dodaje ją też przy aktualizacji ze starszej wersji (aktualizacja to pełna instalacja); starsze wersje nie mają udostępniania, więc reguły nie potrzebują. Zapas w programie: przy starcie udostępniania sprawdza, czy reguła jest; jeśli nie (wersja przenośna, ktoś ją usunął), proponuje „Dodaj regułę zapory” z oknem UAC; odmowa nie blokuje startu, tylko okno ostrzega, że inne urządzenia mogą się nie połączyć. Linux: przy aktywnym `ufw` gotowa komenda do skopiowania.
