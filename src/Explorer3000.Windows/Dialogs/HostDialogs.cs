@@ -186,6 +186,7 @@ public sealed class HostDialog : DialogBase
         (HostMethodKind.Files, RemoteProtocol.Sftp, L.T("Pliki (SFTP)")),
         (HostMethodKind.Files, RemoteProtocol.Ftps, L.T("Pliki (FTPS)")),
         (HostMethodKind.Files, RemoteProtocol.Ftp, L.T("Pliki (FTP)")),
+        (HostMethodKind.Files, RemoteProtocol.WebDav, L.T("Pliki (WebDAV)")),
         (HostMethodKind.Smb, RemoteProtocol.Sftp, L.T("Udział sieciowy (SMB)")),
         (HostMethodKind.Rdp, RemoteProtocol.Sftp, L.T("Pulpit zdalny (RDP)")),
         (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
@@ -482,7 +483,15 @@ public sealed class HostMethodDialog : DialogBase
     };
 
     static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Smb, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
-    static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
+    static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp, RemoteProtocol.WebDav, RemoteProtocol.WebDavHttp];
+    // WebDAV: gdzie wpisać ścieżkę (Nextcloud…) i ostrzeżenie dla zwykłego HTTP
+    readonly TextBlock _davHint = new() { Text = WebDavHints.PathHint, TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
+    readonly TextBlock _httpWarning = new()
+    {
+        Text = WebDavHints.HttpWarning,
+        TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 8, 0, 0),
+        Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x2E)),
+    };
 
     public HostMethod Result => _m;
     /// <summary>„Usuń połączenie” (tylko z <c>hostActions</c>): wywołujący usuwa sposób z hosta zamiast go zapisać.</summary>
@@ -521,6 +530,8 @@ public sealed class HostMethodDialog : DialogBase
         _protocol.Items.Add("SFTP (SSH)");
         _protocol.Items.Add(L.T("FTPS (FTP z szyfrowaniem TLS)"));
         _protocol.Items.Add(L.T("FTP (bez szyfrowania)"));
+        _protocol.Items.Add(L.T("WebDAV (HTTPS - Nextcloud, Synology…)"));
+        _protocol.Items.Add(L.T("WebDAV po HTTP (bez szyfrowania)"));
         _protocol.SelectedIndex = Array.IndexOf(Protocols, c.Protocol);
         _implicit.IsChecked = c.FtpsImplicit;
         // Pozycje w kolejności RemoteAuth: hasło, klucz (tylko SFTP), anonimowo (tylko FTP/FTPS).
@@ -608,6 +619,9 @@ public sealed class HostMethodDialog : DialogBase
         filesBox.Children.Add(files);
         filesBox.Children.Add(_ftpWarning);
         filesBox.Children.Add(_toFtps);
+        _davHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        filesBox.Children.Add(_davHint);
+        filesBox.Children.Add(_httpWarning);
         _toFtps.Click += (_, _) =>
         {
             int p = int.TryParse(_port.Text.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultPort;
@@ -829,6 +843,11 @@ public sealed class HostMethodDialog : DialogBase
         if (_auth.SelectedIndex < 0 || !((ComboBoxItem)_auth.Items[_auth.SelectedIndex]).IsEnabled) _auth.SelectedIndex = 0;
         _implicit.Visibility = Protocol == RemoteProtocol.Ftps ? Visibility.Visible : Visibility.Collapsed;
         _ftpWarning.Visibility = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp ? Visibility.Visible : Visibility.Collapsed;
+        bool dav = RemoteConnection.IsWebDav(Protocol);
+        _davHint.Visibility = dav ? Visibility.Visible : Visibility.Collapsed;
+        _httpWarning.Visibility = Protocol == RemoteProtocol.WebDavHttp ? Visibility.Visible : Visibility.Collapsed;
+        _start.ToolTip = dav ? L.T("Ścieżka WebDAV na serwerze, np. /remote.php/dav/files/jan (można wkleić cały adres https://…)")
+            : L.T("Folder otwierany po połączeniu; puste = katalog domowy");
         CheckFtpTls();
         _auth.ToolTip = _host.KeyPath == null ? L.T("Logowanie kluczem: najpierw wskaż plik klucza w hoście") : null;
     }
@@ -932,7 +951,7 @@ public sealed class HostMethodDialog : DialogBase
             c.FtpsImplicit = Implicit;
             c.Port = port ?? DefaultPort;
             c.Auth = (RemoteAuth)Math.Max(0, _auth.SelectedIndex);
-            var s = _start.Text.Trim();
+            var s = WebDavHints.StartPath(Protocol, _start.Text);
             c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
             _m.Connection = c;
             _m.Port = null; // port plików trzyma połączenie

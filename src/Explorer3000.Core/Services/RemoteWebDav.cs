@@ -662,7 +662,7 @@ internal sealed class WebDavProvider : IRemoteProvider
         t => $"<d:lastmodified>{new DateTimeOffset(t).ToUnixTimeSeconds()}</d:lastmodified>",
         // Serwery, które pozwalają zmienić getlastmodified wprost.
         t => $"<d:getlastmodified>{t.ToString("R", CultureInfo.InvariantCulture)}</d:getlastmodified>",
-        // IIS i WsgiDAV (klient WebDAV Windows).
+        // IIS i WsgiDAV (klient WebDAV Windows). i18n: bez tłumaczenia (XML do serwera)
         t => $"<z:Win32LastModifiedTime xmlns:z=\"urn:schemas-microsoft-com:\">{t.ToString("R", CultureInfo.InvariantCulture)}</z:Win32LastModifiedTime>",
     ];
 
@@ -756,4 +756,30 @@ internal sealed class WebDavProvider : IRemoteProvider
 
     public Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct) =>
         PreservesTimesAsync(c, string.IsNullOrWhiteSpace(c.StartPath) ? "/" : c.StartPath, ct);
+}
+
+/// <summary>Teksty i pomocnicze funkcje okien sposobu połączenia WebDAV (wspólne dla Windows i Linuksa).</summary>
+public static class WebDavHints
+{
+    /// <summary>Gdzie wpisać ścieżkę WebDAV popularnych serwerów.</summary>
+    public static string PathHint => L.T("WebDAV: ścieżkę na serwerze wpisz w „Folder startowy” - Nextcloud i ownCloud: /remote.php/dav/files/użytkownik, Synology: /home albo nazwa folderu współdzielonego, Hetzner Storage Box: puste. Można wkleić cały adres https://….");
+
+    /// <summary>Ostrzeżenie przy WebDAV po zwykłym HTTP.</summary>
+    public static string HttpWarning => L.T("WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle tylko logowaniem Digest (nigdy jawnym tekstem). Jeśli serwer to umie, wybierz WebDAV (HTTPS).");
+
+    /// <summary>
+    /// Folder startowy z pola okna: dla WebDAV wklejony cały adres (<c>https://serwer/remote.php/dav/files/jan/</c>)
+    /// zamienia się na samą ścieżkę (odkodowaną); inne protokoły i zwykła ścieżka - bez zmian (przycięte).
+    /// </summary>
+    public static string StartPath(RemoteProtocol protocol, string? text)
+    {
+        var t = (text ?? "").Trim();
+        if (!RemoteConnection.IsWebDav(protocol)) return t;
+        if (TypedAddress.FromHttp(t) != null && Uri.TryCreate(t, UriKind.Absolute, out var u))
+        {
+            var path = WebDavProvider.PathOfHref(u.AbsolutePath);
+            return path == "/" ? "" : path;
+        }
+        return t;
+    }
 }
