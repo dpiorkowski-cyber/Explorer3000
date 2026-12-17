@@ -106,6 +106,7 @@
                     <ComboBoxItem Content="{l:T 'Ten folder'}" />
                     <ComboBoxItem Content="{l:T 'Z podfolderami'}" />
                     <ComboBoxItem Content="{l:T 'Cały komputer (Everything)'}" />
+                    <ComboBoxItem Content="{l:T 'W treści plików'}" ToolTip="{l:T 'Tekst w zawartości plików w tym folderze i podfolderach (pliki tekstowe do 20 MB)'}" />
                 </ComboBox>
                 <TextBlock x:Name="SearchStatus" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -186,6 +187,7 @@
                     <DataGridTemplateColumn Header="{l:T 'Nazwa'}" Width="*" MinWidth="140" SortMemberPath="Name" CanUserSort="True"
                                             CellTemplate="{StaticResource NameTemplate}" />
                     <DataGridTextColumn Header="{l:T 'Folder'}" Binding="{Binding ParentFolder}" Width="220" SortMemberPath="Folder" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Trafienie'}" Binding="{Binding Match}" Width="320" SortMemberPath="Match" Visibility="Collapsed" />
                     <DataGridTextColumn Header="{l:T 'Data modyfikacji'}" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
                     <DataGridTextColumn Header="{l:T 'Data utworzenia'}" Binding="{Binding CreatedText}" Width="128" SortMemberPath="Created" Visibility="Collapsed" />
                     <DataGridTextColumn Header="{l:T 'Typ'}" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />

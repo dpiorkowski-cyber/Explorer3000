@@ -49,6 +49,9 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>Folder, w którym leży element (kolumna w wynikach wyszukiwania).</summary>
     public string ParentFolder => System.IO.Path.GetDirectoryName(FullPath) ?? "";
 
+    /// <summary>Szukanie w treści: „numer linii: fragment” pierwszego trafienia (kolumna „Trafienie”).</summary>
+    public string? Match { get; set; }
+
     /// <summary>Ikona w formacie frameworka UI (ImageSource w WPF, IImage w Avalonii).</summary>
     public object? Icon { get; set; }
     public string TypeName { get; set; } = "";
@@ -192,6 +195,7 @@ public sealed class FileItem : INotifyPropertyChanged
                 "Type" => CompareType(a, b),
                 "Attributes" => string.CompareOrdinal(a.AttributesText, b.AttributesText),
                 "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, PathUtil.Cmp),
+                "Match" => string.Compare(a.Match, b.Match, StringComparison.CurrentCultureIgnoreCase),
                 _ => NaturalComparer.Compare(a.Name, b.Name),
             };
         }

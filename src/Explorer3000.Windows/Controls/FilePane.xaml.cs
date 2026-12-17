@@ -925,6 +925,7 @@ public partial class FilePane : UserControl
             {
                 "Name" => true,
                 "Folder" => _resultsMode,
+                "Match" => _resultsMode && Scope == ContentScope,
                 _ => visible.Contains(key),
             };
             if (pc)
@@ -2032,7 +2033,7 @@ public partial class FilePane : UserControl
         foreach (var col in Files.Columns)
         {
             var key = col.SortMemberPath;
-            if (key is "Name" or "Folder") continue;
+            if (key is "Name" or "Folder" or "Match") continue;
             var mi = new MenuItem
             {
                 Header = col.Header?.ToString(),
@@ -2206,6 +2207,7 @@ public partial class FilePane : UserControl
         var cts = new CancellationTokenSource();
         _searchCts = cts;
         var text = SearchBox.Text.Trim();
+        SearchStatus.ToolTip = null;
 
         if (text.Length == 0)
         {
@@ -2229,6 +2231,12 @@ public partial class FilePane : UserControl
             UpdateColumns();
             ApplySort();
             SearchStatus.Text = L.T($"pasuje: {_shown.Count}");
+            return;
+        }
+
+        if (Scope == ContentScope)
+        {
+            await RunContentSearch(text, cts);
             return;
         }
 
@@ -2286,6 +2294,60 @@ public partial class FilePane : UserControl
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested) SearchStatus.Text = L.T($"błąd: {ex.Message}");
+        }
+    }
+
+    /// <summary>Pozycja „W treści plików” na liście zasięgu szukania.</summary>
+    const int ContentScope = 3;
+
+    /// <summary>Szukanie tekstu w zawartości plików folderu i podfolderów (Core ContentSearch); wyniki dochodzą w trakcie.</summary>
+    async Task RunContentSearch(string text, CancellationTokenSource cts)
+    {
+        var root = State.CurrentPath;
+        if (!ContentSearch.Supported(root) || IsRemote)
+        {
+            SearchStatus.Text = ContentSearch.UnsupportedReason;
+            return;
+        }
+        _filter = "";
+        _resultsMode = true;
+        _items = new List<FileItem>();
+        UpdateColumns();
+        ApplySort();
+
+        var bag = new List<FileItem>();
+        var search = new ContentSearch(root, text, new ContentSearchOptions { SkipHidden = App.Config?.ShowHidden != true, MaxHits = MaxResults });
+        try
+        {
+            SearchStatus.Text = L.T("szukam w treści…");
+            var task = search.RunAsync(hit =>
+            {
+                if (MakeItem(hit.Path, false) is not { } item) return;
+                item.Match = hit.Text;
+                lock (bag) bag.Add(item);
+            }, cts.Token);
+            while (!task.IsCompleted)
+            {
+                await Task.WhenAny(task, Task.Delay(400));
+                if (cts.IsCancellationRequested) return;
+                List<FileItem> snapshot;
+                lock (bag) snapshot = bag.ToList();
+                if (snapshot.Count != _items.Count) SetResults(snapshot);
+                SearchStatus.Text = L.T($"szukam w treści… {snapshot.Count} · przejrzano {search.Progress.Searched:N0}");
+            }
+            await task;
+            if (cts.IsCancellationRequested) return;
+            List<FileItem> results;
+            lock (bag) results = bag.ToList();
+            SetResults(results);
+            var p = search.Progress;
+            SearchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}"))
+                                + L.T($" · przejrzano {p.Searched:N0}") + (p.Binary + p.TooLarge > 0 ? L.T($" · pominięte binarne i duże: {p.Binary + p.TooLarge:N0}") : "");
+            SearchStatus.ToolTip = L.T($"Przejrzane pliki tekstowe: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte większe niż 20 MB: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}");
         }
         catch (Exception ex)
         {

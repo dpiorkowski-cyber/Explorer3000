@@ -202,7 +202,7 @@ public sealed partial class FilePane : UserControl
         _searchBox.KeyDown += SearchBox_KeyDown;
         _searchScope = new ComboBox
         {
-            ItemsSource = new[] { L.T("Ten folder"), L.T("Z podfolderami"), L.T("Cały komputer (plocate)") },
+            ItemsSource = new[] { L.T("Ten folder"), L.T("Z podfolderami"), L.T("Cały komputer (plocate)"), L.T("W treści plików") },
             SelectedIndex = 0,
             Width = 210,
             Margin = new Thickness(6, 0, 0, 0),
@@ -482,6 +482,7 @@ public sealed partial class FilePane : UserControl
         }
 
         Text("Folder", L.T("Folder"), nameof(FileItem.ParentFolder), 220);
+        Text("Match", L.T("Trafienie"), nameof(FileItem.Match), 320);
         Text("Modified", L.T("Data modyfikacji"), nameof(FileItem.ModifiedText), 160);
         Text("Created", L.T("Data utworzenia"), nameof(FileItem.CreatedText), 135);
         Text("Type", L.T("Typ"), nameof(FileItem.TypeName), 110);
@@ -551,6 +552,7 @@ public sealed partial class FilePane : UserControl
             {
                 "Name" => true,
                 "Folder" => _resultsMode,
+                "Match" => _resultsMode && _searchScope.SelectedIndex == ContentScope,
                 _ => visible.Contains(key),
             };
             if (pc) show = key is "Name" or "Type" or "Size";
@@ -2207,6 +2209,7 @@ public sealed partial class FilePane : UserControl
         _searchCts = cts;
         var text = (_searchBox.Text ?? "").Trim();
         int scope = Math.Max(0, _searchScope.SelectedIndex);
+        ToolTip.SetTip(_searchStatus, null);
 
         if (text.Length == 0)
         {
@@ -2228,6 +2231,12 @@ public sealed partial class FilePane : UserControl
             _items = _folderItems;
             ApplySort();
             _searchStatus.Text = L.T($"pasuje: {_shown.Count}");
+            return;
+        }
+
+        if (scope == ContentScope)
+        {
+            await RunContentSearch(text, cts);
             return;
         }
 
@@ -2279,6 +2288,60 @@ public sealed partial class FilePane : UserControl
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested) _searchStatus.Text = L.T($"błąd: {ex.Message}");
+        }
+    }
+
+    /// <summary>Pozycja „W treści plików” na liście zasięgu szukania.</summary>
+    const int ContentScope = 3;
+
+    /// <summary>Szukanie tekstu w zawartości plików folderu i podfolderów (Core ContentSearch); wyniki dochodzą w trakcie.</summary>
+    async Task RunContentSearch(string text, CancellationTokenSource cts)
+    {
+        var root = State.CurrentPath;
+        ToolTip.SetTip(_searchStatus, null);
+        if (!ContentSearch.Supported(root) || IsRemote)
+        {
+            _searchStatus.Text = ContentSearch.UnsupportedReason;
+            return;
+        }
+        _filter = "";
+        _resultsMode = true;
+        _items = new List<FileItem>();
+        ApplySort();
+
+        var bag = new List<FileItem>();
+        var search = new ContentSearch(root, text, new ContentSearchOptions { SkipHidden = !App.Config.ShowHidden, MaxHits = MaxResults });
+        try
+        {
+            _searchStatus.Text = L.T("szukam w treści…");
+            var task = search.RunAsync(hit =>
+            {
+                if (MakeItem(hit.Path) is not { } item) return;
+                item.Match = hit.Text;
+                lock (bag) bag.Add(item);
+            }, cts.Token);
+            while (!task.IsCompleted)
+            {
+                await Task.WhenAny(task, Task.Delay(500));
+                if (cts.IsCancellationRequested) return;
+                List<FileItem> snapshot;
+                lock (bag) snapshot = bag.ToList();
+                if (snapshot.Count != _items.Count) SetResults(snapshot);
+                _searchStatus.Text = L.T($"szukam w treści… {snapshot.Count} · przejrzano {search.Progress.Searched:N0}");
+            }
+            await task;
+            if (cts.IsCancellationRequested) return;
+            List<FileItem> results;
+            lock (bag) results = bag.ToList();
+            SetResults(results);
+            var p = search.Progress;
+            _searchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}"))
+                                 + L.T($" · przejrzano {p.Searched:N0}") + (p.Binary + p.TooLarge > 0 ? L.T($" · pominięte binarne i duże: {p.Binary + p.TooLarge:N0}") : "");
+            ToolTip.SetTip(_searchStatus, L.T($"Przejrzane pliki tekstowe: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte większe niż 20 MB: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}"));
         }
         catch (Exception ex)
         {
