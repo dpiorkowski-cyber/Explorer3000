@@ -713,7 +713,47 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         TabsPanel.Children.Clear();
         for (int i = 0; i < Cfg.Workspaces.Count; i++)
             TabsPanel.Children.Add(CreateTab(i));
+        // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
+        Dispatcher.BeginInvoke(ShowActiveTab, System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    void ShowActiveTab()
+    {
+        if (Cfg.ActiveWorkspace >= 0 && Cfg.ActiveWorkspace < TabsPanel.Children.Count
+            && TabsPanel.Children[Cfg.ActiveWorkspace] is FrameworkElement tab && TabsScroll.ViewportWidth > 0)
+        {
+            // Własne liczenie zamiast BringIntoView: zakładka cała w widoku z małym zapasem, żeby nie stykała się ze strzałką.
+            double left = tab.TranslatePoint(new Point(0, 0), TabsPanel).X, right = left + tab.ActualWidth;
+            double off = TabsScroll.HorizontalOffset, view = TabsScroll.ViewportWidth;
+            if (left < off) TabsScroll.ScrollToHorizontalOffset(Math.Max(0, left - 8));
+            else if (right > off + view) TabsScroll.ScrollToHorizontalOffset(right - view + 8);
+        }
+        UpdateTabArrows();
+    }
+
+    void UpdateTabArrows()
+    {
+        bool overflow = TabsScroll.ExtentWidth > TabsScroll.ViewportWidth + 1;
+        TabsLeftButton.Visibility = overflow && TabsScroll.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
+        TabsRightButton.Visibility = overflow && TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void TabsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateTabArrows();
+
+    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e) => ShowActiveTab();
+
+    void TabsScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (TabsScroll.ScrollableWidth <= 0) return;
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset - e.Delta * 0.6);
+        e.Handled = true;
+    }
+
+    void TabsLeft_Click(object sender, RoutedEventArgs e) =>
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset - TabsScroll.ViewportWidth * 0.7);
+
+    void TabsRight_Click(object sender, RoutedEventArgs e) =>
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset + TabsScroll.ViewportWidth * 0.7);
 
     Border CreateTab(int index)
     {

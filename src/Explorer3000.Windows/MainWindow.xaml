@@ -69,14 +69,26 @@
                     ToolTip="{l:T 'Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka'}">
                 <ui:SymbolIcon Symbol="DataPie24" />
             </Button>
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel Orientation="Horizontal">
+            <!-- Zakładki obszarów: bez paska przewijania (nachodził na zakładki); przy nadmiarze strzałki po bokach
+                 i kółko myszy, „+” zawsze widoczny, odstęp od ikon po prawej. -->
+            <!-- Blok wyrównany do lewej: przy kilku obszarach „+” zaraz za zakładkami, przy wielu blok dochodzi do ikon. -->
+            <DockPanel HorizontalAlignment="Left">
+                <Button DockPanel.Dock="Right" Padding="8,5" Margin="2,0,14,0" ToolTip="{l:T 'Nowy obszar roboczy'}" Click="AddWorkspace_Click">
+                    <ui:SymbolIcon Symbol="Add24" />
+                </Button>
+                <Button x:Name="TabsRightButton" DockPanel.Dock="Right" Padding="3,5" Margin="2,0,12,0" Visibility="Collapsed"
+                        ToolTip="{l:T 'Przewiń obszary w prawo'}" Click="TabsRight_Click">
+                    <ui:SymbolIcon Symbol="ChevronRight24" FontSize="14" />
+                </Button>
+                <Button x:Name="TabsLeftButton" DockPanel.Dock="Left" Padding="3,5" Margin="0,0,2,0" Visibility="Collapsed"
+                        ToolTip="{l:T 'Przewiń obszary w lewo'}" Click="TabsLeft_Click">
+                    <ui:SymbolIcon Symbol="ChevronLeft24" FontSize="14" />
+                </Button>
+                <ScrollViewer x:Name="TabsScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                              ScrollChanged="TabsScroll_ScrollChanged" SizeChanged="TabsScroll_SizeChanged" PreviewMouseWheel="TabsScroll_PreviewMouseWheel">
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
-                    <Button Padding="8,5" Margin="2,0,0,0" ToolTip="{l:T 'Nowy obszar roboczy'}" Click="AddWorkspace_Click">
-                        <ui:SymbolIcon Symbol="Add24" />
-                    </Button>
-                </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </DockPanel>
         </DockPanel>
 
         <!-- Pasek boczny | panele aktywnego obszaru + toast "Cofnij" -->

@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -158,13 +158,36 @@ public sealed partial class MainWindow : Window
             Padding = new Thickness(10, 0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0),
+            Margin = new Thickness(6, 0, 14, 0),
         };
         ToolTip.SetTip(add, L.T("Nowy obszar roboczy"));
         add.Click += async (_, _) => await AddWorkspace();
-        var tabsRow = new StackPanel { Orientation = Orientation.Horizontal };
-        tabsRow.Children.Add(_tabs);
+        // Zakładki obszarów: bez paska przewijania (nachodził na zakładki); przy nadmiarze strzałki po bokach i kółko
+        // myszy, „+” zawsze widoczny. Blok wyrównany do lewej: przy kilku obszarach „+” zaraz za zakładkami.
+        _tabsScroll = new ScrollViewer
+        {
+            Content = _tabs,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        _tabsLeft = TabArrow(Look.Sym.ChevronLeft, L.T("Przewiń obszary w lewo"), -1, new Thickness(0, 0, 2, 0));
+        _tabsRight = TabArrow(Look.Sym.ChevronRight, L.T("Przewiń obszary w prawo"), 1, new Thickness(2, 0, 8, 0));
+        DockPanel.SetDock(_tabsLeft, Dock.Left);
+        DockPanel.SetDock(add, Dock.Right);
+        DockPanel.SetDock(_tabsRight, Dock.Right);
+        _tabsScroll.ScrollChanged += (_, _) => UpdateTabArrows();
+        _tabsScroll.SizeChanged += (_, _) => ShowActiveTab();
+        _tabsScroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (_tabsScroll.Extent.Width <= _tabsScroll.Viewport.Width) return;
+            ScrollTabsBy(-(e.Delta.Y + e.Delta.X) * 60);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        var tabsRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+        tabsRow.Children.Add(_tabsLeft);
         tabsRow.Children.Add(add);
+        tabsRow.Children.Add(_tabsRight);
+        tabsRow.Children.Add(_tabsScroll);
 
         var topBar = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
         DockPanel.SetDock(sidebarToggle, Dock.Left);
@@ -217,8 +240,8 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_compareMenuButton);
         topBar.Children.Add(_compareButton);
         topBar.Children.Add(_diskUsageButton);
-        var tabsScroll = new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalAlignment = HorizontalAlignment.Left };
-        topBar.Children.Add(tabsScroll);
+        var tabsScroll = tabsRow;
+        topBar.Children.Add(tabsRow);
         var topArea = new Grid();
         topArea.Children.Add(topBar);
         topArea.Children.Add(title);
@@ -894,6 +917,56 @@ public sealed partial class MainWindow : Window
     {
         _tabs.Children.Clear();
         for (int i = 0; i < Cfg.Workspaces.Count; i++) _tabs.Children.Add(CreateTab(i));
+        // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
+        Dispatcher.UIThread.Post(ShowActiveTab, DispatcherPriority.Loaded);
+    }
+
+    ScrollViewer _tabsScroll = null!;
+    Button _tabsLeft = null!, _tabsRight = null!;
+
+    Button TabArrow(char symbol, string tip, int direction, Thickness margin)
+    {
+        var b = new Button
+        {
+            Content = Look.Symbol(symbol, 12),
+            Height = 36,
+            Padding = new Thickness(5, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = margin,
+            IsVisible = false,
+        };
+        ToolTip.SetTip(b, tip);
+        b.Click += (_, _) => ScrollTabsBy(direction * _tabsScroll.Viewport.Width * 0.7);
+        return b;
+    }
+
+    void ScrollTabsBy(double dx)
+    {
+        double max = Math.Max(0, _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width);
+        _tabsScroll.Offset = new Vector(Math.Clamp(_tabsScroll.Offset.X + dx, 0, max), 0);
+    }
+
+    void UpdateTabArrows()
+    {
+        double max = _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width;
+        bool overflow = max > 1;
+        _tabsLeft.IsVisible = overflow && _tabsScroll.Offset.X > 1;
+        _tabsRight.IsVisible = overflow && _tabsScroll.Offset.X < max - 1;
+    }
+
+    void ShowActiveTab()
+    {
+        int i = Cfg.ActiveWorkspace;
+        if (i >= 0 && i < _tabs.Children.Count && _tabsScroll.Viewport.Width > 0)
+        {
+            // Zakładka cała w widoku z małym zapasem, żeby nie stykała się ze strzałką.
+            var tab = _tabs.Children[i];
+            double left = tab.Bounds.X, right = left + tab.Bounds.Width;
+            double off = _tabsScroll.Offset.X, view = _tabsScroll.Viewport.Width;
+            if (left < off) ScrollTabsBy(left - 8 - off);
+            else if (right > off + view) ScrollTabsBy(right - view + 8 - off);
+        }
+        UpdateTabArrows();
     }
 
     Control CreateTab(int index)
@@ -1365,7 +1438,7 @@ public sealed partial class MainWindow : Window
         }
 
         var body = new StackPanel { Width = 440 };
-        var box = new TextBox { Watermark = L.T("/ścieżka/do/folderu") };
+        var box = new TextBox { PlaceholderText = L.T("/ścieżka/do/folderu") };
         var hints = new StackPanel();
         box.TextChanged += (_, _) =>
         {

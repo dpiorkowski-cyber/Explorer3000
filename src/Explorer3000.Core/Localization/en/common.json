@@ -242,5 +242,7 @@
   "Taki folder nie istnieje.": "This folder doesn't exist.",
   "Nazwa folderu:": "Folder name:",
   "Nie udało się utworzyć folderu: {0}": "Couldn't create the folder: {0}",
-  "Zamień lewy i prawy folder miejscami": "Swap the left and right folders"
+  "Zamień lewy i prawy folder miejscami": "Swap the left and right folders",
+  "Przewiń obszary w lewo": "Scroll workspaces left",
+  "Przewiń obszary w prawo": "Scroll workspaces right"
 }
