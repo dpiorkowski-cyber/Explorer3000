@@ -401,7 +401,8 @@ public sealed class Ops
 
     // ---------------------------------------------------------- kosz i usuwanie
 
-    public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
+    /// <param name="trashOnly">Tylko do kosza: bez propozycji trwałego usunięcia, gdy kosz zawiedzie (okno duplikatów).</param>
+    public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent, bool trashOnly = false)
     {
         if (paths.Count == 0) return;
         if (paths.Any(Archives.IsInside))
@@ -457,6 +458,11 @@ public sealed class Ops
         }
         _w.RefreshVisiblePanes();
 
+        if (failed.Count > 0 && trashOnly)
+        {
+            ShowErrors(L.T("Nie udało się przenieść do kosza:"), messages);
+            return;
+        }
         if (failed.Count > 0)
         {
             // Np. dysk bez możliwości utworzenia kosza: zaproponuj usunięcie trwałe.

@@ -155,6 +155,12 @@ public static class MenuActions
                 var dir = single is { IsDirectory: true } d ? d.FullPath : t.IsBackground && !t.IsThisPc ? t.Folder : null;
                 return dir == null ? null : new MenuAction(X(id), () => DiskUsageDialog.ShowFor(dir));
             }
+            case "duplicates" when !t.IsThisPc && !RemotePath.IsRemote(t.Folder):
+            {
+                // Zaznaczone foldery (kilka naraz), a na tle: bieżący folder.
+                var dirs = t.Items.Count > 0 && t.AllFolders ? t.Paths.ToArray() : t.IsBackground ? new[] { t.Folder } : null;
+                return dirs == null ? null : new MenuAction(X(id), () => DuplicatesDialog.ShowFor(dirs));
+            }
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:
