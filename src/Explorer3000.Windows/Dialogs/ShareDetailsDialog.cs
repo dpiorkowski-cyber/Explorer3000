@@ -114,9 +114,21 @@ public sealed class ShareDetailsDialog : DialogBase
 
     void OnLog(ShareEvent e) => Dispatcher.InvokeAsync(() =>
     {
-        _log.Items.Add(LogLine(e));
+        _log.Items.Add(LogItem(e));
         _log.ScrollIntoView(_log.Items[^1]);
     });
+
+    /// <summary>
+    /// Wiersz dziennika z kolorem tekstu z motywu: zwykły napis w ListView WPF-UI dostawał ciemny kolor na ciemnym tle.
+    /// </summary>
+    static TextBlock LogItem(ShareEvent e)
+    {
+        var t = new TextBlock { Text = LogLine(e) };
+        t.SetResourceReference(TextBlock.ForegroundProperty, e.Kind is ShareEventKind.Error or ShareEventKind.LoginFailed or ShareEventKind.Blocked or ShareEventKind.Rejected
+            ? "SystemFillColorCriticalBrush"
+            : "TextFillColorPrimaryBrush");
+        return t;
+    }
 
     static string LogLine(ShareEvent e) =>
         $"{e.Time:HH:mm:ss}  {(e.Client ?? "").PadRight(15)}  {e.Text}";
@@ -191,7 +203,7 @@ public sealed class ShareDetailsDialog : DialogBase
             if (_logSource != null) _logSource.Added -= OnLog;
             _logSource = log;
             _log.Items.Clear();
-            foreach (var e in log.Items) _log.Items.Add(LogLine(e));
+            foreach (var e in log.Items) _log.Items.Add(LogItem(e));
             log.Added += OnLog;
             if (_log.Items.Count > 0) _log.ScrollIntoView(_log.Items[^1]);
         }

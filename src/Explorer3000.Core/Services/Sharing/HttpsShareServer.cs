@@ -135,7 +135,9 @@ public sealed class HttpsShareServer : IAsyncDisposable
         var ip = c.Connection.RemoteIpAddress;
         var h = c.Response.Headers;
         h["X-Content-Type-Options"] = "nosniff";
-        h["Referrer-Policy"] = "no-referrer"; // klucz z kodu QR nie wycieka dalej
+        // Klucz z kodu QR nie wycieka do innych stron. Nie „no-referrer”: wtedy przeglądarka wysyła formularze z Origin: null
+        // i logowanie było odrzucane jako formularz z obcej strony (telefon pobierał pusty plik „login”).
+        h["Referrer-Policy"] = "same-origin";
         h["X-Frame-Options"] = "DENY";
 
         if (!LanFilter.IsLocal(ip))
@@ -185,10 +187,10 @@ public sealed class HttpsShareServer : IAsyncDisposable
         if (HttpMethods.IsPost(c.Request.Method))
         {
             if (target is DirectoryInfo up) await UploadAsync(c, ip, up, path).ConfigureAwait(false);
-            else c.Response.StatusCode = 405;
+            else await PageAsync(c, 405, L.T("Błąd"), L.T("Nieobsługiwane żądanie.")).ConfigureAwait(false);
             return;
         }
-        if (!HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method)) { c.Response.StatusCode = 405; return; }
+        if (!HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method)) { await PageAsync(c, 405, L.T("Błąd"), L.T("Nieobsługiwane żądanie.")).ConfigureAwait(false); return; }
 
         if (target is DirectoryInfo dir)
         {
@@ -235,7 +237,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
     {
         var size = c.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (size is { IsReadOnly: false }) size.MaxRequestBodySize = 16 * 1024;
-        if (!SameOrigin(c) || !c.Request.HasFormContentType) { c.Response.StatusCode = 400; return; }
+        if (!SameOrigin(c) || !c.Request.HasFormContentType) { await PageAsync(c, 400, L.T("Błąd"), ForeignForm()).ConfigureAwait(false); return; }
         var form = await c.Request.ReadFormAsync().ConfigureAwait(false);
         string back = SafeReturn(form["r"]);
         if (Guard.IsBlocked(ip)) { await PageAsync(c, 429, L.T("Zablokowano"), BlockedText()).ConfigureAwait(false); return; }
@@ -261,6 +263,9 @@ public sealed class HttpsShareServer : IAsyncDisposable
         if (blocked) Log.Add(ShareEventKind.Blocked, ip, L.T($"Adres zablokowany na {(int)LoginGuard.BlockTime.TotalMinutes} min po zbyt wielu nieudanych logowaniach."));
         await Task.Delay(delay).ConfigureAwait(false);
     }
+
+    static string ForeignForm() =>
+        L.T("Formularz nie pochodzi z tej strony. Otwórz stronę od nowa i spróbuj jeszcze raz.");
 
     static string BlockedText() =>
         L.T($"Zbyt wiele nieudanych prób - spróbuj ponownie za {(int)LoginGuard.BlockTime.TotalMinutes} minut.");
@@ -295,6 +300,10 @@ public sealed class HttpsShareServer : IAsyncDisposable
     static bool SameOrigin(HttpContext c)
     {
         var origin = c.Request.Headers.Origin.ToString();
+        // Sec-Fetch-Site ustawia sama przeglądarka (strona nie może go podrobić) - pewniejszy niż Origin, który przy
+        // niektórych ustawieniach prywatności bywa „null” także dla formularza z tej samej strony.
+        var site = c.Request.Headers["Sec-Fetch-Site"].ToString();
+        if (site.Length > 0) return site is "same-origin" or "none";
         if (string.IsNullOrEmpty(origin) || origin == "null") return string.IsNullOrEmpty(origin);
         return Uri.TryCreate(origin, UriKind.Absolute, out var o)
             && string.Equals(o.Authority, c.Request.Host.Value, StringComparison.OrdinalIgnoreCase);
@@ -489,11 +498,12 @@ public sealed class HttpsShareServer : IAsyncDisposable
     async Task UploadAsync(HttpContext c, IPAddress ip, DirectoryInfo dir, string urlPath)
     {
         if (!urlPath.EndsWith('/')) urlPath += "/";
-        if (!_share.Writable || !SameOrigin(c)) { c.Response.StatusCode = 403; return; }
+        if (!_share.Writable) { await PageAsync(c, 403, L.T("Błąd"), L.T("To udostępnienie jest tylko do odczytu.")).ConfigureAwait(false); return; }
+        if (!SameOrigin(c)) { await PageAsync(c, 403, L.T("Błąd"), ForeignForm()).ConfigureAwait(false); return; }
         var boundary = HeaderUtilities.RemoveQuotes(MediaTypeHeaderValue.TryParse(c.Request.ContentType, out var mt) ? mt.Boundary : default).Value;
         if (string.IsNullOrEmpty(boundary) || !c.Request.ContentType!.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase))
         {
-            c.Response.StatusCode = 400;
+            await PageAsync(c, 400, L.T("Błąd"), L.T("Nieobsługiwane żądanie.")).ConfigureAwait(false);
             return;
         }
         int count = 0;

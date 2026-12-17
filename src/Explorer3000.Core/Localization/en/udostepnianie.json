@@ -137,5 +137,8 @@
   "Zeskanuj aparatem telefonu albo wpisz adres powyżej w przeglądarce telewizora.": "Scan it with the phone camera or type the address above in the TV browser.",
   "Przeglądarka ostrzeże, że połączenie nie jest prywatne - to normalne przy certyfikacie z tego komputera (nie z urzędu certyfikacji). Wybierz „Zaawansowane” → „Przejdź dalej”; połączenie i tak jest szyfrowane. Odcisk certyfikatu powyżej pozwala sprawdzić, że to ten komputer.": "The browser will warn that the connection is not private - that is normal for a certificate made by this computer (not by a certificate authority). Choose \"Advanced\" → \"Proceed\"; the connection is still encrypted. The certificate fingerprint above lets you check that it is this computer.",
   "Kopiuj adres z kodu": "Copy the code address",
-  "Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS)\nPrawy klik na folderze → Udostępnij w sieci…": "Folders shared on the local network (FTPS, SMB, HTTPS)\nRight-click a folder → Share on the network…"
+  "Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS)\nPrawy klik na folderze → Udostępnij w sieci…": "Folders shared on the local network (FTPS, SMB, HTTPS)\nRight-click a folder → Share on the network…",
+  "Nieobsługiwane żądanie.": "Unsupported request.",
+  "Formularz nie pochodzi z tej strony. Otwórz stronę od nowa i spróbuj jeszcze raz.": "The form did not come from this page. Open the page again and try once more.",
+  "To udostępnienie jest tylko do odczytu.": "This share is read-only."
 }
