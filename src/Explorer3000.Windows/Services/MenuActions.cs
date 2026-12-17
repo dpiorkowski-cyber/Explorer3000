@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
@@ -138,9 +137,9 @@ public static class MenuActions
                 {
                     foreach (var p in t.Paths) Start("notepad.exe", Quote(p));
                 });
-            case "zip" when t.Items.Count > 0 && !t.IsThisPc:
+            case "zip" when t.Items.Count > 0 && !t.IsThisPc && !Archives.IsInside(t.Folder):
                 return new MenuAction(X(id), () => _ = ZipAsync(t));
-            case "unzip" when t.AllFiles && t.Items.All(i => i.FullPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)):
+            case "unzip" when t.AllFiles && t.Items.All(i => Archives.CanBrowse(i.Name)) && !t.Items.Any(i => Archives.IsInside(i.FullPath)):
                 return new MenuAction(X(id), () => _ = UnzipAsync(t));
             case "compare" when !t.IsThisPc && (t.Items.Count == 2 && (t.AllFiles || t.AllFolders) || single != null):
             {
@@ -221,64 +220,20 @@ public static class MenuActions
         }
     }
 
-    static async Task ZipAsync(MenuTarget t)
-    {
-        var paths = t.Paths;
-        var dir = t.Folder;
-        var baseName = paths.Count == 1
-            ? (Directory.Exists(paths[0]) ? Path.GetFileName(paths[0].TrimEnd('\\')) : Path.GetFileNameWithoutExtension(paths[0]))
-            : PathUtil.DisplayName(dir);
-        var dest = Path.Combine(dir, baseName + ".zip");
-        if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
+    /// <summary>„Spakuj…”: zip / tar.gz (wbudowane) albo 7z (zainstalowany 7-Zip) - okno nazwy i formatu.</summary>
+    static Task ZipAsync(MenuTarget t) => ArchiveUi.PackAsync(t.Paths, t.Folder);
 
-        App.Ops.Status(L.T($"Tworzę {Path.GetFileName(dest)}…"));
-        try
-        {
-            await Task.Run(() =>
-            {
-                using var zip = ZipFile.Open(dest, ZipArchiveMode.Create);
-                foreach (var p in paths)
-                {
-                    if (Directory.Exists(p))
-                    {
-                        var root = Path.GetFileName(p.TrimEnd('\\'));
-                        foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories))
-                            zip.CreateEntryFromFile(f, Path.Combine(root, Path.GetRelativePath(p, f)).Replace('\\', '/'));
-                    }
-                    else if (File.Exists(p))
-                    {
-                        zip.CreateEntryFromFile(p, Path.GetFileName(p));
-                    }
-                }
-            });
-            App.Ops.Status(L.T($"Utworzono {Path.GetFileName(dest)}"));
-        }
-        catch (Exception ex)
-        {
-            try { File.Delete(dest); } catch { }
-            App.Ops.Status(L.T("Gotowe"));
-            App.Ops.Warn(L.T($"Nie udało się utworzyć archiwum:\n{ex.Message}"));
-        }
-    }
-
+    /// <summary>Każde zaznaczone archiwum do nowego folderu o jego nazwie (zwykłe kopiowanie: postęp, Cofnij).</summary>
     static async Task UnzipAsync(MenuTarget t)
     {
-        foreach (var zipPath in t.Paths)
+        foreach (var archive in t.Paths)
         {
-            var dest = Path.Combine(t.Folder, Path.GetFileNameWithoutExtension(zipPath));
+            var dest = Path.Combine(t.Folder, ArchiveUi.StripArchiveExtension(Path.GetFileName(archive)));
             if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
-            App.Ops.Status(L.T($"Rozpakowuję {Path.GetFileName(zipPath)}…"));
-            try
-            {
-                // ExtractToDirectory blokuje ścieżki wychodzące poza folder docelowy (zip slip).
-                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
-                App.Ops.Status(L.T($"Rozpakowano do {Path.GetFileName(dest)}"));
-            }
-            catch (Exception ex)
-            {
-                App.Ops.Status(L.T("Gotowe"));
-                App.Ops.Warn(L.T($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}"));
-            }
+            Directory.CreateDirectory(dest);
+            await ArchiveUi.ExtractAllAsync(archive, dest, intoFolder: false);
+            // Nic nie wypakowano (anulowane hasło, błąd): nie zostawiaj pustego folderu.
+            try { if (!Directory.EnumerateFileSystemEntries(dest).Any()) Directory.Delete(dest); } catch { }
         }
     }
 

@@ -52,6 +52,9 @@ public sealed class AppConfig
 
     /// <summary>Menu „Widok”: pliki ukryte (wyszarzone; chronione pliki systemowe Windows dalej schowane) i rozszerzenia nazw.</summary>
     public bool ShowHidden { get; set; }
+
+    /// <summary>Ostatnio wybrany format w „Spakuj…” (<c>Archives.PackFormat</c>: 0 zip, 1 tar.gz, 2 7z).</summary>
+    public int LastPackFormat { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
     /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>

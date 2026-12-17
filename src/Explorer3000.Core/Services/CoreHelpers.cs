@@ -82,6 +82,8 @@ public static class PathUtil
     /// </summary>
     public static bool DragCopiesByDefault(IEnumerable<string> paths, string target)
     {
+        // Z archiwum tylko kopia (archiwa są tylko do odczytu).
+        if (paths.Any(Archives.IsInside)) return true;
         // W obrębie jednego serwera (to samo połączenie) przenosi - na serwerze to zwykła zmiana nazwy.
         if (RemotePath.IsRemote(target))
             return !RemotePath.TryParse(target, out var tr)

@@ -535,7 +535,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (_preview == null || !Cfg.PreviewVisible) return;
         var pane = CurrentView?.Active;
         // Plików z serwera nie pobieramy dla samego podglądu.
-        if (pane?.IsRemote == true) _preview.Show(null, 0);
+        if (pane?.IsVirtual == true) _preview.Show(null, 0);
         else _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
     }
 
@@ -1113,7 +1113,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             folder = Path.GetDirectoryName(message) ?? message;
             select = Path.GetFileName(message);
         }
-        if (!Directory.Exists(folder)) return;
+        // Ścieżka wewnątrz archiwum (…\paczka.zip\folder) - panel wejdzie do archiwum; sam plik archiwum jest tylko zaznaczany.
+        if (!Directory.Exists(folder) && !Archives.IsInside(folder)) return;
 
         int index = Cfg.Workspaces.FindIndex(w => w.IsTemporary);
         if (index < 0)
@@ -1481,6 +1482,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             .Where(p => p != pane && !p.IsThisPc && !p.IsRemote && p.IsVisible)
             .Select(p => p.SingleSelected)
             .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
+    }
+
+    /// <summary>Folder pierwszego innego widocznego panelu tego samego obszaru (cel „do drugiego panelu”) albo null.</summary>
+    public static string? OtherPaneFolder(FilePane pane)
+    {
+        if (Application.Current?.MainWindow is not MainWindow mw || mw.ViewOf(pane) is not { } view) return null;
+        return view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc)
+            .Select(p => p.State.CurrentPath).FirstOrDefault(p => !string.IsNullOrEmpty(p));
     }
 
     /// <summary>

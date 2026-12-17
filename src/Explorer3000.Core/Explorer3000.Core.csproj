@@ -23,6 +23,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.1" />
     <!-- Kod QR adresu strony HTTPS (MIT; PNG bez System.Drawing - działa też na Linuksie). -->
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <!-- Archiwa jak foldery (faza 1.5, MIT): odczyt zip / 7z / rar / tar(.gz/.xz/.bz2), zapis zip i tar.gz. -->
+    <PackageReference Include="SharpCompress" Version="1.0.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- Strona HTTPS udostępniania (Kestrel; decyzja właściciela po kroku 0 fazy 1.4, +27 MB). -->

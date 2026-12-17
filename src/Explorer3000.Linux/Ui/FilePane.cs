@@ -101,6 +101,11 @@ public sealed partial class FilePane : UserControl
 
     /// <summary>Panel pokazuje folder na serwerze (sftp://…): bez obserwatora, analizy i rozmiarów folderów.</summary>
     public bool IsRemote => RemotePath.IsRemote(State.CurrentPath);
+
+    /// <summary>Panel pokazuje wnętrze archiwum (tylko do odczytu).</summary>
+    public bool IsArchive => !IsRemote && !IsThisPc && Archives.IsInside(State.CurrentPath);
+    /// <summary>Panel na serwerze albo w archiwum: plików nie ma na dysku (bez analizy, podglądu, obserwatora).</summary>
+    public bool IsVirtual => IsRemote || IsArchive;
     string DisplayPath => IsThisPc ? L.T("Ten komputer") : HomeShort(State.CurrentPath);
 
     /// <summary>Folder domowy skrócony do "~" jak w Nemo/Nautilusie - krótszy pasek, widać koniec ścieżki.</summary>
@@ -418,7 +423,7 @@ public sealed partial class FilePane : UserControl
         AnalysisWorker.Instance.Updated += OnAnalysisUpdated;
 
         var start = new[] { State.CurrentPath, State.HomePath, KnownPaths.Profile }
-            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || RemotePath.IsRemote(p) || (!string.IsNullOrWhiteSpace(p) && (Gvfs.Contains(p) ? Gvfs.IsMounted(p) : Directory.Exists(p)))) ?? KnownPaths.Profile;
+            .FirstOrDefault(p => KnownPaths.IsThisPc(p) || RemotePath.IsRemote(p) || (!string.IsNullOrWhiteSpace(p) && (Gvfs.Contains(p) ? Gvfs.IsMounted(p) : Directory.Exists(p) || Archives.IsInside(p)))) ?? KnownPaths.Profile;
         NavigateTo(start, addHistory: false);
     }
 
@@ -732,7 +737,7 @@ public sealed partial class FilePane : UserControl
             if (State.SortBy == "Size") ApplySort(SelectedPaths.ToHashSet());
             return;
         }
-        if (!IsShown || IsThisPc || IsRemote || _resultsMode) return;
+        if (!IsShown || IsThisPc || IsRemote || IsArchive || _resultsMode) return;
         var items = _folderItems;
         if (!items.Any(FolderSizes.Measurable)) return;
         var cts = new CancellationTokenSource();
@@ -789,7 +794,7 @@ public sealed partial class FilePane : UserControl
             try { full = PathUtil.Normalize(Environment.ExpandEnvironmentVariables(trimmed)); }
             catch { return false; }
             // gvfs (FUSE) potrafi zawisnąć przy niedostępnym serwerze: nie sprawdzamy w wątku UI, błąd pokaże ładowanie.
-            if (!Gvfs.Contains(full) && !Directory.Exists(full)) return false;
+            if (!Gvfs.Contains(full) && !Directory.Exists(full) && !Archives.IsInside(full)) return false;
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
@@ -800,7 +805,7 @@ public sealed partial class FilePane : UserControl
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(Cfg, full);
         ShowPath();
-        if (IsThisPc || IsRemote)
+        if (IsThisPc || IsRemote || IsArchive)
         {
             _watcher?.Dispose();
             _watcher = null;
@@ -1011,7 +1016,18 @@ public sealed partial class FilePane : UserControl
         {
             items = RemotePath.IsRemote(path)
                 ? await EnumerateRemote(path, cts.Token)
-                : await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives() : Enumerate(path, cts.Token), cts.Token);
+                : await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives()
+                    : Archives.IsInside(path) ? Archives.ListItems(path, App.Config?.ShowHidden == true)
+                    : Enumerate(path, cts.Token), cts.Token);
+        }
+        catch (ArchivePasswordException)
+        {
+            // Zaszyfrowana lista (7z z szyfrowanymi nagłówkami): okno hasła, potem wczytanie jeszcze raz.
+            if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+            if (await ArchiveUi.WithPasswordAsync(() => Task.Run(() => Archives.ListItems(path, true))))
+                await LoadAsync(navigation, selectName);
+            else ShowError(L.T($"Archiwum jest zaszyfrowane.\n{path}"), L.T("Podaj hasło"), () => _ = LoadAsync(navigation: true));
+            return;
         }
         catch (RemoteCancelledException)
         {
@@ -1060,7 +1076,7 @@ public sealed partial class FilePane : UserControl
         foreach (var item in items)
         {
             if (!item.IsDrive) item.TypeName = Look.TypeName(item);
-            if (!item.IsDirectory && !RemotePath.IsRemote(path) && AnalysisWorker.Instance.TryGetCached(item, out var r)) item.A = r;
+            if (!item.IsDirectory && !RemotePath.IsRemote(path) && !Archives.IsInside(path) && AnalysisWorker.Instance.TryGetCached(item, out var r)) item.A = r;
         }
 
         if (App.Ops.HasCut)
@@ -1325,11 +1341,11 @@ public sealed partial class FilePane : UserControl
     // Analiza
     // =====================================================================
 
-    bool NeedsAnalysis => IsShown && !IsThisPc && !IsRemote && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
+    bool NeedsAnalysis => IsShown && !IsThisPc && !IsVirtual && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     void RequestFullAnalysis()
     {
-        if (IsThisPc || IsRemote) return;
+        if (IsThisPc || IsVirtual) return;
         _deepCts?.Cancel();
         var cts = new CancellationTokenSource();
         _deepCts = cts;
@@ -1345,7 +1361,7 @@ public sealed partial class FilePane : UserControl
 
     void AnalyzeSelectedNow()
     {
-        if (IsRemote) return;
+        if (IsVirtual) return;
         var files = SelectedFileItems.Where(i => !i.IsDirectory && !i.IsDrive).ToList();
         foreach (var f in files) AnalysisWorker.Instance.Enqueue(f, true, CancellationToken.None, Post);
         if (files.Count > 0) App.Ops.Status(L.T($"Liczę: {Fmt.Count(files.Count)}"));
@@ -1528,7 +1544,7 @@ public sealed partial class FilePane : UserControl
         own.Set(DragFormat, paths.ToArray());
         data.Add(own);
         // Pliki z serwera: tylko dla paneli aplikacji (inne programy nie znają sftp:// tej aplikacji).
-        if (!IsRemote && TopLevel.GetTopLevel(this)?.StorageProvider is { } storage)
+        if (!IsVirtual && TopLevel.GetTopLevel(this)?.StorageProvider is { } storage)
         {
             foreach (var p in paths)
             {
@@ -1581,7 +1597,7 @@ public sealed partial class FilePane : UserControl
             case Key.X when ctrl && files: App.Ops.CopyToClipboard(SelectedPaths, cut: true); break;
             case Key.V when ctrl && files: _ = App.Ops.PasteAsync(State.CurrentPath); break;
             case Key.N when ctrl && shift && files: _ = NewFolder(); break;
-            case Key.D when ctrl && !shift && files && !IsRemote:
+            case Key.D when ctrl && !shift && files && !IsVirtual:
                 var favPaths = SelectedFileItems.Where(i => !i.IsDirectory).Select(i => i.FullPath).ToList();
                 if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
                 break;
@@ -1629,7 +1645,7 @@ public sealed partial class FilePane : UserControl
     public static DragDropEffects ComputeEffect(DragEventArgs e, DragDropEffects allowed, string[] paths, string target)
     {
         bool remote = RemotePath.IsRemote(target) || paths.Any(RemotePath.IsRemote);
-        if (string.IsNullOrEmpty(target) || !remote && !Directory.Exists(target)) return DragDropEffects.None;
+        if (string.IsNullOrEmpty(target) || Archives.IsInside(target) || !remote && !Directory.Exists(target)) return DragDropEffects.None; // archiwum tylko do odczytu
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
         bool copy = (e.KeyModifiers & KeyModifiers.Control) != 0;
         // Między serwerem a dyskiem, między serwerami albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
@@ -1762,11 +1778,50 @@ public sealed partial class FilePane : UserControl
         cm.Open(_grid);
     }
 
+    /// <summary>Menu wewnątrz archiwum (tylko odczyt): otwieranie, kopiowanie (= wypakowanie), wypakowanie do drugiego panelu.</summary>
+    void ShowArchiveContextMenu()
+    {
+        var selected = SelectedFileItems;
+        var cm = new ContextMenu();
+        void Add(string header, Action action, string? gesture = null)
+        {
+            var mi = new MenuItem { Header = header };
+            if (gesture != null)
+            {
+                try { mi.InputGesture = KeyGesture.Parse(gesture); } catch { }
+            }
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        if (selected.Count > 0)
+        {
+            Add(L.T("Otwórz"), OpenSelected, "Enter");
+            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), "Ctrl+C");
+            if (MainWindow.OtherPaneFolder(this) is { } other && !Archives.IsInside(other) && !KnownPaths.IsThisPc(other))
+                Add(L.T($"Wypakuj do „{PathUtil.DisplayName(other)}” (drugi panel)"), () => _ = App.Ops.TransferAsync(SelectedPaths, other, isMove: false));
+            cm.Items.Add(new Separator());
+        }
+        if (Archives.TrySplit(State.CurrentPath, out var archive, out _))
+        {
+            var folder = Path.GetDirectoryName(archive)!;
+            Add(L.T("Wypakuj całe archiwum tutaj (obok archiwum)"), () => _ = ArchiveUi.ExtractAllAsync(archive, folder, intoFolder: true));
+            Add(L.T("Zamknij archiwum"), () => NavigateTo(folder, selectName: Path.GetFileName(archive)));
+        }
+        Add(L.T("Kopiuj ścieżkę"), CopyPathsAsText, "Ctrl+Shift+C");
+        Add(L.T("Odśwież"), HardRefresh, "F5");
+        cm.Open(_grid);
+    }
+
     void ShowContextMenu()
     {
         if (IsRemote)
         {
             ShowRemoteContextMenu();
+            return;
+        }
+        if (IsArchive)
+        {
+            ShowArchiveContextMenu();
             return;
         }
         var selected = SelectedFileItems;
@@ -1864,9 +1919,9 @@ public sealed partial class FilePane : UserControl
         if (files)
         {
             Sep();
-            if (!background) Add(cm, L.T("Utwórz archiwum ZIP"), () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
-            if (!background && selected.All(i => !i.IsDirectory && i.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
-                Add(cm, L.T("Rozpakuj tutaj"), () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
+            if (!background) Add(cm, L.T("Spakuj…"), () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
+            if (!background && selected.All(i => !i.IsDirectory && Archives.CanBrowse(i.Name)))
+                Add(cm, L.T("Wypakuj do folderu"), () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
             // Porównaj: dwa zaznaczone foldery / pliki albo element zaznaczony tu z elementem zaznaczonym w drugim panelu.
             if (selected.Count == 2 && selected[0].IsDirectory == selected[1].IsDirectory)
                 Add(cm, L.T("Porównaj…"), () => FolderCompareWindow.Open(selected[0].FullPath, selected[1].FullPath));
@@ -1920,10 +1975,35 @@ public sealed partial class FilePane : UserControl
         }
         if (RemotePath.IsRemote(item.FullPath))
         {
-            _ = RemoteFiles.OpenAsync(item.FullPath);
+            if (Archives.CanBrowse(item.Name)) _ = OpenRemoteArchiveAsync(item.FullPath);
+            else _ = RemoteFiles.OpenAsync(item.FullPath);
+            return;
+        }
+        // Archiwum jak folder (także archiwum w archiwum - po wypakowaniu do folderu tymczasowego).
+        if (Archives.IsInside(item.FullPath))
+        {
+            _ = OpenFromArchiveAsync(item.FullPath);
+            return;
+        }
+        if (Archives.CanBrowse(item.Name))
+        {
+            if (!NavigateTo(item.FullPath)) Refresh();
             return;
         }
         if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+    }
+
+    /// <summary>Archiwum na serwerze: kopia w folderze tymczasowym (pytanie przy dużym pliku), potem wejście do niej.</summary>
+    async Task OpenRemoteArchiveAsync(string uri)
+    {
+        if (await RemoteFiles.DownloadAsync(uri) is { } local) NavigateTo(local);
+    }
+
+    async Task OpenFromArchiveAsync(string path)
+    {
+        if (await ArchiveUi.ExtractForOpenAsync(path) is not { } local) return;
+        if (Archives.CanBrowse(local)) NavigateTo(local);
+        else if (!Desktop.Open(local)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
     }
 
     async Task RenameSelected()
@@ -1931,6 +2011,11 @@ public sealed partial class FilePane : UserControl
         if (SelectedFileItems is not { Count: > 0 } sel || sel.Any(i => i.IsDrive)) return;
         var window = TopLevel.GetTopLevel(this) as Window;
         if (window == null) return;
+        if (IsArchive)
+        {
+            App.Ops.Status(Ops.ArchiveReadOnlyText);
+            return;
+        }
         if (sel.Count > 1 && IsRemote)
         {
             App.Ops.Warn(L.T("Zmiana nazwy wielu plików naraz działa tylko na dysku lokalnym."));
@@ -1954,6 +2039,11 @@ public sealed partial class FilePane : UserControl
 
     async Task CreateAndRename(string defaultName, bool directory)
     {
+        if (IsArchive)
+        {
+            App.Ops.Status(Ops.ArchiveReadOnlyText);
+            return;
+        }
         if (IsRemote)
         {
             if (!directory) return;

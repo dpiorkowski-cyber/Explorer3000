@@ -34,6 +34,20 @@ public sealed class Operations
     public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
         if (sources.Count == 0) return;
+        // Archiwa są tylko do odczytu (decyzja D1): do archiwum nic nie trafia, z archiwum tylko kopia (wypakowanie
+        // do folderu tymczasowego, potem zwykłe kopiowanie z konfliktami, postępem i Cofnij).
+        if (Archives.IsInside(targetDir))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
+        if (sources.Any(Archives.IsInside))
+        {
+            if (await ArchiveUi.ExtractToTempAsync(sources) is not { } extracted) return;
+            try { await TransferAsync(extracted.Paths, targetDir, isMove: false); }
+            finally { ArchiveUi.TryDelete(extracted.Temp); }
+            return;
+        }
         if (RemoteTransfer.Involves(sources, targetDir))
         {
             await TransferRemoteAsync(sources, targetDir, isMove);
@@ -306,11 +320,19 @@ public sealed class Operations
 
     public bool CanPaste => RemoteClipValid() || ClipboardHasFiles();
 
+    public static string ArchiveReadOnlyText => L.T("Archiwum jest tylko do odczytu. Wypakuj pliki (skopiuj je do zwykłego folderu) albo utwórz nowe archiwum („Spakuj…”).");
+
     public void CopyToClipboard(IReadOnlyList<string> paths, bool cut)
     {
         if (paths.Count == 0) return;
         _remoteClip = null;
-        if (paths.Any(RemotePath.IsRemote))
+        // Z archiwum: tylko kopiowanie, a ścieżki nie istnieją na dysku - schowek wewnętrzny jak dla serwerów.
+        if (cut && paths.Any(Archives.IsInside))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
+        if (paths.Any(RemotePath.IsRemote) || paths.Any(Archives.IsInside))
         {
             // Adresy jako tekst w schowku systemowym (do wklejenia np. w terminalu). Schowek bywa chwilowo
             // zajęty przez inny program - kilka prób, a gdy się nie uda, kopiowanie i tak działa w aplikacji.
@@ -456,6 +478,11 @@ public sealed class Operations
     public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
     {
         if (paths.Count == 0) return;
+        if (paths.Any(Archives.IsInside))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
         if (paths.Any(RemotePath.IsRemote))
         {
             await DeleteRemoteAsync(paths);
