@@ -27,7 +27,12 @@ Poza zakresem (backlog): zaległe testy z 1.2, konto GitHub dla agenta, podpis i
 7. **Skrzynka, link, telewizor** – rodzaj dostępu „tylko wysyłanie” na stronie HTTPS; jednorazowy link do pliku / folderu z terminem i limitem pobrań (prawy klik → „Udostępnij link…”); logowanie telewizora krótkim kodem.
 8. **Pomoc, README, testy, wydanie testowe** – pomoc i tłumaczenia, README PL / EN, testy w konsoli (archiwa, WebDAV klient ↔ serwer, link, skrzynka), paczka testów na Minta, `v1.5.0-experimental.1` na „ok”.
 
-## Decyzje do podjęcia (rekomendacja agenta w nawiasie)
+## Decyzje (właściciel 2026-12-17: D2 zmienione, reszta według rekomendacji)
+
+- **D2 (decyzja): „Spakuj…” zip i tar.gz na obu systemach; do tego integracja z 7-Zip na obu systemach** (gdy zainstalowany: Windows `7z.exe` z Program Files / PATH, Linux `7z` / `7zz` z pakietu `7zip` / `p7zip-full`): tworzenie 7z i wypakowywanie formatów, których SharpCompress nie czyta. Bez 7-Zip pozycje 7z są ukryte albo z podpowiedzią instalacji.
+- Pozostałe D1, D3-D15 - jak rekomendacja poniżej.
+
+### Rekomendacje (przyjęte)
 
 - **D1. Edycja archiwów:** tylko odczyt + wypakowanie + tworzenie nowych (rekomendacja), czy także dodawanie / usuwanie plików wewnątrz istniejącego archiwum (zip; 7z i rar i tak tylko do odczytu).
 - **D2. Formaty „Spakuj…”:** zip na obu systemach, tar.gz dodatkowo na Linuksie (rekomendacja); 7z wymagałby osobnego programu 7-Zip.
