@@ -268,10 +268,10 @@ public static class SyncScheduler
 
     static string AutostartFile(SyncJob job) => Path.Combine(AutostartDir, $"explorer3000-sync-{job.Id}.desktop");
 
-    /// <summary>Program z pakietu (.deb, AUR) - stała ścieżka, aktualizacja pakietu jej nie zmienia.</summary>
+    /// <summary>Program z pakietu (.deb, AUR, RPM) - stała ścieżka, aktualizacja pakietu jej nie zmienia.</summary>
     const string PackageExe = "/usr/bin/explorer3000";
 
-    /// <summary>Zainstalowany pakiet i jego wersja (dpkg / pacman) albo (null, null).</summary>
+    /// <summary>Zainstalowany pakiet i jego wersja (dpkg / pacman / rpm) albo (null, null).</summary>
     static (string? Exe, Version? Version) Installed()
     {
         if (!File.Exists(PackageExe)) return (null, null);
@@ -279,6 +279,9 @@ public static class SyncScheduler
         if (Desktop.Which("dpkg-query") != null) text = Desktop.Capture("dpkg-query", "-W", "--showformat=${Version}", "explorer3000");
         if (string.IsNullOrWhiteSpace(text) && Desktop.Which("pacman") != null)
             text = Desktop.Capture("pacman", "-Q", "explorer3000") is { } q ? q.Replace("explorer3000", "").Trim() : null;
+        // Brak pakietu rpm wypisuje na stdout „package explorer3000 is not installed” - wersja nie ma spacji.
+        if (string.IsNullOrWhiteSpace(text) && Desktop.Which("rpm") != null)
+            text = Desktop.Capture("rpm", "-q", "--qf", "%{VERSION}", "explorer3000") is { } r && !r.Contains(' ') ? r : null;
         // Plik jest, ale żaden menedżer pakietów go nie zna (np. własne dowiązanie) - nie traktujemy jak instalacji.
         return string.IsNullOrWhiteSpace(text) ? (null, null) : (PackageExe, SchedulerTarget.ParseVersion(text));
     }

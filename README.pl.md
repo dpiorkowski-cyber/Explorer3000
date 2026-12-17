@@ -98,7 +98,7 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 - **Domyślny menedżer plików** (⚙) ustawia `inode/directory` przez `xdg-mime` i pamięta poprzedni (np. `nemo.desktop`). Przywrócisz go z ⚙, z akcji „Przywróć poprzedni menedżer plików” na ikonie w menu albo poleceniem `explorer3000 --przywroc-menedzer`.
 - **Super+E** (⚙, Cinnamon i GNOME) otwiera Explorer3000. Włącza się razem z domyślnym menedżerem plików. Skrót „Folder domowy” oddaje Super+E i dostaje je z powrotem po wyłączeniu.
 - **Praca w tle** (⚙): start razem z pulpitem (`~/.config/autostart`), ikona w zasobniku, zamknięcie okna je chowa, a „Zakończ” w menu ikony zamyka program. W GNOME ikona wymaga rozszerzenia AppIndicator.
-- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersja z tar.gz pobiera nowe archiwum, sprawdza SHA-256 i podmienia folder programu na miejscu (bez hasła, jeśli folder jest zapisywalny). Wersja z AUR dostaje powiadomienie z podpowiedzią `yay -Syu` / `paru -Syu`.
+- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersja z tar.gz pobiera nowe archiwum, sprawdza SHA-256 i podmienia folder programu na miejscu (bez hasła, jeśli folder jest zapisywalny). Wersje z AUR i RPM dostają powiadomienie z podpowiedzią `yay -Syu` / `paru -Syu` albo `sudo dnf upgrade explorer3000`.
 - **Chmura na pasku:** dyski zamontowane przez rclone (Google Drive, Proton Drive, iCloud Drive, OneDrive…) i konta z „Kont online” (gvfs) pokazują się w sekcji Chmura. Jak je podłączyć, krok po kroku: [docs/linux-chmura.md](docs/linux-chmura.md) (to samo w programie: Chmura → „Jak podłączyć chmurę…”).
 - **Sieć:** udziały SMB przez gvfs („+” → Połącz z serwerem, np. `smb://truenas/dane`).
 - **Okna otwierania i zapisu** (⚙ → Okna otwierania i zapisu): Explorer3000 jako okno wyboru pliku przez `xdg-desktop-portal` (programy korzystające z portalu XDG) i pasek folderów przy oknach GTK / Qt innych programów (X11).
@@ -113,7 +113,8 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 ### Instalacja na Linuxie
 
 - **Linux Mint / Ubuntu / Debian:** pobierz `explorer3000_<wersja>_amd64.deb` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj dwuklikiem albo `sudo apt install ./explorer3000_<wersja>_amd64.deb`.
-- **Arch:** paczka `explorer3000-bin` (PKGBUILD jest w Releases w `explorer3000-bin-aur-<wersja>.tar.gz`, do wrzucenia na AUR albo `makepkg -si` lokalnie).
+- **Arch:** `explorer3000-bin` z AUR, np. `yay -S explorer3000-bin` (PKGBUILD jest też w Releases w `explorer3000-bin-aur-<wersja>.tar.gz` do `makepkg -si`).
+- **Fedora:** pobierz `explorer3000-<wersja>-1.x86_64.rpm` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj przez `sudo dnf install ./explorer3000-<wersja>-1.x86_64.rpm`.
 - **Inne dystrybucje:** `Explorer3000-<wersja>-linux-x64.tar.gz`, rozpakuj i uruchom `explorer3000/explorer3000`.
 
 Konfiguracja: `~/.config/Explorer3000/config.json`. `explorer3000 --diag` wypisuje ścieżki i dyski, które widzi aplikacja.
@@ -126,7 +127,7 @@ Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 src/Explorer3000.Core/     wspólny rdzeń: modele, konfiguracja, operacje na plikach, analiza
 src/Explorer3000.Windows/  aplikacja WPF (Windows 10/11)
 src/Explorer3000.Linux/    aplikacja Avalonia (Linux)
-packaging/                 skrypty .deb, tar.gz i PKGBUILD
+packaging/                 skrypty .deb, .rpm, tar.gz i PKGBUILD
 ```
 
 ```powershell
@@ -155,7 +156,7 @@ git tag v1.3.0
 git push origin v1.3.0
 ```
 
-GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
+GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, .rpm, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Wydanie pełne (nie `-experimental`) trafia też do AUR i Fedora COPR ([docs/packaging.md](docs/packaging.md)). Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
 
 ## Konfiguracja
 

@@ -8,7 +8,7 @@ namespace Explorer3000.Linux.Services;
 /// <summary>
 /// Aktualizacje na Linuksie. Wspólna logika jest w <see cref="Updates"/>; tu zostaje rozpoznanie sposobu instalacji
 /// i sama instalacja: pakiet .deb przez pkexec + apt, archiwum tar.gz przez podmianę folderu programu.
-/// Wersja z AUR dostaje powiadomienie - aktualizuje ją menedżer pakietów.
+/// Wersje z AUR i RPM (Fedora COPR) dostają powiadomienie - aktualizuje je menedżer pakietów.
 /// </summary>
 public static class LinuxUpdates
 {
@@ -20,6 +20,8 @@ public static class LinuxUpdates
         Deb,
         /// <summary>Pakiet z AUR (pacman -Qo) - aktualizuje yay/paru, nie my.</summary>
         Pacman,
+        /// <summary>Pakiet RPM (rpm -qf), np. z Fedora COPR - aktualizuje dnf, nie my.</summary>
+        Rpm,
         /// <summary>Rozpakowane tar.gz w folderze, do którego możemy pisać.</summary>
         Tarball,
         /// <summary>Inne (np. tar.gz rozpakowany przez roota) - tylko strona wydania.</summary>
@@ -36,6 +38,7 @@ public static class LinuxUpdates
     {
         Method.Deb => L.T("pakiet .deb"),
         Method.Pacman => L.T("pakiet AUR"),
+        Method.Rpm => L.T("pakiet RPM"),
         Method.Tarball => "tar.gz",
         _ => L.T("tar.gz, folder tylko do odczytu"),
     };
@@ -66,6 +69,9 @@ public static class LinuxUpdates
             return Method.Deb;
         if (Desktop.Which("pacman") != null && Desktop.Capture("pacman", "-Qo", exe) is { } pkg && pkg.Contains(" " + Package, StringComparison.Ordinal))
             return Method.Pacman;
+        // rpm bywa też na Debianie / Mincie, ale tam plik należy do dpkg (sprawdzony wyżej) albo do nikogo.
+        if (Desktop.Which("rpm") != null && Desktop.Capture("rpm", "-qf", "--qf", "%{NAME}", exe) == Package)
+            return Method.Rpm;
         var dir = Path.GetDirectoryName(exe);
         return dir != null && IsTarballLayout(dir) && CanWrite(dir) && Path.GetDirectoryName(dir) is { } parent && CanWrite(parent)
             ? Method.Tarball
@@ -120,6 +126,7 @@ public static class LinuxUpdates
     public static string? ManualHint => Kind switch
     {
         Method.Pacman => L.T("Zaktualizuj przez menedżer pakietów, np. yay -Syu albo paru -Syu."),
+        Method.Rpm => L.T("Zaktualizuj przez menedżer pakietów: sudo dnf upgrade explorer3000."),
         Method.Other => L.T("Folder programu jest tylko do odczytu - pobierz nowe archiwum ze strony wydania."),
         _ => null,
     };

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
+# Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiety .deb i .rpm oraz PKGBUILD dla AUR.
 # Użycie: packaging/linux/build-linux.sh 1.3.0   (wersja testowa: 1.3.0-experimental.1)
 set -euo pipefail
 
@@ -73,6 +73,13 @@ gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 POSTRM
 chmod 755 "$DEB/DEBIAN/postinst" "$DEB/DEBIAN/postrm"
 dpkg-deb --root-owner-group --build "$DEB" "$OUT/explorer3000_${VERSION}_amd64.deb"
+
+if command -v rpmbuild >/dev/null 2>&1; then
+  echo "==> Pakiet .rpm"
+  "$ROOT/packaging/rpm/build-rpm.sh" "$VERSION" "$OUT/$TARBALL" "$OUT" rpm
+else
+  echo "==> Brak rpmbuild - bez pakietu .rpm (Ubuntu / Mint: sudo apt install rpm)"
+fi
 
 if [[ "$VERSION" == *-* ]]; then
   # Wersje testowe nie idą do AUR (pkgver nie może mieć „-”, a AUR dostaje tylko wydania pełne).

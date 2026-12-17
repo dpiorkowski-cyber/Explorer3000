@@ -1,0 +1,133 @@
+# Publikacja wydania pełnego w repozytoriach pakietów: AUR (explorer3000-bin) i Fedora COPR (explorer3000).
+#
+# Uruchamiane automatycznie z workflow Release po tagu v1.2.3 (wersje testowe -experimental.N są pomijane),
+# więc AUR i COPR same przechodzą na najnowsze wydanie. Ręcznie: Actions → Publish to package repositories →
+# Run workflow; bez podanego taga bierze najnowsze wydanie pełne (Latest).
+#
+# Jednorazowa konfiguracja (konta, klucz SSH, token COPR, sekrety): docs/packaging.md.
+# Bez sekretu dany cel jest pomijany z ostrzeżeniem, a wydanie się nie wywraca.
+name: Publish to package repositories
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag wydania, np. v1.3.0 (puste = najnowsze wydanie pełne)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Tag i wersja
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$tag' nie jest tagiem wydania pełnego (v1.2.3). Wersje testowe nie idą do AUR ani COPR."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Publikacja $tag"
+
+  aur:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # makepkg tylko na Archu: sprawdza sumę archiwum i generuje .SRCINFO tak, jak zrobi to AUR.
+    container: archlinux:base-devel
+    env:
+      AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - name: AUR (explorer3000-bin)
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_KEY" ]; then
+            echo "::warning::Brak sekretu AUR_SSH_PRIVATE_KEY - AUR pominięty (docs/packaging.md)."
+            exit 0
+          fi
+          pacman -Syu --noconfirm --needed git openssh
+
+          # PKGBUILD z Releases (build-linux.sh wpisał wersję i SHA-256 archiwum tego wydania).
+          useradd -m builder
+          curl -fsSL -o /tmp/aur.tar.gz \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/explorer3000-bin-aur-${VERSION}.tar.gz"
+          tar -xzf /tmp/aur.tar.gz -C /home/builder
+          chown -R builder:builder /home/builder/aur
+          su builder -c 'cd ~/aur && makepkg --verifysource && makepkg --printsrcinfo > .SRCINFO'
+
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$AUR_KEY" > "$HOME/.ssh/aur"
+          chmod 600 "$HOME/.ssh/aur"
+          ssh-keyscan -t ed25519 aur.archlinux.org >> "$HOME/.ssh/known_hosts"
+          # W kontenerze HOME (/github/home) różni się od katalogu roota, więc pliki ssh podane wprost.
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+
+          # Pierwszy push do nieistniejącego repo tworzy paczkę w AUR.
+          git clone ssh://aur@aur.archlinux.org/explorer3000-bin.git /tmp/aur-repo
+          cp /home/builder/aur/PKGBUILD /home/builder/aur/.SRCINFO /tmp/aur-repo/
+          cd /tmp/aur-repo
+          git config user.name "dpiorkowski-cyber"
+          git config user.email "dpiorkowski-cyber@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "AUR ma już $VERSION - nic do wysłania."
+            exit 0
+          fi
+          git commit -m "Update to $VERSION"
+          git push origin HEAD:master
+          echo "AUR: explorer3000-bin $VERSION wysłany."
+
+  copr:
+    needs: resolve
+    runs-on: ubuntu-latest
+    env:
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      COPR_PROJECT: ${{ vars.COPR_PROJECT || 'explorer3000' }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      # Szablon spec z main (ręcznie: z wybranej gałęzi), bo starsze tagi go nie mają.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || 'main' }}
+
+      - name: Fedora COPR (explorer3000)
+        run: |
+          set -euo pipefail
+          if [ -z "$COPR_CONFIG" ]; then
+            echo "::warning::Brak sekretu COPR_CONFIG - COPR pominięty (docs/packaging.md)."
+            exit 0
+          fi
+          sudo apt-get update -q
+          sudo apt-get install -y -q rpm
+          pipx install copr-cli
+          install -d "$HOME/.config"
+          printf '%s\n' "$COPR_CONFIG" > "$HOME/.config/copr"
+
+          # Źródłowy .src.rpm z archiwum wydania: COPR tylko przepakowuje, bez sieci i .NET.
+          tarball="Explorer3000-${VERSION}-linux-x64.tar.gz"
+          curl -fsSL -o "/tmp/$tarball" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${tarball}"
+          packaging/rpm/build-rpm.sh "$VERSION" "/tmp/$tarball" dist srpm
+
+          copr-cli build "$COPR_PROJECT" "dist/explorer3000-${VERSION}-1.src.rpm"
