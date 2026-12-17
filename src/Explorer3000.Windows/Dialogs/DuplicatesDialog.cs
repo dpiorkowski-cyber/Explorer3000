@@ -267,7 +267,7 @@ public sealed class DuplicatesDialog : DialogBase
         var full = PathUtil.Normalize(path);
         if (_folders.Any(f => PathUtil.SamePath(f, full))) return;
         _folders.Add(full);
-        UpdateButtons();
+        if (_start != null) UpdateButtons(); // w konstruktorze przycisków jeszcze nie ma
     }
 
     void UpdateButtons()

@@ -145,7 +145,14 @@ public sealed class ContentSearch
                 foreach (var f in queue.GetConsumingEnumerable(token))
                 {
                     if (token.IsCancellationRequested) break;
-                    var hit = SearchOne(f);
+                    ContentHit? hit;
+                    try { hit = SearchOne(f); }
+                    catch
+                    {
+                        // Nieoczekiwany błąd jednego pliku nie może zatrzymać wątku (skaner czekałby na pełnej kolejce).
+                        Interlocked.Increment(ref _errors);
+                        continue;
+                    }
                     if (hit == null) continue;
                     if (Interlocked.Increment(ref _hits) > _opt.MaxHits)
                     {

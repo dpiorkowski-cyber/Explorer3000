@@ -258,7 +258,7 @@ public sealed class DuplicatesWindow : Window
         var full = PathUtil.Normalize(path);
         if (_folders.Any(f => PathUtil.SamePath(f, full))) return;
         _folders.Add(full);
-        if (_start != null) UpdateButtons();
+        if (_start != null) UpdateButtons(); // w konstruktorze przycisków jeszcze nie ma
     }
 
     void UpdateButtons()
