@@ -92,10 +92,17 @@ public static class ShareEdit
         _ => L.T("Zatrzymane"),
     };
 
-    public static string AccessText(SharedFolder s) =>
-        s.Login == ShareLogin.Guest ? L.T("gość bez hasła, tylko odczyt")
-        : s.ReadOnly ? L.T($"użytkownik {s.User}, tylko odczyt")
-        : L.T($"użytkownik {s.User}, odczyt i zapis");
+    public static string AccessText(SharedFolder s)
+    {
+        if (s.Login == ShareLogin.Guest) return L.T("gość bez hasła, tylko odczyt");
+        // SMB loguje kontem systemu, nie użytkownikiem udostępnienia (to pole dotyczy FTPS i HTTPS).
+        if (s.Protocol == ShareProtocol.Smb)
+        {
+            var who = s.SeparateAccount ? L.T("osobne konto do udziałów") : L.T("konto tego komputera");
+            return s.ReadOnly ? L.T($"{who}, tylko odczyt") : L.T($"{who}, odczyt i zapis");
+        }
+        return s.ReadOnly ? L.T($"użytkownik {s.User}, tylko odczyt") : L.T($"użytkownik {s.User}, odczyt i zapis");
+    }
 
     /// <summary>Podpowiedź wiersza w pasku bocznym.</summary>
     public static string Tooltip(SharedFolder s, ShareStatus st)

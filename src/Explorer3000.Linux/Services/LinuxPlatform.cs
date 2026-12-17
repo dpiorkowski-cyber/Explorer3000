@@ -109,9 +109,16 @@ public static class Gvfs
                 await p.StandardInput.WriteLineAsync(password ?? "");
             }
             p.StandardInput.Close();
+            var outTask = p.StandardOutput.ReadToEndAsync();
             var err = await p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
+            await outTask;
             if (p.ExitCode == 0 || err.Contains("already mounted", StringComparison.OrdinalIgnoreCase)) return null;
+            // Serwer odrzucił dane: gio pyta drugi raz, wejście już zamknięte - kończy się bez opisu (kod 2).
+            if (err.Trim().Length == 0)
+                return string.IsNullOrEmpty(user)
+                    ? L.T("Serwer wymaga logowania - podaj użytkownika i hasło.")
+                    : L.T("Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują).");
             var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
             return msg.Replace("gio: ", "");
         }

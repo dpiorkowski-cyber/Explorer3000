@@ -53,14 +53,20 @@ public static class SmbNames
     /// Nazwa logowania (Samba „username map”): małe litery, cyfry, „.”, „_”, „-”, zaczyna się literą, do 32 znaków.
     /// Null = w porządku.
     /// </summary>
-    public static string? LoginNameError(string name)
+    public static string? LoginNameError(string name, int maxLength = 32)
     {
         if (name.Length == 0) return L.T("Wpisz nazwę logowania.");
-        if (name.Length > 32 || !char.IsAsciiLetterLower(name[0])
+        if (name.Length > maxLength || !char.IsAsciiLetterLower(name[0])
             || name.Any(c => !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_' or '-')))
-            return L.T("Nazwa logowania: małe litery bez polskich znaków, cyfry, kropka, „_” i „-”, na początku litera, najwyżej 32 znaki.");
+            return L.T($"Nazwa logowania: małe litery bez polskich znaków, cyfry, kropka, „_” i „-”, na początku litera, najwyżej {maxLength} znaki.");
         return null;
     }
+
+    /// <summary>Windows: proponowana nazwa osobnego konta do udziałów.</summary>
+    public const string DefaultShareAccount = "udzialy";
+
+    /// <summary>Opis osobnego konta w Windows - po nim program poznaje swoje konto (cudzego nie zmienia).</summary>
+    public const string ShareAccountDescription = "Explorer3000: konto do udziałów SMB"; // i18n: bez tłumaczenia
 
     /// <summary>Adresy udziału dla instrukcji: \\IP\nazwa (Windows) i smb://IP/nazwa (Mac, Linux, telefon).</summary>
     public static (string Unc, string Url) ConnectAddresses(string shareName, string? ip)

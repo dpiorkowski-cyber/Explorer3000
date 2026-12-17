@@ -82,7 +82,7 @@ public sealed class ShareDetailsDialog : DialogBase
         Loaded += async (_, _) =>
         {
             _timer.Start();
-            if (Share is { Login: ShareLogin.Password } s) _password = await Task.Run(() => ShareManager.Password(s));
+            if (Share is { Login: ShareLogin.Password } s) _password = await LoadPasswordAsync(s);
             Refresh(force: true);
             if (Share is { Protocol: ShareProtocol.Smb } smb) await ShareManager.RefreshSystemAsync(new[] { smb });
         };
@@ -108,9 +108,13 @@ public sealed class ShareDetailsDialog : DialogBase
             return;
         }
         Title = L.T($"Udostępnienie: {s.Name}");
-        if (s.Login == ShareLogin.Password) _password = await Task.Run(() => ShareManager.Password(s));
+        if (s.Login == ShareLogin.Password) _password = await LoadPasswordAsync(s);
         Refresh(force: true);
     });
+
+    /// <summary>Hasło do pokazania: osobnego konta do udziałów (SMB) albo udostępnienia.</summary>
+    static Task<string?> LoadPasswordAsync(SharedFolder s) =>
+        Task.Run(() => s.Protocol == ShareProtocol.Smb ? (s.SeparateAccount ? ShareManager.SambaPassword() : null) : ShareManager.Password(s));
 
     void OnLog(ShareEvent e) => Dispatcher.InvokeAsync(() =>
     {
@@ -268,6 +272,29 @@ public sealed class ShareDetailsDialog : DialogBase
                 Row(L.T("Hasło"), _passwordShown ? _password : new string('•', 12), _password, show);
             }
             else Row(L.T("Hasło"), L.T("brak - ustaw je w „Edytuj…”"), mono: false);
+        }
+        else if (s.Login == ShareLogin.Password && s.Protocol == ShareProtocol.Smb && s.SeparateAccount)
+        {
+            // Osobne konto do udziałów: nazwa do wpisania na innym komputerze, hasło (gdy zapamiętane) i kreator.
+            var configure = new Button { Content = L.T("Skonfiguruj konto…") };
+            configure.Click += async (_, _) =>
+            {
+                if (Share is { } cur) await ShareUi.ConfigureAccountAsync(cur);
+            };
+            if (WindowsSmb.SeparateAccountFull is { } who) Row(L.T("Użytkownik"), who, who, configure);
+            else Row(L.T("Użytkownik"), L.T("konto jeszcze nie założone"), extra: configure, mono: false);
+            if (_password != null)
+            {
+                var show = new Button { Content = _passwordShown ? L.T("Ukryj") : L.T("Pokaż") };
+                show.Click += (_, _) =>
+                {
+                    _passwordShown = !_passwordShown;
+                    Refresh(force: true);
+                };
+                Row(L.T("Hasło"), _passwordShown ? _password : new string('•', 12), _password, show);
+            }
+            else if (WindowsSmb.SeparateAccountName != null)
+                Row(L.T("Hasło"), L.T("nieznane - ustaw je w „Skonfiguruj konto…”"), mono: false);
         }
         if (running && s.Protocol != ShareProtocol.Smb && ShareCertificate.CurrentFingerprint is { } fp)
             Row(L.T("Certyfikat SHA-256"), fp, fp);

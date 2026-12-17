@@ -45,6 +45,13 @@ public sealed class SharedFolder
     public bool AutoStart { get; set; }
 
     /// <summary>
+    /// Windows, SMB: dostęp dla osobnego lokalnego konta do udziałów (nazwa w <see cref="AppConfig.SambaLogin"/>,
+    /// zakłada je kreator) zamiast konta, które uruchomiło program.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SeparateAccount { get; set; }
+
+    /// <summary>
     /// Przejęcie udziału systemowego (nie z Explorer3000): przy najbliższym starcie ten udział zostaje zastąpiony
     /// udziałem programu (ta sama nazwa) albo usunięty po utworzeniu nowego (inna nazwa). Nie trafia do config.json.
     /// </summary>

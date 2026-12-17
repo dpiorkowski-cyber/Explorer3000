@@ -765,13 +765,24 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void UpdateTabArrows()
     {
         bool overflow = TabsScroll.ExtentWidth > TabsScroll.ViewportWidth + 1;
-        TabsLeftButton.Visibility = overflow && TabsScroll.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
-        TabsRightButton.Visibility = overflow && TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Collapsed;
+        var left = overflow && TabsScroll.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var right = overflow && TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (left != TabsLeftButton.Visibility || right != TabsRightButton.Visibility) _arrowsToggled = true;
+        TabsLeftButton.Visibility = left;
+        TabsRightButton.Visibility = right;
     }
+
+    bool _arrowsToggled;
 
     void TabsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateTabArrows();
 
-    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e) => ShowActiveTab();
+    // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
+    // zakładki (inaczej strzałki mogły nie dawać przewinąć do końca).
+    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_arrowsToggled) _arrowsToggled = false;
+        else ShowActiveTab();
+    }
 
     void TabsScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {

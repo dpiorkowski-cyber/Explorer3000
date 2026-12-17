@@ -104,7 +104,8 @@ public sealed class AppConfig
 
     /// <summary>
     /// Linux: nazwa, którą inne komputery logują się do udziałów SMB zamiast nazwy konta (Samba „username map”,
-    /// ustawia kreator logowania). Null = nazwa konta.
+    /// ustawia kreator logowania). Null = nazwa konta. Windows: nazwa osobnego konta do udziałów
+    /// (<see cref="SharedFolder.SeparateAccount"/>), null = jeszcze nie założone.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SambaLogin { get; set; }

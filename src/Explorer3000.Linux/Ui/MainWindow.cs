@@ -176,7 +176,13 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(add, Dock.Right);
         DockPanel.SetDock(_tabsRight, Dock.Right);
         _tabsScroll.ScrollChanged += (_, _) => UpdateTabArrows();
-        _tabsScroll.SizeChanged += (_, _) => ShowActiveTab();
+        // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
+        // zakładki (inaczej strzałki nie dawały przewinąć do końca - pasek wracał do aktywnego obszaru).
+        _tabsScroll.SizeChanged += (_, _) =>
+        {
+            if (_arrowsToggled) _arrowsToggled = false;
+            else ShowActiveTab();
+        };
         _tabsScroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (_tabsScroll.Extent.Width <= _tabsScroll.Viewport.Width) return;
@@ -972,9 +978,13 @@ public sealed partial class MainWindow : Window
     {
         double max = _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width;
         bool overflow = max > 1;
-        _tabsLeft.IsVisible = overflow && _tabsScroll.Offset.X > 1;
-        _tabsRight.IsVisible = overflow && _tabsScroll.Offset.X < max - 1;
+        bool left = overflow && _tabsScroll.Offset.X > 1, right = overflow && _tabsScroll.Offset.X < max - 1;
+        if (left != _tabsLeft.IsVisible || right != _tabsRight.IsVisible) _arrowsToggled = true;
+        _tabsLeft.IsVisible = left;
+        _tabsRight.IsVisible = right;
     }
+
+    bool _arrowsToggled;
 
     void ShowActiveTab()
     {

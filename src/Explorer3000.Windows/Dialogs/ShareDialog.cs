@@ -23,7 +23,7 @@ public sealed class ShareDialog : DialogBase
 
     readonly TextBox _path = new(), _name = new(), _user = new(), _password = new();
     readonly Wpf.Ui.Controls.TextBox _port = new() { Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly RadioButton _ftps, _smb, _https, _readOnly, _readWrite, _loginPassword, _loginGuest;
+    readonly RadioButton _ftps, _smb, _https, _readOnly, _readWrite, _loginPassword, _loginGuest, _loginSeparate;
     readonly TextBlock _protoHelp, _error, _smbHelp;
     readonly CheckBox _auto = new();
     readonly StackPanel _passwordBlock = new();
@@ -104,11 +104,16 @@ public sealed class ShareDialog : DialogBase
 
         body.Children.Add(Header(L.T("Logowanie")));
         var loginRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _loginPassword = new RadioButton { Content = L.T("Użytkownik i hasło"), GroupName = "login", IsChecked = src.Login == ShareLogin.Password, Margin = new Thickness(0, 0, 18, 0) };
+        bool separate = src.Login == ShareLogin.Password && src.SeparateAccount && src.Protocol == ShareProtocol.Smb;
+        _loginPassword = new RadioButton { Content = L.T("Użytkownik i hasło"), GroupName = "login", IsChecked = src.Login == ShareLogin.Password && !separate, Margin = new Thickness(0, 0, 18, 0) };
+        // SMB: osobne konto do udziałów (kreator) - inni nie poznają nazwy ani hasła konta Windows.
+        _loginSeparate = new RadioButton { Content = L.T("Osobne konto do udziałów"), GroupName = "login", IsChecked = separate, Margin = new Thickness(0, 0, 18, 0), ToolTip = L.T("Kreator założy lokalne konto tylko do udziałów - nie zdradzasz nazwy ani hasła swojego konta Windows") };
         _loginGuest = new RadioButton { Content = L.T("Gość bez hasła (tylko odczyt)"), GroupName = "login", IsChecked = src.Login == ShareLogin.Guest, ToolTip = L.T("Każdy w sieci lokalnej może przeglądać i pobierać pliki") };
         _loginPassword.Checked += (_, _) => Update();
+        _loginSeparate.Checked += (_, _) => Update();
         _loginGuest.Checked += (_, _) => Update();
         loginRow.Children.Add(_loginPassword);
+        loginRow.Children.Add(_loginSeparate);
         loginRow.Children.Add(_loginGuest);
         body.Children.Add(loginRow);
         _smbHelp = Label("", secondary: true, size: 13);
@@ -184,16 +189,21 @@ public sealed class ShareDialog : DialogBase
 
     void Update()
     {
-        if (_protoHelp == null || _readWrite == null || _passwordBlock == null || _smbHelp == null) return;
+        if (_protoHelp == null || _readWrite == null || _passwordBlock == null || _smbHelp == null || _loginSeparate == null) return;
         _protoHelp.Text = ShareEdit.ProtocolHelp(Protocol);
         bool guest = _loginGuest.IsChecked == true;
         _readWrite.IsEnabled = !guest;
         if (guest) _readOnly.IsChecked = true;
         bool smb = Protocol == ShareProtocol.Smb;
+        // Osobne konto tylko przy SMB; przy innym sposobie zaznaczone przechodzi na „Użytkownik i hasło”.
+        _loginSeparate.Visibility = smb ? Visibility.Visible : Visibility.Collapsed;
+        if (!smb && _loginSeparate.IsChecked == true) _loginPassword.IsChecked = true;
         // SMB: logowanie kontem systemu (hasło programu nie ma tu zastosowania).
         _passwordBlock.Visibility = guest || smb ? Visibility.Collapsed : Visibility.Visible;
         _loginPassword.Content = smb ? L.T("Konto tego komputera") : L.T("Użytkownik i hasło");
-        _smbHelp.Text = smb && !guest && ShareManager.System is { } sys ? sys.LoginHelp(Result) : "";
+        var preview = Result.Clone();
+        preview.SeparateAccount = _loginSeparate.IsChecked == true;
+        _smbHelp.Text = smb && !guest && ShareManager.System is { } sys ? sys.LoginHelp(preview) : "";
         _smbHelp.Visibility = _smbHelp.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _port.PlaceholderText = L.T($"domyślny {SharedFolder.DefaultPort(Protocol)}");
         _port.IsEnabled = Protocol != ShareProtocol.Smb; // SMB: port systemu (445)
@@ -214,6 +224,7 @@ public sealed class ShareDialog : DialogBase
         s.Protocol = Protocol;
         s.Login = _loginGuest.IsChecked == true ? ShareLogin.Guest : ShareLogin.Password;
         s.ReadOnly = s.Login == ShareLogin.Guest || _readOnly.IsChecked == true;
+        s.SeparateAccount = s.Protocol == ShareProtocol.Smb && _loginSeparate.IsChecked == true;
         s.User = _user.Text.Trim();
         s.Port = port == SharedFolder.DefaultPort(s.Protocol) ? 0 : port;
         s.AutoStart = _auto.IsChecked == true;

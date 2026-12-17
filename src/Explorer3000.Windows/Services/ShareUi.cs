@@ -208,9 +208,33 @@ public static class ShareUi
         if (await StartAsync(share) && details) ShowDetails(share);
     }
 
+    /// <summary>
+    /// Kreator osobnego konta do udziałów; po założeniu - jak połączyć się z innych urządzeń i „Kopiuj dane logowania”.
+    /// True = konto gotowe.
+    /// </summary>
+    public static async Task<bool> ConfigureAccountAsync(SharedFolder? share)
+    {
+        var saved = await Task.Run(ShareManager.SambaPassword);
+        var dlg = new ShareAccountDialog(saved) { Owner = Owner };
+        if (dlg.ShowDialog() != true || dlg.Account == null || dlg.Password == null) return false;
+        ListChanged?.Invoke(); // szczegóły odświeżają konto i hasło
+        var ip = LanAddresses.Get().FirstOrDefault()?.Address.ToString();
+        var name = share?.Name.Trim() is { Length: > 0 } n ? n : L.T("nazwa-udziału");
+        var user = WindowsSmb.SeparateAccountFull ?? dlg.Account;
+        var text = L.T($"Konto {user} jest gotowe.") + "\n\n" + SmbNames.ConnectInstructions(name, ip, user)
+            + "\n\n" + L.T("Skopiować dane logowania (adres, użytkownik, hasło) do schowka?");
+        if (MessageBox.Show(Owner!, text, L.T("Logowanie gotowe"), MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            CopyText(SmbNames.CredentialsText(name, ip, user, dlg.Password), L.T("Skopiowano dane logowania"));
+        return true;
+    }
+
     /// <summary>Uruchomienie z okna: pytanie o zaporę, błąd w oknie (profil „Publiczna” z przyciskiem do ustawień).</summary>
     public static async Task<bool> StartAsync(SharedFolder share)
     {
+        // Osobne konto jeszcze nie założone: najpierw kreator (anulowany = bez startu).
+        if (share.Protocol == ShareProtocol.Smb && share.SeparateAccount && WindowsSmb.SeparateAccountName == null
+            && !await ConfigureAccountAsync(share))
+            return false;
         if (!_firewallDeclined && share.Protocol != ShareProtocol.Smb)
         {
             var fw = await Task.Run(() => ShareSystem.Check());

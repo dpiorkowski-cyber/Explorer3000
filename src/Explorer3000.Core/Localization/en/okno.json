@@ -281,5 +281,7 @@
   "Ustawienia programu…": "Program settings…",
   "Okna i menu kontekstowe": "Dialogs and context menu",
   "Kopiowanie i menu kontekstowe": "Copying and context menu",
-  "Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.": "Folders from the desktop, other programs and Win+E open in Explorer3000. “Open / Save as” dialogs, the desktop and the taskbar stay Windows ones."
+  "Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.": "Folders from the desktop, other programs and Win+E open in Explorer3000. “Open / Save as” dialogs, the desktop and the taskbar stay Windows ones.",
+  "Serwer wymaga logowania - podaj użytkownika i hasło.": "The server requires sign-in - enter a user name and password.",
+  "Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują).": "The server rejected the user name or password. Windows share: that computer's Windows account (for a Microsoft account, the email address and account password, not the PIN) or the separate share account from Explorer3000 (the share details on Windows show and copy it)."
 }
