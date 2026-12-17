@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Explorer3000.Android.Services;
 using Explorer3000.Android.Ui;
 using Explorer3000.Services;
 
@@ -15,6 +16,12 @@ public sealed class App : Avalonia.Application
     public static event Action? Resumed;
 
     public static void RaiseResumed() => Dispatcher.UIThread.Post(() => Resumed?.Invoke());
+
+    /// <summary>Baza hostów (hosts.json w folderze konfiguracji - ten sam format co na desktopie).</summary>
+    public static HostsStore Hosts { get; private set; } = null!;
+
+    /// <summary>Zmiana bazy hostów (w wątku UI).</summary>
+    public static event Action? HostsChanged;
 
     public override void Initialize()
     {
@@ -32,10 +39,33 @@ public sealed class App : Avalonia.Application
     public override void OnFrameworkInitializationCompleted()
     {
         ConfigService.InitLanguage(); // przed pierwszym tekstem, jak na desktopie
+        InitRemote();
 
         if (ApplicationLifetime is ISingleViewApplicationLifetime single)
             single.MainView = new MainView();
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>Serwery: baza hostów, hasła w Android Keystore, pytania (klucz, certyfikat, hasło) w oknach.</summary>
+    static void InitRemote()
+    {
+        Hosts = HostsStore.Load();
+        Hosts.Changed += () => Dispatcher.UIThread.Post(() => HostsChanged?.Invoke());
+        Remote.Secrets = new KeystoreSecretStore();
+        Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;
+        Remote.Connections = () => Hosts.Connections;
+        Remote.ConnectionChanged = _ => Dispatcher.UIThread.Post(() =>
+        {
+            if (Hosts.IsLocked) return;
+            try { Hosts.Save(); }
+            catch { } // klucz serwera zostaje w pamięci; zapisze go następna zmiana bazy
+        });
+        // Pytania przychodzą z wątku łączenia: okno w wątku UI, wątek łączenia czeka na odpowiedź.
+        Remote.ConfirmHostKey = q => OnUi(() => ServerDialogs.TrustHostKeyAsync(q));
+        Remote.ConfirmCertificate = q => OnUi(() => ServerDialogs.TrustCertificateAsync(q));
+        Remote.AskSecret = q => OnUi(() => ServerDialogs.AskSecretAsync(q));
+    }
+
+    static T OnUi<T>(Func<Task<T>> ask) => Dispatcher.UIThread.InvokeAsync(ask).GetAwaiter().GetResult();
 }

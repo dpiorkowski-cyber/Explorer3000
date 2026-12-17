@@ -54,11 +54,58 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    - Sprawdzone w emulatorze: prośba → przycisk otwiera ustawienia → przełącznik → powrót pokazuje nośniki;
      pamięć wewnętrzna, Download, karta SD (`/storage/0000-0000`), Wstecz poziom po poziomie; po polsku
      (`adb shell cmd locale set-app-locales io.github.explorer3000 --locales pl-PL`) i po angielsku.
-   - Uwaga: na Androidzie są globalne `using Android.Widget` itd. - `Button` koliduje z Avalonią (alias w plikach Ui).
-4. [ ] Dalej (propozycja kolejności): otwieranie plików w innych aplikacjach (FileProvider + `ACTION_VIEW`), operacje
-   (kopiuj / przenieś / usuń / nowa nazwa - długie dotknięcie, zaznaczanie), dwa panele na tablecie i w poziomie,
-   hosty SFTP / FTP(S) z Core, magazyn haseł na Android Keystore, CI (job Android + tag `android-v*`, klucz podpisu
-   w sekretach), rozmiar APK (przycinanie).
+   - Uwaga: na Androidzie są globalne `using Android.Widget` itd. - `Button` / `ProgressBar` kolidują z Avalonią;
+     w csproj `<Using Remove="Android.Widget" />`.
+4. [x] Pliki, operacje, dwa panele, serwery, CI (2026-12-17). Wszystko sprawdzone w emulatorze (Android 37, pionowo
+   i poziomo, po polsku).
+   - **Otwieranie** (`Services/FileOpener.cs`): `ACTION_VIEW` przez `FileProvider` (`io.github.explorer3000.files`,
+     `Resources/xml/file_paths.xml`: `root-path` + `cache-path`), typ MIME z rozszerzenia; brak aplikacji → komunikat.
+     Plik z serwera najpierw do `CacheDir/remote/…` (okno postępu), potem tak samo. **Udostępnij** = `ACTION_SEND(_MULTIPLE)`.
+   - **Operacje** (`Ui/FilePane.cs`): długie dotknięcie zaczyna zaznaczanie (dotknięcia dokładają / zdejmują, ✓ = wszystko,
+     ✕ / Wstecz = koniec). Pasek na dole: Kopiuj, Przenieś (schowek `Services/FileClipboard.cs` → „Wklej tutaj (N)” /
+     „Przenieś tutaj (N)” w dowolnym folderze), Kopiuj / Przenieś do drugiego panelu, Zmień nazwę (zaznaczona nazwa bez
+     rozszerzenia, `Renamer.Validate`), Usuń (bez kosza - ostrzeżenie w pytaniu), Udostępnij (tylko pliki lokalne);
+     „+” w nagłówku = nowy folder. Kopiowanie: lokalnie `Transfer.Plan/Execute` (konflikty: Zastąp / Pomiń / Zachowaj oba;
+     wklejenie w tym samym folderze = „nazwa (2)”), z serwerem `RemoteTransfer` (Zastąp / Pomiń). Po operacji
+     odświeżają się oba panele (`FilePane.FilesChanged`).
+   - **Okna** (`Ui/Dialogs.cs`): warstwa nad widokiem (stos), Wstecz / tło = Anuluj, okno postępu z „Przerwij”.
+     Warstwa kończy się nad klawiaturą ekranową (`TopLevel.InputPane`, Avalonia nie zmniejsza widoku), pole z fokusem
+     przewijane do widoku, Enter w ostatnim polu = główny przycisk (we wcześniejszych - następne pole).
+   - **Dwa panele**: szerokość ≥ 700 dp (telefon w poziomie, tablet); panele zachowują stan przy obrocie.
+   - **Serwery** (`Ui/ServerDialogs.cs`, `App.InitRemote`): sekcja „Serwery” na „Ten telefon”; „Dodaj serwer…”, długie
+     dotknięcie = Edytuj / Usuń. Baza `HostsStore` z Core (ten sam format co desktop), pytania o klucz hosta SSH,
+     certyfikat FTPS i hasło (z „Zapamiętaj”) jako okna. Przeglądanie, pobieranie / otwieranie, wysyłanie, nowa nazwa,
+     usuwanie, nowy folder - jak lokalnie. Sprawdzone na serwerach testowych w WSL (asyncssh SFTP :2222, pyftpdlib
+     FTPS :2121 z `masquerade_address 10.0.2.2`, tryb pasywny); hasło i certyfikat pamiętane po restarcie programu.
+   - **Hasła** (`Services/KeystoreSecretStore.cs`): klucz AES-256-GCM w Android Keystore (alias `explorer3000-secrets`,
+     nie opuszcza sprzętowego magazynu), szyfrogramy w `secrets.json` w `ConfigService.Dir`; `allowBackup=false`.
+   - **Marginesy systemu**: `SafeAreaPadding` przychodzi przy starcie w pikselach (RenderScaling jeszcze 1), później
+     w dp - przeliczenie `gęstość / RenderScaling` w `MainView` (inaczej po pierwszej klawiaturze nagłówek wchodził
+     pod pasek stanu).
+   - **CI**: `build.yml` ma zadanie `android` (SDK 10 + `workload install android` + JDK 17, APK podpisany kluczem
+     testowym jako artefakt `android-apk`). `android-release.yml`: tag `android-vX.Y.Z` (albo `-experimental.N`) →
+     sprawdzenie zgodności z `ApplicationDisplayVersion`, versionCode `(X*10000+Y*100+Z)*100 + 99` (testowa: `+ N`),
+     podpis kluczem z sekretów, `Explorer3000-X.Y.Z-android.apk` w Releases **z `make_latest: false`** (desktopowy
+     program sprawdza `/releases/latest`; tag `android-v…` i tak nie przechodzi przez `Updates.TryParseVersion`).
+     Ścieżka podpisu sprawdzona lokalnie jednorazowym kluczem (apksigner: CN=test, versionCode z parametru).
+5. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; rozmiar APK (66 MB:
+   wszystkie ABI + nieprzycięte biblioteki - przycinanie, ewentualnie osobne APK na ABI); SMB; łączenie
+   z udostępnieniami PC; udostępnianie folderu z telefonu (serwer HTTPS bez Kestrela, CA1416 niżej); import hostów
+   z `.e3kbak`; synchronizacja w tle; test na prawdziwym telefonie.
+
+## Klucz podpisu wydań (do zrobienia przez właściciela)
+
+Raz, klucz trzymać bezpiecznie poza repo (jego utrata = brak aktualizacji dla zainstalowanych kopii):
+
+```powershell
+& "$env:LOCALAPPDATA\Android\jdk-17\bin\keytool.exe" -genkeypair -v -keystore explorer3000-release.keystore `
+  -alias explorer3000 -keyalg RSA -keysize 4096 -validity 10000
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("explorer3000-release.keystore")) | Set-Clipboard
+```
+
+Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_BASE64` (schowek z powyższego),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`explorer3000`), `ANDROID_KEY_PASSWORD`. Bez nich
+`android-release.yml` kończy się błędem i nic nie publikuje.
 
 ## Zmiany we wspólnym Core (małe i opisane)
 

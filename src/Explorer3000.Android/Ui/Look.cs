@@ -23,6 +23,15 @@ public static class Look
     public static readonly Geometry FileGeo = Geometry.Parse("M3,1 L10,1 L13,4 L13,15 L3,15 Z");
     public static readonly Geometry DriveGeo = Geometry.Parse("M1,5 L15,5 L15,11 L1,11 Z");
     public static readonly Geometry BackGeo = Geometry.Parse("M10,2 L4,8 L10,14");
+    public static readonly Geometry PlusGeo = Geometry.Parse("M8,2 L8,14 M2,8 L14,8");
+    public static readonly Geometry CheckGeo = Geometry.Parse("M2,8.5 L6,12.5 L14,3.5");
+    public static readonly Geometry CloseGeo = Geometry.Parse("M3,3 L13,13 M13,3 L3,13");
+    /// <summary>Serwer: chmura jak w pasku bocznym wersji na Linuksa (CloudGeo).</summary>
+    public static readonly Geometry ServerGeo = Geometry.Parse("M4.5,13 C2.5,13 1,11.6 1,9.8 C1,8.2 2.2,6.9 3.8,6.7 C4.3,4.6 6,3 8.2,3 C10.4,3 12.2,4.6 12.6,6.7 C14,6.9 15,8.1 15,9.6 C15,11.5 13.6,13 11.7,13 Z");
+
+    public static readonly IBrush LineBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x80, 0x80, 0x80));
+    static readonly IBrush ServerBrush = new SolidColorBrush(Color.Parse("#3F8FD8"));
+    static readonly IBrush AccentBrush = new SolidColorBrush(Color.Parse("#007063"));
 
     static readonly HashSet<string> Images = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".ico", ".tif", ".tiff", ".heic", ".raw", ".dng" };
     static readonly HashSet<string> Code = new(StringComparer.OrdinalIgnoreCase) { ".cs", ".py", ".js", ".ts", ".json", ".xml", ".yml", ".yaml", ".sh", ".ps1", ".c", ".h", ".cpp", ".rs", ".go", ".java", ".kt", ".html", ".css", ".md", ".txt", ".log", ".conf", ".ini", ".toml", ".sql" };
@@ -46,13 +55,21 @@ public static class Look
 
     public static Geometry GeometryFor(FileItem item) => item.IsDrive ? DriveGeo : item.IsDirectory ? FolderGeo : FileGeo;
 
-    public static Control Icon(FileItem item, double size) => new Avalonia.Controls.Shapes.Path
+    /// <summary>Ikona elementu; <paramref name="special"/> - kształt zamiast domyślnego (serwer, „Dodaj serwer”).</summary>
+    public static Control Icon(FileItem item, Geometry? special, double size)
     {
-        Data = GeometryFor(item),
-        Fill = BrushFor(item),
-        Width = size,
-        Height = size,
-        Stretch = Stretch.Uniform,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
+        bool plus = ReferenceEquals(special, PlusGeo);
+        return new Avalonia.Controls.Shapes.Path
+        {
+            Data = special ?? GeometryFor(item),
+            Fill = plus ? null : ReferenceEquals(special, ServerGeo) ? ServerBrush : BrushFor(item),
+            Stroke = plus ? AccentBrush : null,
+            StrokeThickness = 2.5,
+            Width = plus ? size * 0.7 : size,
+            Height = plus ? size * 0.7 : size,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+    }
 }

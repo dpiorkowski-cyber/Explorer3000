@@ -28,6 +28,11 @@
     <ProjectReference Include="..\Explorer3000.Core\Explorer3000.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Kontrolki Androida (Button, ProgressBar, ListView…) mają te same nazwy co w Avalonii - UI jest w Avalonii. -->
+    <Using Remove="Android.Widget" />
+  </ItemGroup>
+
   <!-- Core ma cel Androida tylko ze zmienną Explorer3000Android=true (build-android.ps1 albo zmienna środowiska). -->
   <Target Name="E3kCheckAndroidCore" BeforeTargets="CollectPackageReferences;ResolveProjectReferences"
           Condition="'$(Explorer3000Android)' != 'true'">
