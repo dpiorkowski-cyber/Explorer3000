@@ -9,6 +9,13 @@
     <RootNamespace>Explorer3000</RootNamespace>
     <AssemblyName>Explorer3000.Core</AssemblyName>
   </PropertyGroup>
+  <!-- Android (build-android.ps1 ustawia Explorer3000Android=true, SDK .NET 10 + obciążenie android): drugi cel.
+       Bez tej zmiennej projekt jest jak dotąd tylko net8.0 - desktop i jego CI się nie zmieniają. -->
+  <PropertyGroup Condition="'$(Explorer3000Android)' == 'true'">
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net8.0;net10.0-android</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">24</SupportedOSPlatformVersion>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
     <PackageReference Include="FluentFTP" Version="55.1.0" />
@@ -24,15 +31,21 @@
     <!-- Kod QR adresu strony HTTPS (MIT; PNG bez System.Drawing - działa też na Linuksie). -->
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
-  <ItemGroup>
+  <ItemGroup Condition="!$(TargetFramework.Contains('-android'))">
     <!-- Strona HTTPS udostępniania (Kestrel; decyzja właściciela po kroku 0 fazy 1.4, +27 MB). -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Remove="**\*.Android.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
+    <!-- Kestrel nie działa na Androidzie: w miejsce strony HTTPS zaślepka HttpsShareServer.Android.cs. -->
+    <Compile Remove="Services\Sharing\HttpsShareServer.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Słowniki angielskie (klucz = polski tekst z kodu), jeden plik na obszar programu; ładowane wszystkie. -->
     <EmbeddedResource Include="Localization\en\*.json" />
     <EmbeddedResource Include="Localization\en\windows\*.json" />
     <EmbeddedResource Include="Localization\en\linux\*.json" />
+    <EmbeddedResource Include="Localization\en\android\*.json" />
   </ItemGroup>
 
 </Project>

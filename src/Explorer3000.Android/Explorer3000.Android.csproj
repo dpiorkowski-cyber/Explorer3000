@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Explorer3000 na Androida (Avalonia + wspólny Core). Plan i stan: docs/HANDOFF-android.md.
+       Avalonia.Android 12.x wymaga SDK .NET 10 (net10.0-android36.0); desktop zostaje na net8.0. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Explorer3000.Android</RootNamespace>
+    <ApplicationId>io.github.explorer3000</ApplicationId>
+    <ApplicationTitle>Explorer3000</ApplicationTitle>
+    <!-- Wersja Androida liczona osobno od desktopu (tagi android-vX.Y.Z). ApplicationVersion rośnie z każdym APK. -->
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Explorer3000.Core\Explorer3000.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Core ma cel Androida tylko ze zmienną Explorer3000Android=true (build-android.ps1 albo zmienna środowiska). -->
+  <Target Name="E3kCheckAndroidCore" BeforeTargets="CollectPackageReferences;ResolveProjectReferences"
+          Condition="'$(Explorer3000Android)' != 'true'">
+    <Error Text="Ustaw zmienną środowiska Explorer3000Android=true (albo użyj build-android.ps1) - bez niej Core nie ma celu net10.0-android." />
+  </Target>
+
+</Project>

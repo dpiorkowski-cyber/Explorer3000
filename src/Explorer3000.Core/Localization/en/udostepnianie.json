@@ -303,5 +303,6 @@
   "Po zmianie hasła połączone komputery zostaną rozłączone - połącz je ponownie z nowym hasłem. Komputer, który dalej próbuje starym, zablokuje konto na ok. 10 minut (Windows blokuje po 10 złych próbach; szczegóły udziału pokażą wtedy „Odblokuj”).": "After the password change, connected computers will be disconnected - connect them again with the new password. A computer that keeps trying the old one will lock the account for about 10 minutes (Windows locks after 10 wrong attempts; the share details will then show “Unlock”).",
   "Odblokuj": "Unlock",
   "Stan konta": "Account status",
-  "zablokowane po zbyt wielu złych hasłach - Windows odblokuje je samo po ok. 10 minutach. Najpierw odłącz komputery, które próbują starym hasłem.": "locked after too many wrong passwords - Windows unlocks it by itself after about 10 minutes. First disconnect the computers that are trying the old password."
+  "zablokowane po zbyt wielu złych hasłach - Windows odblokuje je samo po ok. 10 minutach. Najpierw odłącz komputery, które próbują starym hasłem.": "locked after too many wrong passwords - Windows unlocks it by itself after about 10 minutes. First disconnect the computers that are trying the old password.",
+  "Strona HTTPS nie jest jeszcze dostępna na Androidzie.": "The HTTPS page is not available on Android yet."
 }
