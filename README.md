@@ -114,7 +114,7 @@ The Linux version (Avalonia) has the same workspaces, 12 layouts, sidebar with p
 ### Installing on Linux
 
 - **Linux Mint / Ubuntu / Debian:** download `explorer3000_<version>_amd64.deb` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and install it with a double-click or `sudo apt install ./explorer3000_<version>_amd64.deb`.
-- **Arch:** `explorer3000-bin` from the AUR, e.g. `yay -S explorer3000-bin` (the PKGBUILD is also in Releases in `explorer3000-bin-aur-<version>.tar.gz` for `makepkg -si`).
+- **Arch:** the `explorer3000-bin` package (the PKGBUILD is in Releases in `explorer3000-bin-aur-<version>.tar.gz`, build it with `makepkg -si`).
 - **Fedora:** download `explorer3000-<version>-1.x86_64.rpm` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and install it with `sudo dnf install ./explorer3000-<version>-1.x86_64.rpm`.
 - **Other distributions:** `Explorer3000-<version>-linux-x64.tar.gz`, unpack and run `explorer3000/explorer3000`.
 

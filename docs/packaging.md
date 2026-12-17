@@ -28,6 +28,11 @@ Run workflow. Puste pole taga = najnowsze wydanie pełne.
    `AUR_SSH_PRIVATE_KEY` = cała zawartość `~/.ssh/aur_explorer3000` (z liniami BEGIN / END).
 
 Pierwsza publikacja tworzy paczkę `explorer3000-bin` w AUR (nazwa jest wolna, dopóki ktoś jej nie zajmie).
+Potem dopisz do README (EN i PL) instalację `yay -S explorer3000-bin`.
+
+Uwaga (2026-12-17): rejestracja nowych kont w AUR jest czasowo wstrzymana (fala automatycznie zakładanych
+kont). Informacja o otwarciu: lista aur-general i aktualności na archlinux.org. Do tego czasu sekretu nie ma,
+więc AUR jest pomijany, a PKGBUILD dalej trafia do Releases.
 
 ### Fedora COPR
 
