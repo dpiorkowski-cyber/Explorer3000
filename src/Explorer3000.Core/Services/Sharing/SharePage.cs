@@ -4,7 +4,8 @@ using Explorer3000.Models;
 namespace Explorer3000.Services.Sharing;
 
 /// <summary>
-/// HTML strony HTTPS udostępnienia: logowanie, lista plików, komunikaty. Bez skryptów (CSP <c>script-src</c> brak),
+/// HTML strony HTTPS udostępnienia: logowanie, lista plików, komunikaty, podgląd zdjęć / filmów. Bez skryptów (CSP
+/// <c>script-src</c> brak) - poza podglądem: tam jeden skrypt (przesuwanie palcem) z jednorazowym nonce,
 /// wygląd pod telefon i telewizor (duże wiersze, jasny i ciemny motyw z systemu).
 /// </summary>
 static class SharePage
@@ -76,8 +77,13 @@ static class SharePage
                 bool dir = e is DirectoryInfo;
                 var link = Uri.EscapeDataString(e.Name) + (dir ? "/" : "");
                 // Plik, który i tak się pobierze: atrybut download zostawia przeglądarkę na liście zamiast pustej karty.
+                // Zdjęcia, filmy, muzyka: podgląd z ‹ › w nowej karcie; PDF / tekst: plik w nowej karcie. Lista zostaje.
                 bool download = !dir && !HttpsShareServer.ContentType(e.Name).Inline;
-                b.Append("<li><a class=\"name\" href=\"").Append(E(link)).Append(download ? "\" download>" : "\">").Append("<span class=\"icon\">")
+                var attrs = dir ? "\">"
+                    : download ? "\" download>"
+                    : MediaKind(e.Name) != null ? "?view\" target=\"_blank\">"
+                    : "\" target=\"_blank\">";
+                b.Append("<li><a class=\"name\" href=\"").Append(E(link)).Append(attrs).Append("<span class=\"icon\">")
                  .Append(dir ? "📁" : Icon(e.Name)).Append("</span><span class=\"text\">").Append(E(e.Name)).Append("</span></a>");
                 b.Append("<span class=\"meta\">");
                 if (e is FileInfo f)
@@ -94,6 +100,47 @@ static class SharePage
         }
         b.Append("</main>");
         return End(b);
+    }
+
+    /// <summary>
+    /// Podgląd zdjęcia / filmu / muzyki w nowej karcie: ‹ › do poprzedniego i następnego pliku tego rodzaju w folderze,
+    /// przesuwanie palcem i strzałki klawiatury (jedyny skrypt strony, z jednorazowym nonce w CSP), pobieranie, powrót do folderu.
+    /// </summary>
+    public static string Viewer(SharedFolder s, string folderUrl, string name, string kind, string? prev, string? next, int index, int count, string nonce)
+    {
+        var b = Start(s, name);
+        string Href(string n) => E(Uri.EscapeDataString(n)) + "?view";
+        var self = E(Uri.EscapeDataString(name));
+        b.Append("<div class=\"viewer\"><header class=\"vbar\"><a class=\"vback\" href=\"").Append(E(folderUrl)).Append("\">‹ ")
+         .Append(E(L.T("Folder"))).Append("</a><span class=\"vname\">").Append(E(name)).Append("</span>");
+        if (count > 1) b.Append("<span class=\"muted small\">").Append(index + 1).Append(" / ").Append(count).Append("</span>");
+        b.Append("<a class=\"dl\" href=\"").Append(self).Append("?dl\" download title=\"").Append(E(L.T("Pobierz"))).Append("\">⬇</a></header>");
+        b.Append("<main class=\"stage\">");
+        b.Append(kind switch
+        {
+            "video" => $"<video src=\"{self}\" controls autoplay playsinline preload=\"metadata\"></video>",
+            "audio" => $"<audio src=\"{self}\" controls autoplay preload=\"metadata\"></audio>",
+            _ => $"<img src=\"{self}\" alt=\"{E(name)}\">",
+        });
+        if (prev != null) b.Append("<a id=\"prev\" class=\"nav prev\" href=\"").Append(Href(prev)).Append("\" title=\"").Append(E(L.T("Poprzedni"))).Append("\">‹</a>");
+        if (next != null) b.Append("<a id=\"next\" class=\"nav next\" href=\"").Append(Href(next)).Append("\" title=\"").Append(E(L.T("Następny"))).Append("\">›</a>");
+        b.Append("</main></div>");
+        // Przesunięcie palcem w poziomie (co najmniej 50 px, wyraźnie bardziej w bok niż w pionie) i strzałki ← →.
+        b.Append("<script nonce=\"").Append(nonce).Append("\">(function(){var x=0,y=0;function go(id){var a=document.getElementById(id);if(a)location.href=a.href;}")
+         .Append("document.addEventListener('touchstart',function(e){x=e.changedTouches[0].clientX;y=e.changedTouches[0].clientY;},{passive:true});")
+         .Append("document.addEventListener('touchend',function(e){var dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)go(dx<0?'next':'prev');},{passive:true});")
+         .Append("document.addEventListener('keydown',function(e){if(e.key==='ArrowRight')go('next');if(e.key==='ArrowLeft')go('prev');});})();</script>");
+        return End(b);
+    }
+
+    /// <summary>Rodzaj podglądu w przeglądarce: image / video / audio; null = bez podglądu (pobieranie albo zwykłe otwarcie).</summary>
+    public static string? MediaKind(string name)
+    {
+        var (type, inline) = HttpsShareServer.ContentType(name);
+        if (!inline) return null;
+        return type.StartsWith("image/", StringComparison.Ordinal) ? "image"
+            : type.StartsWith("video/", StringComparison.Ordinal) ? "video"
+            : type.StartsWith("audio/", StringComparison.Ordinal) ? "audio" : null;
     }
 
     static string Icon(string name) => Path.GetExtension(name).ToLowerInvariant() switch
@@ -160,6 +207,17 @@ static class SharePage
         .text { overflow-wrap: anywhere; }
         .meta { flex: none; color: var(--muted); font-size: .85em; text-align: right; }
         .dl { display: inline-block; padding: 8px; font-size: 1.2em; }
+        .viewer { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; color: #eee; }
+        .vbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: rgba(0,0,0,.85); }
+        .vbar a { color: #fff; } .vbar .muted { color: #aaa; }
+        .vback { font-weight: 600; padding: 6px 4px; white-space: nowrap; }
+        .vname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .stage { position: relative; flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
+        .stage img, .stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .stage audio { width: min(90%, 520px); }
+        .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+               font-size: 2.2em; line-height: 1; color: #fff; background: rgba(0,0,0,.45); }
+        .nav.prev { left: 8px; } .nav.next { right: 8px; }
         @media (max-width: 560px) { .list li { flex-wrap: wrap; gap: 0 12px; } .meta { width: 100%; text-align: left; padding: 0 0 10px calc(1.5em * 1.4 + 12px); margin-top: -8px; } }
         """;
 }

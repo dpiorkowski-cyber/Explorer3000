@@ -22,7 +22,7 @@ namespace Explorer3000.Services.Sharing;
 /// <list type="bullet">
 /// <item>tylko sieć lokalna (<see cref="LanFilter"/>), tylko HTTPS (zwykłe HTTP na tym porcie nie działa);</item>
 /// <item>logowanie hasłem albo kluczem z kodu QR (<see cref="Key"/>, losowy, ważny do zatrzymania), sesja w ciasteczku
-/// <c>Secure; HttpOnly; SameSite=Strict</c>, opóźnienie i blokada adresu po złych próbach (<see cref="LoginGuard"/>);</item>
+/// <c>Secure; HttpOnly; SameSite=Lax</c> (formularze dodatkowo tylko z tej strony), opóźnienie i blokada adresu po złych próbach (<see cref="LoginGuard"/>);</item>
 /// <item>nic poza folderem: nazwy z <c>\ : \0</c>, <c>.</c> i <c>..</c> odrzucane, pełna ścieżka sprawdzana, dowiązania
 /// i junction ukryte;</item>
 /// <item>pliki ze strony nie wykonują skryptów w jej imieniu (CSP <c>sandbox</c>, HTML / SVG tylko do pobrania).</item>
@@ -294,9 +294,13 @@ public sealed class HttpsShareServer : IAsyncDisposable
         c.Response.Cookies.Append(_cookie, token, o);
     }
 
-    static CookieOptions CookieOptions() => new() { Secure = true, HttpOnly = true, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict, Path = "/" };
+    /// <summary>
+    /// SameSite=Lax, nie Strict: przy Strict telefon po powrocie (Wstecz) ze strony pliku z CSP sandbox albo po wejściu
+    /// z aplikacji skanera nie wysyłał ciasteczka - wylogowanie. Formularze (POST) i tak sprawdza <see cref="SameOrigin"/>.
+    /// </summary>
+    static CookieOptions CookieOptions() => new() { Secure = true, HttpOnly = true, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax, Path = "/" };
 
-    /// <summary>Formularze tylko z tej strony (oprócz ciasteczka SameSite=Strict).</summary>
+    /// <summary>Formularze tylko z tej strony (ciasteczko SameSite=Lax nie wystarcza: chroni POST z obcych stron, ale to drugi zamek).</summary>
     static bool SameOrigin(HttpContext c)
     {
         var origin = c.Request.Headers.Origin.ToString();
@@ -405,6 +409,23 @@ public sealed class HttpsShareServer : IAsyncDisposable
 
     async Task FileAsync(HttpContext c, IPAddress ip, FileInfo file)
     {
+        // „?view”: strona podglądu (zdjęcie / film / muzyka) z ‹ › po plikach tego rodzaju w folderze.
+        if (c.Request.Query.ContainsKey("view") && SharePage.MediaKind(file.Name) is { } kind && file.Directory is { } folder)
+        {
+            var media = Entries(folder).OfType<FileInfo>()
+                .Where(f => SharePage.MediaKind(f.Name) != null)
+                .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(f => f.Name).ToList();
+            int i = media.FindIndex(n => n == file.Name);
+            var path = c.Request.Path.Value ?? "/";
+            var folderUrl = EscapePath(path[..(path.LastIndexOf('/') + 1)]);
+            var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+            var html = SharePage.Viewer(_share, folderUrl, file.Name, kind,
+                i > 0 ? media[i - 1] : null, i >= 0 && i + 1 < media.Count ? media[i + 1] : null, Math.Max(0, i), media.Count, nonce);
+            await HtmlAsync(c, 200, html,
+                $"default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; script-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'").ConfigureAwait(false);
+            return;
+        }
         var (type, inline) = ContentType(file.Name);
         bool download = !inline || c.Request.Query.ContainsKey("dl");
         // Plik otwarty w przeglądarce nie może wykonać skryptu jako ta strona (np. wysłać pliku do udostępnienia).
@@ -578,12 +599,12 @@ public sealed class HttpsShareServer : IAsyncDisposable
     Task PageAsync(HttpContext c, int status, string title, string text) =>
         HtmlAsync(c, status, SharePage.Message(_share, title, text));
 
-    static async Task HtmlAsync(HttpContext c, int status, string html)
+    static async Task HtmlAsync(HttpContext c, int status, string html, string? csp = null)
     {
         c.Response.StatusCode = status;
         c.Response.ContentType = "text/html; charset=utf-8";
         c.Response.Headers.CacheControl = "no-store";
-        c.Response.Headers.ContentSecurityPolicy =
+        c.Response.Headers.ContentSecurityPolicy = csp ??
             "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
         if (HttpMethods.IsHead(c.Request.Method)) return;
         await c.Response.WriteAsync(html).ConfigureAwait(false);

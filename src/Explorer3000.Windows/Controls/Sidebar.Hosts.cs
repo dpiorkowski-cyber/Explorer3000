@@ -216,8 +216,35 @@ public sealed partial class Sidebar
             }, Remote.IsConnected(c));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), HostActions.CanForgetPassword(h, m));
+        cm.Items.Add(new Separator());
+        Add(L.T("Edytuj połączenie…"), () => EditMethod(h, m));
         Add(L.T("Edytuj host…"), () => EditHost(h));
         cm.IsOpen = true;
+    }
+
+    /// <summary>Okno samego sposobu połączenia (nie całego hosta); zapis od razu do bazy.</summary>
+    async void EditMethod(HostEntry h, HostMethod m)
+    {
+        if (!await Unlocked()) return;
+        var before = h.Clone();
+        var copy = h.Clone();
+        int i = copy.Methods.FindIndex(x => x.Id == m.Id);
+        if (i < 0) return;
+        var dlg = new HostMethodDialog(copy.Methods[i], copy, isNew: false) { Owner = OwnerWindow };
+        if (dlg.ShowDialog() != true) return;
+        copy.Methods[i] = dlg.Result;
+        HostEdit.Prepare(copy, before);
+        if (HostEdit.Problem(copy) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            return;
+        }
+        foreach (var (_, c) in HostEdit.FileMethods(h)) Remote.Disconnect(c); // nowe ustawienia = nowa sesja
+        HostActions.Save(db =>
+        {
+            int j = db.Hosts.FindIndex(x => x.Id == h.Id);
+            if (j >= 0) db.Hosts[j] = copy;
+        });
     }
 
     static bool OpensInPane(HostMethod m) => m.Kind == HostMethodKind.Files && m.Connection != null || m.Kind == HostMethodKind.Smb;

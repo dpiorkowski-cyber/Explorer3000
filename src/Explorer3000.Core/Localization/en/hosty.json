@@ -446,5 +446,6 @@
   " (bez grupy)": " (no group)",
   "Otwórz: {0}": "Open: {0}",
   "Połącz przez": "Connect via",
-  "{0} w nowym obszarze": "{0} in a new workspace"
+  "{0} w nowym obszarze": "{0} in a new workspace",
+  "Edytuj połączenie…": "Edit connection…"
 }

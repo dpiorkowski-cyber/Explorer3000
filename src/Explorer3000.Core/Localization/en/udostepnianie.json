@@ -186,5 +186,7 @@
   "Hasło udostępnienia program trzyma w pęku kluczy systemu, a do tego potrzebny jest program secret-tool (pakiet libsecret-tools), którego brak.\n\nExplorer3000 może go zainstalować (zapyta o hasło administratora).": "The share password is kept in the system keyring, which needs the secret-tool program (libsecret-tools package) - it's missing.\n\nExplorer3000 can install it (it will ask for the administrator password).",
   "Zainstaluj (hasło administratora)": "Install (administrator password)",
   "Instalowanie libsecret-tools…": "Installing libsecret-tools…",
-  "Nie udało się zainstalować secret-tool:\n{0}": "Couldn't install secret-tool:\n{0}"
+  "Nie udało się zainstalować secret-tool:\n{0}": "Couldn't install secret-tool:\n{0}",
+  "Poprzedni": "Previous",
+  "Następny": "Next"
 }
