@@ -1076,6 +1076,9 @@ public sealed partial class Sidebar : UserControl
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
 
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
+        // Na inny dysk / udział domyślnie kopia (przeniesienie z Shift), jak w Eksploratorze.
+        if (PathUtil.DragCopiesByDefault(paths, target))
+            copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
         if ((e.AllowedEffects & effect) == 0)
         {

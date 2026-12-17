@@ -62,6 +62,53 @@ public static class PathUtil
     public static bool SameVolume(string a, string b) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Przeciąganie domyślnie kopiuje (jak Eksplorator Windows), gdy coś przechodzi między serwerem a dyskiem
+    /// albo między różnymi dyskami / udziałami (np. dysk lokalny → <c>\\IP\udział</c>, na Linuksie → udział z gvfs).
+    /// W obrębie jednego dysku domyślnie przenosi.
+    /// </summary>
+    public static bool DragCopiesByDefault(IEnumerable<string> paths, string target)
+    {
+        if (RemotePath.IsRemote(target)) return true;
+        string? t = null;
+        foreach (var p in paths)
+        {
+            if (RemotePath.IsRemote(p)) return true;
+            try
+            {
+                t ??= VolumeOf(target);
+                if (!string.Equals(VolumeOf(p), t, Cmp)) return true;
+            }
+            catch { return true; }
+        }
+        return false;
+    }
+
+    static (DateTime At, string[] Mounts)? _mounts;
+
+    /// <summary>Wolumin ścieżki: Windows - korzeń (C:\, \\serwer\udział); Linux - punkt montowania, a w gvfs osobny udział.</summary>
+    internal static string VolumeOf(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows()) return Path.GetPathRoot(full) ?? full;
+        // gvfs to jeden punkt montowania dla wszystkich serwerów: udział = pierwszy katalog pod nim.
+        int g = full.IndexOf("/gvfs/", StringComparison.Ordinal);
+        if (g >= 0)
+        {
+            int end = full.IndexOf('/', g + 6);
+            return end < 0 ? full : full[..end];
+        }
+        if (_mounts is not { } m || DateTime.UtcNow - m.At > TimeSpan.FromSeconds(10))
+        {
+            string[] list;
+            try { list = DriveInfo.GetDrives().Select(d => d.RootDirectory.FullName.TrimEnd('/')).ToArray(); }
+            catch { list = []; }
+            _mounts = m = (DateTime.UtcNow, list);
+        }
+        return m.Mounts.Where(r => full == r || full.StartsWith(r + "/", StringComparison.Ordinal) || r == "")
+            .OrderByDescending(r => r.Length).FirstOrDefault() ?? "/";
+    }
+
     /// <summary>"raport.pdf" -> "raport (2).pdf" (lub kolejny wolny numer).</summary>
     public static string UniqueName(string path, bool isDirectory)
     {

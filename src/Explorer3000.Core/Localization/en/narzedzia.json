@@ -43,7 +43,7 @@
   "Folder przypinasz prawym klikiem (Przypnij do paska) albo przeciągając go na „Przypięte”. Kolejność zmieniasz przeciąganiem.": "Pin a folder with a right-click (Pin to sidebar) or by dragging it onto “Pinned”. Drag to change the order.",
   "Pliki można upuszczać prosto na foldery z paska. Ctrl+B chowa i pokazuje pasek.": "You can drop files straight onto sidebar folders. Ctrl+B hides and shows the sidebar.",
   "Kopiowanie, przenoszenie, cofanie": "Copy, move, undo",
-  "Przeciąganie między panelami zawsze przenosi, z Ctrl kopiuje. Etykieta przy kursorze mówi, co się stanie.": "Dragging between panes always moves; with Ctrl it copies. The label next to the cursor tells you what will happen.",
+  "Przeciąganie w obrębie jednego dysku przenosi (z Ctrl kopiuje), na inny dysk, udział sieciowy albo serwer kopiuje (z Shift przenosi). Etykieta przy kursorze mówi, co się stanie.": "Dragging within one drive moves (with Ctrl it copies); onto another drive, network share or server it copies (with Shift it moves). The label next to the cursor tells you what will happen.",
   "Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze.": "Name conflicts are resolved once for the whole operation: Replace / Skip / Keep both / Replace only older.",
   "Delete przenosi do Kosza bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).": "Delete moves items to the Recycle Bin without asking, Shift+Delete deletes them permanently (with confirmation).",
   "Delete przenosi do Kosza (tego samego co w Nemo/Nautilusie) bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).": "Delete moves items to the Trash (the same one Nemo/Nautilus use) without asking, Shift+Delete deletes them permanently (with confirmation).",
