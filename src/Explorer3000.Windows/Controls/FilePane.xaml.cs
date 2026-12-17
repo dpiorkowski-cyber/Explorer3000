@@ -563,6 +563,23 @@ public partial class FilePane : UserControl
                     : L.T($"Nie można połączyć z {path}.\n{err}"));
                 return;
             }
+            // Zła nazwa udziału (serwer odpowiada): lista jego udziałów i przycisk do tego, o który pewnie chodziło.
+            if (IsUnc(path) && (ex.HResult & 0xFFFF) == ERROR_BAD_NET_NAME
+                && Network.ServerOf(path) is { } server && Network.ShareRoot(path) is { } root)
+            {
+                List<string>? shares = null;
+                try { shares = await Task.Run(() => Network.Shares(server)); }
+                catch { }
+                if (shares != null && PathUtil.SamePath(path, State.CurrentPath))
+                {
+                    var (message, suggestion) = TypedAddress.MissingShare(server.TrimStart('\\'), root[(server.Length + 1)..], shares);
+                    if (suggestion != null)
+                        ShowError(message, L.T($"Otwórz „{suggestion}”"), () => NavigateTo(server + @"\" + suggestion));
+                    else
+                        ShowError(message, L.T("Pokaż udziały serwera"), () => NavigateTo(server));
+                    return;
+                }
+            }
             ShowError(ex is UnauthorizedAccessException
                 ? L.T($"Brak uprawnień do tego folderu.\n{path}")
                 : L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
@@ -902,6 +919,9 @@ public partial class FilePane : UserControl
 
     /// <summary>Akcja przycisku pod komunikatem (null = bez przycisku).</summary>
     Action? _errorAction;
+
+    /// <summary>Win32: „Nie można odnaleźć nazwy sieciowej” - serwer odpowiada, udziału nie ma.</summary>
+    const int ERROR_BAD_NET_NAME = 67;
 
     void ShowError(string text, string? actionLabel = null, Action? action = null)
     {

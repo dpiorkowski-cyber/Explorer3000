@@ -85,6 +85,18 @@ public static class TypedAddress
         return L.T($"Nie ma zapisanego hosta {host}:{port} ({scheme.ToUpperInvariant()}). Dodaj go w sekcji Hosty (+) albo wpisz adres z użytkownikiem, np. {scheme}://użytkownik@{host}:{port}");
     }
 
+    /// <summary>
+    /// Serwer odpowiada, ale udziału o tej nazwie nie ma: komunikat z listą jego udziałów i udział, który
+    /// najpewniej chodziło (jedyny zawierający wpisaną nazwę, np. „test-1-4” → „test-1-4-smb”), albo null.
+    /// </summary>
+    public static (string Message, string? Suggestion) MissingShare(string server, string share, IReadOnlyList<string> shares)
+    {
+        var like = shares.Where(s => s.Contains(share, StringComparison.OrdinalIgnoreCase)
+            || share.Contains(s, StringComparison.OrdinalIgnoreCase)).ToList();
+        var list = shares.Count == 0 ? L.T("(brak widocznych udziałów)") : string.Join(", ", shares.Take(20)) + (shares.Count > 20 ? ", …" : "");
+        return (L.T($"Na serwerze {server} nie ma udziału „{share}”.\nDostępne udziały: {list}"), like.Count == 1 ? like[0] : null);
+    }
+
     /// <summary>Części adresu serwera bez użytkownika (port domyślny: 22 dla sftp, 21 dla ftp i ftps).</summary>
     public static bool TryHostPort(string uri, out string scheme, out string host, out int port, out string path)
     {

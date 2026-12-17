@@ -156,5 +156,10 @@
   "Ustawianie Samby…": "Setting up Samba…",
   "Włączenie udziałów Samby": "Enabling Samba shares",
   "Wpisz w terminalu (po zmianie grupy wyloguj się i zaloguj ponownie albo uruchom udostępnienie z Explorer3000 - zadziała bez tego):": "Run in a terminal (after the group change, log out and back in, or start the share from Explorer3000 - it works without that):",
-  "Nie wysłano żadnego pliku. Wybierz pliki i spróbuj jeszcze raz.": "No files were uploaded. Choose files and try again."
+  "Nie wysłano żadnego pliku. Wybierz pliki i spróbuj jeszcze raz.": "No files were uploaded. Choose files and try again.",
+  "(brak widocznych udziałów)": "(no visible shares)",
+  "Na serwerze {0} nie ma udziału „{1}”.\nDostępne udziały: {2}": "Server {0} has no share “{1}”.\nAvailable shares: {2}",
+  "Adres poprawiony - kliknij „Połącz”.": "Address corrected - click “Connect”.",
+  "Otwórz „{0}”": "Open “{0}”",
+  "Pokaż udziały serwera": "Show server shares"
 }

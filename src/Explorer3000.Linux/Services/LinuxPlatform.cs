@@ -121,6 +121,69 @@ public static class Gvfs
         }
     }
 
+    /// <summary><c>smb://[użytkownik@]serwer/udział/…</c> → (<c>smb://[użytkownik@]serwer/</c>, „udział”); bez udziału null.</summary>
+    public static (string Server, string Share)? SplitShare(string uri)
+    {
+        if (!uri.StartsWith("smb://", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = uri[6..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return null;
+        string share;
+        try { share = Uri.UnescapeDataString(parts[1]); }
+        catch { share = parts[1]; }
+        return ("smb://" + parts[0] + "/", share);
+    }
+
+    /// <summary>
+    /// Udziały serwera SMB (bez ukrytych <c>…$</c>): podłączenie samego serwera (gość, pęk kluczy albo podane
+    /// konto) i <c>gio list</c>. Null - serwer nie pokazał listy (np. Windows bez zalogowania).
+    /// </summary>
+    public static async Task<List<string>?> SharesAsync(string serverUri, string? user, string? password)
+    {
+        bool wasMounted = PathFor(serverUri) != null;
+        try { return await ListSharesAsync(serverUri, user, password); }
+        finally
+        {
+            // Serwer podłączony tylko po listę - bez śladu wśród podłączeń.
+            if (!wasMounted)
+                await Task.Run(() => Desktop.Capture("gio", "mount", "-u", ForGio(serverUri)));
+        }
+    }
+
+    static async Task<List<string>?> ListSharesAsync(string serverUri, string? user, string? password)
+    {
+        bool mounted = string.IsNullOrEmpty(user)
+            ? await TryMountQuietAsync(serverUri)
+            : await MountAsync(serverUri, user, null, password) == null;
+        if (!mounted) return null;
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("list");
+            psi.ArgumentList.Add(ForGio(serverUri));
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var err = p.StandardError.ReadToEndAsync();
+            var output = await p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(20_000))
+            {
+                try { p.Kill(); } catch { }
+                return null;
+            }
+            await err;
+            if (p.ExitCode != 0) return null;
+            return output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.EndsWith('$'))
+                .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Podłączenie bez pytań: hasło zapamiętane w pęku kluczy (np. przez Nemo) albo udział dostępny dla gościa.
     /// Gdy gio zapyta o użytkownika, wejście jest zamknięte i podłączenie się nie udaje - wtedy okno logowania.

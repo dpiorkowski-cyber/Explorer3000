@@ -557,12 +557,26 @@ public sealed partial class Sidebar : UserControl
             ok!.IsEnabled = false;
             error.Text = L.T("Łączenie…");
             var err = await Gvfs.MountAsync(uri, user.Text?.Trim(), null, pass.Text);
-            ok.IsEnabled = true;
             if (err != null)
             {
+                // Może zła nazwa udziału: lista udziałów serwera z tym samym kontem i poprawiony adres.
+                if (Gvfs.SplitShare(uri) is { } split
+                    && await Gvfs.SharesAsync(split.Server, user.Text?.Trim(), pass.Text) is { } shares
+                    && !shares.Contains(split.Share, StringComparer.OrdinalIgnoreCase))
+                {
+                    var (message, suggestion) = TypedAddress.MissingShare(split.Server[6..].TrimEnd('/'), split.Share, shares);
+                    if (suggestion != null)
+                    {
+                        address.Text = split.Server + Uri.EscapeDataString(suggestion);
+                        message += "\n" + L.T("Adres poprawiony - kliknij „Połącz”.");
+                    }
+                    err = message;
+                }
+                ok.IsEnabled = true;
                 error.Text = err;
                 return;
             }
+            ok.IsEnabled = true;
             var path = Gvfs.PathFor(uri);
             if (!_cfg.NetworkPlaces.Any(p => Gvfs.WithoutUser(p).Equals(Gvfs.WithoutUser(uri), StringComparison.OrdinalIgnoreCase)))
                 _cfg.NetworkPlaces.Add(Gvfs.WithoutUser(uri));
@@ -591,6 +605,22 @@ public sealed partial class Sidebar : UserControl
             _mountsSignature = "";
             RefreshMounts();
             return quiet;
+        }
+        // Serwer pokazuje listę udziałów bez logowania (np. Samba z gościem), a tego udziału na niej nie ma.
+        if (Gvfs.SplitShare(shareUri) is { } split && await Gvfs.SharesAsync(split.Server, null, null) is { Count: > 0 } shares
+            && !shares.Contains(split.Share, StringComparer.OrdinalIgnoreCase)
+            && TopLevel.GetTopLevel(this) is Window owner)
+        {
+            App.Ops.Status("");
+            var (message, suggestion) = TypedAddress.MissingShare(split.Server[6..].TrimEnd('/'), split.Share, shares);
+            if (suggestion == null)
+            {
+                await Dialogs.Info(owner, L.T("Połącz z serwerem"), message);
+                return null;
+            }
+            return await Dialogs.Choose(owner, L.T("Połącz z serwerem"), message, L.T($"Otwórz „{suggestion}”"), L.T("Anuluj")) == 0
+                ? await MountTypedAsync(split.Server + Uri.EscapeDataString(suggestion))
+                : null;
         }
         return await ConnectToServerAsync(shareUri);
     }
