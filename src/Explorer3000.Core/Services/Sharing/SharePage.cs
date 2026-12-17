@@ -33,7 +33,28 @@ static class SharePage
         return End(b);
     }
 
-    public static string Listing(SharedFolder s, string urlPath, IReadOnlyList<FileSystemInfo> entries, int uploaded, string? error)
+    /// <summary>Tryby sortowania listy: nazwa A-Z, data od najnowszych, rozmiar od największych; z „-desc” / „-asc” odwrotnie.</summary>
+    public static readonly HashSet<string> SortModes = ["name", "name-desc", "date", "date-asc", "size", "size-asc"];
+
+    /// <summary>Foldery zawsze przed plikami; w obrębie - wybrany porządek, przy remisie nazwa.</summary>
+    public static List<T> Sort<T>(IEnumerable<T> entries, string mode) where T : FileSystemInfo
+    {
+        var byName = StringComparer.CurrentCultureIgnoreCase;
+        var dirsFirst = entries.OrderBy(e => e is DirectoryInfo ? 0 : 1);
+        static long Size(FileSystemInfo e) => e is FileInfo f ? f.Length : -1;
+        var sorted = mode switch
+        {
+            "name-desc" => dirsFirst.ThenByDescending(e => e.Name, byName),
+            "date" => dirsFirst.ThenByDescending(e => e.LastWriteTimeUtc).ThenBy(e => e.Name, byName),
+            "date-asc" => dirsFirst.ThenBy(e => e.LastWriteTimeUtc).ThenBy(e => e.Name, byName),
+            "size" => dirsFirst.ThenByDescending(Size).ThenBy(e => e.Name, byName),
+            "size-asc" => dirsFirst.ThenBy(Size).ThenBy(e => e.Name, byName),
+            _ => dirsFirst.ThenBy(e => e.Name, byName),
+        };
+        return sorted.ToList();
+    }
+
+    public static string Listing(SharedFolder s, string urlPath, IReadOnlyList<FileSystemInfo> entries, int uploaded, string? error, string sort = "name")
     {
         var parts = urlPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var b = Start(s, parts.Length > 0 ? parts[^1] : s.Name);
@@ -58,6 +79,16 @@ static class SharePage
             b.Append("<p class=\"error\">").Append(E(L.T($"Błąd: {error}"))).Append("</p>");
 
         b.Append("<div class=\"tools\"><a class=\"button\" href=\"?zip\">").Append(E(L.T("Pobierz folder (zip)"))).Append("</a></div>");
+        // Sortowanie: kliknięcie aktywnego odwraca kierunek (strzałka pokazuje bieżący).
+        b.Append("<nav class=\"sort\">").Append(E(L.T("Sortuj:")));
+        foreach (var (mode, label, flip) in new[] { ("name", L.T("Nazwa"), "name-desc"), ("date", L.T("Data"), "date-asc"), ("size", L.T("Rozmiar"), "size-asc") })
+        {
+            bool active = sort == mode || sort == flip;
+            var arrow = !active ? "" : sort == mode ? (mode == "name" ? " ↑" : " ↓") : (mode == "name" ? " ↓" : " ↑");
+            b.Append(" <a href=\"?sort=").Append(sort == mode ? flip : mode).Append('"').Append(active ? " class=\"on\"" : "").Append('>')
+             .Append(E(label)).Append(arrow).Append("</a>");
+        }
+        b.Append("</nav>");
         if (s.Writable)
         {
             b.Append("<form method=\"post\" enctype=\"multipart/form-data\" class=\"upload\">"); // i18n: bez tłumaczenia
@@ -206,6 +237,9 @@ static class SharePage
         button, .button { display: inline-block; padding: 10px 18px; font-size: 1em; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
         button.link { background: none; color: var(--accent); padding: 4px; }
         .tools { margin: 8px 0 12px; }
+        .sort { margin: 0 0 10px; color: var(--muted); }
+        .sort a { margin-left: 10px; padding: 6px 4px; }
+        .sort a.on { font-weight: 600; color: var(--fg); }
         .upload { margin: 0 0 16px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; }
         .upload label { margin-top: 0; } .upload p { margin: 10px 0 0; }
         .list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }

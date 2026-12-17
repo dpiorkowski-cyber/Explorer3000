@@ -396,14 +396,29 @@ public sealed class HttpsShareServer : IAsyncDisposable
         return all.Where(e => Visible(e) && !JailFileSystem.BadName(e.Name) && Inside(e.FullName));
     }
 
+    /// <summary>
+    /// Sortowanie listy: „?sort=name|date|size” (z „-desc” / „-asc” na odwrócenie) zapamiętane w ciasteczku, więc obowiązuje
+    /// w podfolderach i w podglądzie ‹ ›. Nieznana wartość = nazwa.
+    /// </summary>
+    string SortOf(HttpContext c)
+    {
+        var cookie = _cookie + "s";
+        if (c.Request.Query.TryGetValue("sort", out var q) && SharePage.SortModes.Contains(q.ToString()))
+        {
+            var o = CookieOptions();
+            o.MaxAge = TimeSpan.FromDays(365);
+            c.Response.Cookies.Append(cookie, q.ToString(), o);
+            return q.ToString();
+        }
+        return c.Request.Cookies.TryGetValue(cookie, out var v) && SharePage.SortModes.Contains(v ?? "") ? v! : "name";
+    }
+
     async Task ListAsync(HttpContext c, DirectoryInfo dir, string urlPath)
     {
-        var entries = Entries(dir)
-            .OrderBy(e => e is DirectoryInfo ? 0 : 1)
-            .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        var sort = SortOf(c);
+        var entries = SharePage.Sort(Entries(dir), sort);
         int uploaded = int.TryParse(c.Request.Query["ok"], out var n) ? n : -1;
-        var html = SharePage.Listing(_share, urlPath, entries, uploaded, c.Request.Query["err"].ToString());
+        var html = SharePage.Listing(_share, urlPath, entries, uploaded, c.Request.Query["err"].ToString(), sort);
         await HtmlAsync(c, 200, html).ConfigureAwait(false);
     }
 
@@ -412,9 +427,8 @@ public sealed class HttpsShareServer : IAsyncDisposable
         // „?view”: strona podglądu (zdjęcie / film / muzyka) z ‹ › po plikach tego rodzaju w folderze.
         if (c.Request.Query.ContainsKey("view") && SharePage.MediaKind(file.Name) is { } kind && file.Directory is { } folder)
         {
-            var media = Entries(folder).OfType<FileInfo>()
-                .Where(f => SharePage.MediaKind(f.Name) != null)
-                .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
+            var media = SharePage.Sort(Entries(folder).OfType<FileInfo>()
+                .Where(f => SharePage.MediaKind(f.Name) != null), SortOf(c))
                 .Select(f => f.Name).ToList();
             int i = media.FindIndex(n => n == file.Name);
             var path = c.Request.Path.Value ?? "/";

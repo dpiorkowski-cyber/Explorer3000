@@ -275,5 +275,6 @@
   "Dysk": "Drive",
   "Dysk zablokowany": "Locked drive",
   "Zablokowany (BitLocker)": "Locked (BitLocker)",
-  "Połączenie z {0}@{1} wymaga hasła.\n{2}": "Connecting to {0}@{1} requires a password.\n{2}"
+  "Połączenie z {0}@{1} wymaga hasła.\n{2}": "Connecting to {0}@{1} requires a password.\n{2}",
+  "Archiwum": "Archive"
 }
