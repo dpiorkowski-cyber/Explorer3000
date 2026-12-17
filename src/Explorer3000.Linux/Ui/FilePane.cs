@@ -42,6 +42,9 @@ public sealed partial class FilePane : UserControl
     readonly DockPanel _searchBar;
     readonly Border _saveHostBar;
     readonly TextBlock _saveHostText;
+    readonly Button _saveHostButton;
+    string? _barKey;
+    Action? _barAction;
     readonly TextBox _searchBox;
     readonly ComboBox _searchScope;
     readonly TextBlock _searchStatus;
@@ -301,13 +304,14 @@ public sealed partial class FilePane : UserControl
         _saveHostText = Look.Text("", 12.5);
         _saveHostText.TextWrapping = TextWrapping.Wrap;
         _saveHostText.VerticalAlignment = VerticalAlignment.Center;
-        var saveHost = new Button { Content = L.T("Zapisz połączenie w Hostach…"), Background = Look.Accent, Foreground = Brushes.White, Padding = new Thickness(12, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        saveHost.Click += (_, _) => SaveShareToHosts();
+        var saveHost = new Button { Background = Look.Accent, Foreground = Brushes.White, Padding = new Thickness(12, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _saveHostButton = saveHost;
+        saveHost.Click += (_, _) => _barAction?.Invoke();
         var closeSaveHost = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(closeSaveHost, L.T("Nie teraz (do ponownego uruchomienia programu)"));
         closeSaveHost.Click += (_, _) =>
         {
-            if (ShareKey() is { } key) SaveHostDismissed.Add(key);
+            if (_barKey != null) SaveHostDismissed.Add(_barKey);
             UpdateSaveHostBar();
         };
         var saveHostRow = new DockPanel();
@@ -911,13 +915,34 @@ public sealed partial class FilePane : UserControl
         HostActions.ShareFromGvfsPath(State.CurrentPath) is { } h && h.Methods.FirstOrDefault() is { Share: { } share }
             ? $"{h.Address}/{share}" : null;
 
-    /// <summary>Baner nad listą: panel jest w udziale SMB, którego nie ma w „Hosty”.</summary>
+    /// <summary>
+    /// Baner nad listą (jeden naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
+    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”. Zamknięty krzyżykiem nie wraca.
+    /// </summary>
     void UpdateSaveHostBar()
     {
-        var key = ShareKey();
-        bool show = key != null && !SaveHostDismissed.Contains(key) && !AdminMode.Active && UnsavedShare() != null;
-        _saveHostBar.IsVisible = show;
-        if (show) _saveHostText.Text = L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.");
+        var path = State.CurrentPath;
+        (string Key, string Text, string Button, Action Act)? bar = null;
+        if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) is { } c && RemoteProbe.OffersTls(c))
+            bar = ($"ftp:{c.Host}:{c.Port}",
+                L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
+                L.T("Przełącz na FTPS"),
+                () => { NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)); });
+        else if (!AdminMode.Active && ShareKey() is { } key && UnsavedShare() != null)
+            bar = (key, L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
+        if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
+        {
+            _saveHostBar.IsVisible = false;
+            _barKey = null;
+            _barAction = null;
+            return;
+        }
+        _barKey = b.Key;
+        _barAction = b.Act;
+        _saveHostText.Text = b.Text;
+        _saveHostButton.Content = b.Button;
+        _saveHostBar.IsVisible = true;
     }
 
     async Task OpenSmbAsync(string share, string sub)

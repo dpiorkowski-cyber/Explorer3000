@@ -340,6 +340,21 @@ public static class HostDialogs
         });
         ToolTip.SetTip(serverKeys, L.T("Zaufane klucze serwerów SSH i certyfikaty FTPS tego hosta: podgląd odcisków i zapominanie (np. po reinstalacji serwera)"));
         Btn(serverKeys);
+        var forget = Look.Button(L.T("Zapomnij hasło"), async () =>
+        {
+            int i = list.SelectedIndex;
+            if (i < 0 || i >= h.Methods.Count) return;
+            var m = h.Methods[i];
+            if (!await Linux.Services.HostActions.CanForgetPasswordAsync(h, m))
+            {
+                await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Sposób „{m.DisplayName}” nie ma zapamiętanego hasła."));
+                return;
+            }
+            Linux.Services.HostActions.ForgetPassword(h, m);
+            await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Zapomniano hasło: {m.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."));
+        });
+        ToolTip.SetTip(forget, L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)"));
+        Btn(forget);
 
         browse.Click += async (_, _) =>
         {
@@ -564,6 +579,40 @@ public static class HostDialogs
         var filesBox = new StackPanel { Spacing = 8 };
         filesBox.Children.Add(filesGrid);
         filesBox.Children.Add(ftpWarning);
+        // Zwykły FTP: okno samo sprawdza port (bez logowania); serwer z AUTH TLS = podpowiedź i „Przełącz na FTPS”.
+        var ftpWarningText = ftpWarning.Text;
+        var toFtps = new Button { Content = L.T("Przełącz na FTPS"), IsVisible = false };
+        filesBox.Children.Add(toFtps);
+        toFtps.Click += (_, _) =>
+        {
+            int p = int.TryParse(port.Text?.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultFor(Kind());
+            protocol.SelectedIndex = Array.IndexOf(Protocols, RemoteProtocol.Ftps);
+            implicitTls.IsChecked = false;
+            port.Text = p.ToString(); // ten sam port, tylko z szyfrowaniem
+        };
+        string? tlsChecked = null;
+        async void CheckFtpTls()
+        {
+            bool ftp = Kind() == HostMethodKind.Files && Protocol() == RemoteProtocol.Ftp;
+            int p = int.TryParse(port.Text?.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultFor(Kind());
+            var address = host.Address.Trim();
+            var key = ftp && address.Length > 0 ? $"{address}|{p}" : null;
+            if (key == null)
+            {
+                toFtps.IsVisible = false;
+                ftpWarning.Text = ftpWarningText;
+            }
+            if (key == null || key == tlsChecked) return;
+            tlsChecked = key;
+            toFtps.IsVisible = false;
+            ftpWarning.Text = ftpWarningText;
+            ProbeResult r;
+            try { r = await RemoteProbe.DetectAsync(address, p); }
+            catch { return; }
+            if (tlsChecked != key || Protocol() != RemoteProtocol.Ftp || r.Service != ProbedService.FtpWithTls) return;
+            ftpWarning.Text = L.T($"Uwaga: wybrano FTP bez szyfrowania, a serwer na porcie {p} obsługuje FTPS - hasło i pliki pójdą jawnym tekstem. Pewnie chodziło o FTPS.");
+            toFtps.IsVisible = true;
+        }
         string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
             : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null) filesBox.Children.Add(Look.Text(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), 12, muted: true));
@@ -603,6 +652,7 @@ public static class HostDialogs
             launchGrid.IsVisible = k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
             customBox.IsVisible = k == HostMethodKind.Custom && LaunchTag() == null;
             portHint.Text = DefaultFor(k) > 0 ? L.T($"domyślnie {DefaultFor(k)}") : "";
+            CheckFtpTls();
         }
         // Port domyślny pokazany ostatnio: zmiana rodzaju albo programu podmienia go, dopóki użytkownik nie wpisał własnego.
         int shownDefault = DefaultFor(Kind());

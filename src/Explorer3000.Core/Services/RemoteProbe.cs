@@ -282,8 +282,23 @@ public static class RemoteProbe
         // Tylko pewne rozpoznania (SSH, FTP); nieznane powitanie rozstrzygnie właściwe połączenie.
         if (r.Service is not (ProbedService.Ssh or ProbedService.Ftp or ProbedService.FtpWithTls)) return;
         if (!Matches(c, r)) throw new RemoteProtocolMismatchException(c, r, SuggestFor(r, c));
+        if (r.Service == ProbedService.FtpWithTls && c.Protocol == RemoteProtocol.Ftp) TlsOffered[TlsKey(c)] = true;
         Checked[key] = true;
     }
+
+    /// <summary>Serwery (adres|port), które przy połączeniu zwykłym FTP zgłosiły AUTH TLS.</summary>
+    static readonly ConcurrentDictionary<string, bool> TlsOffered = new(StringComparer.OrdinalIgnoreCase);
+
+    static string TlsKey(RemoteConnection c) => $"{c.Host}|{c.Port}";
+
+    /// <summary>
+    /// Połączenie idzie zwykłym FTP (hasło jawnym tekstem), a serwer przy sprawdzeniu zgłosił, że umie FTPS
+    /// (AUTH TLS) - okno może zaproponować przełączenie (<see cref="Apply"/> z <see cref="FtpsSuggestion"/>).
+    /// </summary>
+    public static bool OffersTls(RemoteConnection c) => c.Protocol == RemoteProtocol.Ftp && TlsOffered.ContainsKey(TlsKey(c));
+
+    /// <summary>Jawne FTPS na tym samym porcie (AUTH TLS).</summary>
+    public static ProtocolSuggestion FtpsSuggestion { get; } = new(RemoteProtocol.Ftps, false);
 
     /// <summary>
     /// Po nieudanym połączeniu (błąd sieci albo protokołu, nie hasła): pełne sprawdzenie portu. Zwraca wyjątek

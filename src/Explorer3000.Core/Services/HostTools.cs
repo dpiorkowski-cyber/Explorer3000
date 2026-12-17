@@ -49,7 +49,7 @@ public static class HostsTree
 
     /// <summary>
     /// Drzewo: grupy w kolejności <see cref="HostsDatabase.GroupOrder"/> (nowe alfabetycznie na końcu), w grupie hosty
-    /// alfabetycznie. Z filtrem zostają tylko pasujące hosty i grupy, które je zawierają.
+    /// alfabetycznie albo (po przeciągnięciu) w kolejności listy hostów. Z filtrem zostają tylko pasujące hosty i grupy, które je zawierają.
     /// </summary>
     public static HostGroupNode Build(HostsDatabase db, string? filter)
     {
@@ -75,7 +75,7 @@ public static class HostsTree
         if (string.IsNullOrWhiteSpace(filter))
             foreach (var g in db.GroupOrder) NodeFor(g);
         foreach (var h in db.Hosts.Where(h => Matches(h, filter))) NodeFor(h.Group).Hosts.Add(h);
-        Sort(root, db.GroupOrder);
+        Sort(root, db.GroupOrder, db.ManualHostOrder);
         return root;
     }
 
@@ -120,13 +120,49 @@ public static class HostsTree
         return int.MaxValue;
     }
 
-    static void Sort(HostGroupNode n, List<string> order)
+    static void Sort(HostGroupNode n, List<string> order, bool manualHosts)
     {
         var groups = n.Groups.OrderBy(g => Rank(g.Path, order)).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         n.Groups.Clear();
         n.Groups.AddRange(groups);
-        n.Hosts.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase));
-        foreach (var g in n.Groups) Sort(g, order);
+        if (!manualHosts) n.Hosts.Sort(ByName);
+        foreach (var g in n.Groups) Sort(g, order, manualHosts);
+    }
+
+    static int ByName(HostEntry a, HostEntry b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+
+    /// <summary>
+    /// Przeciąganie hosta: do grupy <paramref name="group"/>, przed hostem <paramref name="beforeId"/> (null = na koniec grupy).
+    /// Włącza ręczną kolejność (pierwszy raz zapisuje dotychczasową alfabetyczną). False = nic się nie zmieniło.
+    /// </summary>
+    public static bool PlaceHost(HostsDatabase db, string hostId, string group, string? beforeId)
+    {
+        group = NormalizeGroup(group);
+        if (db.Hosts.FirstOrDefault(h => h.Id == hostId) is not { } host || beforeId == hostId) return false;
+        if (!db.ManualHostOrder)
+        {
+            // Stabilne sortowanie całej listy daje w każdej grupie tę samą kolejność co dotąd w pasku.
+            var sorted = db.Hosts.OrderBy(h => h.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
+            db.Hosts.Clear();
+            db.Hosts.AddRange(sorted);
+            db.ManualHostOrder = true;
+        }
+        var before = beforeId == null ? null : db.Hosts.FirstOrDefault(h => h.Id == beforeId);
+        if (before != null && !SameGroup(NormalizeGroup(before.Group), group)) before = null;
+        var oldIndex = db.Hosts.IndexOf(host);
+        var oldGroup = host.Group;
+        db.Hosts.Remove(host);
+        host.Group = group;
+        int at;
+        if (before != null) at = db.Hosts.IndexOf(before);
+        else
+        {
+            // Za ostatnim hostem tej grupy (albo na koniec listy).
+            int last = db.Hosts.FindLastIndex(h => SameGroup(NormalizeGroup(h.Group), group));
+            at = last < 0 ? db.Hosts.Count : last + 1;
+        }
+        db.Hosts.Insert(at, host);
+        return at != oldIndex || !SameGroup(NormalizeGroup(oldGroup), group);
     }
 
     /// <summary>Grupa i jej rodzeństwo (do „Przesuń wyżej / niżej”): indeks i liczba.</summary>

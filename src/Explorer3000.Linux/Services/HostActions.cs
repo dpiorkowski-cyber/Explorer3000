@@ -23,6 +23,36 @@ public static class HostActions
     }
 
     /// <summary>
+    /// Czy sposób ma zapamiętane hasło (pliki: hasło albo hasło klucza, RDP xfreerdp: hasło pod celem metody).
+    /// secret-tool bywa wolny - odczyt poza wątkiem UI.
+    /// </summary>
+    public static Task<bool> CanForgetPasswordAsync(HostEntry h, HostMethod m)
+    {
+        string? target = m.Kind == HostMethodKind.Rdp ? h.SecretTarget(m)
+            : m.Kind == HostMethodKind.Files && m.Connection is { Auth: not RemoteAuth.Anonymous } c ? c.CredentialTarget : null;
+        if (target == null) return Task.FromResult(false);
+        return Task.Run(() =>
+        {
+            try { return Remote.Secrets?.Get(target) != null; }
+            catch { return false; }
+        });
+    }
+
+    /// <summary>Zapomina zapamiętane hasło sposobu (pęk kluczy) i pokazuje to w pasku stanu.</summary>
+    public static void ForgetPassword(HostEntry h, HostMethod m)
+    {
+        string? target = m.Kind == HostMethodKind.Rdp ? h.SecretTarget(m) : m.Connection?.CredentialTarget;
+        if (target == null) return;
+        if (m.Connection is { } c) Remote.Disconnect(c);
+        _ = Task.Run(() =>
+        {
+            try { Remote.Secrets?.Delete(target); }
+            catch { }
+        });
+        App.Ops.Status(m.Kind == HostMethodKind.Rdp ? L.T($"Usunięto hasło RDP dla {h.DisplayName}") : L.T("Usunięto zapamiętane hasło"));
+    }
+
+    /// <summary>
     /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
     /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje
     /// (np. użytkownika przy logowaniu hasłem) - pełne okno hosta. Null = anulowano albo nie zapisano.

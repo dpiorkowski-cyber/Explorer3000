@@ -110,6 +110,19 @@ public sealed class HostDialog : DialogBase
         });
         serverKeys.ToolTip = L.T("Zaufane klucze serwerów SSH i certyfikaty FTPS tego hosta: podgląd odcisków i zapominanie (np. po reinstalacji serwera)");
         buttons.Children.Add(serverKeys);
+        var forget = Small(L.T("Zapomnij hasło"), () =>
+        {
+            if (Selected is not { } m) return;
+            if (!HostActions.CanForgetPassword(_h, m))
+            {
+                MessageBox.Show(this, L.T($"Sposób „{m.DisplayName}” nie ma zapamiętanego hasła."), L.T("Zapomnij hasło"), MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            HostActions.ForgetPassword(_h, m);
+            MessageBox.Show(this, L.T($"Zapomniano hasło: {m.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."), L.T("Zapomnij hasło"), MessageBoxButton.OK, MessageBoxImage.Information);
+        });
+        forget.ToolTip = L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)");
+        buttons.Children.Add(forget);
 
         var help = Label(L.T("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu (zapamiętane trafiają do Menedżera poświadczeń Windows, nigdy do pliku hostów)."), secondary: true, size: 12);
         help.Margin = new Thickness(0, 8, 0, 0);
@@ -580,6 +593,14 @@ public sealed class HostMethodDialog : DialogBase
         var filesBox = new StackPanel();
         filesBox.Children.Add(files);
         filesBox.Children.Add(_ftpWarning);
+        filesBox.Children.Add(_toFtps);
+        _toFtps.Click += (_, _) =>
+        {
+            int p = int.TryParse(_port.Text.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultPort;
+            _protocol.SelectedIndex = Array.IndexOf(Protocols, RemoteProtocol.Ftps);
+            _implicit.IsChecked = false;
+            _port.Text = p.ToString(); // ten sam port, tylko z szyfrowaniem
+        };
         string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
             : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null) filesBox.Children.Add(Label(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), secondary: true, size: 12));
@@ -750,6 +771,7 @@ public sealed class HostMethodDialog : DialogBase
         if (_auth.SelectedIndex < 0 || !((ComboBoxItem)_auth.Items[_auth.SelectedIndex]).IsEnabled) _auth.SelectedIndex = 0;
         _implicit.Visibility = Protocol == RemoteProtocol.Ftps ? Visibility.Visible : Visibility.Collapsed;
         _ftpWarning.Visibility = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp ? Visibility.Visible : Visibility.Collapsed;
+        CheckFtpTls();
         _auth.ToolTip = _host.KeyPath == null ? L.T("Logowanie kluczem: najpierw wskaż plik klucza w hoście") : null;
     }
 
@@ -758,6 +780,36 @@ public sealed class HostMethodDialog : DialogBase
         _portHint.Text = DefaultPort > 0 ? L.T($"domyślnie {DefaultPort}") : "";
         _user.ToolTip = _host.User.Length > 0 ? L.T($"Puste = użytkownik hosta ({_host.User})") : L.T("Puste = użytkownik hosta");
         _ftpWarning.Visibility = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp ? Visibility.Visible : Visibility.Collapsed;
+        CheckFtpTls();
+    }
+
+    // Zwykły FTP: okno samo sprawdza port (bez logowania); serwer z AUTH TLS = podpowiedź i przycisk „Przełącz na FTPS”.
+    static readonly string FtpWarningText = L.T("FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP.");
+    readonly Button _toFtps = new() { Content = L.T("Przełącz na FTPS"), Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left };
+    string? _tlsChecked;
+
+    async void CheckFtpTls()
+    {
+        bool ftp = Kind == HostMethodKind.Files && Protocol == RemoteProtocol.Ftp;
+        int p = int.TryParse(_port.Text.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultPort;
+        var address = _host.Address.Trim();
+        var key = ftp && address.Length > 0 ? $"{address}|{p}" : null;
+        if (key == null)
+        {
+            _toFtps.Visibility = Visibility.Collapsed;
+            _ftpWarning.Text = FtpWarningText;
+        }
+        if (key == null || key == _tlsChecked) return;
+        _tlsChecked = key;
+        _toFtps.Visibility = Visibility.Collapsed;
+        _ftpWarning.Text = FtpWarningText;
+        ProbeResult r;
+        try { r = await RemoteProbe.DetectAsync(address, p); }
+        catch { return; }
+        if (_tlsChecked != key || Protocol != RemoteProtocol.Ftp) return;
+        if (r.Service != ProbedService.FtpWithTls) return;
+        _ftpWarning.Text = L.T($"Uwaga: wybrano FTP bez szyfrowania, a serwer na porcie {p} obsługuje FTPS - hasło i pliki pójdą jawnym tekstem. Pewnie chodziło o FTPS.");
+        _toFtps.Visibility = Visibility.Visible;
     }
 
     void Save()

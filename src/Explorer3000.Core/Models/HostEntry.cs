@@ -241,6 +241,16 @@ public sealed class HostsDatabase
     public List<string> CollapsedGroups { get; set; } = new();
 
     /// <summary>
+    /// Hosty w grupie w kolejności listy <see cref="Hosts"/> (ustawionej przeciąganiem); false = alfabetycznie.
+    /// Pierwsze przeciągnięcie hosta zapisuje dotychczasową kolejność alfabetyczną i włącza ręczną.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ManualHostOrder { get; set; }
+
+    /// <summary>Id hostów rozwiniętych w pasku bocznym (pod hostem lista sposobów połączenia).</summary>
+    public List<string> ExpandedHosts { get; set; } = new();
+
+    /// <summary>
     /// Tylko w zaszyfrowanym hosts.e3k: hasła serwerów i kluczy (cel → wpis), każde dodatkowo zaszyfrowane kluczem
     /// z hasła głównego. W pamięci trzyma je <c>HostsStore</c> - <c>HostsStore.Database</c> ma tu zawsze null.
     /// </summary>

@@ -23,6 +23,31 @@ public static class HostActions
         }
     }
 
+    /// <summary>Czy sposób ma hasło do zapomnienia (pliki: hasło albo hasło klucza w magazynie; RDP: zawsze można spróbować).</summary>
+    public static bool CanForgetPassword(HostEntry h, HostMethod m)
+    {
+        if (m.Kind == HostMethodKind.Rdp) return true;
+        if (m.Kind != HostMethodKind.Files || m.Connection is not { Auth: not RemoteAuth.Anonymous } c) return false;
+        try { return Remote.Secrets?.Get(c.CredentialTarget) != null; }
+        catch { return false; }
+    }
+
+    /// <summary>Zapomina zapamiętane hasło sposobu (pliki: wpis magazynu, RDP: też poświadczenie TERMSRV) i pokazuje to w pasku stanu.</summary>
+    public static void ForgetPassword(HostEntry h, HostMethod m)
+    {
+        if (m.Kind == HostMethodKind.Rdp)
+        {
+            HostLaunch.ForgetRdpPassword(h, m);
+            App.Ops.Status(L.T($"Usunięto hasło RDP dla {h.DisplayName}"));
+            return;
+        }
+        if (m.Connection is not { } c) return;
+        Remote.Disconnect(c);
+        try { Remote.Secrets?.Delete(c.CredentialTarget); }
+        catch { }
+        App.Ops.Status(L.T("Usunięto hasło z Menedżera poświadczeń"));
+    }
+
     /// <summary>
     /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
     /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje

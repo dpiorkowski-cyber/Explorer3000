@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Explorer3000.Dialogs;
 using Explorer3000.Models;
 using Explorer3000.Services;
+using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace Explorer3000.Controls;
 
@@ -483,25 +484,48 @@ public partial class FilePane : UserControl
         return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, m.Share) == null ? h : null;
     }
 
-    /// <summary>Udziały, przy których zamknięto baner „Zapisz połączenie” (do ponownego uruchomienia programu).</summary>
+    /// <summary>Banery zamknięte krzyżykiem (klucz: udział albo serwer FTP) - do ponownego uruchomienia programu.</summary>
     static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
 
+    string? _barKey;
+    Action? _barAction;
+
     /// <summary>
-    /// Baner nad listą: panel jest w udziale SMB, którego nie ma w „Hosty” (i nie zamknięto banera przy tym udziale).
+    /// Baner nad listą (jeden naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
+    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”. Zamknięty krzyżykiem nie wraca.
     /// </summary>
     void UpdateSaveHostBar()
     {
-        var root = IsUnc(State.CurrentPath) ? Network.ShareRoot(State.CurrentPath) : null;
-        bool show = root != null && !SaveHostDismissed.Contains(root) && UnsavedShare() != null;
-        SaveHostBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show) SaveHostText.Text = L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.");
+        var path = State.CurrentPath;
+        (string Key, string Text, string Button, SymbolRegular Icon, Action Act)? bar = null;
+        if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) is { } c && RemoteProbe.OffersTls(c))
+            bar = ($"ftp:{c.Host}:{c.Port}",
+                L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
+                L.T("Przełącz na FTPS"), SymbolRegular.ShieldError24,
+                () => NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)));
+        else if (IsUnc(path) && Network.ShareRoot(path) is { } root && UnsavedShare() != null)
+            bar = (root, L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                L.T("Zapisz połączenie w Hostach…"), SymbolRegular.Server24, SaveShareToHosts);
+        if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
+        {
+            SaveHostBar.Visibility = Visibility.Collapsed;
+            _barKey = null;
+            _barAction = null;
+            return;
+        }
+        _barKey = b.Key;
+        _barAction = b.Act;
+        SaveHostText.Text = b.Text;
+        SaveHostButton.Content = b.Button;
+        SaveHostIcon.Symbol = b.Icon;
+        SaveHostBar.Visibility = Visibility.Visible;
     }
 
-    void SaveHost_Click(object sender, RoutedEventArgs e) => SaveShareToHosts();
+    void SaveHost_Click(object sender, RoutedEventArgs e) => _barAction?.Invoke();
 
     void SaveHostClose_Click(object sender, RoutedEventArgs e)
     {
-        if (Network.ShareRoot(State.CurrentPath) is { } root) SaveHostDismissed.Add(root);
+        if (_barKey != null) SaveHostDismissed.Add(_barKey);
         UpdateSaveHostBar();
     }
 
