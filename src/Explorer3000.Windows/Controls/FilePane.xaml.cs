@@ -250,6 +250,7 @@ public partial class FilePane : UserControl
     /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
     void HardRefresh()
     {
+        _awaitingConnect = false; // F5 łączy, także z pytaniem o hasło
         if (App.Config.ShowFolderSizes && !IsThisPc)
         {
             FolderSizes.Invalidate(State.CurrentPath);
@@ -656,12 +657,32 @@ public partial class FilePane : UserControl
     /// <summary>Ścieżka, dla której już pokazano okno logowania (drugi raz nie pytamy w kółko).</summary>
     string? _loginTried;
 
+    /// <summary>
+    /// Pierwsze wczytanie panelu (przywrócony stan przy starcie, nowy obszar): serwer bez zapamiętanego hasła nie
+    /// wyskakuje z oknem hasła, tylko czeka na „Połącz” (<see cref="_awaitingConnect"/>; odświeżenia w tle go nie łamią).
+    /// </summary>
+    bool _firstLoad = true, _awaitingConnect;
+
     async Task LoadAsync(bool navigation = false, string? selectName = null)
     {
         _loadCts?.Cancel();
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        bool first = _firstLoad;
+        _firstLoad = false;
+        if (RemotePath.IsRemote(path) && (first || _awaitingConnect && !navigation)
+            && Remote.ConnectionFor(path) is { } waiting && Remote.WouldAskSecret(waiting))
+        {
+            _awaitingConnect = true;
+            ShowError(L.T($"Połączenie z {waiting.User}@{waiting.Host} wymaga hasła.\n{path}"), L.T("Połącz"), () =>
+            {
+                _awaitingConnect = false;
+                _ = LoadAsync(navigation: true);
+            });
+            return;
+        }
+        _awaitingConnect = false;
         if (navigation) _sizesCts?.Cancel();
 
         var keep = navigation
