@@ -430,8 +430,11 @@
   "np. dane albo dane/zdjęcia; puste = lista udziałów serwera": "e.g. data or data/photos; empty = list of server shares",
   "Otwiera smb://adres/udział w panelu (przez gvfs, jak menedżer plików). Hasło pamięta pęk kluczy systemu po pierwszym logowaniu.": "Opens smb://address/share in the pane (through gvfs, like the file manager). The system keyring remembers the password after the first sign-in.",
   "Zapisz w Hostach (kliknięcie w pasku bocznym otworzy udział)": "Save to Hosts (clicking it in the sidebar opens the share)",
-  "Połączono z {0}.\nZapisać ten udział w Hostach? Potem wystarczy kliknąć go w pasku bocznym, a hasło pamięta Windows.": "Connected to {0}.\nSave this share to Hosts? Then just click it in the sidebar - Windows remembers the password.",
-  "Zapisz połączenie": "Save connection",
+  "Zapisz połączenie: {0}": "Save connection: {0}",
+  "Zapisz w Hostach": "Save to Hosts",
+  "Nie teraz (do ponownego uruchomienia programu)": "Not now (until the app is restarted)",
+  "{0} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.": "{0} is not saved in Hosts - once saved, you can open it with one click from the sidebar.",
+  "smb://{0} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.": "smb://{0} is not saved in Hosts - once saved, you can open it with one click from the sidebar.",
   "Nazwa udziału, np. dane albo dane/zdjęcia; puste = lista udziałów serwera": "Share name, e.g. data or data/photos; empty = list of server shares",
   "Otwiera \\\\adres\\udział w panelu. Hasło pamięta Windows (okno logowania z „Zapamiętaj moje poświadczenia”), użytkownik z hosta albo z tego sposobu jest w nim od razu wpisany.": "Opens \\\\address\\share in the pane. Windows remembers the password (sign-in window with “Remember my credentials”), with the user from the host or from this method already filled in."
 }

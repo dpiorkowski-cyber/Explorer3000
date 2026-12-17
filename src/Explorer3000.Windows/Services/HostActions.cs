@@ -24,17 +24,36 @@ public static class HostActions
     }
 
     /// <summary>
-    /// „Zapisz połączenie”: okno hosta z polami z adresu (<see cref="HostEdit.FromAddress"/>). Jest już host o tym
-    /// adresie - jego edycja z dopisanym sposobem. Null = anulowano albo nie zapisano.
+    /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
+    /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje
+    /// (np. użytkownika przy logowaniu hasłem) - pełne okno hosta. Null = anulowano albo nie zapisano.
     /// </summary>
     public static async Task<HostEntry?> SaveFoundAsync(System.Windows.Window? owner, HostEntry found)
     {
-        if (!await HostsVaultUi.EnsureUnlockedAsync(owner)) return null;
-        var h = HostEdit.ForSaving(App.Hosts.Database, found, out bool existing);
-        var dlg = new Dialogs.HostDialog(h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database));
-        if (owner != null) dlg.Owner = owner;
-        if (dlg.ShowDialog() != true) return null;
-        var result = dlg.Result;
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
+        var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
+        var method = new Dialogs.HostMethodDialog(found.Methods[0], preview, isNew: true, L.T($"Zapisz połączenie: {found.Address}"));
+        if (owner != null) method.Owner = owner;
+        if (method.ShowDialog() != true) return null;
+        found.Methods[0] = method.Result;
+        // Nowy host bez użytkownika: wpisany w sposobie staje się użytkownikiem hosta (terminal SSH weźmie go stąd).
+        if (!existing && found.User.Length == 0 && method.Result.User is { } u)
+        {
+            found.User = u;
+            method.Result.User = null;
+        }
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out existing);
+        var before = existing ? App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) : null;
+        HostEdit.Prepare(h, before);
+        HostEntry result = h;
+        if (HostEdit.Problem(h) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            var dlg = new Dialogs.HostDialog(h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database));
+            if (owner != null) dlg.Owner = owner;
+            if (dlg.ShowDialog() != true) return null;
+            result = dlg.Result;
+        }
         if (!Save(db =>
             {
                 int i = db.Hosts.FindIndex(x => x.Id == result.Id);

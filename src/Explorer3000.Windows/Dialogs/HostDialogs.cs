@@ -475,7 +475,8 @@ public sealed class HostMethodDialog : DialogBase
     HostLauncher? SelectedLauncher => LaunchTag as HostLauncher;
     bool ShowsLaunch => Kind is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
 
-    public HostMethodDialog(HostMethod method, HostEntry host, bool isNew) : base(isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia"), 560)
+    public HostMethodDialog(HostMethod method, HostEntry host, bool isNew, string? title = null)
+        : base(title ?? (isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia")), 560)
     {
         _original = method.Clone();
         _m = method.Clone();
@@ -661,7 +662,7 @@ public sealed class HostMethodDialog : DialogBase
         body.Children.Add(smbBox);
         body.Children.Add(web);
         body.Children.Add(customBox);
-        body.Children.Add(RemoteUi.Footer(isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
+        body.Children.Add(RemoteUi.Footer(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
         SetBody(body);
         _shownDefault = DefaultPort;
         UpdateKind(filesBox, web, customBox);

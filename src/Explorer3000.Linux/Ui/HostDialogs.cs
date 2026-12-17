@@ -400,11 +400,11 @@ public static class HostDialogs
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     /// <summary>Jeden sposób połączenia; null = anulowano. Pola zależne od rodzaju; port i logowanie jak w oknie połączenia.</summary>
-    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew)
+    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew, string? title = null)
     {
         var m = method.Clone();
         var c = m.Connection ?? new RemoteConnection();
-        var w = new DialogWindow(isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia"), 560);
+        var w = new DialogWindow(title ?? (isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia")), 560);
         var kind = new ComboBox { ItemsSource = Kinds.Select(k => HostMethod.KindChoiceName(k)).ToList(), SelectedIndex = Array.IndexOf(Kinds, m.Kind), HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Text = m.Name ?? "", PlaceholderText = L.T("puste = nazwa rodzaju") };
         var port = new TextBox { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
@@ -658,7 +658,7 @@ public static class HostDialogs
         var error = Error();
         w.Body.Children.Add(error);
         bool saved = false;
-        w.AddButton(isNew ? L.T("Dodaj") : L.T("Zapisz"), () =>
+        w.AddButton(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), () =>
         {
             int? portValue = null;
             var pt = (port.Text ?? "").Trim();

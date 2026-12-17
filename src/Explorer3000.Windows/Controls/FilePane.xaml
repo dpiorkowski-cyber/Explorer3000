@@ -73,8 +73,21 @@
                          KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
 
+            <StackPanel Grid.Row="1">
+            <!-- Udział SMB, którego nie ma w „Hosty”: baner z przyciskiem zapisu -->
+            <Border x:Name="SaveHostBar" Margin="6,0,6,6" Padding="10,6" CornerRadius="6" BorderThickness="1" Visibility="Collapsed"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                <DockPanel LastChildFill="True">
+                    <ui:SymbolIcon DockPanel.Dock="Left" Symbol="Server24" Margin="0,0,8,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <Button DockPanel.Dock="Right" Content="✕" Padding="8,4" Margin="6,0,0,0" ToolTip="{l:T 'Nie teraz (do ponownego uruchomienia programu)'}" Click="SaveHostClose_Click" />
+                    <ui:Button DockPanel.Dock="Right" Appearance="Primary" Padding="12,4" Content="{l:T 'Zapisz połączenie w Hostach…'}" Click="SaveHost_Click" />
+                    <TextBlock x:Name="SaveHostText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                </DockPanel>
+            </Border>
+
             <!-- Wyszukiwanie -->
-            <DockPanel x:Name="SearchBar" Grid.Row="1" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
+            <DockPanel x:Name="SearchBar" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
                 <Button DockPanel.Dock="Right" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="{l:T 'Zamknij wyszukiwanie (Esc)'}" Click="SearchClose_Click" />
                 <ComboBox x:Name="SearchScope" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
                     <ComboBoxItem Content="{l:T 'Ten folder'}" />
@@ -86,6 +99,7 @@
                 <ui:TextBox x:Name="SearchBox" PlaceholderText="{l:T 'Szukaj… (działają * i ?)'}"
                             TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
             </DockPanel>
+            </StackPanel>
 
             <!-- Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
                  Tło Transparent łapie kliknięcia; obsługa myszy listy jest podpięta do tego obramowania. -->

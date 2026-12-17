@@ -483,17 +483,26 @@ public partial class FilePane : UserControl
         return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, m.Share) == null ? h : null;
     }
 
+    /// <summary>Udziały, przy których zamknięto baner „Zapisz połączenie” (do ponownego uruchomienia programu).</summary>
+    static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
-    /// Po zalogowaniu do udziału kontem: pytanie, czy zapisać go w „Hosty” (z kontem, którym połączył się Windows).
+    /// Baner nad listą: panel jest w udziale SMB, którego nie ma w „Hosty” (i nie zamknięto banera przy tym udziale).
     /// </summary>
-    async void OfferSaveShare(string path)
+    void UpdateSaveHostBar()
     {
-        if (UnsavedShare() is not { } h || !PathUtil.SamePath(path, State.CurrentPath)) return;
-        if (Network.ConnectedUser(path) is { } user) h.User = user;
-        var owner = Window.GetWindow(this);
-        if (MessageBox.Show(owner, L.T($"Połączono z {Network.ShareRoot(path) ?? path}.\nZapisać ten udział w Hostach? Potem wystarczy kliknąć go w pasku bocznym, a hasło pamięta Windows."),
-                L.T("Zapisz połączenie"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        await HostActions.SaveFoundAsync(owner, h);
+        var root = IsUnc(State.CurrentPath) ? Network.ShareRoot(State.CurrentPath) : null;
+        bool show = root != null && !SaveHostDismissed.Contains(root) && UnsavedShare() != null;
+        SaveHostBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) SaveHostText.Text = L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.");
+    }
+
+    void SaveHost_Click(object sender, RoutedEventArgs e) => SaveShareToHosts();
+
+    void SaveHostClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (Network.ShareRoot(State.CurrentPath) is { } root) SaveHostDismissed.Add(root);
+        UpdateSaveHostBar();
     }
 
     /// <summary>Konto z hosta w „Hosty”, który ma ten udział (do okna logowania Windows); null = brak.</summary>
@@ -514,7 +523,11 @@ public partial class FilePane : UserControl
     /// <summary>„Zapisz połączenie w Hostach…” dla udziału SMB (menu folderu, po zalogowaniu kontem).</summary>
     public async void SaveShareToHosts()
     {
-        if (UnsavedShare() is { } h) await HostActions.SaveFoundAsync(Window.GetWindow(this), h);
+        if (UnsavedShare() is not { } h) return;
+        // Konto, którym Windows połączył się z udziałem (np. po „Połącz jako użytkownik…”), od razu w oknie.
+        if (h.User.Length == 0 && Network.ConnectedUser(State.CurrentPath) is { } user) h.User = user;
+        await HostActions.SaveFoundAsync(Window.GetWindow(this), h);
+        UpdateSaveHostBar();
     }
 
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
@@ -675,6 +688,7 @@ public partial class FilePane : UserControl
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
         if (navigation) _loginTried = null;
+        UpdateSaveHostBar();
         // Sieć: obserwator zmian dopiero teraz, gdy wiadomo, że folder odpowiada.
         if (navigation && IsUnc(path) && !Network.IsServerRoot(path)) SetupWatcher(path);
 
@@ -1020,6 +1034,7 @@ public partial class FilePane : UserControl
         Files.ItemsSource = null;
         Files.Visibility = Visibility.Hidden;
         ErrorText.Text = text;
+        SaveHostBar.Visibility = Visibility.Collapsed;
         _errorAction = action;
         ErrorAction.Content = actionLabel;
         ErrorAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
@@ -1041,7 +1056,6 @@ public partial class FilePane : UserControl
         if (err == null)
         {
             _ = LoadAsync(navigation: true);
-            OfferSaveShare(path);
             return;
         }
         if (err.Length == 0) return; // anulowane - komunikat z przyciskiem zostaje

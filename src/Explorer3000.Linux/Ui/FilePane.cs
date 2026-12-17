@@ -40,6 +40,8 @@ public sealed partial class FilePane : UserControl
     readonly DataGrid _grid;
     readonly TextBox _pathBox;
     readonly DockPanel _searchBar;
+    readonly Border _saveHostBar;
+    readonly TextBlock _saveHostText;
     readonly TextBox _searchBox;
     readonly ComboBox _searchScope;
     readonly TextBlock _searchStatus;
@@ -295,13 +297,45 @@ public sealed partial class FilePane : UserControl
         _overlay = new Canvas { IsHitTestVisible = false };
         _overlay.Children.Add(_dragLabel);
 
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        Grid.SetRow(_searchBar, 1);
-        Grid.SetRow(gridHost, 2);
-        Grid.SetRow(_errorBox, 2);
-        Grid.SetRowSpan(_overlay, 3);
-        Grid.SetRowSpan(_renameCanvas, 3);
+        // ---------------- baner „Zapisz połączenie w Hostach” (udział SMB spoza Hostów)
+        _saveHostText = Look.Text("", 12.5);
+        _saveHostText.TextWrapping = TextWrapping.Wrap;
+        _saveHostText.VerticalAlignment = VerticalAlignment.Center;
+        var saveHost = new Button { Content = L.T("Zapisz połączenie w Hostach…"), Background = Look.Accent, Foreground = Brushes.White, Padding = new Thickness(12, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        saveHost.Click += (_, _) => SaveShareToHosts();
+        var closeSaveHost = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(closeSaveHost, L.T("Nie teraz (do ponownego uruchomienia programu)"));
+        closeSaveHost.Click += (_, _) =>
+        {
+            if (ShareKey() is { } key) SaveHostDismissed.Add(key);
+            UpdateSaveHostBar();
+        };
+        var saveHostRow = new DockPanel();
+        DockPanel.SetDock(closeSaveHost, Dock.Right);
+        DockPanel.SetDock(saveHost, Dock.Right);
+        saveHostRow.Children.Add(closeSaveHost);
+        saveHostRow.Children.Add(saveHost);
+        saveHostRow.Children.Add(_saveHostText);
+        _saveHostBar = new Border
+        {
+            BorderBrush = Look.Accent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6),
+            Margin = new Thickness(6, 0, 6, 4),
+            Child = saveHostRow,
+            IsVisible = false,
+        };
+
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        Grid.SetRow(_saveHostBar, 1);
+        Grid.SetRow(_searchBar, 2);
+        Grid.SetRow(gridHost, 3);
+        Grid.SetRow(_errorBox, 3);
+        Grid.SetRowSpan(_overlay, 4);
+        Grid.SetRowSpan(_renameCanvas, 4);
         body.Children.Add(header);
+        body.Children.Add(_saveHostBar);
         body.Children.Add(_searchBar);
         body.Children.Add(gridHost);
         body.Children.Add(_errorBox);
@@ -866,6 +900,24 @@ public sealed partial class FilePane : UserControl
     async void SaveShareToHosts()
     {
         if (UnsavedShare() is { } h && TopLevel.GetTopLevel(this) is Window owner) await HostActions.SaveFoundAsync(owner, h);
+        UpdateSaveHostBar();
+    }
+
+    /// <summary>Udziały, przy których zamknięto baner „Zapisz połączenie” (do ponownego uruchomienia programu).</summary>
+    static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>„serwer/udział” bieżącego folderu SMB; null poza udziałem.</summary>
+    string? ShareKey() =>
+        HostActions.ShareFromGvfsPath(State.CurrentPath) is { } h && h.Methods.FirstOrDefault() is { Share: { } share }
+            ? $"{h.Address}/{share}" : null;
+
+    /// <summary>Baner nad listą: panel jest w udziale SMB, którego nie ma w „Hosty”.</summary>
+    void UpdateSaveHostBar()
+    {
+        var key = ShareKey();
+        bool show = key != null && !SaveHostDismissed.Contains(key) && !AdminMode.Active && UnsavedShare() != null;
+        _saveHostBar.IsVisible = show;
+        if (show) _saveHostText.Text = L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego.");
     }
 
     async Task OpenSmbAsync(string share, string sub)
@@ -950,6 +1002,7 @@ public sealed partial class FilePane : UserControl
 
         _errorBox.IsVisible = false;
         _grid.IsVisible = true;
+        if (navigation) UpdateSaveHostBar();
         _folderItems = items;
         if (_resultsMode) return;
         _items = items;
@@ -1148,6 +1201,7 @@ public sealed partial class FilePane : UserControl
         _grid.ItemsSource = null;
         _grid.IsVisible = false;
         _error.Text = text;
+        _saveHostBar.IsVisible = false;
         _errorActionHandler = action;
         _errorAdmin.Content = actionLabel;
         _errorAdmin.IsVisible = action != null;

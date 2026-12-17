@@ -23,14 +23,31 @@ public static class HostActions
     }
 
     /// <summary>
-    /// „Zapisz połączenie”: okno hosta z polami z adresu (<see cref="HostEdit.FromAddress"/>). Jest już host o tym
-    /// adresie - jego edycja z dopisanym sposobem. Null = anulowano albo nie zapisano.
+    /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
+    /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje
+    /// (np. użytkownika przy logowaniu hasłem) - pełne okno hosta. Null = anulowano albo nie zapisano.
     /// </summary>
     public static async Task<HostEntry?> SaveFoundAsync(Avalonia.Controls.Window owner, HostEntry found)
     {
-        if (!await HostsVaultUi.EnsureUnlockedAsync(owner)) return null;
-        var h = HostEdit.ForSaving(App.Hosts.Database, found, out bool existing);
-        if (await Ui.HostDialogs.EditHost(owner, h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database)) is not { } result) return null;
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
+        var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
+        if (await Ui.HostDialogs.EditMethod(owner, found.Methods[0], preview, isNew: true, L.T($"Zapisz połączenie: {found.Address}")) is not { } edited) return null;
+        found.Methods[0] = edited;
+        // Nowy host bez użytkownika: wpisany w sposobie staje się użytkownikiem hosta (terminal SSH weźmie go stąd).
+        if (!existing && found.User.Length == 0 && edited.User is { } u)
+        {
+            found.User = u;
+            edited.User = null;
+        }
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out existing);
+        HostEdit.Prepare(h, existing ? App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) : null);
+        var result = h;
+        if (HostEdit.Problem(h) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            if (await Ui.HostDialogs.EditHost(owner, h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database)) is not { } full) return null;
+            result = full;
+        }
         if (!Save(db =>
             {
                 int i = db.Hosts.FindIndex(x => x.Id == result.Id);
