@@ -223,6 +223,13 @@ sealed class FtpsGuard(ShareLog log, LoginGuard guard) : IFtpCommandMiddleware
         if (!st.Seen)
         {
             st.Seen = true;
+            // Zablokowany adres: od razu koniec, w dzienniku odrzucenie zamiast „Połączenie.”.
+            if (ip != null && guard.IsBlocked(ip))
+            {
+                log.Add(ShareEventKind.Rejected, ip, L.T("Odrzucono połączenie: adres zablokowany po nieudanych logowaniach."));
+                await Close(context, 421, "Too many failed logins. Try again later.");
+                return;
+            }
             log.Add(ShareEventKind.Connected, ip, L.T("Połączenie."));
         }
         if (ip != null && Login.Contains(name) && guard.IsBlocked(ip))

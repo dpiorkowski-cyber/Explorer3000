@@ -227,6 +227,37 @@ public static class HostsTree
         return true;
     }
 
+    /// <summary>
+    /// Przeciąganie sposobu połączenia: w obrębie hosta (zmiana kolejności) albo do innego hosta, przed sposobem
+    /// <paramref name="beforeMethodId"/> (null = na koniec). Do innego hosta sposób zabiera użytkownika, z którym działał
+    /// (gdy różni się od użytkownika nowego hosta), i traci znacznik „domyślny”. Host, z którego zabrano ostatni sposób,
+    /// zostaje (pusty - do usunięcia ręcznie). False = nic się nie zmieniło.
+    /// </summary>
+    public static bool MoveMethod(HostsDatabase db, string fromHostId, string methodId, string toHostId, string? beforeMethodId)
+    {
+        var from = db.Hosts.FirstOrDefault(h => h.Id == fromHostId);
+        var to = db.Hosts.FirstOrDefault(h => h.Id == toHostId);
+        var m = from?.Methods.FirstOrDefault(x => x.Id == methodId);
+        if (from == null || to == null || m == null || beforeMethodId == methodId) return false;
+        int oldIndex = from.Methods.IndexOf(m);
+        bool other = !ReferenceEquals(from, to);
+        var fromBefore = other ? from.Clone() : null;
+        if (other)
+        {
+            var user = from.UserFor(m);
+            m.User = string.Equals(user, to.User, StringComparison.OrdinalIgnoreCase) ? null : user.Length > 0 ? user : null;
+            m.IsDefault = false;
+        }
+        from.Methods.Remove(m);
+        int at = beforeMethodId == null ? -1 : to.Methods.FindIndex(x => x.Id == beforeMethodId);
+        if (at < 0) at = to.Methods.Count;
+        to.Methods.Insert(at, m);
+        // Inny host = inny adres (i może klucz): połączenie plikowe dostaje dane nowego hosta, zaufany klucz /
+        // certyfikat starego serwera znika - jak przy zmianie adresu w oknie hosta.
+        if (other) HostEdit.Prepare(to, fromBefore);
+        return other || at != oldIndex;
+    }
+
     /// <summary>Czy grupę <paramref name="path"/> można upuścić obok <paramref name="target"/> (nie na siebie i nie do własnej podgrupy).</summary>
     public static bool CanPlaceGroup(string path, string target)
     {
@@ -464,11 +495,15 @@ public static class HostEdit
     /// <summary>
     /// Host do okna „zapisz połączenie”: jest już host o tym adresie - jego kopia z dopisanymi sposobami z
     /// <paramref name="found"/> (<paramref name="existing"/> = true, zapis podmienia ten host); inaczej sam <paramref name="found"/>.
+    /// Najpierw host ze zgodnym użytkownikiem; bez takiego - pierwszy o tym adresie, a sposób dostaje własnego użytkownika
+    /// (np. udział SMB z kontem Samby w hoście, który ma użytkownika SSH) - jeden serwer, jeden host.
     /// </summary>
     public static HostEntry ForSaving(HostsDatabase db, HostEntry found, out bool existing)
     {
-        var same = db.Hosts.FirstOrDefault(h => string.Equals(h.Address.Trim(), found.Address, StringComparison.OrdinalIgnoreCase)
-            && (found.User.Length == 0 || h.User.Length == 0 || string.Equals(h.User, found.User, StringComparison.OrdinalIgnoreCase)));
+        bool SameAddress(HostEntry h) => string.Equals(h.Address.Trim(), found.Address, StringComparison.OrdinalIgnoreCase);
+        var same = db.Hosts.FirstOrDefault(h => SameAddress(h)
+                       && (found.User.Length == 0 || h.User.Length == 0 || string.Equals(h.User, found.User, StringComparison.OrdinalIgnoreCase)))
+                   ?? db.Hosts.FirstOrDefault(SameAddress);
         existing = same != null;
         if (same == null) return found;
         var copy = same.Clone();

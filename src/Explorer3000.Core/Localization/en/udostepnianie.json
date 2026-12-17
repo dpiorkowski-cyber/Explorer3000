@@ -6,6 +6,7 @@
   "Port {0} jest zajęty przez inny program. Wybierz inny port.": "Port {0} is used by another program. Choose a different port.",
   "Brak dostępu do portu {0} (porty poniżej 1024 wymagają administratora albo są zarezerwowane). Wybierz inny port.": "No access to port {0} (ports below 1024 need administrator rights or are reserved). Choose a different port.",
   "Odrzucono połączenie spoza sieci lokalnej.": "Rejected a connection from outside the local network.",
+  "Odrzucono połączenie: adres zablokowany po nieudanych logowaniach.": "Rejected a connection: address blocked after failed logins.",
   "Połączenie.": "Connected.",
   "Zalogowano: {0}": "Signed in: {0}",
   "Nieudane logowanie: {0}": "Failed sign-in: {0}",
