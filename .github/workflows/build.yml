@@ -65,12 +65,24 @@ jobs:
           '
           for f in shot-*.png; do echo "===SHOT $f"; convert "$f" -resize 1200x -quality 70 jpg:- | base64 -w 0; echo; echo "===END"; done
 
-      - name: Test pakowania (.deb, tar.gz, PKGBUILD)
+      - name: Test pakowania (.deb, .rpm, tar.gz, PKGBUILD)
         run: |
+          sudo apt-get install -y -qq rpm > /dev/null
           packaging/linux/build-linux.sh 1.4.0
           dpkg-deb -I dist/explorer3000_1.4.0_amd64.deb
           dpkg-deb -c dist/explorer3000_1.4.0_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
           cat dist/aur/PKGBUILD | grep -E "pkgver|sha256"
+          rpm -qip dist/explorer3000-1.4.0-1.x86_64.rpm
+          rpm -qp --requires dist/explorer3000-1.4.0-1.x86_64.rpm
+          rpm -qlp dist/explorer3000-1.4.0-1.x86_64.rpm | grep -E "usr/bin|applications|icons|portal|opt/explorer3000/explorer3000$"
+          # Ten sam plik programu co w tar.gz (rpmbuild nie może go ruszyć - strip uszkodziłby pojedynczy plik .NET).
+          mkdir -p /tmp/rpmcheck && (cd /tmp/rpmcheck && rpm2cpio "$GITHUB_WORKSPACE/dist/explorer3000-1.4.0-1.x86_64.rpm" | cpio -idm --quiet)
+          tar -xzf dist/Explorer3000-1.4.0-linux-x64.tar.gz -C /tmp/rpmcheck explorer3000/explorer3000
+          cmp /tmp/rpmcheck/opt/explorer3000/explorer3000 /tmp/rpmcheck/explorer3000/explorer3000
+          # Wersja testowa: „~” w Version, „-” w nazwie pliku, oraz .src.rpm dla COPR.
+          packaging/rpm/build-rpm.sh 1.4.0-experimental.1 dist/Explorer3000-1.4.0-linux-x64.tar.gz /tmp/rpmtest all
+          rpm -qp --qf '%{VERSION}\n' /tmp/rpmtest/explorer3000-1.4.0-experimental.1-1.x86_64.rpm | grep -Fx '1.4.0~experimental.1'
+          rpm -qpl /tmp/rpmtest/explorer3000-1.4.0-experimental.1-1.src.rpm
 
       - uses: actions/upload-artifact@v4
         if: always()

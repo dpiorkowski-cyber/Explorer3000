@@ -99,7 +99,7 @@ The Linux version (Avalonia) has the same workspaces, 12 layouts, sidebar with p
 - **Default file manager** (⚙) sets `inode/directory` with `xdg-mime` and remembers the previous one (e.g. `nemo.desktop`). Restore it from ⚙, from the “Restore the previous file manager” action on the menu icon or with `explorer3000 --przywroc-menedzer`.
 - **Super+E** (⚙, Cinnamon and GNOME) opens Explorer3000. It is turned on together with the default file manager. The “Home folder” shortcut gives up Super+E and gets it back when you turn it off.
 - **Run in background** (⚙): starts with the desktop (`~/.config/autostart`), tray icon, closing the window hides it, and “Exit” in the icon menu closes the program. In GNOME the icon needs the AppIndicator extension.
-- **Updates** (⚙ → Updates): the `.deb` version downloads the new package, checks SHA-256 and installs it with `pkexec apt`. The tar.gz version downloads the new archive, checks SHA-256 and replaces the program folder in place (no password if the folder is writable). The AUR version gets a notification suggesting `yay -Syu` / `paru -Syu`.
+- **Updates** (⚙ → Updates): the `.deb` version downloads the new package, checks SHA-256 and installs it with `pkexec apt`. The tar.gz version downloads the new archive, checks SHA-256 and replaces the program folder in place (no password if the folder is writable). The AUR and RPM versions get a notification suggesting `yay -Syu` / `paru -Syu` or `sudo dnf upgrade explorer3000`.
 - **Cloud in the sidebar:** drives mounted with rclone (Google Drive, Proton Drive, iCloud Drive, OneDrive…) and accounts from “Online Accounts” (gvfs) appear in the Cloud section. How to connect them, step by step: [docs/linux-cloud.en.md](docs/linux-cloud.en.md) (the same in the program: Cloud → “How to connect cloud storage…”).
 - **Network:** SMB shares via gvfs (“+” → Connect to server, e.g. `smb://truenas/data`).
 - **Open and save dialogs** (⚙ → Open and save dialogs): Explorer3000 as the file chooser via `xdg-desktop-portal` (programs using the XDG portal) and a folder bar next to other programs' GTK / Qt dialogs (X11).
@@ -114,7 +114,8 @@ The Linux version (Avalonia) has the same workspaces, 12 layouts, sidebar with p
 ### Installing on Linux
 
 - **Linux Mint / Ubuntu / Debian:** download `explorer3000_<version>_amd64.deb` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and install it with a double-click or `sudo apt install ./explorer3000_<version>_amd64.deb`.
-- **Arch:** the `explorer3000-bin` package (the PKGBUILD is in Releases in `explorer3000-bin-aur-<version>.tar.gz`, for the AUR or `makepkg -si` locally).
+- **Arch:** `explorer3000-bin` from the AUR, e.g. `yay -S explorer3000-bin` (the PKGBUILD is also in Releases in `explorer3000-bin-aur-<version>.tar.gz` for `makepkg -si`).
+- **Fedora:** download `explorer3000-<version>-1.x86_64.rpm` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and install it with `sudo dnf install ./explorer3000-<version>-1.x86_64.rpm`.
 - **Other distributions:** `Explorer3000-<version>-linux-x64.tar.gz`, unpack and run `explorer3000/explorer3000`.
 
 Configuration: `~/.config/Explorer3000/config.json`. `explorer3000 --diag` prints the paths and drives the app sees.
@@ -127,7 +128,7 @@ Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 src/Explorer3000.Core/     shared core: models, configuration, file operations, analysis, translations
 src/Explorer3000.Windows/  WPF app (Windows 10/11)
 src/Explorer3000.Linux/    Avalonia app (Linux)
-packaging/                 .deb, tar.gz and PKGBUILD scripts
+packaging/                 .deb, .rpm, tar.gz and PKGBUILD scripts
 tools/I18n/                translation tool (wraps strings, checks dictionaries)
 ```
 
@@ -161,7 +162,7 @@ git tag v1.3.0
 git push origin v1.3.0
 ```
 
-GitHub Actions builds the installer and the portable version for Windows plus .deb, tar.gz and PKGBUILD for Linux and publishes them in Releases. The **Build** workflow also checks on every push that the project compiles.
+GitHub Actions builds the installer and the portable version for Windows plus .deb, .rpm, tar.gz and PKGBUILD for Linux and publishes them in Releases. A full release (not `-experimental`) is also published to the AUR and Fedora COPR ([docs/packaging.md](docs/packaging.md)). The **Build** workflow also checks on every push that the project compiles.
 
 ## Configuration
 

@@ -14,6 +14,7 @@ pkgbase = explorer3000-bin
 	depends = libsecret
 	depends = xdg-utils
 	optdepends = plocate: wyszukiwanie na całym komputerze
+	optdepends = libxtst: pasek folderów przy oknach otwierania i zapisu (X11)
 	provides = explorer3000
 	conflicts = explorer3000
 	options = !strip
