@@ -63,7 +63,7 @@
   "Pasek folderów przy oknach innych programów": "Folder bar next to other programs' dialogs",
   "Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna.": "Programs with their own “Open / Save” dialog get a small bar with Explorer3000 folders next to it. Keystrokes go to the bar only after you click it, and only to that window.",
   "Zamykaj okno postępu kopiowania automatycznie po zakończeniu": "Close the copy progress window automatically when done",
-  "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”.": "Otherwise the window stays open with a summary and a “Close” button. It always stays open after errors. When the window appears (size, number of files, always, never): ⚙ → “Copy progress window…”.",
+  "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Ustawienia programu…” → „Okno postępu kopiowania…”.": "Otherwise the window stays open with a summary and a “Close” button. It always stays open after errors. When the window appears (size, number of files, always, never): ⚙ → “Program settings…” → “Copy progress window…”.",
   "Aktualizacje": "Updates",
   "Sprawdzaj aktualizacje przy uruchomieniu": "Check for updates at startup",
   "Najwyżej raz na dobę, w GitHub Releases. Nic nie instaluje się bez Twojej zgody.": "At most once a day, in GitHub Releases. Nothing is installed without your consent.",
@@ -275,5 +275,9 @@
   "Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo": "When to show the progress window (size, number of files, always, never) and whether to close it automatically",
   "Edytuj menu kontekstowe…": "Edit context menu…",
   "Automatycznie na dyskach sieciowych": "Automatically on network drives",
-  "Otwórz w Explorer3000": "Open in Explorer3000"
+  "Otwórz w Explorer3000": "Open in Explorer3000",
+  "Ustawienia programu…": "Program settings…",
+  "Okna i menu kontekstowe": "Dialogs and context menu",
+  "Kopiowanie i menu kontekstowe": "Copying and context menu",
+  "Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.": "Folders from the desktop, other programs and Win+E open in Explorer3000. “Open / Save as” dialogs, the desktop and the taskbar stay Windows ones."
 }

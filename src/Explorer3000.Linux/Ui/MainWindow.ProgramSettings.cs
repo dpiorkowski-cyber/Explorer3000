@@ -1,0 +1,136 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Explorer3000.Linux.Services;
+using Explorer3000.Services;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// ⚙ → „Ustawienia programu…”: motyw, język, integracja z pulpitem (domyślny menedżer plików, praca w tle, Super+E),
+/// okna otwierania i zapisu, okno postępu kopiowania i własne akcje menu - w jednym oknie zamiast długiego menu
+/// (jak w wersji Windows). Zmiany działają od razu, „Zamknij” tylko zamyka okno.
+/// </summary>
+public partial class MainWindow
+{
+    DialogWindow? _programSettings;
+
+    void ShowProgramSettings()
+    {
+        if (_programSettings != null)
+        {
+            _programSettings.Activate();
+            return;
+        }
+        var w = new DialogWindow(L.T("Ustawienia programu"), 600);
+        _programSettings = w;
+        w.Closed += (_, _) => _programSettings = null;
+
+        // --- Wygląd ---
+        w.Body.Children.Add(Section(L.T("Wygląd")));
+        var themes = new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) };
+        var theme = new ComboBox { ItemsSource = themes.Select(t => t.Item2).ToList(), MinWidth = 220 };
+        theme.SelectedIndex = Math.Max(0, Array.FindIndex(themes, t => t.Item1 == Cfg.ThemeMode));
+        theme.SelectionChanged += (_, _) =>
+        {
+            var mode = themes[Math.Max(0, theme.SelectedIndex)].Item1;
+            if (mode == Cfg.ThemeMode) return;
+            Cfg.ThemeMode = mode;
+            App.ApplyTheme(mode);
+            ScheduleSave();
+        };
+        w.Body.Children.Add(Row(L.T("Motyw"), theme));
+        var languages = LanguageChoices();
+        var language = new ComboBox { ItemsSource = languages.Select(l => l.Label).ToList(), MinWidth = 220 };
+        language.SelectedIndex = Math.Max(0, Array.FindIndex(languages, l => l.Setting == Cfg.Language));
+        language.SelectionChanged += (_, _) =>
+        {
+            var setting = languages[Math.Max(0, language.SelectedIndex)].Setting;
+            if (setting != Cfg.Language) _ = SetLanguageAsync(setting, ask: true);
+        };
+        w.Body.Children.Add(Row("Język / Language", language)); // i18n: bez tłumaczenia
+
+        // --- Integracja z pulpitem ---
+        w.Body.Children.Add(Section(L.T("Integracja z pulpitem")));
+        CheckBox? hotkey = null;
+        var asDefault = Option(w, L.T("Ustaw jako domyślny menedżer plików"), DefaultFileManager.IsEnabled,
+            L.T("Foldery otwierane z pulpitu, menu i innych programów (xdg-open) będą otwierać się w Explorer3000."));
+        asDefault.Click += async (_, _) =>
+        {
+            await ToggleDefaultFileManager();
+            asDefault.IsChecked = DefaultFileManager.IsEnabled;
+            hotkey!.IsChecked = Hotkey.IsSupported && Hotkey.IsEnabled; // włączenie menedżera ustawia też Super+E
+        };
+        var background = Option(w, L.T("Działaj w tle (start z systemem, ikona w zasobniku)"), Cfg.RunInBackground,
+            L.T("Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\nW GNOME ikona wymaga rozszerzenia AppIndicator."));
+        background.Click += (_, _) =>
+        {
+            SetRunInBackground(background.IsChecked == true);
+            background.IsChecked = Cfg.RunInBackground;
+        };
+        hotkey = Option(w, L.T("Super+E otwiera Explorer3000"), Hotkey.IsSupported && Hotkey.IsEnabled,
+            Hotkey.IsSupported
+                ? L.T("Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca.")
+                : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
+        hotkey.IsEnabled = Hotkey.IsSupported;
+        hotkey.Click += (_, _) =>
+        {
+            bool enable = hotkey.IsChecked == true;
+            if (TrySetHotkey(enable))
+                SetStatus(enable ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
+            hotkey.IsChecked = Hotkey.IsEnabled;
+        };
+        // --- Okna i menu ---
+        w.Body.Children.Add(Section(L.T("Okna i menu kontekstowe")));
+        var more = new WrapPanel();
+        void Action(string text, Action click)
+        {
+            var b = Look.Button(text, click);
+            b.Margin = new Thickness(0, 0, 8, 6);
+            more.Children.Add(b);
+        }
+        Action(L.T("Okna otwierania i zapisu…"), ShowFileDialogSettings);
+        Action(L.T("Okno postępu kopiowania…"), async () =>
+        {
+            if (await new TransferProgressSettingsWindow(Cfg).ShowDialog<bool>(w)) ScheduleSave();
+        });
+        Action(L.T("Własne akcje menu…"), EditCustomActions);
+        w.Body.Children.Add(more);
+
+        w.AddButton(L.T("Zamknij"), () => w.Close(true), primary: true);
+        w.Show(this);
+    }
+
+    static TextBlock Section(string text)
+    {
+        var t = Look.Text(text, 14, bold: true);
+        t.Margin = new Thickness(0, 8, 0, 0);
+        return t;
+    }
+
+    static Control Row(string label, Control control)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*") };
+        var l = Look.Text(label, 13);
+        l.VerticalAlignment = VerticalAlignment.Center;
+        control.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(l);
+        grid.Children.Add(control);
+        return grid;
+    }
+
+    /// <summary>Pole z opisem pod spodem.</summary>
+    static CheckBox Option(DialogWindow w, string text, bool isChecked, string help)
+    {
+        var box = new CheckBox { Content = text, IsChecked = isChecked };
+        var h = Look.Text(help, 12, muted: true);
+        h.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        h.Margin = new Thickness(28, 0, 0, 0);
+        var panel = new StackPanel();
+        panel.Children.Add(box);
+        panel.Children.Add(h);
+        w.Body.Children.Add(panel);
+        return box;
+    }
+}

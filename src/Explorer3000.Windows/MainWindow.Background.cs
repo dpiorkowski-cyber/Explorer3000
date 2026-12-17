@@ -65,19 +65,6 @@ public partial class MainWindow
         return groups;
     }
 
-    MenuItem BuildFileDialogBarMenuItem()
-    {
-        var item = new MenuItem
-        {
-            Header = L.T("Pasek folderów przy oknach otwierania i zapisu"),
-            IsCheckable = true,
-            IsChecked = Cfg.FileDialogBar,
-            ToolTip = L.T("Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle)."),
-        };
-        item.Click += (_, _) => SetFileDialogBar(item.IsChecked);
-        return item;
-    }
-
     void ApplyBackgroundMode()
     {
         if (Cfg.RunInBackground && _tray == null)
@@ -139,24 +126,7 @@ public partial class MainWindow
         StopShellWindowRegistration();
     }
 
-    MenuItem BuildBackgroundMenuItem()
-    {
-        var item = new MenuItem
-        {
-            Header = L.T("Działaj w tle (start z Windows, Win+E)"),
-            IsCheckable = true,
-            IsChecked = Cfg.RunInBackground,
-            ToolTip = L.T("Zamknięcie okna chowa je do ikony przy zegarze. Explorer3000 startuje z Windows, więc Win+E i foldery otwierają się od razu."),
-        };
-        item.Click += (_, _) =>
-        {
-            SetRunInBackground(item.IsChecked);
-            item.IsChecked = Cfg.RunInBackground;
-        };
-        return item;
-    }
-
-    /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
+    /// <summary>Praca w tle z autostartem. Wspólne dla „Ustawienia programu” i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
     bool SetRunInBackground(bool enable)
     {
         try

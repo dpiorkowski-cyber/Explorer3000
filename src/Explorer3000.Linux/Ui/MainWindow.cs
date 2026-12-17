@@ -1780,27 +1780,8 @@ public sealed partial class MainWindow : Window
         Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = Avalonia.Media.FontWeight.SemiBold;
         cm.Items.Add(new Separator());
 
-        var theme = new MenuItem { Header = L.T("Motyw") };
-        foreach (var (mode, label) in new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) })
-            Add(theme, label, () =>
-            {
-                Cfg.ThemeMode = mode;
-                App.ApplyTheme(mode);
-                ScheduleSave();
-            }, Cfg.ThemeMode == mode);
-        cm.Items.Add(theme);
-        cm.Items.Add(BuildLanguageMenuItem());
-
-        Add(cm, L.T("Ustaw jako domyślny menedżer plików"), () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
-        cm.Items.Add(BuildBackgroundMenuItem());
-        cm.Items.Add(BuildHotkeyMenuItem());
-        Add(cm, L.T("Okna otwierania i zapisu…"), ShowFileDialogSettings);
-        // Kiedy pokazywać okno postępu kopiowania (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo.
-        Add(cm, L.T("Okno postępu kopiowania…"), async () =>
-        {
-            if (await new TransferProgressSettingsWindow(Cfg).ShowDialog<bool>(this)) ScheduleSave();
-        });
-        Add(cm, L.T("Własne akcje menu…"), EditCustomActions);
+        // Motyw, język, integracja z pulpitem, okna otwierania i zapisu, okno postępu, własne akcje: jedno okno.
+        Add(cm, L.T("Ustawienia programu…"), ShowProgramSettings);
         Add(cm, L.T("Kreator pierwszego uruchomienia…"), () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, L.T("Polecane programy…"), () => new RecommendedWindow().ShowDialog(this));
 

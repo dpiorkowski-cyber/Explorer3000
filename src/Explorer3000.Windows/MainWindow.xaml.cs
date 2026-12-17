@@ -1207,21 +1207,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SetStatus(L.T($"Odpięto: {PathUtil.DisplayName(path)}"));
     }
 
-    void ToggleDefaultExplorer(MenuItem item)
-    {
-        if (!DefaultExplorer.IsEnabled)
-        {
-            var msg = L.T("Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\nOkna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\nWyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?");
-            if (MessageBox.Show(this, msg, L.T("Domyślny eksplorator"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            {
-                item.IsChecked = false;
-                return;
-            }
-        }
-        SetDefaultExplorer(!DefaultExplorer.IsEnabled);
-        item.IsChecked = DefaultExplorer.IsEnabled;
-    }
-
     /// <summary>Włącza / wyłącza domyślny eksplorator (z Win+E), bez pytania. Wspólne dla menu i okna powitalnego.</summary>
     void SetDefaultExplorer(bool enable)
     {
@@ -1923,43 +1908,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         vault.Click += (_, _) => HostsVaultUi.Show(this);
         cm.Items.Add(vault);
         cm.Items.Add(new Separator());
-        cm.Items.Add(new MenuItem { Header = L.T("Motyw"), IsEnabled = false });
-
-        foreach (var (mode, label) in new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) })
-        {
-            var mi = new MenuItem { Header = label, IsCheckable = true, IsChecked = Cfg.ThemeMode == mode };
-            mi.Click += (_, _) =>
-            {
-                Cfg.ThemeMode = mode;
-                ThemeService.Apply(mode);
-                RebuildTabs();
-                ScheduleSave();
-            };
-            cm.Items.Add(mi);
-        }
-        cm.Items.Add(BuildLanguageMenuItem());
-
-        cm.Items.Add(new Separator());
-        var asDefault = new MenuItem { Header = L.T("Ustaw jako domyślny eksplorator"), IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
-        asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
-        cm.Items.Add(asDefault);
-        cm.Items.Add(BuildBackgroundMenuItem());
-        cm.Items.Add(BuildFileDialogBarMenuItem());
-        var transferProgress = new MenuItem
-        {
-            Header = L.T("Okno postępu kopiowania…"),
-            ToolTip = L.T("Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo"),
-        };
-        transferProgress.Click += (_, _) =>
-        {
-            if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) ScheduleSave();
-        };
-        cm.Items.Add(transferProgress);
-
-        var menuEditor = new MenuItem { Header = L.T("Edytuj menu kontekstowe…") };
-        menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
-        cm.Items.Add(menuEditor);
-
+        // Motyw, język, integracja z Windows, okno postępu i menu kontekstowe: jedno okno zamiast długiego menu.
+        var settings = new MenuItem { Header = L.T("Ustawienia programu…") };
+        settings.Click += (_, _) => ShowProgramSettings();
+        cm.Items.Add(settings);
         var analysis = new MenuItem { Header = L.T("Analiza plików") };
         var limit = new MenuItem { Header = L.T($"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…") };
         limit.Click += (_, _) =>

@@ -105,11 +105,11 @@ public static class HelpContent
             new(L.T("Menu kontekstowe i ustawienia"), new[]
             {
                 windows
-                    ? L.T("⚙ → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
-                    : L.T("⚙ → Edytuj menu kontekstowe: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
+                    ? L.T("⚙ → Ustawienia programu → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
+                    : L.T("⚙ → Ustawienia programu → Własne akcje menu: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
                 windows
-                    ? L.T("⚙: motyw, domyślny eksplorator (Win+E i foldery z innych programów), polecane programy, aktualizacje, folder konfiguracji.")
-                    : L.T("⚙: motyw, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, polecane programy, aktualizacje, folder konfiguracji."),
+                    ? L.T("⚙ → Ustawienia programu: motyw, język, domyślny eksplorator (Win+E i foldery z innych programów), praca w tle, pasek folderów przy oknach otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji.")
+                    : L.T("⚙ → Ustawienia programu: motyw, język, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, okna otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji."),
             }),
             new(L.T("Hosty: pulpit zdalny, VNC, WWW, własny program"), new[]
             {
@@ -142,7 +142,7 @@ public static class HelpContent
         if (!windows)
             list.Add(new(L.T("Okna otwierania i zapisu"), new[]
             {
-                L.T("⚙ → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
+                L.T("⚙ → Ustawienia programu → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
                 L.T("Pasek folderów (tylko X11): obok okien „Otwórz / Zapisz” innych programów pojawia się lista folderów Explorer3000. W oknach GTK klik przełącza folder, w innych kopiuje ścieżkę do schowka."),
             }));
         list.Add(new(L.T("Baza hostów: hasło główne, eksport i kopie"), new[]

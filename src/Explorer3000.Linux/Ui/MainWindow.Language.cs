@@ -14,18 +14,6 @@ public sealed partial class MainWindow
         (L.English, "English"),
     };
 
-    MenuItem BuildLanguageMenuItem()
-    {
-        var root = new MenuItem { Header = "Język / Language" }; // i18n: bez tłumaczenia
-        foreach (var (setting, label) in LanguageChoices())
-        {
-            var mi = new MenuItem { Header = label, ToggleType = MenuItemToggleType.CheckBox, IsChecked = Cfg.Language == setting };
-            mi.Click += (_, _) => _ = SetLanguageAsync(setting, ask: true);
-            root.Items.Add(mi);
-        }
-        return root;
-    }
-
     /// <summary>Zapisuje wybór; gdy zmienia język, proponuje (albo od razu robi) ponowne uruchomienie.</summary>
     async Task SetLanguageAsync(string setting, bool ask)
     {

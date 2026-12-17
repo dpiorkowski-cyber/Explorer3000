@@ -95,7 +95,7 @@ public sealed class FirstRunWindow : DialogWindow
 
         Body.Children.Add(Section(Look.Sym.Document, L.T("Kopiowanie")));
         _transferAutoClose = Option(L.T("Zamykaj okno postępu kopiowania automatycznie po zakończeniu"),
-            L.T("Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”."),
+            L.T("Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Ustawienia programu…” → „Okno postępu kopiowania…”."),
             cfg.TransferAutoClose);
 
         Body.Children.Add(Section(Look.Sym.Refresh, L.T("Aktualizacje")));
