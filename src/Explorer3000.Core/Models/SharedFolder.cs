@@ -44,6 +44,12 @@ public sealed class SharedFolder
     /// <summary>Uruchamiaj razem z Explorer3000 (domyślnie wyłączone - nic nie startuje samo bez wyraźnego ustawienia).</summary>
     public bool AutoStart { get; set; }
 
+    /// <summary>
+    /// Przejęcie udziału systemowego (nie z Explorer3000): przy najbliższym starcie ten udział zostaje zastąpiony
+    /// udziałem programu (ta sama nazwa) albo usunięty po utworzeniu nowego (inna nazwa). Nie trafia do config.json.
+    /// </summary>
+    [JsonIgnore] public string? ReplaceSystemShare { get; set; }
+
     /// <summary>Czy wolno zapisywać: tylko przy logowaniu hasłem i bez „tylko do odczytu”.</summary>
     [JsonIgnore] public bool Writable => !ReadOnly && Login == ShareLogin.Password;
 

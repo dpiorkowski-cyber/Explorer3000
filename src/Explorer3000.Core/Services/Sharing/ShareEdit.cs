@@ -119,13 +119,19 @@ public static class ShareEdit
     /// </summary>
     public static string UfwCommand(SharedFolder s, IReadOnlyList<LanAddress>? lan = null)
     {
-        lan ??= LanAddresses.Get();
         var ports = s.Protocol switch
         {
             ShareProtocol.Ftps => $"{s.EffectivePort},{FtpsShareServer.PassiveFirst}:{FtpsShareServer.PassiveLast}",
             ShareProtocol.Smb => "139,445",
             _ => s.EffectivePort.ToString(),
         };
+        return UfwCommand(ports, lan);
+    }
+
+    /// <summary>Komenda ufw dla podanych portów TCP (np. „21,40000:40100”), tylko z sieci lokalnej tego komputera.</summary>
+    public static string UfwCommand(string ports, IReadOnlyList<LanAddress>? lan = null)
+    {
+        lan ??= LanAddresses.Get();
         var nets = lan.Select(a => PrivateRange(a.Address)).Where(n => n != null).Distinct().ToList();
         if (nets.Count == 0) nets.Add("192.168.0.0/16");
         return string.Join("\n", nets.Select(n => $"sudo ufw allow proto tcp from {n} to any port {ports}")); // i18n: bez tłumaczenia

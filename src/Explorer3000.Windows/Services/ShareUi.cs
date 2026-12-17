@@ -28,6 +28,7 @@ public static class ShareUi
             return pub.Count > 0 && !priv ? PublicMessage(pub) : null;
         };
         ShareManager.System = new WindowsSmb();
+        SystemServices.Scanner = new SystemServicesWindows();
         Application.Current.Exit += (_, _) => StopAll();
     }
 
@@ -90,6 +91,70 @@ public static class ShareUi
         App.Ops.SaveConfig();
         ListChanged?.Invoke();
         if (wasRunning || dlg.StartNow) await StartAsync(s);
+    }
+
+    /// <summary>
+    /// Udział SMB ustawiony poza programem → udostępnienie Explorer3000: okno z jego ustawieniami, potem start, który
+    /// zastępuje udział systemowy (<see cref="SharedFolder.ReplaceSystemShare"/>).
+    /// </summary>
+    public static async void Adopt(SystemService svc)
+    {
+        if (svc.Kind != SystemServiceKind.Smb || svc.Path == null) return;
+        if (!Ask(SystemServices.AdoptQuestion(svc))) return;
+        var share = new SharedFolder { Name = svc.Name, Path = svc.Path, Protocol = ShareProtocol.Smb, ReadOnly = svc.ReadOnly };
+        var others = App.Config.SharedFolders.ToList();
+        var dlg = new ShareDialog(share, isNew: true, null, others) { Owner = Owner };
+        if (dlg.ShowDialog() != true) return;
+        var s = dlg.Result;
+        if (!await SavePasswordAsync(s, dlg.Password)) return;
+        App.Config.SharedFolders.Add(s);
+        App.Config.SidebarSharesExpanded = true;
+        App.Ops.SaveConfig();
+        ListChanged?.Invoke();
+        if (s.Protocol == ShareProtocol.Smb) s.ReplaceSystemShare = svc.Name;
+        try
+        {
+            if (await StartAsync(s)) ShowDetails(s);
+        }
+        finally
+        {
+            s.ReplaceSystemShare = null;
+            _ = SystemServices.RefreshAsync();
+        }
+    }
+
+    /// <summary>Zatrzymanie (z pytaniem) albo uruchomienie usługi systemu - okno administratora.</summary>
+    public static async void SetServiceRunning(SystemService svc, bool run)
+    {
+        if (SystemServices.Scanner is not { } scanner) return;
+        if (!run && !Ask(SystemServices.StopQuestion(svc))) return;
+        App.Ops.Status(run ? L.T($"Uruchamianie: {svc.Name}…") : L.T($"Zatrzymywanie: {svc.Name}…"));
+        var error = await scanner.SetRunningAsync(svc, run);
+        App.Ops.Status(error == null ? (run ? L.T($"Uruchomiono: {svc.Name}") : L.T($"Zatrzymano: {svc.Name}")) : "");
+        if (error != null) Warn(error);
+        await SystemServices.RefreshAsync();
+    }
+
+    /// <summary>Szczegóły usługi systemu (opis, uwagi, adresy) z kopiowaniem adresów.</summary>
+    public static void ShowSystemDetails(SystemService svc)
+    {
+        var text = SystemServices.Details(svc);
+        if (MessageBox.Show(Owner!, text + "\n\n" + L.T("Skopiować adresy do schowka?"), svc.Name, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            CopyText(string.Join("\n", SystemServices.Addresses(svc)), L.T("Skopiowano adresy"));
+    }
+
+    public static void CopyText(string text, string status)
+    {
+        if (text.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(text);
+            App.Ops.Status(status);
+        }
+        catch (Exception ex)
+        {
+            Warn(ex.Message);
+        }
     }
 
     static async Task<bool> SavePasswordAsync(SharedFolder s, string? password)

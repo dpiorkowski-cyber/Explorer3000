@@ -73,7 +73,7 @@ public sealed class SambaShares : ISystemShares
     /// <summary>Jest serwer Samby (pakiet samba), a nie tylko polecenie net z samba-common-bin.</summary>
     static bool ServerInstalled => File.Exists(Smbd);
 
-    static (int Code, string Out, string Err) Net(params string[] args)
+    internal static (int Code, string Out, string Err) Net(params string[] args)
     {
         // Konto dopisane do grupy sambashare w tej sesji (np. naprawą z programu) - bez ponownego logowania:
         // sg uruchamia polecenie z tą grupą, bo konto jest jej członkiem w /etc/group.
@@ -82,7 +82,7 @@ public sealed class SambaShares : ISystemShares
         return Run("net", args);
     }
 
-    static (int Code, string Out, string Err) Run(string program, params string[] args)
+    internal static (int Code, string Out, string Err) Run(string program, params string[] args)
     {
         try
         {
@@ -236,7 +236,7 @@ public sealed class SambaShares : ISystemShares
         var name = ShareName(share);
         var (code, info, _) = Net("usershare", "info", name);
         if (code == -2) throw Explain(code, "");
-        if (code == 0 && !info.Contains(SmbNames.Comment(share), StringComparison.Ordinal) && info.Contains("comment="))
+        if (code == 0 && share.ReplaceSystemShare != name && !info.Contains(SmbNames.Comment(share), StringComparison.Ordinal) && info.Contains("comment="))
         {
             var comment = info.Split('\n').FirstOrDefault(l => l.StartsWith("comment=", StringComparison.Ordinal))?[8..];
             if (!SmbNames.IsOurs(comment))
@@ -247,6 +247,8 @@ public sealed class SambaShares : ISystemShares
         var r = Net("usershare", "add", name, share.Path, SmbNames.Comment(share), acl, guest);
         if (r.Code != 0) throw Explain(r.Code, (r.Err + "\n" + r.Out).Trim());
         if (!IsActive(share)) throw new ShareException(L.T("Udział SMB nie powstał (Samba nie zgłosiła błędu)."));
+        // Przejęty udział pod inną nazwą: stary usunięty dopiero teraz, gdy nowy działa.
+        if (share.ReplaceSystemShare is { } old && old != name) Net("usershare", "delete", old);
     }
 
     public void Stop(SharedFolder share)

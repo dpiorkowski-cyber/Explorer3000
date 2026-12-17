@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -17,9 +18,17 @@ public sealed partial class Sidebar
     static readonly IBrush FailedBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x4F, 0x4F));
     static readonly IBrush StartingBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
 
-    void InitShares() => ShareUi.ListChanged += OnSharesChanged;
+    void InitShares()
+    {
+        ShareUi.ListChanged += OnSharesChanged;
+        ShareUi.ListChanged += RefreshSystemServices; // np. po przejęciu udziału albo usunięciu udostępnienia
+        SystemServices.Changed += OnSharesChanged;
+        _ = Task.Delay(TimeSpan.FromSeconds(3)).ContinueWith(_ => SystemServices.RefreshAsync());
+    }
 
     void OnSharesChanged() => Dispatcher.UIThread.Post(Rebuild);
+
+    static void RefreshSystemServices() => _ = SystemServices.RefreshAsync();
 
     void AddSharesSection()
     {
@@ -43,9 +52,109 @@ public sealed partial class Sidebar
             hint.TextWrapping = TextWrapping.Wrap;
             hint.Margin = new Thickness(26, 2, 8, 4);
             _rows.Children.Add(hint);
-            return;
         }
         foreach (var s in _cfg.SharedFolders) _rows.Children.Add(ShareRow(s));
+        AddSystemServices();
+    }
+
+    /// <summary>
+    /// Grupa „Z systemu”: udziały i serwery plików ustawione poza programem (<see cref="SystemServices"/>).
+    /// Tylko gdy coś jest; zwijana jak grupy w innych sekcjach.
+    /// </summary>
+    void AddSystemServices()
+    {
+        var list = SystemServices.List;
+        if (list.Count == 0) return;
+        bool open = _cfg.SidebarSystemSharesExpanded;
+        void Toggle(bool v)
+        {
+            _cfg.SidebarSystemSharesExpanded = v;
+            if (v) RefreshSystemServices();
+            Rebuild();
+            ConfigChanged?.Invoke();
+        }
+        var group = MakeRow(1, L.T("Z systemu"), Look.Symbol(Look.Sym.Settings, 15, Look.Muted), open, Toggle,
+            L.T("Udziały i serwery plików ustawione w systemie poza Explorer3000 (SMB, FTP, SSH, NFS)\nPrawy klik: odśwież"));
+        OnLeft(group, () => Toggle(!open));
+        OnRight(group, () =>
+        {
+            var cm = new ContextMenu();
+            var mi = new MenuItem { Header = L.T("Odśwież") };
+            mi.Click += (_, _) => RefreshSystemServices();
+            cm.Items.Add(mi);
+            cm.Open(group);
+        });
+        _rows.Children.Add(group);
+        if (!open) return;
+        foreach (var s in list) _rows.Children.Add(SystemServiceRow(s));
+    }
+
+    static char ServiceSymbol(SystemService s) => s.Kind switch
+    {
+        SystemServiceKind.Smb => Look.Sym.FolderPeople,
+        SystemServiceKind.Ssh => Look.Sym.Console,
+        SystemServiceKind.Nfs => Look.Sym.Folder,
+        _ => Look.Sym.FolderGlobe,
+    };
+
+    Border SystemServiceRow(SystemService s)
+    {
+        var text = s.Kind is SystemServiceKind.Smb or SystemServiceKind.Nfs ? s.Name : $"{s.Name} · {s.Port}";
+        var row = MakeRow(2, text, Look.Symbol(ServiceSymbol(s), 15, Look.Muted), null, null, SystemServices.Tooltip(s));
+        var dock = (DockPanel)row.Child!;
+        var label = (TextBlock)dock.Children[^1];
+        var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, StrokeThickness = 1.2, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+        dot.Fill = s.Running == true ? ConnectedBrush : Brushes.Transparent;
+        dot.Stroke = s.Running == true ? ConnectedBrush : Look.Muted;
+        if (s.Running != true) label.Opacity = 0.75;
+        DockPanel.SetDock(dot, Dock.Right);
+        dock.Children.Insert(dock.Children.Count - 1, dot);
+        if (s.Warnings.Count > 0)
+        {
+            // Uwaga o bezpieczeństwie (np. hasła jawnym tekstem): pomarańczowy znak przy nazwie, treść w podpowiedzi.
+            var warn = new TextBlock { Text = "⚠", FontSize = 12, Foreground = StartingBrush, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(warn, Dock.Right);
+            dock.Children.Insert(dock.Children.Count - 1, warn);
+        }
+        bool folder = s.Path != null && Directory.Exists(s.Path);
+        OnLeft(row, () =>
+        {
+            if (folder) NavigateRequested?.Invoke(s.Path!);
+            else ShareUi.ShowSystemDetails(s);
+        });
+        OnRight(row, () => ShowSystemServiceMenu(row, s, folder));
+        return row;
+    }
+
+    void ShowSystemServiceMenu(Control anchor, SystemService s, bool folder)
+    {
+        var cm = new ContextMenu();
+        void Add(string header, Action action, bool enabled = true)
+        {
+            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        if (folder) Add(L.T("Otwórz folder"), () => NavigateRequested?.Invoke(s.Path!));
+        Add(L.T("Szczegóły i adresy…"), () => ShareUi.ShowSystemDetails(s));
+        var addresses = SystemServices.Addresses(s);
+        Add(L.T("Kopiuj adres"), () => Copy(addresses[0], L.T($"Skopiowano: {addresses[0]}")), addresses.Count > 0);
+        Add(L.T("Kopiuj komendę zapory"), () => Copy(SystemServices.FirewallCommand(s), L.T("Skopiowano komendę zapory")));
+        if (s.Adoptable || SystemServices.CanToggle(s)) cm.Items.Add(new Separator());
+        if (s.Adoptable) Add(L.T("Przejmij do Explorer3000…"), () => ShareUi.Adopt(s), s.Path != null);
+        if (SystemServices.CanToggle(s))
+        {
+            if (s.Running == true) Add(L.T("Zatrzymaj usługę…"), () => ShareUi.SetServiceRunning(s, run: false));
+            else Add(L.T("Uruchom usługę"), () => ShareUi.SetServiceRunning(s, run: true));
+        }
+        cm.Open(anchor);
+    }
+
+    async void Copy(string text, string status)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clip) return;
+        await clip.SetTextAsync(text);
+        App.Ops.Status(status);
     }
 
     Border ShareRow(SharedFolder s)

@@ -27,6 +27,7 @@ public static class ShareUi
     public static void StartAuto()
     {
         ShareManager.System = new Explorer3000.Linux.Services.SambaShares();
+        SystemServices.Scanner = new Explorer3000.Linux.Services.SystemServicesLinux();
         var list = App.Config.SharedFolders.ToList();
         _ = ShareManager.StartAutoAsync(list);
         _ = ShareManager.RefreshSystemAsync(list); // udziały Samby z poprzedniej sesji
@@ -94,6 +95,71 @@ public static class ShareUi
         App.Ops.Save();
         ListChanged?.Invoke();
         if (wasRunning || r.Value.StartNow) await StartAsync(s);
+    }
+
+    /// <summary>
+    /// Udział Samby ustawiony poza programem (np. w Nemo) → udostępnienie Explorer3000: okno z jego ustawieniami,
+    /// potem start, który zastępuje udział systemowy (<see cref="SharedFolder.ReplaceSystemShare"/>).
+    /// </summary>
+    public static async void Adopt(SystemService svc)
+    {
+        if (svc.Kind != SystemServiceKind.Smb || svc.Path == null || Owner is not { } owner) return;
+        if (!await Dialogs.Confirm(owner, L.T("Udostępnianie"), SystemServices.AdoptQuestion(svc))) return;
+        var share = new SharedFolder
+        {
+            Name = svc.Name, Path = svc.Path, Protocol = ShareProtocol.Smb, ReadOnly = svc.ReadOnly,
+            Login = svc.Guest ? ShareLogin.Guest : ShareLogin.Password, User = svc.Guest ? "" : Environment.UserName,
+        };
+        var r = await ShareDialog.Show(owner, share, isNew: true, null, App.Config.SharedFolders.ToList());
+        if (r == null) return;
+        var s = r.Value.Share;
+        if (!await SavePasswordAsync(s, r.Value.Password)) return;
+        App.Config.SharedFolders.Add(s);
+        App.Config.SidebarSharesExpanded = true;
+        App.Ops.Save();
+        ListChanged?.Invoke();
+        if (s.Protocol == ShareProtocol.Smb) s.ReplaceSystemShare = svc.Name;
+        try
+        {
+            if (await StartAsync(s)) ShowDetails(s);
+        }
+        finally
+        {
+            s.ReplaceSystemShare = null;
+            _ = SystemServices.RefreshAsync();
+        }
+    }
+
+    /// <summary>Zatrzymanie (z pytaniem) albo uruchomienie usługi systemu - okno hasła administratora.</summary>
+    public static async void SetServiceRunning(SystemService svc, bool run)
+    {
+        if (SystemServices.Scanner is not { } scanner || Owner is not { } owner) return;
+        if (!run && !await Dialogs.Confirm(owner, L.T("Udostępnianie"), SystemServices.StopQuestion(svc))) return;
+        App.Ops.Status(run ? L.T($"Uruchamianie: {svc.Name}…") : L.T($"Zatrzymywanie: {svc.Name}…"));
+        var error = await scanner.SetRunningAsync(svc, run);
+        App.Ops.Status(error == null ? (run ? L.T($"Uruchomiono: {svc.Name}") : L.T($"Zatrzymano: {svc.Name}")) : "");
+        if (error != null) await Warn(error);
+        await SystemServices.RefreshAsync();
+    }
+
+    /// <summary>Szczegóły usługi systemu: opis, uwagi, adresy; kopiowanie adresów i komendy zapory.</summary>
+    public static async void ShowSystemDetails(SystemService svc)
+    {
+        if (Owner is not { } owner) return;
+        var w = new DialogWindow(svc.Name, 560);
+        w.Body.Children.Add(new SelectableTextBlock { Text = SystemServices.Details(svc), TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        var addresses = string.Join("\n", SystemServices.Addresses(svc));
+        if (addresses.Length > 0)
+            w.AddButton(L.T("Kopiuj adresy"), async () =>
+            {
+                if (w.Clipboard is { } clip) await clip.SetTextAsync(addresses);
+            });
+        w.AddButton(L.T("Kopiuj komendę zapory"), async () =>
+        {
+            if (w.Clipboard is { } clip) await clip.SetTextAsync(SystemServices.FirewallCommand(svc));
+        });
+        w.AddButton(L.T("Zamknij"), () => w.Close(true), primary: true);
+        await w.ShowDialog<bool>(owner);
     }
 
     static async Task<bool> SavePasswordAsync(SharedFolder s, string? password)

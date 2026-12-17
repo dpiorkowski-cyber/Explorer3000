@@ -33,14 +33,17 @@ public sealed class WindowsSmb : ISystemShares
         // Folder z ograniczonym dostępem dla innych kont: uprawnienia NTFS zostają, udział dodaje tylko dostęp przez sieć.
         var access = share.ReadOnly ? "-ReadAccess" : "-ChangeAccess";
         var taken = L.T($"Udział o nazwie „{share.Name.Trim()}” już jest w systemie (nie z Explorer3000) - zmień nazwę udostępnienia.");
+        // Przejmowany udział systemowy ($r): ta sama nazwa - zastąpiony; inna - usunięty dopiero po utworzeniu nowego.
         RunElevated($@"
 $n = {Quote(share.Name.Trim())}
+$r = {(share.ReplaceSystemShare is { } rep ? Quote(rep) : "$null")}
 $old = Get-SmbShare -Name $n -ErrorAction SilentlyContinue
 if ($old) {{
-  if (-not ($old.Description -like 'Explorer3000*')) {{ throw {Quote(taken)} }}
+  if (-not ($old.Description -like 'Explorer3000*') -and $n -ne $r) {{ throw {Quote(taken)} }}
   Remove-SmbShare -Name $n -Force
 }}
 New-SmbShare -Name $n -Path {Quote(share.Path)} -Description {Quote(SmbNames.Comment(share))} {access} {Quote(Account)} -FolderEnumerationMode AccessBased | Out-Null
+if ($r -and $r -ne $n) {{ Remove-SmbShare -Name $r -Force -ErrorAction SilentlyContinue }}
 Get-NetFirewallRule -Group '@FirewallAPI.dll,-28502' -ErrorAction SilentlyContinue | Where-Object {{ $_.Profile.ToString() -match 'Private|Any' }} | Enable-NetFirewallRule
 "); // i18n: bez tłumaczenia
         if (!IsActive(share)) throw new ShareException(L.T("Udział SMB nie powstał (Windows nie zgłosił błędu)."));
@@ -71,7 +74,7 @@ if ($old -and $old.Description -like 'Explorer3000*') {{ Remove-SmbShare -Name $
     /// Skrypt PowerShella w oknie administratora (UAC). Błąd skryptu wraca przez plik tymczasowy (podniesiony proces
     /// nie ma naszego wyjścia). Anulowane okno UAC = komunikat.
     /// </summary>
-    static void RunElevated(string script)
+    internal static void RunElevated(string script)
     {
         var errFile = Path.Combine(Path.GetTempPath(), "e3k-smb-" + Guid.NewGuid().ToString("N")[..8] + ".txt");
         var full = "$ErrorActionPreference = 'Stop'\ntry {\n" + script + "\n} catch { $_.Exception.Message | Set-Content -Encoding UTF8 -LiteralPath " + Quote(errFile) + "; exit 1 }"; // i18n: bez tłumaczenia
