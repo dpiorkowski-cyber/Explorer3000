@@ -60,7 +60,12 @@ public sealed class FolderPickerDialog : DialogBase
         ResizeMode = ResizeMode.CanResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        _up.Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = Wpf.Ui.Controls.SymbolRegular.ArrowUp24, FontSize = 16 };
+        // Strzałka znakiem z systemowej czcionki ikon: SymbolIcon w tym oknie zostawał czarny (nie brał koloru motywu
+        // ani ustawionego wprost), a TextBlock dziedziczy kolor tekstu przycisku jak reszta okna.
+        var upIcon = new TextBlock { Text = "", FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14 }; // i18n: bez tłumaczenia
+        upIcon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _up.Content = upIcon;
+        _up.IsEnabledChanged += (_, _) => upIcon.SetResourceReference(TextBlock.ForegroundProperty, _up.IsEnabled ? "TextFillColorPrimaryBrush" : "TextFillColorDisabledBrush");
         var top = new DockPanel { Margin = new Thickness(14, 6, 14, 8) };
         DockPanel.SetDock(_up, Dock.Left);
         DockPanel.SetDock(_filter, Dock.Right);

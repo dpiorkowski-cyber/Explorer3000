@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -243,7 +243,7 @@ public sealed class SyncRunDialog : DialogBase
         var parts = new List<string>();
         if (plan.Copies > 0) parts.Add(L.T($"skopiuje {plan.Copies}"));
         if (plan.Overwrites > 0) parts.Add(L.T($"zaktualizuje {plan.Overwrites}"));
-        if (plan.Deletes > 0) parts.Add(L.T($"usunie {plan.Deletes} (do Kosza)"));
+        if (plan.Deletes > 0) parts.Add(plan.Job.Versioning ? L.T($"usunie {plan.Deletes} (do folderu wersji)") : L.T($"usunie {plan.Deletes} (do Kosza)"));
         if (plan.CreatedDirs > 0) parts.Add(L.T($"utworzy folderów {plan.CreatedDirs}"));
         if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
         // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.

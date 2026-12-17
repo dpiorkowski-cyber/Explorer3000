@@ -37,7 +37,9 @@ public static class Renamer
         var temp = new List<(RenameStep Step, string Tmp)>();
         foreach (var s in todo)
         {
-            var tmp = Path.Combine(Path.GetDirectoryName(s.From)!, ".e3k-" + Guid.NewGuid().ToString("N")[..12]);
+            // Bez kropki na początku: Samba („hide dot files”) zapisuje plikowi z nazwą od kropki atrybut „ukryty”
+            // i zostaje on po zmianie na właściwą nazwę - plik znikał z listy na udziale z Minta.
+            var tmp = Path.Combine(Path.GetDirectoryName(s.From)!, "e3k-rename-" + Guid.NewGuid().ToString("N")[..12] + ".tmp");
             try
             {
                 PathUtil.Move(s.From, tmp);

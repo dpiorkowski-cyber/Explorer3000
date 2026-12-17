@@ -32,7 +32,7 @@ public static class HelpContent
             }),
             new(L.T("Kopiowanie, przenoszenie, cofanie"), new[]
             {
-                L.T("Przeciąganie między panelami zawsze przenosi, z Ctrl kopiuje. Etykieta przy kursorze mówi, co się stanie."),
+                L.T("Przeciąganie w obrębie jednego dysku albo jednego serwera przenosi (z Ctrl kopiuje), na inny dysk, udział sieciowy albo serwer kopiuje (z Shift przenosi). Etykieta przy kursorze mówi, co się stanie."),
                 L.T("Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze."),
                 windows
                     ? L.T("Delete przenosi do Kosza bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).")
@@ -62,8 +62,10 @@ public static class HelpContent
                 L.T("Folder po każdej stronie pary może leżeć na serwerze (SFTP, FTP, FTPS): „…” przy polu → Serwer, potem dopisz ścieżkę. Usunięte i nadpisane pliki na serwerze trafiają do .explorer3000-kosz/<data> w folderze pary (czyszczone po 30 dniach). Harmonogram łączy się tylko z zapamiętanym hasłem i potwierdzonym kluczem serwera. Serwer FTP bez poleceń MLSD i MFMT jest porównywany tylko po rozmiarze."),
                 windows
                     ? L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do Harmonogramu zadań Windows (folder \\Explorer3000\\) i biegnie bez okna.")
-                    : L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do crontab (a „przy logowaniu” do autostartu) i biegnie bez okna."),
+                    : L.T("Harmonogram: dowolnie wiele terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu). Zadanie trafia do timerów systemd użytkownika - termin przegapiony, gdy komputer był wyłączony, wykona się raz po włączeniu (bez systemd: crontab, bez nadrabiania); „przy logowaniu” do autostartu. Biegnie bez okna."),
                 (windows ? L.T("Usunięte i nadpisane pliki trafiają do Kosza.") : L.T("Usunięte i nadpisane pliki trafiają do Kosza (tego samego co w Nemo/Nautilusie).")) + " " + L.T("Gdy jedna strona jest nagle pusta (np. odłączony dysk), synchronizacja się wstrzymuje. Jeśli to zamierzone, w oknie podglądu jest „Synchronizuj mimo to”. Harmonogram w takiej sytuacji zawsze pomija parę."),
+                L.T("Wersjonowanie: w oknie zadania „Usunięte i zastąpione pliki → Do folderu wersji” - zamiast do kosza każda stara wersja trafia do folderu wersji z datą w nazwie (np. plan.xlsx 2026-12-17 153012.xlsx), obok poprzednich. Puste pole folderu = .explorer3000-wersje w synchronizowanym folderze; wersje starsze niż podana liczba dni są usuwane."),
+                L.T("„Uwzględnij tylko”: synchronizowane są tylko pasujące pliki i foldery (np. *.jpg albo \\Dokumenty\\), reszta nie jest ani kopiowana, ani usuwana. Pusta lista = wszystko; wykluczenia działają dalej."),
             }),
             new(L.T("Wyszukiwanie"), new[]
             {
@@ -105,11 +107,11 @@ public static class HelpContent
             new(L.T("Menu kontekstowe i ustawienia"), new[]
             {
                 windows
-                    ? L.T("⚙ → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
-                    : L.T("⚙ → Edytuj menu kontekstowe: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
+                    ? L.T("⚙ → Ustawienia programu → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
+                    : L.T("⚙ → Ustawienia programu → Własne akcje menu: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
                 windows
-                    ? L.T("⚙: motyw, domyślny eksplorator (Win+E i foldery z innych programów), polecane programy, aktualizacje, folder konfiguracji.")
-                    : L.T("⚙: motyw, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, polecane programy, aktualizacje, folder konfiguracji."),
+                    ? L.T("⚙ → Ustawienia programu: motyw, język, domyślny eksplorator (Win+E i foldery z innych programów), praca w tle, pasek folderów przy oknach otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji.")
+                    : L.T("⚙ → Ustawienia programu: motyw, język, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, okna otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji."),
             }),
             new(L.T("Hosty: pulpit zdalny, VNC, WWW, własny program"), new[]
             {
@@ -124,11 +126,25 @@ public static class HelpContent
                 L.T("Własny program: program i argumenty ze zmiennymi {host} (adres), {address} (to samo), {name} (nazwa hosta z listy), {port}, {user}, {key}. Najpierw podział argumentów (\"…\" grupuje), potem podstawienie, więc wartość nigdy nie tworzy nowego argumentu. Adres i użytkownik nie mogą zaczynać się od „-” ani mieć spacji (wyjątek: użytkownik RDP, np. „Jan Kowalski”)."),
                 L.T("Przy pierwszym uruchomieniu programu z bazy hostów i po każdej jego zmianie widać dokładny program i argumenty i trzeba się zgodzić - baza od kogoś innego mogłaby zawierać szkodliwe polecenie. Zgody są ważne tylko na tym komputerze."),
             }),
+            new(L.T("Udostępnianie folderów w sieci lokalnej"), new[]
+            {
+                L.T("Prawy klik na folderze → „Udostępnij w sieci…” albo „+” w sekcji „Udostępnione” na pasku bocznym. Kropka przy udostępnieniu: zielona działa, pomarańczowa startuje, czerwona błąd, puste kółko zatrzymane. Klik uruchamia albo pokazuje adresy, hasło, kod QR i dziennik połączeń."),
+                L.T("FTPS - dla komputerów: FileZilla („Wymagaj jawnego FTP przez TLS”), WinSCP, Explorer3000 (Hosty), menedżer plików Linuksa. Port 2121 i porty danych 50000-50100. Przy pierwszym połączeniu klient pokaże certyfikat tego komputera - porównaj odcisk z oknem szczegółów."),
+                windows
+                    ? L.T("SMB - udział systemowy Windows (dysk sieciowy, \\\\KOMPUTER\\nazwa). Tworzenie i usuwanie wymaga okna administratora. Logowanie kontem Windows tego komputera (konto Microsoft: e-mail i hasło, nie PIN). Działa także po zamknięciu programu - do zatrzymania.")
+                    : L.T("SMB - udział Samby (net usershare, jak w Nemo), smb://komputer.local/nazwa. Wymaga pakietu samba i grupy sambashare - okno podpowie komendy. Logowanie kontem Samby (sudo smbpasswd -a użytkownik) albo gość. Działa także po zamknięciu programu - do zatrzymania."),
+                L.T("HTTPS - strona dla telefonów i telewizorów: lista plików, filmy z przewijaniem, zdjęcia, pobieranie folderu jako zip, wysyłanie plików przy „odczyt i zapis”. Kod QR w oknie szczegółów loguje telefon bez wpisywania hasła (do zatrzymania udostępnienia). Przeglądarka ostrzeże o certyfikacie - to normalne, połączenie jest szyfrowane."),
+                L.T("Bezpiecznie domyślnie: tylko sieć lokalna, tylko szyfrowane połączenia, domyślnie tylko odczyt, gość nigdy nie zapisuje. Losowe hasło w magazynie haseł (przy haśle głównym w zaszyfrowanej bazie). Po 5 złych hasłach adres jest blokowany na 15 minut; wszystko widać w dzienniku połączeń."),
+                L.T("FTPS i HTTPS działają, dopóki działa Explorer3000 (także w tle); „Uruchamiaj razem z Explorer3000” włącza udostępnienie przy starcie programu."),
+                windows
+                    ? L.T("Zapora: instalator dodaje regułę dla sieci prywatnych; bez niej program zapyta o jej dodanie. W sieci z profilem „Publiczna” wbudowane serwery nie startują - okno wyjaśni, jak zmienić profil.")
+                    : L.T("Zapora: przy włączonym ufw okno szczegółów pokazuje komendę otwierającą port tylko dla sieci lokalnej, do skopiowania do terminala."),
+            }),
         };
         if (!windows)
             list.Add(new(L.T("Okna otwierania i zapisu"), new[]
             {
-                L.T("⚙ → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
+                L.T("⚙ → Ustawienia programu → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
                 L.T("Pasek folderów (tylko X11): obok okien „Otwórz / Zapisz” innych programów pojawia się lista folderów Explorer3000. W oknach GTK klik przełącza folder, w innych kopiuje ścieżkę do schowka."),
             }));
         list.Add(new(L.T("Baza hostów: hasło główne, eksport i kopie"), new[]
@@ -141,7 +157,7 @@ public static class HelpContent
                 : L.T("Hasło główne szyfruje bazę hostów (AES-256, klucz z hasła przez Argon2id). Zapamiętane hasła serwerów i kluczy przechodzą wtedy z pęku kluczy systemu do zaszyfrowanej bazy, więc inne programy nie mogą ich stamtąd wyciągnąć. Przy haśle głównym inne programy użytkownika nie mogą też czytać pamięci Explorer3000."),
             L.T("Po starcie baza jest zablokowana; program pyta o hasło przy pierwszym użyciu hostów. Blokuje się sama po bezczynności (domyślnie 15 minut), przy blokadzie ekranu i przed uśpieniem, a połączenia, które wzięły hasło z bazy, są wtedy rozłączane (trwające kopiowanie dobiega końca)."),
             L.T("Hasła głównego nie da się odzyskać ani zresetować. Jeśli je zapomnisz, zostaje przywrócenie hostów z kopii zapasowej - dlatego włącz kopie."),
-            L.T("Eksport: lista hostów jako JSON (bez haseł) albo pełna kopia .e3kbak z hasłami i kluczami SSH, zaszyfrowana osobnym hasłem. Import pokazuje, co jest w pliku, i pyta, co zrobić z hostami, które już są (pomiń / zastąp / zachowaj oba), i z kluczami o zajętych nazwach."),
+            L.T("Eksport: lista hostów jako JSON (bez haseł) albo pełna kopia .e3kbak - kopia całego programu: hosty z hasłami, klucze SSH, ustawienia (obszary, zadania synchronizacji, udostępnienia z hasłami), zaszyfrowana osobnym hasłem. Import pokazuje, co jest w pliku, i pyta, co zrobić z hostami, które już są (pomiń / zastąp / zachowaj oba), i z kluczami o zajętych nazwach; ustawienia programu przywraca na życzenie (z ponownym uruchomieniem)."),
             L.T("Kopie zapasowe: przy starcie i/lub raz na dobę do wybranego folderu, zostaje 10 najnowszych (do zmiany). „Synchronizuj folder kopii…” tworzy zadanie synchronizacji, np. na NAS albo do chmury."),
         }));
         return list;

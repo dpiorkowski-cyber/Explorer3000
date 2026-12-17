@@ -49,7 +49,7 @@ public static class HostsTree
 
     /// <summary>
     /// Drzewo: grupy w kolejności <see cref="HostsDatabase.GroupOrder"/> (nowe alfabetycznie na końcu), w grupie hosty
-    /// alfabetycznie. Z filtrem zostają tylko pasujące hosty i grupy, które je zawierają.
+    /// alfabetycznie albo (po przeciągnięciu) w kolejności listy hostów. Z filtrem zostają tylko pasujące hosty i grupy, które je zawierają.
     /// </summary>
     public static HostGroupNode Build(HostsDatabase db, string? filter)
     {
@@ -75,7 +75,7 @@ public static class HostsTree
         if (string.IsNullOrWhiteSpace(filter))
             foreach (var g in db.GroupOrder) NodeFor(g);
         foreach (var h in db.Hosts.Where(h => Matches(h, filter))) NodeFor(h.Group).Hosts.Add(h);
-        Sort(root, db.GroupOrder);
+        Sort(root, db.GroupOrder, db.ManualHostOrder);
         return root;
     }
 
@@ -120,13 +120,49 @@ public static class HostsTree
         return int.MaxValue;
     }
 
-    static void Sort(HostGroupNode n, List<string> order)
+    static void Sort(HostGroupNode n, List<string> order, bool manualHosts)
     {
         var groups = n.Groups.OrderBy(g => Rank(g.Path, order)).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         n.Groups.Clear();
         n.Groups.AddRange(groups);
-        n.Hosts.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase));
-        foreach (var g in n.Groups) Sort(g, order);
+        if (!manualHosts) n.Hosts.Sort(ByName);
+        foreach (var g in n.Groups) Sort(g, order, manualHosts);
+    }
+
+    static int ByName(HostEntry a, HostEntry b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+
+    /// <summary>
+    /// Przeciąganie hosta: do grupy <paramref name="group"/>, przed hostem <paramref name="beforeId"/> (null = na koniec grupy).
+    /// Włącza ręczną kolejność (pierwszy raz zapisuje dotychczasową alfabetyczną). False = nic się nie zmieniło.
+    /// </summary>
+    public static bool PlaceHost(HostsDatabase db, string hostId, string group, string? beforeId)
+    {
+        group = NormalizeGroup(group);
+        if (db.Hosts.FirstOrDefault(h => h.Id == hostId) is not { } host || beforeId == hostId) return false;
+        if (!db.ManualHostOrder)
+        {
+            // Stabilne sortowanie całej listy daje w każdej grupie tę samą kolejność co dotąd w pasku.
+            var sorted = db.Hosts.OrderBy(h => h.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
+            db.Hosts.Clear();
+            db.Hosts.AddRange(sorted);
+            db.ManualHostOrder = true;
+        }
+        var before = beforeId == null ? null : db.Hosts.FirstOrDefault(h => h.Id == beforeId);
+        if (before != null && !SameGroup(NormalizeGroup(before.Group), group)) before = null;
+        var oldIndex = db.Hosts.IndexOf(host);
+        var oldGroup = host.Group;
+        db.Hosts.Remove(host);
+        host.Group = group;
+        int at;
+        if (before != null) at = db.Hosts.IndexOf(before);
+        else
+        {
+            // Za ostatnim hostem tej grupy (albo na koniec listy).
+            int last = db.Hosts.FindLastIndex(h => SameGroup(NormalizeGroup(h.Group), group));
+            at = last < 0 ? db.Hosts.Count : last + 1;
+        }
+        db.Hosts.Insert(at, host);
+        return at != oldIndex || !SameGroup(NormalizeGroup(oldGroup), group);
     }
 
     /// <summary>Grupa i jej rodzeństwo (do „Przesuń wyżej / niżej”): indeks i liczba.</summary>
@@ -189,6 +225,37 @@ public static class HostsTree
         if (db.Hosts.FirstOrDefault(h => h.Id == hostId) is not { } host || SameGroup(NormalizeGroup(host.Group), group)) return false;
         host.Group = group;
         return true;
+    }
+
+    /// <summary>
+    /// Przeciąganie sposobu połączenia: w obrębie hosta (zmiana kolejności) albo do innego hosta, przed sposobem
+    /// <paramref name="beforeMethodId"/> (null = na koniec). Do innego hosta sposób zabiera użytkownika, z którym działał
+    /// (gdy różni się od użytkownika nowego hosta), i traci znacznik „domyślny”. Host, z którego zabrano ostatni sposób,
+    /// zostaje (pusty - do usunięcia ręcznie). False = nic się nie zmieniło.
+    /// </summary>
+    public static bool MoveMethod(HostsDatabase db, string fromHostId, string methodId, string toHostId, string? beforeMethodId)
+    {
+        var from = db.Hosts.FirstOrDefault(h => h.Id == fromHostId);
+        var to = db.Hosts.FirstOrDefault(h => h.Id == toHostId);
+        var m = from?.Methods.FirstOrDefault(x => x.Id == methodId);
+        if (from == null || to == null || m == null || beforeMethodId == methodId) return false;
+        int oldIndex = from.Methods.IndexOf(m);
+        bool other = !ReferenceEquals(from, to);
+        var fromBefore = other ? from.Clone() : null;
+        if (other)
+        {
+            var user = from.UserFor(m);
+            m.User = string.Equals(user, to.User, StringComparison.OrdinalIgnoreCase) ? null : user.Length > 0 ? user : null;
+            m.IsDefault = false;
+        }
+        from.Methods.Remove(m);
+        int at = beforeMethodId == null ? -1 : to.Methods.FindIndex(x => x.Id == beforeMethodId);
+        if (at < 0) at = to.Methods.Count;
+        to.Methods.Insert(at, m);
+        // Inny host = inny adres (i może klucz): połączenie plikowe dostaje dane nowego hosta, zaufany klucz /
+        // certyfikat starego serwera znika - jak przy zmianie adresu w oknie hosta.
+        if (other) HostEdit.Prepare(to, fromBefore);
+        return other || at != oldIndex;
     }
 
     /// <summary>Czy grupę <paramref name="path"/> można upuścić obok <paramref name="target"/> (nie na siebie i nie do własnej podgrupy).</summary>
@@ -328,6 +395,7 @@ public static class HostEdit
             if (!string.IsNullOrEmpty(c.StartPath)) parts.Add(c.StartPath);
         }
         else if (m.Kind == HostMethodKind.Web) parts.Add(string.IsNullOrWhiteSpace(m.Url) ? "https://" + h.Address : m.Url!);
+        else if (m.Kind == HostMethodKind.Smb) parts.Add(OperatingSystem.IsWindows() ? SmbUnc(h, m) : SmbUri(h, m, withUser: false));
         else if (m.UsesLauncher)
         {
             // Własny rodzaj z ustawień tego komputera (albo „brak programu”, gdy go tu nie ma).
@@ -342,12 +410,134 @@ public static class HostEdit
         return string.Join(" · ", parts.Where(p => p.Length > 0));
     }
 
-    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, inaczej terminal SSH, inaczej pierwsza.</summary>
+    /// <summary>Metoda otwierana kliknięciem: wybrana jako domyślna, inaczej pliki, udział SMB, terminal SSH, inaczej pierwsza.</summary>
     public static HostMethod? DefaultMethod(HostEntry h) =>
         h.Methods.FirstOrDefault(m => m.IsDefault)
         ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Files && m.Connection != null)
+        ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Smb)
         ?? h.Methods.FirstOrDefault(m => m.Kind == HostMethodKind.Ssh)
         ?? h.Methods.FirstOrDefault();
+
+    /// <summary>Udział sposobu SMB bez ukośników na brzegach („dane/zdjęcia”); puste = sam serwer.</summary>
+    static string SmbShare(HostMethod m) => (m.Share ?? "").Replace('\\', '/').Trim('/');
+
+    /// <summary>Adres udziału na Windows: <c>\\adres\udział\podfolder</c> (bez udziału: <c>\\adres</c>).</summary>
+    public static string SmbUnc(HostEntry h, HostMethod m)
+    {
+        var share = SmbShare(m);
+        return @"\\" + h.Address.Trim() + (share.Length > 0 ? @"\" + share.Replace('/', '\\') : "");
+    }
+
+    /// <summary>
+    /// Adres udziału dla gvfs: <c>smb://[użytkownik@]adres/udział/podfolder</c>, nazwy bez kodowania - jak z
+    /// <see cref="TypedAddress.TryParseSmb"/> (tam podfolder odcina się od udziału).
+    /// </summary>
+    public static string SmbUri(HostEntry h, HostMethod m, bool withUser)
+    {
+        var share = SmbShare(m);
+        var user = h.UserFor(m).Trim();
+        return "smb://" + (withUser && user.Length > 0 ? user + "@" : "") + h.Address.Trim() + (share.Length > 0 ? "/" + share : "");
+    }
+
+    /// <summary>
+    /// Przed oknem „Zapisz połączenie”: użytkownik z adresu (host) do pola sposobu, które to okno pokazuje -
+    /// inaczej pole jest puste. Nowy host i tak dostaje go z powrotem jako użytkownika hosta po zapisie.
+    /// <paramref name="saved"/>: zapisany już host pod tym adresem (ten sam użytkownik = sposób go dziedziczy).
+    /// </summary>
+    public static void UserIntoMethod(HostEntry found, HostEntry? saved)
+    {
+        if (found.Methods.Count == 0 || found.User.Length == 0 || !string.IsNullOrEmpty(found.Methods[0].User)) return;
+        if (saved != null && string.Equals(saved.User.Trim(), found.User.Trim(), StringComparison.Ordinal)) return;
+        found.Methods[0].User = found.User;
+        found.User = "";
+    }
+
+    /// <summary>Host z udziałem SMB pod tym adresem (pierwsza część udziału bez wielkości liter); null = nie zapisano.</summary>
+    public static HostEntry? FindSmb(HostsDatabase db, string server, string share)
+    {
+        var first = share.Replace('\\', '/').Trim('/').Split('/')[0];
+        return db.Hosts.FirstOrDefault(h => string.Equals(h.Address.Trim(), server, StringComparison.OrdinalIgnoreCase)
+            && h.Methods.Any(m => m.Kind == HostMethodKind.Smb
+                && string.Equals(SmbShare(m).Split('/')[0], first, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Nowy host z adresu wpisanego w pasek albo otwartego udziału: <c>ftps://[użytkownik@]host:port/ścieżka</c>
+    /// (też sftp, ftp) = pliki z protokołem, portem i folderem startowym (SFTP także terminal SSH);
+    /// <c>smb://[użytkownik@]serwer/udział/…</c> albo <c>\\serwer\udział\…</c> = udział SMB. Null - to nie adres serwera.
+    /// </summary>
+    public static HostEntry? FromAddress(string text)
+    {
+        var t = text.Trim().Trim('"');
+        if (TypedAddress.TryParseSmb(t, out var shareUri, out var sub))
+        {
+            var rest = shareUri[6..]; // [użytkownik@]serwer[/udział]
+            int slash = rest.IndexOf('/');
+            var authority = slash < 0 ? rest : rest[..slash];
+            var share = slash < 0 ? "" : rest[(slash + 1)..];
+            int at = authority.LastIndexOf('@');
+            var smb = new HostEntry { Address = at >= 0 ? authority[(at + 1)..] : authority, User = at >= 0 ? authority[..at] : "" };
+            if (smb.Address.Length == 0) return null;
+            var full = share.Length > 0 && sub.Length > 0 ? share + "/" + sub : share;
+            smb.Methods.Add(new HostMethod { Kind = HostMethodKind.Smb, Share = full.Length > 0 ? full : null });
+            return smb;
+        }
+        string scheme, host, user, path;
+        int port;
+        if (RemotePath.TryParse(t, out var p))
+        {
+            scheme = RemotePath.Scheme(p.Protocol);
+            (host, user, port, path) = (p.Host, p.User, p.Port, p.Path);
+        }
+        else if (TypedAddress.TryHostPort(t, out scheme, out host, out port, out path)) user = "";
+        else return null;
+        RemoteProtocol? protocol = scheme switch { "sftp" => RemoteProtocol.Sftp, "ftps" => RemoteProtocol.Ftps, "ftp" => RemoteProtocol.Ftp, _ => null };
+        if (protocol is not { } proto || host.Length == 0) return null;
+        var h = new HostEntry { Address = host, User = user };
+        var c = new RemoteConnection
+        {
+            Protocol = proto, Port = port, Auth = RemoteAuth.Password,
+            FtpsImplicit = proto == RemoteProtocol.Ftps && port == 990,
+            StartPath = path is "" or "/" ? "" : RemotePath.Normalize(path),
+        };
+        h.Methods.Add(new HostMethod { Kind = HostMethodKind.Files, Connection = c });
+        if (proto == RemoteProtocol.Sftp) h.Methods.Add(new HostMethod { Kind = HostMethodKind.Ssh });
+        return h;
+    }
+
+    /// <summary>Zapisany host, do którego <see cref="ForSaving"/> dopisze <paramref name="found"/> (do tekstów „dodaj do hosta …”); null = nowy host.</summary>
+    public static HostEntry? SaveTarget(HostsDatabase db, HostEntry found) =>
+        ForSaving(db, found.Clone(), out bool existing) is var h && existing ? h : null;
+
+    /// <summary>Tytuł okna „Zapisz połączenie”: przy istniejącym hoście mówi, do którego trafi sposób.</summary>
+    public static string SaveTitle(HostEntry found, HostEntry preview, bool existing) => existing
+        ? L.T($"Dodaj do hosta {preview.DisplayName}: {found.Address}")
+        : L.T($"Zapisz połączenie: {found.Address}");
+
+    /// <summary>
+    /// Host do okna „zapisz połączenie”: jest już host o tym adresie - jego kopia z dopisanymi sposobami z
+    /// <paramref name="found"/> (<paramref name="existing"/> = true, zapis podmienia ten host); inaczej sam <paramref name="found"/>.
+    /// Najpierw host ze zgodnym użytkownikiem; bez takiego - pierwszy o tym adresie, a sposób dostaje własnego użytkownika
+    /// (np. udział SMB z kontem Samby w hoście, który ma użytkownika SSH) - jeden serwer, jeden host.
+    /// </summary>
+    public static HostEntry ForSaving(HostsDatabase db, HostEntry found, out bool existing)
+    {
+        bool SameAddress(HostEntry h) => string.Equals(h.Address.Trim(), found.Address, StringComparison.OrdinalIgnoreCase);
+        var same = db.Hosts.FirstOrDefault(h => SameAddress(h)
+                       && (found.User.Length == 0 || h.User.Length == 0 || string.Equals(h.User, found.User, StringComparison.OrdinalIgnoreCase)))
+                   ?? db.Hosts.FirstOrDefault(SameAddress);
+        existing = same != null;
+        if (same == null) return found;
+        var copy = same.Clone();
+        if (copy.User.Length == 0) copy.User = found.User;
+        foreach (var m in found.Methods)
+        {
+            if (m.Kind == HostMethodKind.Ssh && copy.Methods.Any(x => x.Kind == HostMethodKind.Ssh)) continue;
+            if (!string.IsNullOrEmpty(found.User) && !string.Equals(found.User, copy.User, StringComparison.OrdinalIgnoreCase)) m.User = found.User;
+            copy.Methods.Add(m);
+        }
+        return copy;
+    }
 
     /// <summary>
     /// Ustawia <paramref name="m"/> jako sposób otwierany kliknięciem (pozostałe tracą znacznik);
@@ -383,6 +573,13 @@ public static class HostEdit
             if (string.IsNullOrEmpty(m.LauncherId)) m.LauncherId = null;
             if (string.IsNullOrWhiteSpace(m.LauncherName)) m.LauncherName = null;
             if (m.Kind is not (HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc)) m.LauncherId = m.LauncherName = null;
+            if (m.Kind == HostMethodKind.Smb)
+            {
+                var share = SmbShare(m);
+                m.Share = share.Length > 0 ? share : null;
+                m.Port = null; // adres udziału nie ma portu
+            }
+            else m.Share = null;
             if (m.IsDefault && defaultSeen) m.IsDefault = false; // najwyżej jeden domyślny
             defaultSeen |= m.IsDefault;
             // Terminal SSH: klucz serwera z instalacji klucza dotyczył starego adresu albo portu.

@@ -136,8 +136,8 @@ public static class SyncPreview
         foreach (var pp in active)
         {
             var mode = plan.Job.Mode;
-            Side(lines, pp, toRight: true, src: pp.Pair.Left, dst: pp.Pair.Right, mode);
-            Side(lines, pp, toRight: false, src: pp.Pair.Right, dst: pp.Pair.Left, mode);
+            Side(lines, pp, toRight: true, src: pp.Pair.Left, dst: pp.Pair.Right, mode, plan.Job.Versioning);
+            Side(lines, pp, toRight: false, src: pp.Pair.Right, dst: pp.Pair.Left, mode, plan.Job.Versioning);
 
             int conflicts = pp.Actions.Count(a => a.Kind == SyncActionKind.Conflict);
             if (conflicts > 0)
@@ -162,7 +162,7 @@ public static class SyncPreview
         return lines;
     }
 
-    static void Side(List<SyncSummaryLine> lines, SyncPairPlan pp, bool toRight, string src, string dst, SyncMode mode)
+    static void Side(List<SyncSummaryLine> lines, SyncPairPlan pp, bool toRight, string src, string dst, SyncMode mode, bool versions)
     {
         bool Dir(SyncAction a) => toRight
             ? a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteRight
@@ -184,7 +184,7 @@ public static class SyncPreview
         else if (dirs > 0)
             lines.Add(new(L.T($"W „{dst}” {Pl(dirs, "powstanie", "powstaną", "powstanie")} {newDirs}.")));
         if (updates.Count > 0)
-            lines.Add(new(L.T($"{updates.Count} {Pl(updates.Count, "plik", "pliki", "plików")} w „{dst}” {Pl(updates.Count, "zostanie zastąpiony", "zostaną zastąpione", "zostanie zastąpionych")} nowszą wersją ({Fmt.Size(updates.Sum(a => a.Bytes))}). Poprzednie wersje trafią do Kosza.")));
+            lines.Add(new(L.T($"{updates.Count} {Pl(updates.Count, "plik", "pliki", "plików")} w „{dst}” {Pl(updates.Count, "zostanie zastąpiony", "zostaną zastąpione", "zostanie zastąpionych")} nowszą wersją ({Fmt.Size(updates.Sum(a => a.Bytes))}).") + " " + (versions ? L.T("Poprzednie wersje trafią do folderu wersji.") : L.T("Poprzednie wersje trafią do Kosza."))));
         if (deletes.Count > 0)
         {
             int folders = deletes.Count(a => a.IsDirectory);
@@ -192,7 +192,7 @@ public static class SyncPreview
                 ? L.T($"bo {Pl(deletes.Count, "usunięto go", "usunięto je", "usunięto je")} w „{src}”")
                 : L.T($"bo nie ma {Pl(deletes.Count, "go", "ich", "ich")} w „{src}”");
             var withFolders = folders > 0 ? L.T($", w tym {folders} {Pl(folders, "folder", "foldery", "folderów")} z całą zawartością") : "";
-            lines.Add(new(L.T($"Z „{dst}” {Pl(deletes.Count, "zniknie", "znikną", "zniknie")} {deletes.Count} {Pl(deletes.Count, "element", "elementy", "elementów")} ({Fmt.Size(deletes.Sum(a => a.Bytes))}{withFolders}), {why}. Trafią do Kosza.")));
+            lines.Add(new(L.T($"Z „{dst}” {Pl(deletes.Count, "zniknie", "znikną", "zniknie")} {deletes.Count} {Pl(deletes.Count, "element", "elementy", "elementów")} ({Fmt.Size(deletes.Sum(a => a.Bytes))}{withFolders}), {why}.") + " " + (versions ? L.T("Trafią do folderu wersji.") : L.T("Trafią do Kosza."))));
         }
     }
 

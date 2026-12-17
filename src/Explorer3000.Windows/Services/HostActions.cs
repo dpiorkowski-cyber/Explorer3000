@@ -23,6 +23,79 @@ public static class HostActions
         }
     }
 
+    /// <summary>Czy sposób ma hasło do zapomnienia (pliki: hasło albo hasło klucza w magazynie; RDP: zawsze można spróbować).</summary>
+    public static bool CanForgetPassword(HostEntry h, HostMethod m)
+    {
+        if (m.Kind == HostMethodKind.Rdp) return true;
+        if (m.Kind != HostMethodKind.Files || m.Connection is not { Auth: not RemoteAuth.Anonymous } c) return false;
+        try { return Remote.Secrets?.Get(c.CredentialTarget) != null; }
+        catch { return false; }
+    }
+
+    /// <summary>Zapomina zapamiętane hasło sposobu (pliki: wpis magazynu, RDP: też poświadczenie TERMSRV) i pokazuje to w pasku stanu.</summary>
+    public static void ForgetPassword(HostEntry h, HostMethod m)
+    {
+        if (m.Kind == HostMethodKind.Rdp)
+        {
+            HostLaunch.ForgetRdpPassword(h, m);
+            App.Ops.Status(L.T($"Usunięto hasło RDP dla {h.DisplayName}"));
+            return;
+        }
+        if (m.Connection is not { } c) return;
+        Remote.Disconnect(c);
+        try { Remote.Secrets?.Delete(c.CredentialTarget); }
+        catch { }
+        App.Ops.Status(L.T("Usunięto hasło z Menedżera poświadczeń"));
+    }
+
+    /// <summary>
+    /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
+    /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje
+    /// (np. użytkownika przy logowaniu hasłem) - pełne okno hosta. Null = anulowano albo nie zapisano.
+    /// </summary>
+    public static async Task<HostEntry?> SaveFoundAsync(System.Windows.Window? owner, HostEntry found)
+    {
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
+        var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
+        HostEdit.UserIntoMethod(found, existing ? preview : null);
+        var method = new Dialogs.HostMethodDialog(found.Methods[0], preview, isNew: true, HostEdit.SaveTitle(found, preview, existing));
+        if (owner != null) method.Owner = owner;
+        if (method.ShowDialog() != true) return null;
+        found.Methods[0] = method.Result;
+        // Nowy host bez użytkownika: wpisany w sposobie staje się użytkownikiem hosta (terminal SSH weźmie go stąd).
+        if (!existing && found.User.Length == 0 && method.Result.User is { } u)
+        {
+            found.User = u;
+            method.Result.User = null;
+        }
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out existing);
+        var before = existing ? App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) : null;
+        HostEdit.Prepare(h, before);
+        HostEntry result = h;
+        if (HostEdit.Problem(h) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            var dlg = new Dialogs.HostDialog(h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database));
+            if (owner != null) dlg.Owner = owner;
+            if (dlg.ShowDialog() != true) return null;
+            result = dlg.Result;
+        }
+        if (!Save(db =>
+            {
+                int i = db.Hosts.FindIndex(x => x.Id == result.Id);
+                if (i >= 0) db.Hosts[i] = result;
+                else db.Hosts.Add(result);
+                db.CollapsedGroups.RemoveAll(g => result.Group == g || result.Group.StartsWith(g + "/", StringComparison.Ordinal));
+            })) return null;
+        if (!App.Config.SidebarHostsExpanded)
+        {
+            App.Config.SidebarHostsExpanded = true;
+            ConfigService.Save(App.Config);
+        }
+        App.Ops.Status(L.T($"Zapisano w Hostach: {result.DisplayName}"));
+        return result;
+    }
+
     // ---------------------------------------------------------- terminal SSH
 
     /// <summary>Windows Terminal: z PATH albo alias aplikacji w %LOCALAPPDATA%\Microsoft\WindowsApps.</summary>

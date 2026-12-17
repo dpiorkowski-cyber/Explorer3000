@@ -50,6 +50,26 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IgnoreHourShift { get; set; }
 
+    /// <summary>
+    /// Filtr „uwzględnij” (FFS „Include”), ta sama składnia co wykluczenia: synchronizowane są tylko pasujące pliki
+    /// i zawartość pasujących folderów. Pusta lista = wszystko. Wykluczenia działają dalej.
+    /// </summary>
+    public List<string> Includes { get; set; } = new();
+
+    /// <summary>
+    /// Wersjonowanie (FFS „Versioning”): usuwane i zastępowane pliki na dysku trafiają do folderu wersji z datą
+    /// w nazwie zamiast do kosza systemu. Na serwerze bez zmian - kosz synchronizacji w folderze pary.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Versioning { get; set; }
+
+    /// <summary>Folder wersji (lokalny); puste = <c>.explorer3000-wersje</c> w folderze pary.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VersioningFolder { get; set; }
+
+    /// <summary>Ile dni trzymać wersje; 0 = bez limitu.</summary>
+    public int VersionKeepDays { get; set; } = 30;
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));

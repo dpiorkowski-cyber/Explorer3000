@@ -87,16 +87,23 @@ public static class Network
         (ex.HResult & 0xFFFF) is ERROR_ACCESS_DENIED or ERROR_LOGON_FAILURE or ERROR_SESSION_CREDENTIAL_CONFLICT or ERROR_BAD_USERNAME;
 
     /// <summary>
+    /// Serwer wpuszcza tylko gościa (np. udział Samby z „gość”), a Windows 10/11 blokuje gości SMB
+    /// (ERROR_SMB_GUEST_LOGON_BLOCKED). Pomaga logowanie kontem z serwera.
+    /// </summary>
+    public static bool GuestBlocked(Exception ex) => (ex.HResult & 0xFFFF) == ERROR_SMB_GUEST_LOGON_BLOCKED;
+
+    /// <summary>
     /// Łączy z udziałem albo serwerem (<c>\\serwer\IPC$</c>). Najpierw bieżące albo zapamiętane poświadczenia,
     /// a gdy nie wystarczą (albo <paramref name="prompt"/>) - systemowe okno logowania z „Zapamiętaj moje
     /// poświadczenia”. Null = połączono, inaczej opis błędu (pusty, gdy użytkownik anulował).
+    /// <paramref name="user"/> (np. z hosta w „Hosty”) - to konto od razu wpisane w oknie logowania.
     /// </summary>
-    public static string? Connect(IntPtr owner, string remote, bool prompt)
+    public static string? Connect(IntPtr owner, string remote, bool prompt, string? user = null)
     {
         var target = IsServerRoot(remote) ? remote.TrimEnd('\\') + @"\IPC$" : ShareRoot(remote) ?? remote;
         var nr = new NETRESOURCE { dwType = RESOURCETYPE_DISK, lpRemoteName = target };
         uint flags = CONNECT_INTERACTIVE | CONNECT_CMD_SAVECRED | (prompt ? CONNECT_PROMPT : 0);
-        int r = WNetAddConnection3(owner, ref nr, null, null, flags);
+        int r = WNetAddConnection3(owner, ref nr, null, string.IsNullOrWhiteSpace(user) ? null : user, flags);
         if (r == ERROR_SESSION_CREDENTIAL_CONFLICT && !prompt) return null; // już połączono innymi poświadczeniami
         return r switch
         {
@@ -104,6 +111,25 @@ public static class Network
             ERROR_CANCELLED => "",
             _ => Message(r),
         };
+    }
+
+    /// <summary>
+    /// Konto, którym Windows jest połączony z udziałem (po logowaniu w oknie systemowym), np. „jan” albo „SERWER\jan”;
+    /// null = brak połączenia albo konto bieżącego użytkownika Windows.
+    /// </summary>
+    public static string? ConnectedUser(string path)
+    {
+        if (ShareRoot(path) is not { } root) return null;
+        var sb = new System.Text.StringBuilder(256);
+        int len = sb.Capacity;
+        if (WNetGetUser(root, sb, ref len) != 0) return null;
+        var user = sb.ToString();
+        // Konto Microsoft: Windows dokleja „MicrosoftAccount\” także do konta podanego dla serwera Samby.
+        const string msa = @"MicrosoftAccount\";
+        if (user.StartsWith(msa, StringComparison.OrdinalIgnoreCase)) user = user[msa.Length..];
+        var self = Environment.UserName;
+        return user.Length == 0 || user.EndsWith(@"\" + self, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user, self, StringComparison.OrdinalIgnoreCase) ? null : user;
     }
 
     /// <summary>Systemowe okno „Mapuj dysk sieciowy”. True, gdy coś zmapowano.</summary>
@@ -203,6 +229,7 @@ public static class Network
     const int ERROR_CANCELLED = 1223;
     const int ERROR_SESSION_CREDENTIAL_CONFLICT = 1219;
     const int ERROR_LOGON_FAILURE = 1326;
+    const int ERROR_SMB_GUEST_LOGON_BLOCKED = 1272;
     const int MAX_PREFERRED_LENGTH = -1;
     const uint STYPE_DISKTREE = 0;
     const uint STYPE_SPECIAL = 0x80000000;
@@ -230,6 +257,9 @@ public static class Network
 
     [DllImport("mpr.dll", CharSet = CharSet.Unicode, EntryPoint = "WNetAddConnection3W")]
     static extern int WNetAddConnection3(IntPtr hwnd, ref NETRESOURCE res, string? password, string? user, uint flags);
+
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode, EntryPoint = "WNetGetUserW")]
+    static extern int WNetGetUser(string? name, System.Text.StringBuilder user, ref int length);
 
     [DllImport("mpr.dll", CharSet = CharSet.Unicode, EntryPoint = "WNetCancelConnection2W")]
     static extern int WNetCancelConnection2(string name, uint flags, bool force);

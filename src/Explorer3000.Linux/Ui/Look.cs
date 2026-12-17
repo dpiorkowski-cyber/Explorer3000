@@ -69,7 +69,9 @@ public static class Look
     /// <summary>Kody symboli jak w WPF-UI <c>SymbolRegular</c> (te same nazwy z sufiksem rozmiaru).</summary>
     public static class Sym
     {
-        public const char ArrowLeft = '', ArrowUp = '', Home = '', Refresh = '', Shield = '',
+        public const char Share = '', FolderPeople = ''; // Share24, FolderPeople24 (udostępnianie)
+        public const char ChevronLeft = ''; // ChevronLeft16 (para do ChevronRight)
+        public const char ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
             Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',
             PinOff = '', Eye = '', Swap = '', DataPie = '', Add = '', ChevronDown = '',
             ChevronRight = '', History = '', CalendarClock = '', Folder = '', FolderOpen = '',
@@ -107,7 +109,8 @@ public static class Look
     public static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
     static readonly IBrush FileBrush = new SolidColorBrush(Color.Parse("#9AA3AD"));
     static readonly IBrush ImageBrush = new SolidColorBrush(Color.Parse("#9B6BD3"));
-    static readonly IBrush ArchiveBrush = new SolidColorBrush(Color.Parse("#C9852B"));
+    // Jasny, pastelowo fioletowy (wcześniej pomarańczowy, prawie jak folder); jaśniejszy niż obrazy (#9B6BD3).
+    static readonly IBrush ArchiveBrush = new SolidColorBrush(Color.Parse("#D2C3EE"));
     static readonly IBrush CodeBrush = new SolidColorBrush(Color.Parse("#3F8FD8"));
     static readonly IBrush ExecBrush = new SolidColorBrush(Color.Parse("#D9534F"));
     static readonly IBrush MediaBrush = new SolidColorBrush(Color.Parse("#3BAA5C"));
@@ -122,7 +125,7 @@ public static class Look
     public static readonly Geometry PinGeo = Geometry.Parse("M5,1 L11,1 L10,6 L12.5,8.5 L8.6,8.5 L8,15 L7.4,8.5 L3.5,8.5 L6,6 Z");
 
     static readonly HashSet<string> Images = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".ico", ".tif", ".tiff", ".heic", ".raw" };
-    static readonly HashSet<string> Archives = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".bz2", ".zst", ".tgz", ".deb", ".rpm", ".iso", ".appimage" };
+    static HashSet<string> Archives => Explorer3000.Services.FileKinds.Archives;
     static readonly HashSet<string> Code = new(StringComparer.OrdinalIgnoreCase) { ".cs", ".py", ".js", ".ts", ".json", ".xml", ".yml", ".yaml", ".sh", ".ps1", ".c", ".h", ".cpp", ".rs", ".go", ".java", ".html", ".css", ".md", ".txt", ".log", ".conf", ".ini", ".toml", ".kql", ".sql" };
     static readonly HashSet<string> Exec = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".msi", ".bat", ".cmd", ".bin", ".run", ".elf", ".so", ".jar" };
     static readonly HashSet<string> Media = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".ogg", ".wav", ".m4a", ".mp4", ".mkv", ".avi", ".mov", ".webm" };

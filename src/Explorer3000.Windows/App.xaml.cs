@@ -133,6 +133,7 @@ public partial class App : Application
             window.Show();
         if (external != null) window.OpenExternal(external);
         window.StartBackgroundServices();
+        ShareUi.StartAuto(); // tylko udostępnienia z „uruchamiaj razem z Explorer3000”
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }
@@ -152,11 +153,18 @@ public partial class App : Application
         finally { _migrating = false; }
     }
 
+    /// <summary>Po przywróceniu ustawień z pełnej kopii: ponowne uruchomienie (zapis konfiguracji jest już wstrzymany).</summary>
+    public static void RestartAfterRestore() => (Current.MainWindow as MainWindow)?.RestartApplication();
+
     /// <summary>Połączenia SFTP/FTP/FTPS: hasła w Menedżerze poświadczeń, pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.</summary>
     void SetupRemote()
     {
         Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
         HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
+        // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
+        Services.Sharing.ShareManager.Secrets = Remote.Secrets;
+        HostsVault.ProgramConfig = () => Config;
+        ShareUi.Install();
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

@@ -78,15 +78,8 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Powiadomienie pulpitu (notify-send); bez niego nic się nie dzieje.</summary>
-    static void Notify(string text)
-    {
-        if (Desktop.Which("notify-send") == null) return;
-        var icon = File.Exists("/usr/share/icons/hicolor/512x512/apps/explorer3000.png")
-            ? "explorer3000"
-            : Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
-        Desktop.Run("notify-send", new[] { "-a", "Explorer3000", "-i", icon, "Explorer3000", text });
-    }
+    /// <summary>Powiadomienie pulpitu (w tle - czeka na notify-send / gdbus, nie na wątku okna).</summary>
+    static void Notify(string text) => _ = Task.Run(() => DesktopNotify.Send("Explorer3000", text));
 
     void ExitApplication()
     {
@@ -98,19 +91,6 @@ public sealed partial class MainWindow
     {
         RemoveTray();
         StopFileManagerBus();
-    }
-
-    MenuItem BuildBackgroundMenuItem()
-    {
-        var item = new MenuItem
-        {
-            Header = L.T("Działaj w tle (start z systemem, ikona w zasobniku)"),
-            ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = Cfg.RunInBackground,
-        };
-        ToolTip.SetTip(item, L.T("Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\nW GNOME ikona wymaga rozszerzenia AppIndicator."));
-        item.Click += (_, _) => SetRunInBackground(!Cfg.RunInBackground);
-        return item;
     }
 
     /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
@@ -132,28 +112,6 @@ public sealed partial class MainWindow
             App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
             return false;
         }
-    }
-
-    MenuItem BuildHotkeyMenuItem()
-    {
-        bool supported = Hotkey.IsSupported;
-        var item = new MenuItem
-        {
-            Header = L.T("Super+E otwiera Explorer3000"),
-            ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = supported && Hotkey.IsEnabled,
-            IsEnabled = supported,
-        };
-        ToolTip.SetTip(item, supported
-            ? L.T("Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca.")
-            : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
-        item.Click += (_, _) =>
-        {
-            bool enable = !Hotkey.IsEnabled;
-            if (TrySetHotkey(enable))
-                SetStatus(enable ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
-        };
-        return item;
     }
 
     /// <summary>Włącza / wyłącza Super+E. Błąd nie blokuje reszty ustawienia (np. domyślnego menedżera).</summary>

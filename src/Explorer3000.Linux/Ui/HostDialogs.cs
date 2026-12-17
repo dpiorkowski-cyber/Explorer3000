@@ -66,6 +66,7 @@ public static class HostDialogs
         (HostMethodKind.Files, RemoteProtocol.Sftp, L.T("Pliki (SFTP)")),
         (HostMethodKind.Files, RemoteProtocol.Ftps, L.T("Pliki (FTPS)")),
         (HostMethodKind.Files, RemoteProtocol.Ftp, L.T("Pliki (FTP)")),
+        (HostMethodKind.Smb, RemoteProtocol.Sftp, L.T("Udział sieciowy (SMB)")),
         (HostMethodKind.Rdp, RemoteProtocol.Sftp, L.T("Pulpit zdalny (RDP)")),
         (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
         (HostMethodKind.Web, RemoteProtocol.Sftp, L.T("Strona WWW")),
@@ -184,7 +185,7 @@ public static class HostDialogs
         await w.ShowDialog<bool>(owner);
     }
 
-    public static async Task<HostEntry?> EditHost(Window owner, HostEntry host, bool isNew, IEnumerable<string> groups)
+    public static async Task<HostEntry?> EditHost(Window owner, HostEntry host, bool isNew, IEnumerable<string> groups, string? selectMethodId = null)
     {
         var h = host.Clone();
         var before = isNew ? null : host.Clone();
@@ -339,6 +340,21 @@ public static class HostDialogs
         });
         ToolTip.SetTip(serverKeys, L.T("Zaufane klucze serwerów SSH i certyfikaty FTPS tego hosta: podgląd odcisków i zapominanie (np. po reinstalacji serwera)"));
         Btn(serverKeys);
+        var forget = Look.Button(L.T("Zapomnij hasło"), async () =>
+        {
+            int i = list.SelectedIndex;
+            if (i < 0 || i >= h.Methods.Count) return;
+            var m = h.Methods[i];
+            if (!await Linux.Services.HostActions.CanForgetPasswordAsync(h, m))
+            {
+                await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Sposób „{m.DisplayName}” nie ma zapamiętanego hasła."));
+                return;
+            }
+            Linux.Services.HostActions.ForgetPassword(h, m);
+            await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Zapomniano hasło: {m.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."));
+        });
+        ToolTip.SetTip(forget, L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)"));
+        Btn(forget);
 
         browse.Click += async (_, _) =>
         {
@@ -366,7 +382,7 @@ public static class HostDialogs
         w.Body.Children.Add(Look.Text(L.T("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu (zapamiętane trafiają do pęku kluczy systemu, nigdy do pliku hostów)."), 12, muted: true));
         var error = Error();
         w.Body.Children.Add(error);
-        Refresh(0);
+        Refresh(Math.Max(0, h.Methods.FindIndex(x => x.Id == selectMethodId))); // menu sposobu → „Edytuj host…”: ten sposób zaznaczony
         bool saved = false;
         w.AddButton(L.T("Zapisz"), () =>
         {
@@ -386,7 +402,15 @@ public static class HostDialogs
             w.Close(true);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
-        w.Opened += (_, _) => (string.IsNullOrEmpty(address.Text) ? address : name).Focus();
+        w.Opened += (_, _) =>
+        {
+            if (selectMethodId != null && list.SelectedItem != null)
+            {
+                list.ScrollIntoView(list.SelectedIndex);
+                list.Focus();
+            }
+            else (string.IsNullOrEmpty(address.Text) ? address : name).Focus();
+        };
         await w.ShowDialog<bool>(owner);
         return saved ? h : null;
     }
@@ -395,15 +419,16 @@ public static class HostDialogs
     // Sposób połączenia
     // =====================================================================
 
-    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
+    static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Smb, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     /// <summary>Jeden sposób połączenia; null = anulowano. Pola zależne od rodzaju; port i logowanie jak w oknie połączenia.</summary>
-    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew)
+    /// <param name="extras">Z menu sposobu w pasku: pokazuje „Usuń połączenie”, „Zapomnij hasło” i „domyślny”; wynik trafia do tego obiektu.</param>
+    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew, string? title = null, MethodExtras? extras = null)
     {
         var m = method.Clone();
         var c = m.Connection ?? new RemoteConnection();
-        var w = new DialogWindow(isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia"), 560);
+        var w = new DialogWindow(title ?? (isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia")), 560);
         var kind = new ComboBox { ItemsSource = Kinds.Select(k => HostMethod.KindChoiceName(k)).ToList(), SelectedIndex = Array.IndexOf(Kinds, m.Kind), HorizontalAlignment = HorizontalAlignment.Stretch };
         var name = new TextBox { Text = m.Name ?? "", PlaceholderText = L.T("puste = nazwa rodzaju") };
         var port = new TextBox { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
@@ -424,6 +449,7 @@ public static class HostDialogs
         var auth = new ComboBox { ItemsSource = authItems, SelectedIndex = (int)c.Auth, HorizontalAlignment = HorizontalAlignment.Stretch };
         var start = new TextBox { Text = c.StartPath, PlaceholderText = L.T("puste = katalog domowy") };
         var url = new TextBox { Text = m.Url ?? "", PlaceholderText = "puste = https://" + host.Address };
+        var share = new TextBox { Text = m.Share ?? "", PlaceholderText = L.T("np. dane albo dane/zdjęcia; puste = lista udziałów serwera") };
         var program = new TextBox { Text = m.Program ?? "" };
         var args = new TextBox { Text = m.Arguments ?? "" };
         var ftpWarning = new TextBlock
@@ -562,11 +588,57 @@ public static class HostDialogs
         var filesBox = new StackPanel { Spacing = 8 };
         filesBox.Children.Add(filesGrid);
         filesBox.Children.Add(ftpWarning);
+        // Zwykły FTP: okno samo sprawdza port (bez logowania); serwer z AUTH TLS = podpowiedź i „Przełącz na FTPS”.
+        var ftpWarningText = ftpWarning.Text;
+        var toFtps = new Button { Content = L.T("Przełącz na FTPS"), IsVisible = false };
+        filesBox.Children.Add(toFtps);
+        toFtps.Click += (_, _) =>
+        {
+            int p = int.TryParse(port.Text?.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultFor(Kind());
+            protocol.SelectedIndex = Array.IndexOf(Protocols, RemoteProtocol.Ftps);
+            implicitTls.IsChecked = false;
+            port.Text = p.ToString(); // ten sam port, tylko z szyfrowaniem
+        };
+        string? tlsChecked = null;
+        async void CheckFtpTls()
+        {
+            bool ftp = Kind() == HostMethodKind.Files && Protocol() == RemoteProtocol.Ftp;
+            int p = int.TryParse(port.Text?.Trim(), out var v) && v is > 0 and < 65536 ? v : DefaultFor(Kind());
+            var address = host.Address.Trim();
+            var key = ftp && address.Length > 0 ? $"{address}|{p}" : null;
+            if (key == null)
+            {
+                toFtps.IsVisible = false;
+                ftpWarning.Text = ftpWarningText;
+            }
+            if (key == null || key == tlsChecked) return;
+            tlsChecked = key;
+            toFtps.IsVisible = false;
+            ftpWarning.Text = ftpWarningText;
+            ProbeResult r;
+            try { r = await RemoteProbe.DetectAsync(address, p); }
+            catch { return; }
+            if (tlsChecked != key || Protocol() != RemoteProtocol.Ftp || r.Service != ProbedService.FtpWithTls) return;
+            ftpWarning.Text = L.T($"Uwaga: wybrano FTP bez szyfrowania, a serwer na porcie {p} obsługuje FTPS - hasło i pliki pójdą jawnym tekstem. Pewnie chodziło o FTPS.");
+            toFtps.IsVisible = true;
+        }
+        // Wpisany port: sprawdzenie po chwili bez pisania (nie przy każdym znaku).
+        port.TextChanged += async (_, _) =>
+        {
+            var typed = port.Text;
+            await Task.Delay(600);
+            if (typed == port.Text) CheckFtpTls();
+        };
         string? trusted = c.HostKeySha256 != null ? L.T($"Zaufany klucz serwera: {c.HostKeyAlgorithm} {c.HostKeySha256}")
             : c.CertificateSha256 != null ? L.T($"Zaufany certyfikat serwera (SHA256): {c.CertificateSha256}") : null;
         if (trusted != null) filesBox.Children.Add(Look.Text(trusted + L.T("\nZmiana adresu, portu albo protokołu go skasuje."), 12, muted: true));
         var webGrid = Form(out var wrow);
         wrow(L.T("Adres strony"), url, null);
+        var smbGrid = Form(out var brow);
+        brow(L.T("Udział"), share, null);
+        var smbBox = new StackPanel { Spacing = 6 };
+        smbBox.Children.Add(smbGrid);
+        smbBox.Children.Add(Look.Text(L.T("Otwiera smb://adres/udział w panelu (przez gvfs, jak menedżer plików). Hasło pamięta pęk kluczy systemu po pierwszym logowaniu."), 12, muted: true));
         var browse = new Button { Content = L.T("Przeglądaj…") };
         var customGrid = Form(out var crow);
         crow(L.T("Program"), program, browse);
@@ -590,10 +662,13 @@ public static class HostDialogs
             ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
             filesBox.IsVisible = k == HostMethodKind.Files;
             webGrid.IsVisible = k == HostMethodKind.Web;
+            smbBox.IsVisible = k == HostMethodKind.Smb;
+            port.IsEnabled = k != HostMethodKind.Smb; // adres udziału nie ma portu
             sshGrid.IsVisible = k == HostMethodKind.Ssh;
             launchGrid.IsVisible = k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
             customBox.IsVisible = k == HostMethodKind.Custom && LaunchTag() == null;
             portHint.Text = DefaultFor(k) > 0 ? L.T($"domyślnie {DefaultFor(k)}") : "";
+            CheckFtpTls();
         }
         // Port domyślny pokazany ostatnio: zmiana rodzaju albo programu podmienia go, dopóki użytkownik nie wpisał własnego.
         int shownDefault = DefaultFor(Kind());
@@ -643,12 +718,50 @@ public static class HostDialogs
         w.Body.Children.Add(commonRest);
         w.Body.Children.Add(sshGrid);
         w.Body.Children.Add(filesBox);
+        w.Body.Children.Add(smbBox);
         w.Body.Children.Add(webGrid);
         w.Body.Children.Add(customBox);
+        CheckBox? makeDefault = null;
+        if (extras != null && !isNew)
+        {
+            // Z menu sposobu w pasku: to samo co przyciski okna hosta dla tego jednego sposobu.
+            if (host.Methods.Count > 1)
+            {
+                makeDefault = new CheckBox { Content = L.T("Kliknięcie hosta otwiera ten sposób (domyślny)"), IsChecked = m.IsDefault };
+                ToolTip.SetTip(makeDefault, L.T("Odznaczone: kliknięcie hosta wybiera sposób automatycznie (pliki, potem terminal SSH)."));
+                w.Body.Children.Add(makeDefault);
+            }
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            actions.Children.Add(Look.Button(L.T("Usuń połączenie"), async () =>
+            {
+                if (!await Dialogs.Confirm(w, L.T("Usuń połączenie"), L.T($"Usunąć sposób połączenia „{method.DisplayName}” z hosta {host.DisplayName}?"))) return;
+                extras.Removed = true;
+                w.Close(true);
+            }));
+            if (method.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
+            {
+                Button? forget = null;
+                forget = Look.Button(L.T("Zapomnij hasło"), async () =>
+                {
+                    Linux.Services.HostActions.ForgetPassword(host, method);
+                    forget!.IsEnabled = false;
+                    await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Zapomniano hasło: {method.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."));
+                });
+                ToolTip.SetTip(forget, L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)"));
+                forget.IsEnabled = false;
+                _ = Task.Run(async () =>
+                {
+                    bool can = await Linux.Services.HostActions.CanForgetPasswordAsync(host, method);
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => forget.IsEnabled = can);
+                });
+                actions.Children.Add(forget);
+            }
+            w.Body.Children.Add(actions);
+        }
         var error = Error();
         w.Body.Children.Add(error);
         bool saved = false;
-        w.AddButton(isNew ? L.T("Dodaj") : L.T("Zapisz"), () =>
+        w.AddButton(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), () =>
         {
             int? portValue = null;
             var pt = (port.Text ?? "").Trim();
@@ -669,7 +782,7 @@ public static class HostDialogs
             }
             var u = (user.Text ?? "").Trim();
             // Ta sama reguła co przy uruchamianiu: RDP dopuszcza spacje w środku (konta typu „Jan Kowalski”).
-            if (HostCommand.CheckUser(u, required: false, allowSpaces: k == HostMethodKind.Rdp) is { } userProblem)
+            if (HostCommand.CheckUser(u, required: false, allowSpaces: k is HostMethodKind.Rdp or HostMethodKind.Smb) is { } userProblem)
             {
                 Show(error, userProblem);
                 return;
@@ -679,6 +792,7 @@ public static class HostDialogs
             m.User = u.Length > 0 ? u : null;
             m.PasswordLogin = k == HostMethodKind.Ssh && sshAuth.SelectedIndex == 1;
             m.Url = k == HostMethodKind.Web && (url.Text ?? "").Trim() is { Length: > 0 } ur ? ur : null;
+            m.Share = k == HostMethodKind.Smb && (share.Text ?? "").Trim().Trim('\\', '/') is { Length: > 0 } sh ? sh : null;
             m.Program = m.Arguments = null;
             m.LauncherId = m.LauncherName = null;
             switch (k is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc ? LaunchTag() : null)
@@ -720,11 +834,19 @@ public static class HostDialogs
                 m.Port = portValue == null || portValue == DefaultFor(k) ? null : portValue;
             }
             saved = true;
+            if (extras != null) extras.MakeDefault = makeDefault?.IsChecked;
             w.Close(true);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         return saved ? m : null;
+    }
+
+    /// <summary>Wynik dodatkowych opcji okna sposobu (menu sposobu w pasku): usunięcie i pole „domyślny” (null = pola nie było).</summary>
+    public sealed class MethodExtras
+    {
+        public bool Removed;
+        public bool? MakeDefault;
     }
 
     // =====================================================================

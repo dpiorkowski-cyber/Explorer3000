@@ -30,8 +30,10 @@
   "Eksplorator plików z obszarami roboczymi": "File explorer with workspaces",
   "pakiet .deb": ".deb package",
   "pakiet AUR": "AUR package",
+  "pakiet RPM": "RPM package",
   "tar.gz, folder tylko do odczytu": "tar.gz, read-only folder",
   "Zaktualizuj przez menedżer pakietów, np. yay -Syu albo paru -Syu.": "Update with your package manager, e.g. yay -Syu or paru -Syu.",
+  "Zaktualizuj przez menedżer pakietów: sudo dnf upgrade explorer3000.": "Update with your package manager: sudo dnf upgrade explorer3000.",
   "Folder programu jest tylko do odczytu - pobierz nowe archiwum ze strony wydania.": "The program folder is read-only - download the new archive from the release page.",
   "Ten sposób instalacji nie aktualizuje się automatycznie.": "This installation type doesn't update automatically.",
   "Nie znaleziono folderu programu.": "Program folder not found.",
@@ -63,7 +65,7 @@
   "Pasek folderów przy oknach innych programów": "Folder bar next to other programs' dialogs",
   "Programy z własnym oknem „Otwórz / Zapisz” dostają obok mały pasek z folderami Explorer3000. Klawisze idą tylko po kliknięciu w pasek i tylko do tego okna.": "Programs with their own “Open / Save” dialog get a small bar with Explorer3000 folders next to it. Keystrokes go to the bar only after you click it, and only to that window.",
   "Zamykaj okno postępu kopiowania automatycznie po zakończeniu": "Close the copy progress window automatically when done",
-  "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Okno postępu kopiowania…”.": "Otherwise the window stays open with a summary and a “Close” button. It always stays open after errors. When the window appears (size, number of files, always, never): ⚙ → “Copy progress window…”.",
+  "Bez tego okno zostaje z podsumowaniem i przyciskiem „Zamknij”. Przy błędach zostaje zawsze. Kiedy okno się pokazuje (rozmiar, liczba plików, zawsze, nigdy): ⚙ → „Ustawienia programu…” → „Okno postępu kopiowania…”.": "Otherwise the window stays open with a summary and a “Close” button. It always stays open after errors. When the window appears (size, number of files, always, never): ⚙ → “Program settings…” → “Copy progress window…”.",
   "Aktualizacje": "Updates",
   "Sprawdzaj aktualizacje przy uruchomieniu": "Check for updates at startup",
   "Najwyżej raz na dobę, w GitHub Releases. Nic nie instaluje się bez Twojej zgody.": "At most once a day, in GitHub Releases. Nothing is installed without your consent.",
@@ -275,5 +277,11 @@
   "Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo": "When to show the progress window (size, number of files, always, never) and whether to close it automatically",
   "Edytuj menu kontekstowe…": "Edit context menu…",
   "Automatycznie na dyskach sieciowych": "Automatically on network drives",
-  "Otwórz w Explorer3000": "Open in Explorer3000"
+  "Otwórz w Explorer3000": "Open in Explorer3000",
+  "Ustawienia programu…": "Program settings…",
+  "Okna i menu kontekstowe": "Dialogs and context menu",
+  "Kopiowanie i menu kontekstowe": "Copying and context menu",
+  "Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.": "Folders from the desktop, other programs and Win+E open in Explorer3000. “Open / Save as” dialogs, the desktop and the taskbar stay Windows ones.",
+  "Serwer wymaga logowania - podaj użytkownika i hasło.": "The server requires sign-in - enter a user name and password.",
+  "Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.": "The server rejected the user name or password. Windows share: that computer's Windows account (for a Microsoft account, the email address and account password, not the PIN) or the separate share account from Explorer3000 (the share details on Windows show and copy it). After 10 wrong attempts Windows locks the account for about 10 minutes - then even the right password does not get in."
 }

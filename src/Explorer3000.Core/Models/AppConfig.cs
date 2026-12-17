@@ -56,6 +56,9 @@ public sealed class AppConfig
 
     /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
     public bool SidebarHostsExpanded { get; set; } = true;
+    public bool SidebarSharesExpanded { get; set; } = true;
+    /// <summary>Grupa „Z systemu” w „Udostępnione” (udziały i serwery ustawione poza programem).</summary>
+    public bool SidebarSystemSharesExpanded { get; set; } = true;
 
     /// <summary>
     /// Zapisane połączenia SFTP / FTP sprzed sekcji „Hosty” (bez haseł). Przy starcie (albo po odblokowaniu bazy)
@@ -95,6 +98,17 @@ public sealed class AppConfig
 
     /// <summary>Domyślne katalogi kopii (⚙ w sekcji Synchronizacja) - „Dodaj do synchronizacji” proponuje podfolder w jednym z nich.</summary>
     public List<string> SyncTargets { get; set; } = new();
+
+    /// <summary>Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS), bez haseł.</summary>
+    public List<SharedFolder> SharedFolders { get; set; } = new();
+
+    /// <summary>
+    /// Linux: nazwa, którą inne komputery logują się do udziałów SMB zamiast nazwy konta (Samba „username map”,
+    /// ustawia kreator logowania). Null = nazwa konta. Windows: nazwa osobnego konta do udziałów
+    /// (<see cref="SharedFolder.SeparateAccount"/>), null = jeszcze nie założone.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SambaLogin { get; set; }
 
     /// <summary>Sekcja Synchronizacja zwinięta do samego nagłówka na dole panelu.</summary>
     public bool SyncCollapsed { get; set; }
@@ -223,6 +237,17 @@ public sealed class AppConfig
         SidebarOrder ??= new();
         foreach (var k in SidebarOrder.Keys.ToList())
             SidebarOrder[k] = (SidebarOrder[k] ?? new()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        SharedFolders ??= new();
+        SharedFolders.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Path));
+        foreach (var s in SharedFolders)
+        {
+            if (string.IsNullOrWhiteSpace(s.Id)) s.Id = SharedFolder.NewId();
+            if (!Enum.IsDefined(s.Protocol)) s.Protocol = ShareProtocol.Ftps;
+            if (!Enum.IsDefined(s.Login)) s.Login = ShareLogin.Password;
+            s.Name ??= "";
+            s.User ??= "";
+            if (s.Port is < 0 or > 65535) s.Port = 0;
+        }
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)
@@ -230,6 +255,9 @@ public sealed class AppConfig
             j.Pairs ??= new();
             j.Pairs.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Left) || string.IsNullOrWhiteSpace(p.Right));
             j.Excludes ??= new();
+            j.Includes ??= new();
+            if (j.VersionKeepDays < 0) j.VersionKeepDays = 30;
+            j.VersioningFolder = string.IsNullOrWhiteSpace(j.VersioningFolder) ? null : j.VersioningFolder.Trim();
             j.Schedules ??= new();
             if (j.Schedule != null)
             {

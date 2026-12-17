@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
-# Użycie: packaging/linux/build-linux.sh 1.3.0   (wersja testowa: 1.3.0-experimental.1)
+# Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiety .deb i .rpm oraz PKGBUILD dla AUR.
+# Użycie: packaging/linux/build-linux.sh 1.4.0   (wersja testowa: 1.4.0-experimental.1)
 set -euo pipefail
 
-VERSION="${1:-1.3.0}"
+VERSION="${1:-1.4.0}"
 # dpkg: „-” rozdziela wersję i rewizję Debiana (1.2.0-experimental.1 byłoby NOWSZE od 1.2.0).
 # „~” sortuje przed wszystkim, więc 1.2.0~experimental.1 < 1.2.0 - wydanie pełne zastąpi testowe.
 DEB_VERSION="${VERSION//-/\~}"
@@ -50,8 +50,9 @@ Priority: optional
 Architecture: amd64
 Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
 Installed-Size: $SIZE_KB
-Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libgnutls30, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
+Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libgnutls30, libsecret-tools, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
 Recommends: xdg-utils, plocate, libxtst6
+Suggests: samba
 Homepage: https://github.com/dpiorkowski-cyber/Explorer3000
 Description: File explorer with workspaces and multiple panes (English and Polish)
  Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,
@@ -73,6 +74,13 @@ gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 POSTRM
 chmod 755 "$DEB/DEBIAN/postinst" "$DEB/DEBIAN/postrm"
 dpkg-deb --root-owner-group --build "$DEB" "$OUT/explorer3000_${VERSION}_amd64.deb"
+
+if command -v rpmbuild >/dev/null 2>&1; then
+  echo "==> Pakiet .rpm"
+  "$ROOT/packaging/rpm/build-rpm.sh" "$VERSION" "$OUT/$TARBALL" "$OUT" rpm
+else
+  echo "==> Brak rpmbuild - bez pakietu .rpm (Ubuntu / Mint: sudo apt install rpm)"
+fi
 
 if [[ "$VERSION" == *-* ]]; then
   # Wersje testowe nie idą do AUR (pkgver nie może mieć „-”, a AUR dostaje tylko wydania pełne).

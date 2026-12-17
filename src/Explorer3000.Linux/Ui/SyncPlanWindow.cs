@@ -129,6 +129,26 @@ public sealed class SyncPlanWindow : Window
         _sort.Add(status, L.T("Wynik"), nameof(SyncPlanRow.StatusKey));
         _grid.Columns.Add(status);
         var next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125));
+        // Historia synchronizacji z filtrem na to jedno zadanie.
+        _grid.Columns.Add(new DataGridTemplateColumn
+        {
+            Header = L.T("Historia"),
+            Width = new DataGridLength(90),
+            CanUserSort = false,
+            CellTemplate = new FuncDataTemplate<SyncPlanRow>((_, _) =>
+            {
+                var b = new Button
+                {
+                    Content = L.T("Pokaż"), Padding = new Thickness(6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Foreground = Look.Accent, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+                };
+                b.Click += (_, _) =>
+                {
+                    if (b.DataContext is SyncPlanRow r) SyncHistoryWindow.ShowSingle(r.Job.Id);
+                };
+                return b;
+            }, supportsRecycling: true),
+        });
 
         ToolTip.SetTip(_all, L.T("Zaznacz wszystkie / żadne"));
         _all.IsCheckedChanged += (_, _) =>

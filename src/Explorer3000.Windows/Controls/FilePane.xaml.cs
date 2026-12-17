@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Explorer3000.Dialogs;
 using Explorer3000.Models;
 using Explorer3000.Services;
+using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace Explorer3000.Controls;
 
@@ -249,6 +250,7 @@ public partial class FilePane : UserControl
     /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
     void HardRefresh()
     {
+        _awaitingConnect = false; // F5 łączy, także z pytaniem o hasło
         if (App.Config.ShowFolderSizes && !IsThisPc)
         {
             FolderSizes.Invalidate(State.CurrentPath);
@@ -414,7 +416,24 @@ public partial class FilePane : UserControl
     {
         if (e.Key == Key.Enter)
         {
-            if (NavigateTo(PathBox.Text)) Files.Focus();
+            // smb://serwer/udział (adres z Linuksa) → \\serwer\udział; file:// → ścieżka; ftps://host:port bez
+            // użytkownika → zapisany host (np. adres skopiowany z udostępnienia na innym komputerze).
+            // Serwer plików bez zapisanego hosta: okno nowego hosta z polami z adresu, po zapisie - ten adres.
+            if (TypedAddress.UnsavedServer(PathBox.Text, Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()) is { } found)
+            {
+                e.Handled = true;
+                _ = SaveServerAndOpenAsync(found, PathBox.Text);
+                return;
+            }
+            string? unknown = null;
+            var text = TypedAddress.SmbToUnc(PathBox.Text) ?? TypedAddress.Resolve(PathBox.Text, out unknown);
+            if (unknown != null)
+            {
+                App.Ops.Warn(unknown);
+                e.Handled = true;
+                return;
+            }
+            if (NavigateTo(text)) Files.Focus();
             else App.Ops.Warn(L.T($"Folder nie istnieje:\n{PathBox.Text}"));
             e.Handled = true;
         }
@@ -426,17 +445,161 @@ public partial class FilePane : UserControl
         }
     }
 
+    /// <summary>
+    /// Adres serwera bez zapisanego hosta: okno hosta z wypełnionymi polami, po zapisie otwiera wpisany adres
+    /// (a gdy w oknie zmieniono użytkownika albo port - folder startowy zapisanego połączenia).
+    /// </summary>
+    async Task SaveServerAndOpenAsync(HostEntry found, string typed)
+    {
+        var saved = await HostActions.SaveFoundAsync(Window.GetWindow(this), found);
+        PathBox.Text = DisplayPath;
+        if (saved == null) return;
+        var path = TypedAddress.Resolve(typed, out var unknown);
+        if (unknown == null && Remote.ConnectionFor(path) != null)
+        {
+            NavigateTo(path);
+            return;
+        }
+        if (HostEdit.FileMethods(saved).Select(x => x.Connection).LastOrDefault() is not { } c) return;
+        try
+        {
+            NavigateTo(await Remote.StartUriAsync(c));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie można połączyć z {c.Host}.\n{ex.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Bieżący folder to udział SMB (<c>\\serwer\udział\…</c>) bez hosta w „Hosty”: host do zapisania; inaczej null.
+    /// </summary>
+    HostEntry? UnsavedShare()
+    {
+        var path = State.CurrentPath;
+        if (!IsUnc(path)) return null;
+        if (Network.IsServerRoot(path))
+        {
+            // Sam serwer (lista udziałów): sposób bez udziału otwiera tę listę. Zapisany, gdy host pod tym
+            // adresem ma jakikolwiek sposób SMB.
+            if (HostEdit.FromAddress(path.TrimEnd('\\')) is not { } server) return null;
+            return App.Hosts.IsLocked || !App.Hosts.Database.Hosts.Any(x =>
+                string.Equals(x.Address.Trim(), server.Address, StringComparison.OrdinalIgnoreCase)
+                && x.Methods.Any(y => y.Kind == HostMethodKind.Smb)) ? server : null;
+        }
+        if (HostEdit.FromAddress(path) is not { } h || h.Methods.FirstOrDefault() is not { Share: { } share } m) return null;
+        m.Share = share.Split('/')[0]; // sam udział, bez podfolderu, w którym akurat jest panel
+        // Zablokowana baza: nie wiadomo, czy jest zapisany - pozycja zostaje, zapis najpierw poprosi o hasło główne.
+        return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, m.Share) == null ? h : null;
+    }
+
+    /// <summary>Banery zamknięte krzyżykiem (klucz: udział albo serwer FTP) - do ponownego uruchomienia programu.</summary>
+    static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
+
+    string? _barKey;
+    Action? _barAction;
+
+    /// <summary>
+    /// Baner nad listą (jeden naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
+    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”. Zamknięty krzyżykiem nie wraca.
+    /// </summary>
+    void UpdateSaveHostBar()
+    {
+        var path = State.CurrentPath;
+        (string Key, string Text, string Button, SymbolRegular Icon, Action Act)? bar = null;
+        if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) is { } c && RemoteProbe.OffersTls(c))
+            bar = ($"ftp:{c.Host}:{c.Port}",
+                L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
+                L.T("Przełącz na FTPS"), SymbolRegular.ShieldError24,
+                () => NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)));
+        else if (IsUnc(path) && (Network.ShareRoot(path) ?? Network.ServerOf(path)) is { } root && UnsavedShare() is { } unsaved)
+            bar = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
+                ? (root, L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T("Zapisz połączenie w Hostach…"), SymbolRegular.Server24, SaveShareToHosts)
+                : (root, L.T($"{root} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T($"Dodaj do hosta {host.DisplayName}…"), SymbolRegular.Server24, SaveShareToHosts);
+        if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
+        {
+            SaveHostBar.Visibility = Visibility.Collapsed;
+            _barKey = null;
+            _barAction = null;
+            return;
+        }
+        _barKey = b.Key;
+        _barAction = b.Act;
+        SaveHostText.Text = b.Text;
+        SaveHostButton.Content = b.Button;
+        SaveHostIcon.Symbol = b.Icon;
+        SaveHostBar.Visibility = Visibility.Visible;
+    }
+
+    void SaveHost_Click(object sender, RoutedEventArgs e) => _barAction?.Invoke();
+
+    /// <summary>
+    /// Wąski panel (np. podzielony na trzy): przycisk banera pod tekstem, wyrównany do tekstu - inaczej tekst dostaje
+    /// kilka pikseli i łamie się po jednej literze.
+    /// </summary>
+    void SaveHostBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool narrow = e.NewSize.Width < 560;
+        Grid.SetRow(SaveHostButton, narrow ? 1 : 0);
+        Grid.SetColumn(SaveHostButton, narrow ? 1 : 2);
+        Grid.SetColumnSpan(SaveHostButton, narrow ? 3 : 1); // pod tekstem także pod krzyżykiem - tekst przycisku cały
+        SaveHostButton.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        SaveHostButton.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(0);
+    }
+
+    void SaveHostClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (_barKey != null) SaveHostDismissed.Add(_barKey);
+        UpdateSaveHostBar();
+    }
+
+    /// <summary>Konto z hosta w „Hosty”, który ma ten udział (do okna logowania Windows); null = brak.</summary>
+    static string? SavedShareUser(string path)
+    {
+        if (App.Hosts.IsLocked || HostEdit.FromAddress(path) is not { } found || found.Methods.FirstOrDefault()?.Share is not { } share) return null;
+        if (HostEdit.FindSmb(App.Hosts.Database, found.Address, share) is not { } h) return null;
+        var first = share.Split('/')[0];
+        var m = h.Methods.FirstOrDefault(x => x.Kind == HostMethodKind.Smb
+            && string.Equals((x.Share ?? "").Split('/')[0], first, StringComparison.OrdinalIgnoreCase));
+        var user = m == null ? h.User : h.UserFor(m);
+        return user.Length > 0 ? user : null;
+    }
+
+    /// <summary>Panel jest w udziale SMB, którego nie ma w „Hosty” (menu folderu: „Zapisz połączenie w Hostach…”).</summary>
+    public bool CanSaveShare => UnsavedShare() != null;
+
+    /// <summary>„Zapisz połączenie w Hostach…” dla udziału SMB (menu folderu, po zalogowaniu kontem).</summary>
+    public async void SaveShareToHosts()
+    {
+        if (UnsavedShare() is not { } h) return;
+        // Konto, którym Windows połączył się z udziałem (np. po „Połącz jako użytkownik…”), od razu w oknie.
+        // Do pola sposobu (to pokazuje okno); przy zapisie nowego hosta staje się użytkownikiem hosta.
+        // Na liście udziałów serwera: konto pierwszego udziału z tej listy, z którym Windows jest już połączony.
+        var path = State.CurrentPath;
+        var probe = Network.IsServerRoot(path)
+            ? _items.Where(i => i.IsDirectory).Select(i => Path.Combine(path.TrimEnd('\\'), i.Name))
+            : new[] { path };
+        if (h.User.Length == 0 && h.Methods[0].User is null or ""
+            && probe.Select(Network.ConnectedUser).FirstOrDefault(u => u != null) is { } user)
+            h.Methods[0].User = user;
+        await HostActions.SaveFoundAsync(Window.GetWindow(this), h);
+        UpdateSaveHostBar();
+    }
+
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
         PathBox.Text = DisplayPath;
 
-    const double MinPathWidth = 110;
     static string DrivesFull => L.T("Dyski ▾");
     const string DrivesShort = "▾";
     readonly Dictionary<FrameworkElement, double> _buttonWidths = new();
 
     /// <summary>
-    /// Najpierw „Dyski ▾” skraca się do „▾”, potem znikają przyciski, które mają też inną drogę:
-    /// odśwież (F5), dom (menu dysków) i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
+    /// Ścieżka ma własny wiersz, więc przyciski pod nią zwykle się mieszczą. W bardzo wąskim panelu: „Dyski ▾”
+    /// skraca się do „▾”, potem znikają przyciski, które mają też inną drogę: odśwież (F5), dom (menu dysków)
+    /// i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
     /// </summary>
     void FitHeader()
     {
@@ -446,17 +609,16 @@ public partial class FilePane : UserControl
             if (b.IsVisible && full && b.ActualWidth > 0) _buttonWidths[b] = b.ActualWidth + b.Margin.Left + b.Margin.Right;
             return _buttonWidths.TryGetValue(b, out var w) ? w : 40;
         }
-        var buttons = HeaderBar.Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, PathBox)).ToList();
-        double free = HeaderBar.ActualWidth - buttons.Sum(FullWidth);
+        double free = HeaderBar.ActualWidth - HeaderBar.Children.OfType<FrameworkElement>().Sum(FullWidth);
 
         const double drivesShortWidth = 34;
-        bool shortDrives = free < MinPathWidth;
+        bool shortDrives = free < 0;
         if (shortDrives) free += FullWidth(DrivesButton) - drivesShortWidth;
         DrivesButton.Content = shortDrives ? DrivesShort : DrivesFull;
 
         foreach (var b in new FrameworkElement[] { RefreshButton, HomeButton, SearchButton })
         {
-            bool hide = free < MinPathWidth;
+            bool hide = free < 0;
             if (hide) free += FullWidth(b);
             b.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -495,12 +657,32 @@ public partial class FilePane : UserControl
     /// <summary>Ścieżka, dla której już pokazano okno logowania (drugi raz nie pytamy w kółko).</summary>
     string? _loginTried;
 
+    /// <summary>
+    /// Pierwsze wczytanie panelu (przywrócony stan przy starcie, nowy obszar): serwer bez zapamiętanego hasła nie
+    /// wyskakuje z oknem hasła, tylko czeka na „Połącz” (<see cref="_awaitingConnect"/>; odświeżenia w tle go nie łamią).
+    /// </summary>
+    bool _firstLoad = true, _awaitingConnect;
+
     async Task LoadAsync(bool navigation = false, string? selectName = null)
     {
         _loadCts?.Cancel();
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        bool first = _firstLoad;
+        _firstLoad = false;
+        if (RemotePath.IsRemote(path) && (first || _awaitingConnect && !navigation)
+            && Remote.ConnectionFor(path) is { } waiting && Remote.WouldAskSecret(waiting))
+        {
+            _awaitingConnect = true;
+            ShowError(L.T($"Połączenie z {waiting.User}@{waiting.Host} wymaga hasła.\n{path}"), L.T("Połącz"), () =>
+            {
+                _awaitingConnect = false;
+                _ = LoadAsync(navigation: true);
+            });
+            return;
+        }
+        _awaitingConnect = false;
         if (navigation) _sizesCts?.Cancel();
 
         var keep = navigation
@@ -537,12 +719,19 @@ public partial class FilePane : UserControl
         catch (Exception ex)
         {
             if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+            // Serwer wpuszcza tylko gościa, a Windows blokuje gości SMB: wyjaśnienie i logowanie kontem z serwera.
+            if (IsUnc(path) && Network.GuestBlocked(ex))
+            {
+                ShowError(L.T($"Serwer {Network.ServerOf(path) ?? path} wpuszcza tylko gości, a Windows blokuje dostęp gościa do udziałów sieciowych.\nZaloguj się kontem z tego serwera (na Linuksie: konto Samby, które ustawia się poleceniem smbpasswd albo w Explorer3000 przy udostępnieniu)."),
+                    L.T("Połącz jako użytkownik…"), () => ConnectAsUser(path));
+                return;
+            }
             // Udział albo serwer wymaga logowania: systemowe okno poświadczeń (raz na wejście), potem jeszcze raz.
             if (IsUnc(path) && Network.NeedsLogin(ex) && !PathUtil.SamePath(_loginTried, path))
             {
                 _loginTried = path;
                 var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
-                var err = Network.Connect(owner, path, prompt: false);
+                var err = Network.Connect(owner, path, prompt: false, SavedShareUser(path));
                 if (err == null)
                 {
                     await LoadAsync(navigation, selectName);
@@ -553,6 +742,23 @@ public partial class FilePane : UserControl
                     : L.T($"Nie można połączyć z {path}.\n{err}"));
                 return;
             }
+            // Zła nazwa udziału (serwer odpowiada): lista jego udziałów i przycisk do tego, o który pewnie chodziło.
+            if (IsUnc(path) && (ex.HResult & 0xFFFF) == ERROR_BAD_NET_NAME
+                && Network.ServerOf(path) is { } server && Network.ShareRoot(path) is { } root)
+            {
+                List<string>? shares = null;
+                try { shares = await Task.Run(() => Network.Shares(server)); }
+                catch { }
+                if (shares != null && PathUtil.SamePath(path, State.CurrentPath))
+                {
+                    var (message, suggestion) = TypedAddress.MissingShare(server.TrimStart('\\'), root[(server.Length + 1)..], shares);
+                    if (suggestion != null)
+                        ShowError(message, L.T($"Otwórz „{suggestion}”"), () => NavigateTo(server + @"\" + suggestion));
+                    else
+                        ShowError(message, L.T("Pokaż udziały serwera"), () => NavigateTo(server));
+                    return;
+                }
+            }
             ShowError(ex is UnauthorizedAccessException
                 ? L.T($"Brak uprawnień do tego folderu.\n{path}")
                 : L.T($"Nie można otworzyć folderu.\n{ex.Message}"));
@@ -560,6 +766,7 @@ public partial class FilePane : UserControl
         }
         if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
         if (navigation) _loginTried = null;
+        UpdateSaveHostBar();
         // Sieć: obserwator zmian dopiero teraz, gdy wiadomo, że folder odpowiada.
         if (navigation && IsUnc(path) && !Network.IsServerRoot(path)) SetupWatcher(path);
 
@@ -893,6 +1100,9 @@ public partial class FilePane : UserControl
     /// <summary>Akcja przycisku pod komunikatem (null = bez przycisku).</summary>
     Action? _errorAction;
 
+    /// <summary>Win32: „Nie można odnaleźć nazwy sieciowej” - serwer odpowiada, udziału nie ma.</summary>
+    const int ERROR_BAD_NET_NAME = 67;
+
     void ShowError(string text, string? actionLabel = null, Action? action = null)
     {
         _items = new List<FileItem>();
@@ -902,6 +1112,7 @@ public partial class FilePane : UserControl
         Files.ItemsSource = null;
         Files.Visibility = Visibility.Hidden;
         ErrorText.Text = text;
+        SaveHostBar.Visibility = Visibility.Collapsed;
         _errorAction = action;
         ErrorAction.Content = actionLabel;
         ErrorAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
@@ -910,6 +1121,24 @@ public partial class FilePane : UserControl
     }
 
     void ErrorAction_Click(object sender, RoutedEventArgs e) => _errorAction?.Invoke();
+
+    /// <summary>
+    /// Systemowe okno loginu i hasła (zawsze, także gdy Windows ma zapamiętane inne poświadczenia),
+    /// z „Zapamiętaj moje poświadczenia”; po połączeniu folder wczytany od nowa.
+    /// </summary>
+    void ConnectAsUser(string path)
+    {
+        if (!PathUtil.SamePath(path, State.CurrentPath)) return;
+        var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+        var err = Network.Connect(owner, path, prompt: true, SavedShareUser(path));
+        if (err == null)
+        {
+            _ = LoadAsync(navigation: true);
+            return;
+        }
+        if (err.Length == 0) return; // anulowane - komunikat z przyciskiem zostaje
+        ShowError(L.T($"Nie można połączyć z {path}.\n{err}"), L.T("Połącz jako użytkownik…"), () => ConnectAsUser(path));
+    }
 
     /// <summary>
     /// Na porcie działa inny protokół niż w połączeniu: komunikat i przycisk, który ustawia właściwy protokół
@@ -1249,8 +1478,8 @@ public partial class FilePane : UserControl
     {
         if (string.IsNullOrEmpty(target)) return DragDropEffects.None;
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
-        // Z serwera albo na serwer domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
-        if (RemotePath.IsRemote(target) || paths.Any(RemotePath.IsRemote))
+        // Między serwerem a dyskiem, między serwerami albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift), jak w Eksploratorze.
+        if (PathUtil.DragCopiesByDefault(paths, target))
             copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
 

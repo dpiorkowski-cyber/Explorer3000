@@ -171,6 +171,20 @@ public static class Remote
 
     public static bool IsConnected(RemoteConnection c) => For(c).IsConnected(c);
 
+    /// <summary>
+    /// Czy połączenie zapytałoby o hasło (albo hasło do klucza): nie ma otwartej sesji ani zapamiętanego hasła.
+    /// Panele przywracane przy starcie programu wtedy nie łączą się same - czekają na „Połącz”.
+    /// </summary>
+    public static bool WouldAskSecret(RemoteConnection c)
+    {
+        if (IsConnected(c)) return false;
+        bool need = c.Auth == RemoteAuth.Password
+            || c.Auth == RemoteAuth.Key && c.Protocol == RemoteProtocol.Sftp && KeyNeedsPassphrase(c.KeyPath);
+        if (!need) return false;
+        try { return Secrets?.Exists(c.CredentialTarget) != true; }
+        catch { return true; }
+    }
+
     /// <summary>Czy plik klucza jest zaszyfrowany hasłem (nagłówek PEM albo format OpenSSH z szyfrowaniem).</summary>
     public static bool KeyNeedsPassphrase(string? keyPath)
     {

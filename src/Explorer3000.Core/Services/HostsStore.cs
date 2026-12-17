@@ -422,6 +422,7 @@ public sealed class HostsStore
         var all = db.GroupOrder;
         db.CollapsedGroups = db.CollapsedGroups.Where(g => all.Any(u => cmp.Equals(u, g) || u.StartsWith(g + "/", StringComparison.CurrentCultureIgnoreCase)))
             .Distinct().ToList();
+        db.ExpandedHosts = (db.ExpandedHosts ?? new()).Where(id => db.Hosts.Any(h => h.Id == id)).Distinct().ToList();
     }
 
     void WriteAtomic(string path, byte[] data)

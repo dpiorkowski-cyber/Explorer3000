@@ -322,13 +322,44 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _toastTimer.Start();
     }
 
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    static readonly System.Windows.Media.SolidColorBrush PromptViolet = MakeFrozen(0x8B, 0x5C, 0xF6);
+
+    static System.Windows.Media.SolidColorBrush MakeFrozen(byte r, byte g, byte b)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
+    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
     {
         PromptText.Text = text;
+        PromptText.FontSize = emphasis ? 15 : 14;
+        PromptText.FontWeight = emphasis ? FontWeights.SemiBold : FontWeights.Normal;
+        PromptText.MaxWidth = emphasis ? 640 : 560;
+        PromptBar.Padding = emphasis ? new Thickness(20, 14, 20, 14) : new Thickness(16, 8, 16, 8);
+        PromptBar.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
+        if (emphasis) PromptBar.BorderBrush = PromptViolet;
+        else PromptBar.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+        PromptBar.Effect = emphasis
+            ? new System.Windows.Media.Effects.DropShadowEffect { Color = System.Windows.Media.Color.FromRgb(0x8B, 0x5C, 0xF6), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.7 }
+            : null;
         PromptButtons.Children.Clear();
+        bool first = true;
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
+            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = emphasis ? new Thickness(16, 7, 16, 7) : new Thickness(12, 4, 12, 4) };
+            if (emphasis && first)
+            {
+                b.Background = PromptViolet;
+                b.Foreground = System.Windows.Media.Brushes.White;
+                b.FontWeight = FontWeights.SemiBold;
+            }
+            first = false;
             b.Click += (_, _) =>
             {
                 PromptBar.Visibility = Visibility.Collapsed;
@@ -713,7 +744,58 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         TabsPanel.Children.Clear();
         for (int i = 0; i < Cfg.Workspaces.Count; i++)
             TabsPanel.Children.Add(CreateTab(i));
+        // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
+        Dispatcher.BeginInvoke(ShowActiveTab, System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    void ShowActiveTab()
+    {
+        if (Cfg.ActiveWorkspace >= 0 && Cfg.ActiveWorkspace < TabsPanel.Children.Count
+            && TabsPanel.Children[Cfg.ActiveWorkspace] is FrameworkElement tab && TabsScroll.ViewportWidth > 0)
+        {
+            // Własne liczenie zamiast BringIntoView: zakładka cała w widoku z małym zapasem, żeby nie stykała się ze strzałką.
+            double left = tab.TranslatePoint(new Point(0, 0), TabsPanel).X, right = left + tab.ActualWidth;
+            double off = TabsScroll.HorizontalOffset, view = TabsScroll.ViewportWidth;
+            if (left < off) TabsScroll.ScrollToHorizontalOffset(Math.Max(0, left - 8));
+            else if (right > off + view) TabsScroll.ScrollToHorizontalOffset(right - view + 8);
+        }
+        UpdateTabArrows();
+    }
+
+    void UpdateTabArrows()
+    {
+        bool overflow = TabsScroll.ExtentWidth > TabsScroll.ViewportWidth + 1;
+        var left = overflow && TabsScroll.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var right = overflow && TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (left != TabsLeftButton.Visibility || right != TabsRightButton.Visibility) _arrowsToggled = true;
+        TabsLeftButton.Visibility = left;
+        TabsRightButton.Visibility = right;
+    }
+
+    bool _arrowsToggled;
+
+    void TabsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateTabArrows();
+
+    // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
+    // zakładki (inaczej strzałki mogły nie dawać przewinąć do końca).
+    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_arrowsToggled) _arrowsToggled = false;
+        else ShowActiveTab();
+    }
+
+    void TabsScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (TabsScroll.ScrollableWidth <= 0) return;
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset - e.Delta * 0.6);
+        e.Handled = true;
+    }
+
+    void TabsLeft_Click(object sender, RoutedEventArgs e) =>
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset - TabsScroll.ViewportWidth * 0.7);
+
+    void TabsRight_Click(object sender, RoutedEventArgs e) =>
+        TabsScroll.ScrollToHorizontalOffset(TabsScroll.HorizontalOffset + TabsScroll.ViewportWidth * 0.7);
 
     Border CreateTab(int index)
     {
@@ -1134,21 +1216,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         _sidebar.Unpin(path);
         SetStatus(L.T($"Odpięto: {PathUtil.DisplayName(path)}"));
-    }
-
-    void ToggleDefaultExplorer(MenuItem item)
-    {
-        if (!DefaultExplorer.IsEnabled)
-        {
-            var msg = L.T("Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\nOkna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\nWyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?");
-            if (MessageBox.Show(this, msg, L.T("Domyślny eksplorator"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            {
-                item.IsChecked = false;
-                return;
-            }
-        }
-        SetDefaultExplorer(!DefaultExplorer.IsEnabled);
-        item.IsChecked = DefaultExplorer.IsEnabled;
     }
 
     /// <summary>Włącza / wyłącza domyślny eksplorator (z Win+E), bez pytania. Wspólne dla menu i okna powitalnego.</summary>
@@ -1852,43 +1919,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         vault.Click += (_, _) => HostsVaultUi.Show(this);
         cm.Items.Add(vault);
         cm.Items.Add(new Separator());
-        cm.Items.Add(new MenuItem { Header = L.T("Motyw"), IsEnabled = false });
-
-        foreach (var (mode, label) in new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) })
-        {
-            var mi = new MenuItem { Header = label, IsCheckable = true, IsChecked = Cfg.ThemeMode == mode };
-            mi.Click += (_, _) =>
-            {
-                Cfg.ThemeMode = mode;
-                ThemeService.Apply(mode);
-                RebuildTabs();
-                ScheduleSave();
-            };
-            cm.Items.Add(mi);
-        }
-        cm.Items.Add(BuildLanguageMenuItem());
-
-        cm.Items.Add(new Separator());
-        var asDefault = new MenuItem { Header = L.T("Ustaw jako domyślny eksplorator"), IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
-        asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
-        cm.Items.Add(asDefault);
-        cm.Items.Add(BuildBackgroundMenuItem());
-        cm.Items.Add(BuildFileDialogBarMenuItem());
-        var transferProgress = new MenuItem
-        {
-            Header = L.T("Okno postępu kopiowania…"),
-            ToolTip = L.T("Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo"),
-        };
-        transferProgress.Click += (_, _) =>
-        {
-            if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) ScheduleSave();
-        };
-        cm.Items.Add(transferProgress);
-
-        var menuEditor = new MenuItem { Header = L.T("Edytuj menu kontekstowe…") };
-        menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
-        cm.Items.Add(menuEditor);
-
+        // Motyw, język, integracja z Windows, okno postępu i menu kontekstowe: jedno okno zamiast długiego menu.
+        var settings = new MenuItem { Header = L.T("Ustawienia programu…") };
+        settings.Click += (_, _) => ShowProgramSettings();
+        cm.Items.Add(settings);
         var analysis = new MenuItem { Header = L.T("Analiza plików") };
         var limit = new MenuItem { Header = L.T($"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…") };
         limit.Click += (_, _) =>

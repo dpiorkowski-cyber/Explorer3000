@@ -46,8 +46,12 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież -->
-            <DockPanel x:Name="HeaderBar" Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
+            <!-- Pasek panelu w dwóch wierszach: ścieżka na całą szerokość, pod nią wstecz, w górę, dom, dyski, szukaj, tarcza, odśwież -->
+            <StackPanel Grid.Row="0" Margin="6,6,6,4">
+            <TextBox x:Name="PathBox" Margin="0,0,0,4" VerticalContentAlignment="Center"
+                     ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
+                     KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
+            <DockPanel x:Name="HeaderBar" LastChildFill="False">
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
@@ -68,13 +72,35 @@
                 <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="{l:T 'Szukaj (Ctrl+F albo zacznij pisać)'}" Click="Search_Click">
                     <ui:SymbolIcon Symbol="Search24" />
                 </Button>
-                <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
-                         ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
-                         KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Row="1">
+            <!-- Baner nad listą: udział SMB spoza „Hosty” (zapis) albo FTP bez szyfrowania na serwerze z FTPS (przełączenie) -->
+            <Border x:Name="SaveHostBar" Margin="6,0,6,6" Padding="10,6" CornerRadius="6" BorderThickness="1" Visibility="Collapsed"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                <!-- Szeroki panel: tekst i przycisk w jednym wierszu; wąski (SaveHostBar_SizeChanged): przycisk pod tekstem -->
+                <Grid SizeChanged="SaveHostBar_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ui:SymbolIcon x:Name="SaveHostIcon" Grid.Column="0" Symbol="Server24" Margin="0,0,8,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="SaveHostText" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                    <ui:Button x:Name="SaveHostButton" Grid.Column="2" Appearance="Primary" Padding="12,4" VerticalAlignment="Center" Click="SaveHost_Click" />
+                    <Button Grid.Column="3" Content="✕" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="{l:T 'Nie teraz (do ponownego uruchomienia programu)'}" Click="SaveHostClose_Click" />
+                </Grid>
+            </Border>
 
             <!-- Wyszukiwanie -->
-            <DockPanel x:Name="SearchBar" Grid.Row="1" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
+            <DockPanel x:Name="SearchBar" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
                 <Button DockPanel.Dock="Right" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="{l:T 'Zamknij wyszukiwanie (Esc)'}" Click="SearchClose_Click" />
                 <ComboBox x:Name="SearchScope" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
                     <ComboBoxItem Content="{l:T 'Ten folder'}" />
@@ -86,6 +112,7 @@
                 <ui:TextBox x:Name="SearchBox" PlaceholderText="{l:T 'Szukaj… (działają * i ?)'}"
                             TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
             </DockPanel>
+            </StackPanel>
 
             <!-- Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
                  Tło Transparent łapie kliknięcia; obsługa myszy listy jest podpięta do tego obramowania. -->

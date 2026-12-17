@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -158,13 +158,42 @@ public sealed partial class MainWindow : Window
             Padding = new Thickness(10, 0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0),
+            Margin = new Thickness(6, 0, 14, 0),
         };
         ToolTip.SetTip(add, L.T("Nowy obszar roboczy"));
         add.Click += async (_, _) => await AddWorkspace();
-        var tabsRow = new StackPanel { Orientation = Orientation.Horizontal };
-        tabsRow.Children.Add(_tabs);
+        // Zakładki obszarów: bez paska przewijania (nachodził na zakładki); przy nadmiarze strzałki po bokach i kółko
+        // myszy, „+” zawsze widoczny. Blok wyrównany do lewej: przy kilku obszarach „+” zaraz za zakładkami.
+        _tabsScroll = new ScrollViewer
+        {
+            Content = _tabs,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        _tabsLeft = TabArrow(Look.Sym.ChevronLeft, L.T("Przewiń obszary w lewo"), -1, new Thickness(0, 0, 2, 0));
+        _tabsRight = TabArrow(Look.Sym.ChevronRight, L.T("Przewiń obszary w prawo"), 1, new Thickness(2, 0, 8, 0));
+        DockPanel.SetDock(_tabsLeft, Dock.Left);
+        DockPanel.SetDock(add, Dock.Right);
+        DockPanel.SetDock(_tabsRight, Dock.Right);
+        _tabsScroll.ScrollChanged += (_, _) => UpdateTabArrows();
+        // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
+        // zakładki (inaczej strzałki nie dawały przewinąć do końca - pasek wracał do aktywnego obszaru).
+        _tabsScroll.SizeChanged += (_, _) =>
+        {
+            if (_arrowsToggled) _arrowsToggled = false;
+            else ShowActiveTab();
+        };
+        _tabsScroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (_tabsScroll.Extent.Width <= _tabsScroll.Viewport.Width) return;
+            ScrollTabsBy(-(e.Delta.Y + e.Delta.X) * 60);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        var tabsRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+        tabsRow.Children.Add(_tabsLeft);
         tabsRow.Children.Add(add);
+        tabsRow.Children.Add(_tabsRight);
+        tabsRow.Children.Add(_tabsScroll);
 
         var topBar = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
         DockPanel.SetDock(sidebarToggle, Dock.Left);
@@ -217,8 +246,8 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_compareMenuButton);
         topBar.Children.Add(_compareButton);
         topBar.Children.Add(_diskUsageButton);
-        var tabsScroll = new ScrollViewer { Content = tabsRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalAlignment = HorizontalAlignment.Left };
-        topBar.Children.Add(tabsScroll);
+        var tabsScroll = tabsRow;
+        topBar.Children.Add(tabsRow);
         var topArea = new Grid();
         topArea.Children.Add(topBar);
         topArea.Children.Add(title);
@@ -243,6 +272,7 @@ public sealed partial class MainWindow : Window
         // ---------------- środek: pasek boczny | panele
         _sidebar = new Sidebar(Cfg);
         _sidebar.NavigateRequested += NavigateActivePane;
+        FilePane.MountSmb = _sidebar.MountTypedAsync;
         _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
         _sidebar.ConfigChanged += ScheduleSave;
         _sidebar.MountsChanged += () =>
@@ -466,13 +496,34 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Pytanie z kilkoma przyciskami u góry okna; znika po wybraniu odpowiedzi.</summary>
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    static readonly IBrush PromptViolet = new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6));
+
+    /// <summary>
+    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
+    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
     {
         _promptText.Text = text;
+        _promptText.FontSize = emphasis ? 15 : 14;
+        _promptText.FontWeight = emphasis ? FontWeight.SemiBold : FontWeight.Normal;
+        _promptText.MaxWidth = emphasis ? 640 : 560;
+        _prompt.Padding = emphasis ? new Thickness(20, 14) : new Thickness(16, 8);
+        _prompt.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
+        _prompt.BorderBrush = emphasis ? PromptViolet : Look.Accent;
+        _prompt.BoxShadow = emphasis ? BoxShadows.Parse("0 0 22 0 #B38B5CF6") : default;
         _promptButtons.Children.Clear();
+        bool first = true;
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Padding = new Thickness(12, 4) };
+            var b = new Button { Content = label, Padding = emphasis ? new Thickness(16, 7) : new Thickness(12, 4) };
+            if (emphasis && first)
+            {
+                b.Background = PromptViolet;
+                b.Foreground = Brushes.White;
+                b.FontWeight = FontWeight.SemiBold;
+            }
+            first = false;
             b.Click += (_, _) =>
             {
                 _prompt.IsVisible = false;
@@ -894,6 +945,60 @@ public sealed partial class MainWindow : Window
     {
         _tabs.Children.Clear();
         for (int i = 0; i < Cfg.Workspaces.Count; i++) _tabs.Children.Add(CreateTab(i));
+        // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
+        Dispatcher.UIThread.Post(ShowActiveTab, DispatcherPriority.Loaded);
+    }
+
+    ScrollViewer _tabsScroll = null!;
+    Button _tabsLeft = null!, _tabsRight = null!;
+
+    Button TabArrow(char symbol, string tip, int direction, Thickness margin)
+    {
+        var b = new Button
+        {
+            Content = Look.Symbol(symbol, 12),
+            Height = 36,
+            Padding = new Thickness(5, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = margin,
+            IsVisible = false,
+        };
+        ToolTip.SetTip(b, tip);
+        b.Click += (_, _) => ScrollTabsBy(direction * _tabsScroll.Viewport.Width * 0.7);
+        return b;
+    }
+
+    void ScrollTabsBy(double dx)
+    {
+        double max = Math.Max(0, _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width);
+        _tabsScroll.Offset = new Vector(Math.Clamp(_tabsScroll.Offset.X + dx, 0, max), 0);
+    }
+
+    void UpdateTabArrows()
+    {
+        double max = _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width;
+        bool overflow = max > 1;
+        bool left = overflow && _tabsScroll.Offset.X > 1, right = overflow && _tabsScroll.Offset.X < max - 1;
+        if (left != _tabsLeft.IsVisible || right != _tabsRight.IsVisible) _arrowsToggled = true;
+        _tabsLeft.IsVisible = left;
+        _tabsRight.IsVisible = right;
+    }
+
+    bool _arrowsToggled;
+
+    void ShowActiveTab()
+    {
+        int i = Cfg.ActiveWorkspace;
+        if (i >= 0 && i < _tabs.Children.Count && _tabsScroll.Viewport.Width > 0)
+        {
+            // Zakładka cała w widoku z małym zapasem, żeby nie stykała się ze strzałką.
+            var tab = _tabs.Children[i];
+            double left = tab.Bounds.X, right = left + tab.Bounds.Width;
+            double off = _tabsScroll.Offset.X, view = _tabsScroll.Viewport.Width;
+            if (left < off) ScrollTabsBy(left - 8 - off);
+            else if (right > off + view) ScrollTabsBy(right - view + 8 - off);
+        }
+        UpdateTabArrows();
     }
 
     Control CreateTab(int index)
@@ -1365,7 +1470,7 @@ public sealed partial class MainWindow : Window
         }
 
         var body = new StackPanel { Width = 440 };
-        var box = new TextBox { Watermark = L.T("/ścieżka/do/folderu") };
+        var box = new TextBox { PlaceholderText = L.T("/ścieżka/do/folderu") };
         var hints = new StackPanel();
         box.TextChanged += (_, _) =>
         {
@@ -1685,27 +1790,8 @@ public sealed partial class MainWindow : Window
         Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = Avalonia.Media.FontWeight.SemiBold;
         cm.Items.Add(new Separator());
 
-        var theme = new MenuItem { Header = L.T("Motyw") };
-        foreach (var (mode, label) in new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) })
-            Add(theme, label, () =>
-            {
-                Cfg.ThemeMode = mode;
-                App.ApplyTheme(mode);
-                ScheduleSave();
-            }, Cfg.ThemeMode == mode);
-        cm.Items.Add(theme);
-        cm.Items.Add(BuildLanguageMenuItem());
-
-        Add(cm, L.T("Ustaw jako domyślny menedżer plików"), () => _ = ToggleDefaultFileManager(), DefaultFileManager.IsEnabled);
-        cm.Items.Add(BuildBackgroundMenuItem());
-        cm.Items.Add(BuildHotkeyMenuItem());
-        Add(cm, L.T("Okna otwierania i zapisu…"), ShowFileDialogSettings);
-        // Kiedy pokazywać okno postępu kopiowania (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo.
-        Add(cm, L.T("Okno postępu kopiowania…"), async () =>
-        {
-            if (await new TransferProgressSettingsWindow(Cfg).ShowDialog<bool>(this)) ScheduleSave();
-        });
-        Add(cm, L.T("Własne akcje menu…"), EditCustomActions);
+        // Motyw, język, integracja z pulpitem, okna otwierania i zapisu, okno postępu, własne akcje: jedno okno.
+        Add(cm, L.T("Ustawienia programu…"), ShowProgramSettings);
         Add(cm, L.T("Kreator pierwszego uruchomienia…"), () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, L.T("Polecane programy…"), () => new RecommendedWindow().ShowDialog(this));
 

@@ -91,6 +91,22 @@ public static class Gvfs
     {
         try
         {
+            // smb://jan@serwer/udział: gio nie pyta wtedy o użytkownika, więc odpowiedzi na wejściu by się przesunęły
+            // (domena = nazwa, hasło = WORKGROUP). Nazwa z adresu idzie do pytań, adres jest bez niej.
+            int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+            if (scheme > 0)
+            {
+                var rest = uri[(scheme + 3)..];
+                int slash = rest.IndexOf('/');
+                var authority = slash < 0 ? rest : rest[..slash];
+                int at = authority.LastIndexOf('@');
+                if (at > 0)
+                {
+                    var fromUri = Uri.UnescapeDataString(authority[..at].Split(':')[0]);
+                    if (string.IsNullOrEmpty(user)) user = fromUri;
+                    uri = uri[..(scheme + 3)] + rest[(at + 1)..];
+                }
+            }
             var psi = new System.Diagnostics.ProcessStartInfo("gio")
             {
                 RedirectStandardInput = true,
@@ -109,9 +125,16 @@ public static class Gvfs
                 await p.StandardInput.WriteLineAsync(password ?? "");
             }
             p.StandardInput.Close();
+            var outTask = p.StandardOutput.ReadToEndAsync();
             var err = await p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
+            await outTask;
             if (p.ExitCode == 0 || err.Contains("already mounted", StringComparison.OrdinalIgnoreCase)) return null;
+            // Serwer odrzucił dane: gio pyta drugi raz, wejście już zamknięte - kończy się bez opisu (kod 2).
+            if (err.Trim().Length == 0)
+                return string.IsNullOrEmpty(user)
+                    ? L.T("Serwer wymaga logowania - podaj użytkownika i hasło.")
+                    : L.T("Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.");
             var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
             return msg.Replace("gio: ", "");
         }
@@ -119,6 +142,148 @@ public static class Gvfs
         {
             return L.T($"Nie udało się uruchomić gio (pakiet gvfs): {ex.Message}");
         }
+    }
+
+    /// <summary><c>smb://[użytkownik@]serwer/udział/…</c> → (<c>smb://[użytkownik@]serwer/</c>, „udział”); bez udziału null.</summary>
+    public static (string Server, string Share)? SplitShare(string uri)
+    {
+        if (!uri.StartsWith("smb://", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = uri[6..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return null;
+        string share;
+        try { share = Uri.UnescapeDataString(parts[1]); }
+        catch { share = parts[1]; }
+        return ("smb://" + parts[0] + "/", share);
+    }
+
+    /// <summary>
+    /// Udziały serwera SMB (bez ukrytych <c>…$</c>): podłączenie samego serwera (gość, pęk kluczy albo podane
+    /// konto) i <c>gio list</c>. Null - serwer nie pokazał listy (np. Windows bez zalogowania).
+    /// </summary>
+    public static async Task<List<string>?> SharesAsync(string serverUri, string? user, string? password)
+    {
+        bool wasMounted = PathFor(serverUri) != null;
+        try { return await ListSharesAsync(serverUri, user, password); }
+        finally
+        {
+            // Serwer podłączony tylko po listę - bez śladu wśród podłączeń.
+            if (!wasMounted)
+                await Task.Run(() => Desktop.Capture("gio", "mount", "-u", ForGio(serverUri)));
+        }
+    }
+
+    static async Task<List<string>?> ListSharesAsync(string serverUri, string? user, string? password)
+    {
+        bool mounted = string.IsNullOrEmpty(user)
+            ? await TryMountQuietAsync(serverUri)
+            : await MountAsync(serverUri, user, null, password) == null;
+        if (!mounted) return null;
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("list");
+            psi.ArgumentList.Add(ForGio(serverUri));
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var err = p.StandardError.ReadToEndAsync();
+            var output = await p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(20_000))
+            {
+                try { p.Kill(); } catch { }
+                return null;
+            }
+            await err;
+            if (p.ExitCode != 0) return null;
+            return output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.EndsWith('$'))
+                .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Podłączenie bez pytań: hasło zapamiętane w pęku kluczy (np. przez Nemo) albo udział dostępny dla gościa.
+    /// Gdy gio zapyta o użytkownika, wejście jest zamknięte i podłączenie się nie udaje - wtedy okno logowania.
+    /// </summary>
+    public static async Task<bool> TryMountQuietAsync(string uri)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio")
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("mount");
+            psi.ArgumentList.Add(ForGio(uri));
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            p.StandardInput.Close();
+            var err = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(20_000))
+            {
+                try { p.Kill(); } catch { }
+                return false;
+            }
+            await Task.WhenAll(err, output);
+            return p.ExitCode == 0 || err.Result.Contains("already mounted", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Adres dla gio: nazwy ze spacjami i polskimi znakami zakodowane (już zakodowany adres bez zmian).</summary>
+    public static string ForGio(string uri)
+    {
+        int s = uri.IndexOf("://", StringComparison.Ordinal);
+        if (s < 0 || uri.Contains('%')) return uri;
+        var rest = uri[(s + 3)..];
+        var parts = rest.Split('/');
+        for (int i = 1; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
+        return uri[..(s + 3)] + string.Join('/', parts);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex SmbShareDir =
+        new(@"/gvfs/smb-share:[^/'""\s]+", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Błąd operacji na udziale SMB z gvfs, który wygląda na zerwaną sesję (np. hasło zmienione na serwerze - Windows zamyka
+    /// sesje, a gvfs przy każdej operacji łączy się ponownie STARYM hasłem, aż Windows zablokuje konto po 10 złych próbach).
+    /// Sprawdza katalog główny udziału; gdy i on nie odpowiada, odłącza udział (koniec prób) i zwraca zrozumiały opis.
+    /// Null = to nie to (np. niedozwolona nazwa pliku na udziale Windows też daje „Invalid argument”) - pokaż zwykły błąd.
+    /// </summary>
+    public static async Task<string?> ExplainStaleShareAsync(string message, string? path = null)
+    {
+        // Windows jako serwer: „Invalid argument”, Samba: „Permission denied” (.NET: „Access … is denied”).
+        string[] signs = ["Invalid argument", "Input/output error", "Permission denied", "is denied", "Connection"];
+        if (!signs.Any(x => message.Contains(x, StringComparison.OrdinalIgnoreCase))) return null;
+        var m = SmbShareDir.Match(path ?? "");
+        if (!m.Success) m = SmbShareDir.Match(message);
+        if (!m.Success) return null;
+        var root = Root + m.Value["/gvfs".Length..];
+        var probe = Task.Run(() => Directory.EnumerateFileSystemEntries(root).Take(1).Count());
+        try
+        {
+            if (await Task.WhenAny(probe, Task.Delay(8000)) == probe && probe.Status == TaskStatus.RanToCompletion) return null;
+        }
+        catch { }
+        await UnmountAsync(root);
+        string Part(string key)
+        {
+            var x = System.Text.RegularExpressions.Regex.Match(m.Value, key + "=([^,]+)");
+            return x.Success ? Uri.UnescapeDataString(x.Groups[1].Value) : "?";
+        }
+        return L.T($"Udział {Part("share")} na {Part("server")} przestał przyjmować połączenie - zwykle po zmianie hasła na serwerze albo zamknięciu sesji.\n\nUdział odłączono, żeby kolejne próby starym hasłem nie zablokowały konta (Windows blokuje je na ok. 10 minut po 10 złych próbach). Otwórz udział ponownie i wpisz aktualne hasło.");
     }
 
     /// <summary>Odłącza udział gvfs (<c>gio mount -u</c>). Null = gotowe.</summary>

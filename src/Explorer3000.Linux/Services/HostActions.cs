@@ -23,6 +23,92 @@ public static class HostActions
     }
 
     /// <summary>
+    /// Czy sposób ma zapamiętane hasło (pliki: hasło albo hasło klucza, RDP xfreerdp: hasło pod celem metody).
+    /// secret-tool bywa wolny - odczyt poza wątkiem UI.
+    /// </summary>
+    public static Task<bool> CanForgetPasswordAsync(HostEntry h, HostMethod m)
+    {
+        string? target = m.Kind == HostMethodKind.Rdp ? h.SecretTarget(m)
+            : m.Kind == HostMethodKind.Files && m.Connection is { Auth: not RemoteAuth.Anonymous } c ? c.CredentialTarget : null;
+        if (target == null) return Task.FromResult(false);
+        return Task.Run(() =>
+        {
+            try { return Remote.Secrets?.Get(target) != null; }
+            catch { return false; }
+        });
+    }
+
+    /// <summary>Zapomina zapamiętane hasło sposobu (pęk kluczy) i pokazuje to w pasku stanu.</summary>
+    public static void ForgetPassword(HostEntry h, HostMethod m)
+    {
+        string? target = m.Kind == HostMethodKind.Rdp ? h.SecretTarget(m) : m.Connection?.CredentialTarget;
+        if (target == null) return;
+        if (m.Connection is { } c) Remote.Disconnect(c);
+        _ = Task.Run(() =>
+        {
+            try { Remote.Secrets?.Delete(target); }
+            catch { }
+        });
+        App.Ops.Status(m.Kind == HostMethodKind.Rdp ? L.T($"Usunięto hasło RDP dla {h.DisplayName}") : L.T("Usunięto zapamiętane hasło"));
+    }
+
+    /// <summary>
+    /// „Zapisz połączenie”: okno sposobu połączenia z polami z adresu (<see cref="HostEdit.FromAddress"/>), potem
+    /// zapis bez okna hosta - nowy host o tym adresie albo sposób dopisany do istniejącego. Gdy czegoś brakuje
+    /// (np. użytkownika przy logowaniu hasłem) - pełne okno hosta. Null = anulowano albo nie zapisano.
+    /// </summary>
+    public static async Task<HostEntry?> SaveFoundAsync(Avalonia.Controls.Window owner, HostEntry found)
+    {
+        if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
+        var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
+        HostEdit.UserIntoMethod(found, existing ? preview : null);
+        if (await Ui.HostDialogs.EditMethod(owner, found.Methods[0], preview, isNew: true, HostEdit.SaveTitle(found, preview, existing)) is not { } edited) return null;
+        found.Methods[0] = edited;
+        // Nowy host bez użytkownika: wpisany w sposobie staje się użytkownikiem hosta (terminal SSH weźmie go stąd).
+        if (!existing && found.User.Length == 0 && edited.User is { } u)
+        {
+            found.User = u;
+            edited.User = null;
+        }
+        var h = HostEdit.ForSaving(App.Hosts.Database, found, out existing);
+        HostEdit.Prepare(h, existing ? App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) : null);
+        var result = h;
+        if (HostEdit.Problem(h) is { } problem)
+        {
+            App.Ops.Warn(problem);
+            if (await Ui.HostDialogs.EditHost(owner, h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database)) is not { } full) return null;
+            result = full;
+        }
+        if (!Save(db =>
+            {
+                int i = db.Hosts.FindIndex(x => x.Id == result.Id);
+                if (i >= 0) db.Hosts[i] = result;
+                else db.Hosts.Add(result);
+                db.CollapsedGroups.RemoveAll(g => result.Group == g || result.Group.StartsWith(g + "/", StringComparison.Ordinal));
+            })) return null;
+        if (!App.Config.SidebarHostsExpanded)
+        {
+            App.Config.SidebarHostsExpanded = true;
+            App.Ops.Save();
+        }
+        App.Ops.Status(L.T($"Zapisano w Hostach: {result.DisplayName}"));
+        return result;
+    }
+
+    /// <summary>
+    /// Udział SMB podłączony przez gvfs, w którym leży <paramref name="path"/> (<c>…/gvfs/smb-share:server=…,share=…</c>):
+    /// host do zapisania (adres, użytkownik, udział); null = to nie udział SMB.
+    /// </summary>
+    public static HostEntry? ShareFromGvfsPath(string path)
+    {
+        if (!Gvfs.Contains(path)) return null;
+        var id = path[(Gvfs.Root.Length + 1)..].Split('/')[0];
+        if (!id.StartsWith("smb-share:", StringComparison.Ordinal)) return null;
+        var (_, uri) = Gvfs.Describe(id);
+        return HostEdit.FromAddress(uri);
+    }
+
+    /// <summary>
     /// Terminal: pierwszy znaleziony z <see cref="SshCommand.LinuxTerminals"/>. x-terminal-emulator jest rozpoznawany
     /// po pliku, na który wskazuje (na Mincie gnome-terminal.wrapper → gnome-terminal), żeby użyć właściwej składni.
     /// </summary>

@@ -1,0 +1,156 @@
+using System.Windows;
+using System.Windows.Controls;
+using Explorer3000.Dialogs;
+using Explorer3000.Services;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
+using TextBlock = System.Windows.Controls.TextBlock;
+
+namespace Explorer3000;
+
+/// <summary>
+/// ⚙ → „Ustawienia programu…”: motyw, język, integracja z Windows (domyślny eksplorator, praca w tle, pasek folderów)
+/// i okna ustawień postępu kopiowania oraz menu kontekstowego - w jednym oknie zamiast długiego menu. Zmiany działają
+/// od razu (jak wcześniej w menu), „Zamknij” tylko zamyka okno.
+/// </summary>
+public partial class MainWindow
+{
+    ProgramSettingsDialog? _programSettings;
+
+    void ShowProgramSettings()
+    {
+        if (_programSettings is { IsLoaded: true })
+        {
+            _programSettings.Activate();
+            return;
+        }
+        _programSettings = new ProgramSettingsDialog(this) { Owner = this };
+        _programSettings.Closed += (_, _) => _programSettings = null;
+        _programSettings.Show();
+    }
+
+    /// <summary>Włączenie pyta (co się zmieni i jak wrócić); wyłączenie bez pytania. Zwraca stan po zmianie.</summary>
+    bool AskToggleDefaultExplorer(Window owner)
+    {
+        if (!DefaultExplorer.IsEnabled)
+        {
+            var msg = L.T("Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\nOkna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\nWyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?");
+            if (MessageBox.Show(owner, msg, L.T("Domyślny eksplorator"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return false;
+        }
+        SetDefaultExplorer(!DefaultExplorer.IsEnabled);
+        return DefaultExplorer.IsEnabled;
+    }
+
+    sealed class ProgramSettingsDialog : DialogBase
+    {
+        readonly MainWindow _main;
+
+        public ProgramSettingsDialog(MainWindow main) : base(L.T("Ustawienia programu"), 600)
+        {
+            _main = main;
+            SizeToContent = SizeToContent.Height;
+            ResizeMode = ResizeMode.NoResize;
+            var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+
+            // --- Wygląd ---
+            body.Children.Add(Section(L.T("Wygląd"), first: true));
+            var theme = new ComboBox { MinWidth = 220 };
+            var themes = new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) };
+            foreach (var (_, label) in themes) theme.Items.Add(label);
+            theme.SelectedIndex = Math.Max(0, Array.FindIndex(themes, t => t.Item1 == Cfg.ThemeMode));
+            theme.SelectionChanged += (_, _) =>
+            {
+                var mode = themes[Math.Max(0, theme.SelectedIndex)].Item1;
+                if (mode == Cfg.ThemeMode) return;
+                Cfg.ThemeMode = mode;
+                ThemeService.Apply(mode);
+                _main.RebuildTabs();
+                _main.ScheduleSave();
+            };
+            body.Children.Add(Row(L.T("Motyw"), theme));
+
+            var language = new ComboBox { MinWidth = 220 };
+            var languages = LanguageChoices();
+            foreach (var (_, label) in languages) language.Items.Add(label);
+            language.SelectedIndex = Math.Max(0, Array.FindIndex(languages, l => l.Setting == Cfg.Language));
+            language.SelectionChanged += (_, _) =>
+            {
+                var setting = languages[Math.Max(0, language.SelectedIndex)].Setting;
+                if (setting != Cfg.Language) _main.SetLanguage(setting, ask: true);
+            };
+            body.Children.Add(Row("Język / Language", language)); // i18n: bez tłumaczenia
+
+            // --- Integracja z Windows ---
+            body.Children.Add(Section(L.T("Integracja z Windows")));
+            var asDefault = Option(L.T("Ustaw jako domyślny eksplorator"), DefaultExplorer.IsEnabled,
+                L.T("Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe."), body);
+            asDefault.Click += (_, _) => asDefault.IsChecked = _main.AskToggleDefaultExplorer(this);
+            var background = Option(L.T("Działaj w tle (start z Windows, Win+E)"), Cfg.RunInBackground,
+                L.T("Zamknięcie okna chowa je do ikony przy zegarze. Explorer3000 startuje z Windows, więc Win+E i foldery otwierają się od razu."), body);
+            background.Click += (_, _) =>
+            {
+                _main.SetRunInBackground(background.IsChecked == true);
+                background.IsChecked = Cfg.RunInBackground;
+            };
+            var bar = Option(L.T("Pasek folderów przy oknach otwierania i zapisu"), Cfg.FileDialogBar,
+                L.T("Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle)."), body);
+            bar.Click += (_, _) => _main.SetFileDialogBar(bar.IsChecked == true);
+
+            // --- Kopiowanie i menu ---
+            body.Children.Add(Section(L.T("Kopiowanie i menu kontekstowe")));
+            var more = new WrapPanel();
+            more.Children.Add(Action(L.T("Okno postępu kopiowania…"),
+                L.T("Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo"), () =>
+                {
+                    if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) _main.ScheduleSave();
+                }));
+            more.Children.Add(Action(L.T("Edytuj menu kontekstowe…"), null, () => MenuActions.OpenMenuEditor(this)));
+            body.Children.Add(more);
+
+            var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+            close.Click += (_, _) => Close();
+            body.Children.Add(close);
+            SetBody(body);
+        }
+
+        static TextBlock Section(string text, bool first = false)
+        {
+            var t = Label(text, size: 14);
+            t.FontWeight = FontWeights.SemiBold;
+            t.Margin = new Thickness(0, first ? 6 : 18, 0, 6);
+            return t;
+        }
+
+        static FrameworkElement Row(string label, FrameworkElement control)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var l = Label(label, size: 13);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            control.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(control, 1);
+            grid.Children.Add(l);
+            grid.Children.Add(control);
+            return grid;
+        }
+
+        static CheckBox Option(string text, bool isChecked, string help, Panel into)
+        {
+            var box = new CheckBox { Content = text, IsChecked = isChecked, Margin = new Thickness(0, 4, 0, 0) };
+            into.Children.Add(box);
+            var h = Label(help, secondary: true, size: 12);
+            h.Margin = new Thickness(28, 0, 0, 6);
+            into.Children.Add(h);
+            return box;
+        }
+
+        static Button Action(string text, string? tip, System.Action click)
+        {
+            var b = new Button { Content = text, Margin = new Thickness(0, 0, 8, 6), Padding = new Thickness(12, 5, 12, 5), ToolTip = tip };
+            b.Click += (_, _) => click();
+            return b;
+        }
+    }
+}

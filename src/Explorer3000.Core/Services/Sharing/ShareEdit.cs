@@ -1,0 +1,156 @@
+using System.Net;
+using System.Text;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services.Sharing;
+
+/// <summary>
+/// Wspólna logika okna udostępnienia i sekcji „Udostępnione” (Windows i Linux): sprawdzenie pól, nazwy, opisy,
+/// komenda zapory dla Linuksa.
+/// </summary>
+public static class ShareEdit
+{
+    public static string ProtocolName(ShareProtocol p) => p switch
+    {
+        ShareProtocol.Ftps => "FTPS",
+        ShareProtocol.Smb => "SMB",
+        _ => "HTTPS",
+    };
+
+    /// <summary>Czy sposób działa na tej platformie (SMB wymaga obsługi udziałów systemowych).</summary>
+    public static bool Available(ShareProtocol p) => p != ShareProtocol.Smb || ShareManager.System != null;
+
+    /// <summary>Krótki opis protokołu do okna (kto się połączy i czym).</summary>
+    public static string ProtocolHelp(ShareProtocol p) => p switch
+    {
+        ShareProtocol.Ftps => L.T("Dla komputerów: FileZilla, WinSCP, Explorer3000 (Hosty), menedżer plików Linuksa. Szyfrowane, działa, dopóki działa Explorer3000."),
+        ShareProtocol.Smb => L.T("Udział systemowy (jak w Eksploratorze Windows i Nemo): dysk sieciowy na innych komputerach. Działa także po zamknięciu programu - do zatrzymania."),
+        _ => L.T("Dla telefonów i telewizorów: strona w przeglądarce, logowanie hasłem albo kodem QR. Szyfrowane, działa, dopóki działa Explorer3000."),
+    };
+
+    /// <summary>Nazwa domyślna: nazwa folderu (dla dysku sama litera albo „/”).</summary>
+    public static string DefaultName(string path)
+    {
+        var t = path.TrimEnd('\\', '/');
+        var name = System.IO.Path.GetFileName(t);
+        if (name.Length > 0) return name;
+        return t.Length > 0 ? t.TrimEnd(':') : "/";
+    }
+
+    /// <summary>Użytkownik domyślny: nazwa konta bez znaków spoza ASCII (klienci FTP różnie je kodują).</summary>
+    public static string DefaultUser()
+    {
+        var sb = new StringBuilder();
+        foreach (var c in Environment.UserName.ToLowerInvariant())
+            if (c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-') sb.Append(c);
+        return sb.Length > 0 ? sb.ToString() : "explorer";
+    }
+
+    /// <summary>Folder lokalny, który da się udostępnić (nie serwer, nie udział sieciowy).</summary>
+    public static bool CanShare(string? path) =>
+        !string.IsNullOrEmpty(path) && !path.StartsWith(@"\\", StringComparison.Ordinal) && !path.Contains("://")
+        && System.IO.Path.IsPathRooted(path) && Directory.Exists(path);
+
+    /// <summary>Błąd pól okna albo null. <paramref name="others"/> = pozostałe udostępnienia (bez edytowanego).</summary>
+    public static string? Validate(SharedFolder s, IEnumerable<SharedFolder> others)
+    {
+        if (s.Name.Trim().Length == 0) return L.T("Podaj nazwę udostępnienia.");
+        if (!CanShare(s.Path)) return L.T("Wybierz istniejący folder na tym komputerze (nie na serwerze ani w sieci).");
+        if (s.Login == ShareLogin.Password)
+        {
+            if (s.User.Length == 0) return L.T("Podaj nazwę użytkownika.");
+            if (s.User.Length > 32 || s.User.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+                return L.T("Nazwa użytkownika: litery a-z, cyfry, kropka, podkreślenie albo myślnik (do 32 znaków).");
+        }
+        if (s.Protocol == ShareProtocol.Smb)
+        {
+            if (SmbNames.NameError(s.Name.Trim()) is { } nameError) return nameError;
+            if (ShareManager.System?.Validate(s) is { } systemError) return systemError;
+            var same = others.FirstOrDefault(o => o.Protocol == ShareProtocol.Smb && string.Equals(o.Name.Trim(), s.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (same != null) return L.T($"Udział SMB o nazwie „{same.Name}” już jest na liście.");
+        }
+        else
+        {
+            if (s.Port != 0 && s.Port is < 1024 or > 65535)
+                return L.T("Port od 1024 do 65535 (niższe wymagają administratora).");
+            // Porty danych FTPS - zajęte także wtedy, gdy obok działa udostępnienie FTPS.
+            if (s.EffectivePort is >= FtpsShareServer.PassiveFirst and <= FtpsShareServer.PassiveLast)
+                return L.T($"Porty {FtpsShareServer.PassiveFirst}-{FtpsShareServer.PassiveLast} są zajęte na przesyłanie danych FTPS - wybierz inny.");
+            var clash = others.FirstOrDefault(o => o.Protocol != ShareProtocol.Smb && o.EffectivePort == s.EffectivePort);
+            if (clash != null) return L.T($"Port {s.EffectivePort} ma już udostępnienie „{clash.Name}”.");
+        }
+        return null;
+    }
+
+    public static string StateText(ShareStatus st) => st.State switch
+    {
+        ShareState.Running => st.Connections > 0
+            ? L.T($"Działa - połączeni: {st.Connections}")
+            : L.T("Działa - nikt nie jest połączony"),
+        ShareState.Starting => L.T("Uruchamianie…"),
+        ShareState.Failed => L.T($"Nie działa: {st.Error}"),
+        _ => L.T("Zatrzymane"),
+    };
+
+    public static string AccessText(SharedFolder s)
+    {
+        if (s.Login == ShareLogin.Guest) return L.T("gość bez hasła, tylko odczyt");
+        // SMB loguje kontem systemu, nie użytkownikiem udostępnienia (to pole dotyczy FTPS i HTTPS).
+        if (s.Protocol == ShareProtocol.Smb)
+        {
+            var who = s.SeparateAccount ? L.T("osobne konto do udziałów") : L.T("konto tego komputera");
+            return s.ReadOnly ? L.T($"{who}, tylko odczyt") : L.T($"{who}, odczyt i zapis");
+        }
+        return s.ReadOnly ? L.T($"użytkownik {s.User}, tylko odczyt") : L.T($"użytkownik {s.User}, odczyt i zapis");
+    }
+
+    /// <summary>Podpowiedź wiersza w pasku bocznym.</summary>
+    public static string Tooltip(SharedFolder s, ShareStatus st)
+    {
+        var lines = new List<string>
+        {
+            s.Path,
+            $"{ProtocolName(s.Protocol)}" + (s.Protocol == ShareProtocol.Smb ? "" : L.T($", port {s.EffectivePort}")) + " - " + AccessText(s),
+            StateText(st),
+        };
+        if (st.State == ShareState.Running)
+            foreach (var a in ShareManager.Addresses(s).Take(3)) lines.Add(a);
+        if (s.AutoStart) lines.Add(L.T("Uruchamiane razem z programem"));
+        lines.Add(st.State == ShareState.Running ? L.T("Kliknięcie: adresy i dziennik") : L.T("Kliknięcie: uruchom"));
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Linux z włączonym ufw: komenda otwierająca port udostępnienia (i porty danych FTPS) tylko dla sieci lokalnej,
+    /// w której jest ten komputer.
+    /// </summary>
+    public static string UfwCommand(SharedFolder s, IReadOnlyList<LanAddress>? lan = null)
+    {
+        var ports = s.Protocol switch
+        {
+            ShareProtocol.Ftps => $"{s.EffectivePort},{FtpsShareServer.PassiveFirst}:{FtpsShareServer.PassiveLast}",
+            ShareProtocol.Smb => "139,445",
+            _ => s.EffectivePort.ToString(),
+        };
+        return UfwCommand(ports, lan);
+    }
+
+    /// <summary>Komenda ufw dla podanych portów TCP (np. „21,40000:40100”), tylko z sieci lokalnej tego komputera.</summary>
+    public static string UfwCommand(string ports, IReadOnlyList<LanAddress>? lan = null)
+    {
+        lan ??= LanAddresses.Get();
+        var nets = lan.Select(a => PrivateRange(a.Address)).Where(n => n != null).Distinct().ToList();
+        if (nets.Count == 0) nets.Add("192.168.0.0/16");
+        return string.Join("\n", nets.Select(n => $"sudo ufw allow proto tcp from {n} to any port {ports}")); // i18n: bez tłumaczenia
+    }
+
+    static string? PrivateRange(IPAddress ip)
+    {
+        var b = ip.GetAddressBytes();
+        if (b.Length != 4) return null;
+        if (b[0] == 10) return "10.0.0.0/8";
+        if (b[0] == 172 && b[1] is >= 16 and <= 31) return "172.16.0.0/12";
+        if (b[0] == 192 && b[1] == 168) return "192.168.0.0/16";
+        return null;
+    }
+}

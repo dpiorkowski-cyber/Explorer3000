@@ -181,7 +181,15 @@ public static class RemoteProbe
                     if (line.Contains("AUTH TLS", StringComparison.OrdinalIgnoreCase) || line.Contains("AUTH SSL", StringComparison.OrdinalIgnoreCase)) tls = true;
                     if (line.StartsWith("211 ", StringComparison.Ordinal) || line.StartsWith("500", StringComparison.Ordinal) || line.StartsWith("502", StringComparison.Ordinal)) break;
                 }
-                await stream.WriteAsync(Encoding.ASCII.GetBytes("QUIT\r\n"), ct).ConfigureAwait(false);
+                // Nie każdy serwer wpisuje AUTH TLS do FEAT (np. vsftpd 3.0.5), choć je obsługuje: wprost pytanie.
+                // „234” = gotów na TLS; potem już tylko rozłączenie (bez QUIT, bo czeka na uzgodnienie TLS).
+                if (!tls)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("AUTH TLS\r\n"), ct).ConfigureAwait(false);
+                    var reply = await ReadLineAsync(stream, GreetingTimeout, ct).ConfigureAwait(false);
+                    tls = reply?.StartsWith("234", StringComparison.Ordinal) == true;
+                }
+                if (!tls) await stream.WriteAsync(Encoding.ASCII.GetBytes("QUIT\r\n"), ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { }
@@ -282,8 +290,23 @@ public static class RemoteProbe
         // Tylko pewne rozpoznania (SSH, FTP); nieznane powitanie rozstrzygnie właściwe połączenie.
         if (r.Service is not (ProbedService.Ssh or ProbedService.Ftp or ProbedService.FtpWithTls)) return;
         if (!Matches(c, r)) throw new RemoteProtocolMismatchException(c, r, SuggestFor(r, c));
+        if (r.Service == ProbedService.FtpWithTls && c.Protocol == RemoteProtocol.Ftp) TlsOffered[TlsKey(c)] = true;
         Checked[key] = true;
     }
+
+    /// <summary>Serwery (adres|port), które przy połączeniu zwykłym FTP zgłosiły AUTH TLS.</summary>
+    static readonly ConcurrentDictionary<string, bool> TlsOffered = new(StringComparer.OrdinalIgnoreCase);
+
+    static string TlsKey(RemoteConnection c) => $"{c.Host}|{c.Port}";
+
+    /// <summary>
+    /// Połączenie idzie zwykłym FTP (hasło jawnym tekstem), a serwer przy sprawdzeniu zgłosił, że umie FTPS
+    /// (AUTH TLS) - okno może zaproponować przełączenie (<see cref="Apply"/> z <see cref="FtpsSuggestion"/>).
+    /// </summary>
+    public static bool OffersTls(RemoteConnection c) => c.Protocol == RemoteProtocol.Ftp && TlsOffered.ContainsKey(TlsKey(c));
+
+    /// <summary>Jawne FTPS na tym samym porcie (AUTH TLS).</summary>
+    public static ProtocolSuggestion FtpsSuggestion { get; } = new(RemoteProtocol.Ftps, false);
 
     /// <summary>
     /// Po nieudanym połączeniu (błąd sieci albo protokołu, nie hasła): pełne sprawdzenie portu. Zwraca wyjątek

@@ -85,8 +85,13 @@ public sealed partial class Sidebar : UserControl
         placesHeader.Children.Add(expandAll);
         placesHeader.Children.Add(collapseAll);
         placesHeader.Children.Add(placesTitle);
+        // Zielony pasek nad „Miejscami”, jak nad „Ulubionymi”.
+        var placesBar = new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2) };
+        placesBar.SetResourceReference(Border.BackgroundProperty, "E3AccentBrush");
         var placesBlock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(placesBar, Dock.Top);
         DockPanel.SetDock(placesHeader, Dock.Top);
+        placesBlock.Children.Add(placesBar);
         placesBlock.Children.Add(placesHeader);
         placesBlock.Children.Add(scroll);
 
@@ -164,6 +169,7 @@ public sealed partial class Sidebar : UserControl
         DragLeave += (_, _) => HideLabel();
         FilePane.AnyDragFinished += HideLabel;
         InitHosts();
+        if (!picker) InitShares();
         if (picker) Unloaded += (_, _) => Detach();
 
         Rebuild();
@@ -240,7 +246,7 @@ public sealed partial class Sidebar : UserControl
     void SetAllSections(bool open)
     {
         _cfg.SidebarThisPcExpanded = _cfg.SidebarUserExpanded = _cfg.SidebarCloudExpanded =
-            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = open;
+            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = _cfg.SidebarSharesExpanded = open;
         Rebuild();
         ConfigChanged?.Invoke();
     }
@@ -443,6 +449,9 @@ public sealed partial class Sidebar : UserControl
 
         // --- Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
         if (_showHosts) AddHostsSection();
+
+        // --- Udostępnione (foldery w sieci lokalnej) - Sidebar.Shares.cs; nie w oknie wyboru folderu
+        if (!PickerMode) AddSharesSection();
 
         // --- WSL i kontenery
         if (_wsl.Count > 0)
@@ -995,7 +1004,8 @@ public sealed partial class Sidebar : UserControl
     // Upuszczanie plików na foldery z paska
     // =====================================================================
 
-    void AttachFileDrop(Border row, string folder, string name)
+    /// <param name="copyOnly">Zawsze kopiuj (np. udostępniony folder - oryginał zostaje na miejscu).</param>
+    void AttachFileDrop(Border row, string folder, string name, bool copyOnly = false)
     {
         row.AllowDrop = true;
 
@@ -1018,6 +1028,7 @@ public sealed partial class Sidebar : UserControl
                 return;
             }
             var effect = ComputeEffect(e, paths, folder);
+            if (copyOnly && effect != DragDropEffects.None) effect = DragDropEffects.Copy;
             e.Effects = effect;
             if (effect == DragDropEffects.None)
             {
@@ -1052,7 +1063,7 @@ public sealed partial class Sidebar : UserControl
                 e.Effects = DragDropEffects.None;
                 return;
             }
-            bool move = effect == DragDropEffects.Move;
+            bool move = effect == DragDropEffects.Move && !copyOnly;
             e.Effects = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             var list = paths.ToList();
             Dispatcher.InvokeAsync(() => App.Ops.TransferAsync(list, folder, move));
@@ -1065,6 +1076,9 @@ public sealed partial class Sidebar : UserControl
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
 
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
+        // Na inny dysk / udział domyślnie kopia (przeniesienie z Shift), jak w Eksploratorze.
+        if (PathUtil.DragCopiesByDefault(paths, target))
+            copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
         if ((e.AllowedEffects & effect) == 0)
         {

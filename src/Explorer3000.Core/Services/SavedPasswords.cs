@@ -77,7 +77,9 @@ public static class SavedPasswords
     /// <summary>Wpisy programu w magazynach zaczynają się od „Explorer3000/” (cele są zwykle małymi literami).</summary>
     public const string Prefix = "explorer3000/";
 
-    public static bool IsOwnTarget(string? target) => target != null && target.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
+    /// <remarks>Hasła udostępnionych folderów (<see cref="SharedFolder.SecretPrefix"/>) nie należą do hostów - pokazuje je okno udostępniania, nie ta lista.</remarks>
+    public static bool IsOwnTarget(string? target) => target != null && target.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
+        && !target.StartsWith(SharedFolder.SecretPrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>„1 hasło”, „3 hasła”, „5 haseł”, „22 hasła”.</summary>
     public static string CountText(int n) =>
@@ -211,7 +213,7 @@ public static class SavedPasswords
         if (hosts.IsLocked) return new SavedPasswordScan(items, false, false, null);
 
         if (hosts.IsEncrypted)
-            foreach (var t in hosts.SecretTargets)
+            foreach (var t in hosts.SecretTargets.Where(t => !t.StartsWith(SharedFolder.SecretPrefix, StringComparison.OrdinalIgnoreCase)))
                 items.Add(Make(t, known, SecretLocation.Vault, VaultPlace, hosts.SecretUser(t)));
 
         bool listed = false;

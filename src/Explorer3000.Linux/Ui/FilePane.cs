@@ -40,6 +40,11 @@ public sealed partial class FilePane : UserControl
     readonly DataGrid _grid;
     readonly TextBox _pathBox;
     readonly DockPanel _searchBar;
+    readonly Border _saveHostBar;
+    readonly TextBlock _saveHostText;
+    readonly Button _saveHostButton;
+    string? _barKey;
+    Action? _barAction;
     readonly TextBox _searchBox;
     readonly ComboBox _searchScope;
     readonly TextBlock _searchStatus;
@@ -153,7 +158,10 @@ public sealed partial class FilePane : UserControl
             return b;
         }
 
-        var header = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
+        // Dwa wiersze: ścieżka na całą szerokość, pod nią przyciski.
+        var header = new DockPanel { LastChildFill = false };
+        _pathBox.Margin = new Thickness(0, 0, 0, 6);
+        var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { _pathBox, header } };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
         left.Children.Add(IconButton(Look.Sym.ArrowLeft, L.T("Wstecz (Alt+←)"), GoBack));
         left.Children.Add(IconButton(Look.Sym.ArrowUp, L.T("W górę (Backspace)"), GoUp));
@@ -174,9 +182,8 @@ public sealed partial class FilePane : UserControl
         _pathBox.VerticalContentAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
-        header.Children.Add(_pathBox);
-        // Wąski panel (np. 3x3 z otwartymi ulubionymi): chowaj przyciski, które mają też inną drogę
-        // (F5, folder domowy z menu, szukanie przez pisanie), żeby pole ścieżki nie spadło do zera.
+        // Bardzo wąski panel (np. 3x3 z otwartymi ulubionymi): gdy przyciski się nie mieszczą, chowaj te, które mają
+        // też inną drogę (F5, folder domowy z menu, szukanie przez pisanie).
         var optional = new[] { refreshButton, homeButton, searchButton };
         header.SizeChanged += (_, e) =>
         {
@@ -295,13 +302,56 @@ public sealed partial class FilePane : UserControl
         _overlay = new Canvas { IsHitTestVisible = false };
         _overlay.Children.Add(_dragLabel);
 
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        Grid.SetRow(_searchBar, 1);
-        Grid.SetRow(gridHost, 2);
-        Grid.SetRow(_errorBox, 2);
-        Grid.SetRowSpan(_overlay, 3);
-        Grid.SetRowSpan(_renameCanvas, 3);
-        body.Children.Add(header);
+        // ---------------- baner „Zapisz połączenie w Hostach” (udział SMB spoza Hostów)
+        _saveHostText = Look.Text("", 12.5);
+        _saveHostText.TextWrapping = TextWrapping.Wrap;
+        _saveHostText.VerticalAlignment = VerticalAlignment.Center;
+        var saveHost = new Button { Background = Look.Accent, Foreground = Brushes.White, Padding = new Thickness(12, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _saveHostButton = saveHost;
+        saveHost.Click += (_, _) => _barAction?.Invoke();
+        var closeSaveHost = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(closeSaveHost, L.T("Nie teraz (do ponownego uruchomienia programu)"));
+        closeSaveHost.Click += (_, _) =>
+        {
+            if (_barKey != null) SaveHostDismissed.Add(_barKey);
+            UpdateSaveHostBar();
+        };
+        // Szeroki panel: tekst, przycisk i ✕ w jednym wierszu; wąski: przycisk pod tekstem (inaczej tekst dostaje
+        // kilka pikseli i łamie się po jednej literze).
+        var saveHostRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        Grid.SetColumn(saveHost, 1);
+        Grid.SetColumn(closeSaveHost, 2);
+        saveHostRow.Children.Add(_saveHostText);
+        saveHostRow.Children.Add(saveHost);
+        saveHostRow.Children.Add(closeSaveHost);
+        saveHostRow.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 520;
+            Grid.SetRow(saveHost, narrow ? 1 : 0);
+            Grid.SetColumn(saveHost, narrow ? 0 : 1);
+            saveHost.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            saveHost.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(10, 0, 0, 0);
+        };
+        _saveHostBar = new Border
+        {
+            BorderBrush = Look.Accent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6),
+            Margin = new Thickness(6, 0, 6, 4),
+            Child = saveHostRow,
+            IsVisible = false,
+        };
+
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*") };
+        Grid.SetRow(_saveHostBar, 1);
+        Grid.SetRow(_searchBar, 2);
+        Grid.SetRow(gridHost, 3);
+        Grid.SetRow(_errorBox, 3);
+        Grid.SetRowSpan(_overlay, 4);
+        Grid.SetRowSpan(_renameCanvas, 4);
+        body.Children.Add(headerWrap);
+        body.Children.Add(_saveHostBar);
         body.Children.Add(_searchBar);
         body.Children.Add(gridHost);
         body.Children.Add(_errorBox);
@@ -468,7 +518,6 @@ public sealed partial class FilePane : UserControl
         }
     }
 
-    const double MinPathWidth = 110;
     readonly Dictionary<Control, double> _buttonWidths = new();
 
     void FitHeader(DockPanel header, Panel left, Panel right, Control[] optional)
@@ -483,7 +532,7 @@ public sealed partial class FilePane : UserControl
         double free = header.Bounds.Width - all;
         foreach (var c in optional)
         {
-            bool hide = free < MinPathWidth;
+            bool hide = free < 0;
             if (hide) free += FullWidth(c);
             c.IsVisible = !hide;
         }
@@ -660,6 +709,7 @@ public sealed partial class FilePane : UserControl
     /// <summary>F5 / przycisk odśwież: także rozmiary folderów liczone od nowa.</summary>
     void HardRefresh()
     {
+        _awaitingConnect = false; // F5 łączy, także z pytaniem o hasło
         if (App.Config.ShowFolderSizes && !IsThisPc)
         {
             FolderSizes.Invalidate(State.CurrentPath);
@@ -790,13 +840,35 @@ public sealed partial class FilePane : UserControl
         if (!NavigateTo(State.HomePath)) App.Ops.Warn(L.T($"Folder domowy panelu nie istnieje:\n{State.HomePath}"));
     }
 
+    /// <summary>Podłączenie udziału SMB wpisanego w pasek (ustawia okno główne): adres udziału → katalog gvfs albo null.</summary>
+    public static Func<string, Task<string?>>? MountSmb { get; set; }
+
     void PathBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            if (NavigateTo(ExpandHome(_pathBox.Text ?? ""))) _grid.Focus();
-            else App.Ops.Warn(L.T($"Folder nie istnieje:\n{_pathBox.Text}"));
             e.Handled = true;
+            var text = _pathBox.Text ?? "";
+            // smb://serwer/udział i \\serwer\udział (adres z Windows): podłączenie przez gvfs, jak w Nemo.
+            if (TypedAddress.TryParseSmb(text, out var share, out var sub))
+            {
+                _ = OpenSmbAsync(share, sub);
+                return;
+            }
+            // Serwer plików bez zapisanego hosta: okno nowego hosta z polami z adresu, po zapisie - ten adres.
+            if (TypedAddress.UnsavedServer(text, Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()) is { } found)
+            {
+                _ = SaveServerAndOpenAsync(found, text);
+                return;
+            }
+            text = TypedAddress.Resolve(text, out var unknown);
+            if (unknown != null)
+            {
+                App.Ops.Warn(unknown);
+                return;
+            }
+            if (NavigateTo(ExpandHome(text))) _grid.Focus();
+            else App.Ops.Warn(L.T($"Folder nie istnieje:\n{_pathBox.Text}"));
         }
         else if (e.Key == Key.Escape)
         {
@@ -806,9 +878,110 @@ public sealed partial class FilePane : UserControl
         }
     }
 
+    /// <summary>
+    /// Adres serwera bez zapisanego hosta: okno hosta z wypełnionymi polami, po zapisie otwiera wpisany adres
+    /// (a gdy w oknie zmieniono użytkownika albo port - folder startowy zapisanego połączenia).
+    /// </summary>
+    async Task SaveServerAndOpenAsync(HostEntry found, string typed)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var saved = await HostActions.SaveFoundAsync(owner, found);
+        ShowPath();
+        if (saved == null) return;
+        var path = TypedAddress.Resolve(typed, out var unknown);
+        if (unknown == null && Remote.ConnectionFor(path) != null)
+        {
+            NavigateTo(path);
+            return;
+        }
+        if (HostEdit.FileMethods(saved).Select(x => x.Connection).LastOrDefault() is not { } c) return;
+        try
+        {
+            NavigateTo(await Remote.StartUriAsync(c));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie można połączyć z {c.Host}.\n{ex.Message}"));
+        }
+    }
+
+    /// <summary>Bieżący folder to udział SMB (gvfs) bez hosta w „Hosty”: host do zapisania; inaczej null.</summary>
+    HostEntry? UnsavedShare()
+    {
+        if (HostActions.ShareFromGvfsPath(State.CurrentPath) is not { } h || h.Methods.FirstOrDefault() is not { Share: { } share }) return null;
+        return App.Hosts.IsLocked || HostEdit.FindSmb(App.Hosts.Database, h.Address, share) == null ? h : null;
+    }
+
+    async void SaveShareToHosts()
+    {
+        if (UnsavedShare() is { } h && TopLevel.GetTopLevel(this) is Window owner) await HostActions.SaveFoundAsync(owner, h);
+        UpdateSaveHostBar();
+    }
+
+    /// <summary>Udziały, przy których zamknięto baner „Zapisz połączenie” (do ponownego uruchomienia programu).</summary>
+    static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>„serwer/udział” bieżącego folderu SMB; null poza udziałem.</summary>
+    string? ShareKey() =>
+        HostActions.ShareFromGvfsPath(State.CurrentPath) is { } h && h.Methods.FirstOrDefault() is { Share: { } share }
+            ? $"{h.Address}/{share}" : null;
+
+    /// <summary>
+    /// Baner nad listą (jeden naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
+    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”. Zamknięty krzyżykiem nie wraca.
+    /// </summary>
+    void UpdateSaveHostBar()
+    {
+        var path = State.CurrentPath;
+        (string Key, string Text, string Button, Action Act)? bar = null;
+        if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) is { } c && RemoteProbe.OffersTls(c))
+            bar = ($"ftp:{c.Host}:{c.Port}",
+                L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
+                L.T("Przełącz na FTPS"),
+                () => { NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)); });
+        else if (!AdminMode.Active && ShareKey() is { } key && UnsavedShare() is { } unsaved)
+            bar = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
+                ? (key, L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts)
+                : (key, L.T($"smb://{key} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T($"Dodaj do hosta {host.DisplayName}…"), SaveShareToHosts);
+        if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
+        {
+            _saveHostBar.IsVisible = false;
+            _barKey = null;
+            _barAction = null;
+            return;
+        }
+        _barKey = b.Key;
+        _barAction = b.Act;
+        _saveHostText.Text = b.Text;
+        _saveHostButton.Content = b.Button;
+        _saveHostBar.IsVisible = true;
+    }
+
+    async Task OpenSmbAsync(string share, string sub)
+    {
+        var root = Gvfs.PathFor(share) ?? (MountSmb != null ? await MountSmb(share) : null);
+        if (root == null)
+        {
+            ShowPath();
+            return;
+        }
+        var target = sub.Length > 0 ? Path.Combine(root, sub) : root;
+        if (NavigateTo(target)) _grid.Focus();
+        else App.Ops.Warn(L.T($"Folder nie istnieje:\n{share + "/" + sub}"));
+    }
+
     // =====================================================================
     // Wczytywanie i sortowanie
     // =====================================================================
+
+    /// <summary>
+    /// Pierwsze wczytanie panelu (przywrócony stan przy starcie, nowy obszar): serwer bez zapamiętanego hasła nie
+    /// wyskakuje z oknem hasła, tylko czeka na „Połącz” (<see cref="_awaitingConnect"/>; odświeżenia w tle go nie łamią).
+    /// </summary>
+    bool _firstLoad = true, _awaitingConnect;
 
     async Task LoadAsync(bool navigation = false, string? selectName = null)
     {
@@ -816,6 +989,20 @@ public sealed partial class FilePane : UserControl
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var path = State.CurrentPath;
+        bool first = _firstLoad;
+        _firstLoad = false;
+        if (RemotePath.IsRemote(path) && (first || _awaitingConnect && !navigation)
+            && Remote.ConnectionFor(path) is { } waiting && Remote.WouldAskSecret(waiting))
+        {
+            _awaitingConnect = true;
+            ShowError(L.T($"Połączenie z {waiting.User}@{waiting.Host} wymaga hasła.\n{path}"), L.T("Połącz"), () =>
+            {
+                _awaitingConnect = false;
+                _ = LoadAsync(navigation: true);
+            });
+            return;
+        }
+        _awaitingConnect = false;
         if (navigation) _sizesCts?.Cancel();
         var keep = navigation ? new HashSet<string>(PathUtil.Comparer) : SelectedPaths.ToHashSet(PathUtil.Comparer);
 
@@ -851,6 +1038,12 @@ public sealed partial class FilePane : UserControl
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
             {
                 bool denied = ex is UnauthorizedAccessException;
+                var stale = Gvfs.Contains(path) ? await Gvfs.ExplainStaleShareAsync(ex.Message, path) : null;
+                if (stale != null)
+                {
+                    if (PathUtil.SamePath(path, State.CurrentPath)) ShowError(stale);
+                    return;
+                }
                 ShowError(denied
                     ? L.T($"Brak uprawnień do tego folderu.\n{path}")
                     : L.T($"Nie można otworzyć folderu.\n{ex.Message}"),
@@ -875,6 +1068,7 @@ public sealed partial class FilePane : UserControl
 
         _errorBox.IsVisible = false;
         _grid.IsVisible = true;
+        if (navigation) UpdateSaveHostBar();
         _folderItems = items;
         if (_resultsMode) return;
         _items = items;
@@ -1073,6 +1267,7 @@ public sealed partial class FilePane : UserControl
         _grid.ItemsSource = null;
         _grid.IsVisible = false;
         _error.Text = text;
+        _saveHostBar.IsVisible = false;
         _errorActionHandler = action;
         _errorAdmin.Content = actionLabel;
         _errorAdmin.IsVisible = action != null;
@@ -1437,8 +1632,8 @@ public sealed partial class FilePane : UserControl
         if (string.IsNullOrEmpty(target) || !remote && !Directory.Exists(target)) return DragDropEffects.None;
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
         bool copy = (e.KeyModifiers & KeyModifiers.Control) != 0;
-        // Z serwera albo na serwer domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
-        if (remote) copy = (e.KeyModifiers & KeyModifiers.Shift) == 0;
+        // Między serwerem a dyskiem, między serwerami albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
+        if (PathUtil.DragCopiesByDefault(paths, target)) copy = (e.KeyModifiers & KeyModifiers.Shift) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
         if ((allowed & effect) == 0)
             effect = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
@@ -1647,6 +1842,10 @@ public sealed partial class FilePane : UserControl
             Add(cm, L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, target));
             if (AdminMode.Available && Directory.Exists(target)) Add(cm, L.T("Otwórz jako administrator"), () => OpenAsAdmin(target));
             if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
+            if (!AdminMode.Active && Explorer3000.Services.Sharing.ShareEdit.CanShare(target))
+                Add(cm, App.Config.SharedFolders.Any(s => PathUtil.SamePath(s.Path, target)) ? L.T("Udostępnione w sieci - szczegóły…") : L.T("Udostępnij w sieci…"),
+                    () => ShareUi.New(target));
+            if (background && !AdminMode.Active && UnsavedShare() != null) Add(cm, L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
 

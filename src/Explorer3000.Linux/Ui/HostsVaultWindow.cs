@@ -471,7 +471,7 @@ public sealed class HostsVaultWindow : DialogWindow
             L.T("Baza hostów i zapamiętane hasła serwerów będą w pliku zaszyfrowanym tym hasłem (AES-256, klucz przez Argon2id). Hasła przejdą z pęku kluczy systemu do zaszyfrowanej bazy - inne programy nie wyciągną ich stamtąd.\n\nProgram zapyta o hasło główne przy pierwszym użyciu hostów po starcie. Tego hasła nie da się odzyskać ani zresetować: bez niego baza przepada. Włącz kopie zapasowe (mają osobne hasło) albo zapisz hasło w menedżerze haseł."),
             L.T("Ustaw hasło"));
         if (password == null) return;
-        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke());
+        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke(), App.Config.SharedFolders);
         try
         {
             int moved = await Busy(() => HostsVaultUi.Vault!.EnablePassword(password, targets));
@@ -554,7 +554,7 @@ public sealed class HostsVaultWindow : DialogWindow
     {
         if (!await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         var password = await VaultDialogs.NewPassword(this, L.T("Hasło eksportu"),
-            L.T("Plik będzie zaszyfrowany tym hasłem (może być inne niż hasło główne). Zawiera hosty, zapamiętane hasła i klucze SSH. Bez tego hasła pliku nie da się odczytać - także Tobie."), L.T("Dalej"));
+            L.T("Plik będzie zaszyfrowany tym hasłem (może być inne niż hasło główne). To kopia całego programu: hosty, zapamiętane hasła, klucze SSH i ustawienia (obszary robocze, synchronizacja, udostępnione foldery). Bez tego hasła pliku nie da się odczytać - także Tobie."), L.T("Dalej"));
         if (password == null) return;
         var file = await SaveFile(new FilePickerSaveOptions
         {
@@ -578,7 +578,7 @@ public sealed class HostsVaultWindow : DialogWindow
                 File.Move(tmp, path, overwrite: true);
                 return c;
             });
-            await Info(L.T($"Zapisano: {path}\n\nHosty: {content.Hosts?.Hosts.Count ?? 0}\nHasła: {content.Secrets.Count}\nKlucze SSH: {content.Keys.Count}"));
+            await Info(L.T($"Zapisano: {path}\n\nHosty: {content.Hosts?.Hosts.Count ?? 0}\nHasła: {content.Secrets.Count}\nKlucze SSH: {content.Keys.Count}") + (content.Config != null ? "\n" + L.T("Ustawienia programu: tak") : ""));
         }
         catch (Exception ex)
         {
@@ -661,8 +661,38 @@ public sealed class HostsVaultWindow : DialogWindow
         catch (Exception ex)
         {
             await Info(L.T($"Import się nie udał:\n{ex.Message}"));
+            Refresh();
+            return;
         }
         Refresh();
+        await OfferProgramRestoreAsync(imp);
+    }
+
+    /// <summary>Kopia z ustawieniami programu: pytanie o przywrócenie config.json i haseł udostępnień, potem ponowne uruchomienie.</summary>
+    async Task OfferProgramRestoreAsync(HostsImport imp)
+    {
+        if (imp.Content.Config == null) return;
+        AppConfig cfg;
+        try { cfg = HostsVault.ProgramIn(imp.Content)!; }
+        catch (Exception ex)
+        {
+            await Info(ex.Message);
+            return;
+        }
+        if (!await Dialogs.Confirm(this, L.T("Ustawienia programu"),
+                L.T($"Kopia zawiera też ustawienia programu: obszary robocze ({cfg.Workspaces.Count}), zadania synchronizacji ({cfg.SyncJobs.Count}), udostępnione foldery ({cfg.SharedFolders.Count}) i pozostałe ustawienia.\n\nPrzywrócić je? Obecne ustawienia zostaną zastąpione (kopia zostaje obok jako config.json.przed-przywroceniem), a program uruchomi się ponownie."),
+                L.T("Przywróć i uruchom ponownie"), L.T("Nie przywracaj")))
+            return;
+        try
+        {
+            await Busy(() => HostsVault.RestoreProgram(imp.Content, Remote.Secrets));
+        }
+        catch (Exception ex)
+        {
+            await Info(L.T($"Nie udało się przywrócić ustawień:\n{ex.Message}"));
+            return;
+        }
+        App.RestartAfterRestore();
     }
 
     // ---------------------------------------------------------- kopie zapasowe

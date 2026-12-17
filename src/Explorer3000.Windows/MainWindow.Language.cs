@@ -16,18 +16,6 @@ public partial class MainWindow
         (L.English, "English"),
     };
 
-    MenuItem BuildLanguageMenuItem()
-    {
-        var root = new MenuItem { Header = "Język / Language" }; // i18n: bez tłumaczenia
-        foreach (var (setting, label) in LanguageChoices())
-        {
-            var mi = new MenuItem { Header = label, IsCheckable = true, IsChecked = Cfg.Language == setting };
-            mi.Click += (_, _) => SetLanguage(setting, ask: true);
-            root.Items.Add(mi);
-        }
-        return root;
-    }
-
     /// <summary>Zapisuje wybór; gdy zmienia język, proponuje (albo od razu robi) ponowne uruchomienie.</summary>
     void SetLanguage(string setting, bool ask)
     {
@@ -48,7 +36,7 @@ public partial class MainWindow
     }
 
     /// <summary>Uruchamia program od nowa: nowy proces czeka na koniec tego (jedna instancja), ten zapisuje stan i kończy.</summary>
-    void RestartApplication()
+    internal void RestartApplication()
     {
         try { SingleInstance.StartReplacement(); }
         catch (Exception ex)

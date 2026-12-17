@@ -98,6 +98,15 @@ public sealed class VaultSecretStore : ISecretStore
         _hosts.DeleteSecret(target);
     }
 
+    /// <summary>Hasło główne włączone, a baza zablokowana (hasła niedostępne bez odblokowania).</summary>
+    public bool IsLocked => _hosts.IsEncrypted && _hosts.IsLocked;
+
+    /// <summary>
+    /// Odblokowanie na żądanie (okno hasła głównego przez <see cref="UnlockHook"/>), nie w wątku UI.
+    /// True = baza bez hasła głównego albo odblokowana.
+    /// </summary>
+    public bool EnsureUnlocked() => !IsLocked || TryUnlock();
+
     /// <summary>Czy hasło jest zapamiętane (bez odszyfrowania i bez liczenia jako użycie). Zablokowana baza: false.</summary>
     public bool Exists(string target) => _hosts.IsEncrypted ? _hosts.HasSecret(target) : System?.Exists(target) == true;
 
@@ -280,6 +289,19 @@ public static class HostsVault
         return list;
     }
 
+    /// <summary>
+    /// Jak <see cref="KnownTargets(HostsDatabase, IEnumerable{RemoteConnection}?)"/> plus hasła udostępnionych folderów
+    /// i hasło certyfikatu udostępniania - przy włączaniu hasła głównego też trafiają do bazy.
+    /// </summary>
+    public static List<(string Target, string User)> KnownTargets(HostsDatabase db, IEnumerable<RemoteConnection>? extra, IEnumerable<SharedFolder>? shares)
+    {
+        var list = KnownTargets(db, extra);
+        foreach (var s in shares ?? Array.Empty<SharedFolder>()) list.Add((s.SecretTarget, s.User));
+        list.Add((Sharing.ShareCertificate.SecretTarget, ""));
+        list.Add((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
+        return list;
+    }
+
     /// <summary>Ostrzeżenie o słabym haśle (nie blokuje) albo null.</summary>
     public static string? PasswordWarning(string password)
     {
@@ -295,7 +317,53 @@ public static class HostsVault
     {
         var extra = allKeys ? SshKeys.List().Select(k => k.Path) : null;
         var quiet = secrets is VaultSecretStore v ? v.Quiet : secrets;
-        return HostsBundle.Collect(store.Database, quiet, includeSecrets: true, extra);
+        var content = HostsBundle.Collect(store.Database, quiet, includeSecrets: true, extra);
+        if (ProgramConfig?.Invoke() is { } cfg) AddProgram(content, cfg, quiet);
+        return content;
+    }
+
+    /// <summary>
+    /// Bieżąca konfiguracja programu do pełnej kopii (ustawia aplikacja przy starcie). Null = kopia tylko hostów
+    /// (np. tryb bez okna). Decyzja właściciela 2026-12-17: pełny eksport i kopie zapasowe = kopia całego programu.
+    /// </summary>
+    public static Func<AppConfig?>? ProgramConfig { get; set; }
+
+    /// <summary>Dokłada do paczki config.json i hasła udostępnionych folderów.</summary>
+    public static void AddProgram(HostsBundleContent content, AppConfig cfg, ISecretStore? secrets)
+    {
+        content.Config = System.Text.Json.Nodes.JsonNode.Parse(ConfigService.Serialize(cfg));
+        if (secrets == null) return;
+        var targets = cfg.SharedFolders.Select(s => (s.SecretTarget, s.User))
+            .Append((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
+        foreach (var (target, user) in targets)
+        {
+            string? p = null;
+            try { p = secrets.Get(target); } catch { }
+            if (p != null && !content.Secrets.Any(x => string.Equals(x.Target, target, StringComparison.OrdinalIgnoreCase)))
+                content.Secrets.Add(new BundleSecret(target, user, p));
+        }
+    }
+
+    /// <summary>Ustawienia programu z kopii (do podglądu przed przywróceniem) albo null, gdy kopia ich nie ma.</summary>
+    public static AppConfig? ProgramIn(HostsBundleContent content) =>
+        content.Config == null ? null : ConfigService.Parse(content.Config.ToJsonString());
+
+    /// <summary>
+    /// Przywraca ustawienia programu z kopii: config.json (obecny zostaje jako kopia obok) i hasła udostępnionych folderów.
+    /// Potem program musi się uruchomić ponownie (zapis konfiguracji jest wstrzymany). Nie w wątku UI. Zwraca liczbę haseł.
+    /// </summary>
+    public static int RestoreProgram(HostsBundleContent content, ISecretStore? secrets)
+    {
+        var cfg = ProgramIn(content) ?? throw new InvalidDataException(L.T("Ta kopia nie zawiera ustawień programu."));
+        int restored = 0;
+        if (secrets != null)
+        {
+            var target = secrets is VaultSecretStore v ? v.Quiet : secrets;
+            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).Append(Sharing.SmbNames.CurrentSambaPasswordTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            restored = HostsBundle.RestoreSecrets(content, target, overwrite: true, allowed);
+        }
+        ConfigService.ReplaceFile(content.Config!.ToJsonString());
+        return restored;
     }
 
     /// <summary>

@@ -29,7 +29,9 @@ public static class ShellInfo
         {
             try
             {
-                var bmp = Imaging.CreateBitmapSourceFromHIcon(info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                BitmapSource bmp = Imaging.CreateBitmapSourceFromHIcon(info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                // Archiwa (zip, tar…): ikona systemu to często żółty folder - przefarbowana na jasną, pastelowo fioletową.
+                if (!isDirectory && FileKinds.Archives.Contains(key)) bmp = Tint(bmp, 270);
                 bmp.Freeze();
                 icon = bmp;
             }
@@ -44,6 +46,40 @@ public static class ShellInfo
         var result = (icon, type);
         Cache[key] = result;
         return result;
+    }
+
+    /// <summary>
+    /// Przefarbowanie ikony na odcień <paramref name="hue"/> (stopnie): kolorowe piksele dostają nowy odcień, zachowują
+    /// jasność i (trochę złagodzone) nasycenie; szare (np. zamek, białe tło dokumentu) zostają bez zmian.
+    /// </summary>
+    static BitmapSource Tint(BitmapSource src, double hue)
+    {
+        var bgra = src.Format == PixelFormats.Bgra32 ? src : new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+        int w = bgra.PixelWidth, h = bgra.PixelHeight, stride = w * 4;
+        var px = new byte[stride * h];
+        bgra.CopyPixels(px, stride, 0);
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            if (px[i + 3] == 0) continue;
+            double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            double l = (max + min) / 2, d = max - min;
+            if (d < 0.08) continue; // szarości bez zmian
+            double s = d / (1 - Math.Abs(2 * l - 1)) * 0.45; // pastelowo: mniej nasycony…
+            l += (1 - l) * 0.3;                              // …i jaśniejszy
+
+            double c = (1 - Math.Abs(2 * l - 1)) * Math.Min(s, 1);
+            double hp = hue / 60.0, x = c * (1 - Math.Abs(hp % 2 - 1)), m = l - c / 2;
+            (double r1, double g1, double b1) = hp switch
+            {
+                < 1 => (c, x, 0.0), < 2 => (x, c, 0.0), < 3 => (0.0, c, x),
+                < 4 => (0.0, x, c), < 5 => (x, 0.0, c), _ => (c, 0.0, x),
+            };
+            px[i] = (byte)Math.Clamp((b1 + m) * 255, 0, 255);
+            px[i + 1] = (byte)Math.Clamp((g1 + m) * 255, 0, 255);
+            px[i + 2] = (byte)Math.Clamp((r1 + m) * 255, 0, 255);
+        }
+        return BitmapSource.Create(w, h, src.DpiX, src.DpiY, PixelFormats.Bgra32, null, px, stride);
     }
 }
 

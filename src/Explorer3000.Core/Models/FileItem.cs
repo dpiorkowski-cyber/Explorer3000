@@ -189,7 +189,7 @@ public sealed class FileItem : INotifyPropertyChanged
                 "Modified" => a.Modified.CompareTo(b.Modified),
                 "Created" => a.Created.CompareTo(b.Created),
                 "Size" => (a.Size ?? a.FolderSize ?? -1).CompareTo(b.Size ?? b.FolderSize ?? -1),
-                "Type" => string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase),
+                "Type" => CompareType(a, b),
                 "Attributes" => string.CompareOrdinal(a.AttributesText, b.AttributesText),
                 "Folder" => string.Compare(a.ParentFolder, b.ParentFolder, PathUtil.Cmp),
                 _ => NaturalComparer.Compare(a.Name, b.Name),
@@ -199,6 +199,17 @@ public sealed class FileItem : INotifyPropertyChanged
         if (r == 0 && key != "Name")
             r = NaturalComparer.Compare(a.Name, b.Name);
         return r;
+    }
+
+    /// <summary>
+    /// Typ: archiwa (zip, tar.gz, 7z, rar… - system nazywa je różnie) razem jako „Archiwum”, wewnątrz po nazwie typu.
+    /// </summary>
+    static int CompareType(FileItem a, FileItem b)
+    {
+        bool aa = !a.IsDirectory && FileKinds.IsArchive(a.Name), ab = !b.IsDirectory && FileKinds.IsArchive(b.Name);
+        string ga = aa ? L.T("Archiwum") : a.TypeName ?? "", gb = ab ? L.T("Archiwum") : b.TypeName ?? "";
+        int r = string.Compare(ga, gb, StringComparison.CurrentCultureIgnoreCase);
+        return r != 0 || !(aa && ab) ? r : string.Compare(a.TypeName, b.TypeName, StringComparison.CurrentCultureIgnoreCase);
     }
 
     IComparable? AnalystValue(string key)

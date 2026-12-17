@@ -25,8 +25,22 @@ public static class FfsImport
         job.Mode = ModeOf(sync, warnings);
 
         var policy = sync?.Element("DeletionPolicy")?.Value;
-        if (policy is not null and not "RecycleBin")
-            warnings.Add(L.T($"Usuwanie „{policy}” w FFS - Explorer3000 zawsze przenosi do kosza."));
+        if (policy == "Versioning")
+        {
+            // <VersioningFolder Style="TimeStamp-File" MaxAge="30">D:\Wersje</VersioningFolder>
+            var vf = sync?.Element("VersioningFolder");
+            job.Versioning = true;
+            var folder = vf?.Value.Trim();
+            job.VersioningFolder = string.IsNullOrEmpty(folder) ? null : folder;
+            job.VersionKeepDays = int.TryParse((string?)vf?.Attribute("MaxAge"), out var age) && age >= 0 ? age : 0;
+            var style = (string?)vf?.Attribute("Style");
+            if (style is not null and not "TimeStamp-File")
+                warnings.Add(L.T($"Styl nazw wersji „{style}” w FFS - Explorer3000 dopisuje datę do nazwy pliku (jak „Znacznik czasu [plik]”)."));
+            if (vf?.Attribute("MaxCount") != null || vf?.Attribute("MinCount") != null)
+                warnings.Add(L.T("Limit liczby wersji z FFS jest pomijany - Explorer3000 usuwa tylko wersje starsze niż podana liczba dni."));
+        }
+        else if (policy is not null and not "RecycleBin")
+            warnings.Add(L.T($"Usuwanie „{policy}” w FFS - Explorer3000 przenosi do kosza."));
 
         foreach (var item in root.Element("Filter")?.Element("Exclude")?.Elements("Item") ?? Enumerable.Empty<XElement>())
         {
@@ -36,7 +50,7 @@ public static class FfsImport
         var include = (root.Element("Filter")?.Element("Include")?.Elements("Item") ?? Enumerable.Empty<XElement>())
             .Select(i => i.Value.Trim()).Where(v => v.Length > 0).ToList();
         if (include.Count > 0 && !(include.Count == 1 && include[0] == "*"))
-            warnings.Add(L.T("Filtr „uwzględnij” z FFS jest pomijany (synchronizowane jest wszystko poza wykluczeniami)."));
+            job.Includes.AddRange(include);
 
         foreach (var pair in root.Element("FolderPairs")?.Elements("Pair") ?? Enumerable.Empty<XElement>())
         {

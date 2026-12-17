@@ -78,8 +78,12 @@ public sealed partial class Sidebar : UserControl
         placesHeader.Children.Add(expandAll);
         placesHeader.Children.Add(collapseAll);
         placesHeader.Children.Add(Look.Text(L.T("Miejsca"), 15, bold: true));
+        // Zielony pasek nad „Miejscami”, jak nad „Ulubionymi”.
+        var placesBar = new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2), Background = Look.Accent };
         var placesBlock = new DockPanel();
+        DockPanel.SetDock(placesBar, Dock.Top);
         DockPanel.SetDock(placesHeader, Dock.Top);
+        placesBlock.Children.Add(placesBar);
         placesBlock.Children.Add(placesHeader);
         placesBlock.Children.Add(new ScrollViewer { Content = _rows });
         _layout.Children.Add(placesBlock);
@@ -124,6 +128,7 @@ public sealed partial class Sidebar : UserControl
             Child = _layout,
         };
         InitHosts();
+        if (!picker) InitShares();
         Rebuild();
         RefreshMounts();
     }
@@ -308,7 +313,7 @@ public sealed partial class Sidebar : UserControl
     void SetAllSections(bool open)
     {
         _cfg.SidebarThisPcExpanded = _cfg.SidebarUserExpanded = _cfg.SidebarCloudExpanded =
-            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = open;
+            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = _cfg.SidebarSharesExpanded = open;
         Rebuild();
         ConfigChanged?.Invoke();
     }
@@ -462,6 +467,9 @@ public sealed partial class Sidebar : UserControl
         // Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
         if (_showHosts) AddHostsSection();
 
+        // Udostępnione (foldery w sieci lokalnej) - Sidebar.Shares.cs; nie w oknie wyboru folderu
+        if (!PickerMode) AddSharesSection();
+
         RebuildPinned();
     }
 
@@ -519,19 +527,39 @@ public sealed partial class Sidebar : UserControl
     /// </summary>
     async void ConnectToServer(string? preset)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (await ConnectToServerAsync(preset) is { } path) NavigateRequested?.Invoke(path);
+    }
+
+    /// <summary>Okno „Połącz z serwerem”; zwraca katalog podłączonego udziału albo null (anulowano).</summary>
+    public async Task<string?> ConnectToServerAsync(string? preset)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
+        string? mounted = null;
+        // smb://jan@serwer/udział (np. z hosta): użytkownik do swojego pola, w adresie sam serwer i udział.
+        string presetUser = "";
+        if (preset != null && HostEdit.FromAddress(preset) is { } fromPreset && fromPreset.Methods.FirstOrDefault() is { Kind: HostMethodKind.Smb } pm)
+        {
+            presetUser = fromPreset.User;
+            preset = "smb://" + fromPreset.Address + (pm.Share != null ? "/" + pm.Share : "");
+        }
         var w = new DialogWindow(L.T("Połącz z serwerem"), 460);
         var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://truenas/dane" };
-        var user = new TextBox { PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
+        var user = new TextBox { Text = presetUser, PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
         var pass = new TextBox { PasswordChar = '•' };
         var error = Look.Text("", 12);
         error.Foreground = Look.Alert;
+        // Udział jeszcze nie zapisany w „Hosty”: po podłączeniu okno hosta z tym adresem i użytkownikiem.
+        bool Saved(string uri) => App.Hosts.IsLocked
+            || HostEdit.FromAddress(uri) is not { } f || f.Methods.FirstOrDefault()?.Share is not { } s
+            || HostEdit.FindSmb(App.Hosts.Database, f.Address, s) != null;
+        var saveHost = new CheckBox { Content = L.T("Zapisz w Hostach (kliknięcie w pasku bocznym otworzy udział)"), IsChecked = preset == null || !Saved(preset) };
         w.Body.Children.Add(Look.Text(L.T("Adres udziału"), 13));
         w.Body.Children.Add(address);
         w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13));
         w.Body.Children.Add(user);
         w.Body.Children.Add(Look.Text(L.T("Hasło"), 13));
         w.Body.Children.Add(pass);
+        w.Body.Children.Add(saveHost);
         w.Body.Children.Add(error);
         Button? ok = null;
         ok = w.AddButton(L.T("Połącz"), async () =>
@@ -546,12 +574,26 @@ public sealed partial class Sidebar : UserControl
             ok!.IsEnabled = false;
             error.Text = L.T("Łączenie…");
             var err = await Gvfs.MountAsync(uri, user.Text?.Trim(), null, pass.Text);
-            ok.IsEnabled = true;
             if (err != null)
             {
+                // Może zła nazwa udziału: lista udziałów serwera z tym samym kontem i poprawiony adres.
+                if (Gvfs.SplitShare(uri) is { } split
+                    && await Gvfs.SharesAsync(split.Server, user.Text?.Trim(), pass.Text) is { } shares
+                    && !shares.Contains(split.Share, StringComparer.OrdinalIgnoreCase))
+                {
+                    var (message, suggestion) = TypedAddress.MissingShare(split.Server[6..].TrimEnd('/'), split.Share, shares);
+                    if (suggestion != null)
+                    {
+                        address.Text = split.Server + Uri.EscapeDataString(suggestion);
+                        message += "\n" + L.T("Adres poprawiony - kliknij „Połącz”.");
+                    }
+                    err = message;
+                }
+                ok.IsEnabled = true;
                 error.Text = err;
                 return;
             }
+            ok.IsEnabled = true;
             var path = Gvfs.PathFor(uri);
             if (!_cfg.NetworkPlaces.Any(p => Gvfs.WithoutUser(p).Equals(Gvfs.WithoutUser(uri), StringComparison.OrdinalIgnoreCase)))
                 _cfg.NetworkPlaces.Add(Gvfs.WithoutUser(uri));
@@ -559,11 +601,56 @@ public sealed partial class Sidebar : UserControl
             ConfigChanged?.Invoke();
             _mountsSignature = "";
             RefreshMounts();
+            mounted = path;
             w.Close(true);
-            if (path != null) NavigateRequested?.Invoke(path);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
+        if (mounted != null && saveHost.IsChecked == true)
+        {
+            var typed = (address.Text ?? "").Trim();
+            if (!typed.Contains("://")) typed = "smb://" + typed.TrimStart('/', '\\').Replace('\\', '/');
+            if (!Saved(typed) && HostEdit.FromAddress(typed) is { } found)
+            {
+                var u = user.Text?.Trim() ?? "";
+                if (u.Length > 0) found.User = u;
+                await HostActions.SaveFoundAsync(owner, found);
+            }
+        }
+        return mounted;
+    }
+
+    /// <summary>
+    /// Udział wpisany w pasek adresu: najpierw bez pytań (pęk kluczy, gość), potem okno logowania z tym adresem.
+    /// Zwraca katalog udziału albo null.
+    /// </summary>
+    public async Task<string?> MountTypedAsync(string shareUri)
+    {
+        if (Gvfs.PathFor(shareUri) is { } already) return already;
+        App.Ops.Status(L.T($"Łączenie z {shareUri}…"));
+        if (await Gvfs.TryMountQuietAsync(shareUri) && Gvfs.PathFor(shareUri) is { } quiet)
+        {
+            _mountsSignature = "";
+            RefreshMounts();
+            return quiet;
+        }
+        // Serwer pokazuje listę udziałów bez logowania (np. Samba z gościem), a tego udziału na niej nie ma.
+        if (Gvfs.SplitShare(shareUri) is { } split && await Gvfs.SharesAsync(split.Server, null, null) is { Count: > 0 } shares
+            && !shares.Contains(split.Share, StringComparer.OrdinalIgnoreCase)
+            && TopLevel.GetTopLevel(this) is Window owner)
+        {
+            App.Ops.Status("");
+            var (message, suggestion) = TypedAddress.MissingShare(split.Server[6..].TrimEnd('/'), split.Share, shares);
+            if (suggestion == null)
+            {
+                await Dialogs.Info(owner, L.T("Połącz z serwerem"), message);
+                return null;
+            }
+            return await Dialogs.Choose(owner, L.T("Połącz z serwerem"), message, L.T($"Otwórz „{suggestion}”"), L.T("Anuluj")) == 0
+                ? await MountTypedAsync(split.Server + Uri.EscapeDataString(suggestion))
+                : null;
+        }
+        return await ConnectToServerAsync(shareUri);
     }
 
     static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73));
@@ -732,7 +819,8 @@ public sealed partial class Sidebar : UserControl
 
     // ---------------------------------------------------------- upuszczanie
 
-    void AttachFileDrop(Border row, string folder, string name)
+    /// <param name="copyOnly">Zawsze kopiuj (np. udostępniony folder - oryginał zostaje na miejscu).</param>
+    void AttachFileDrop(Border row, string folder, string name, bool copyOnly = false)
     {
         DragDrop.SetAllowDrop(row, true);
         void Over(object? sender, DragEventArgs e)
@@ -740,6 +828,7 @@ public sealed partial class Sidebar : UserControl
             var allowed = e.DragEffects;
             var paths = FilePane.PathsFrom(e.DataTransfer);
             var effect = paths.Length == 0 ? DragDropEffects.None : FilePane.ComputeEffect(e, allowed, paths, folder);
+            if (copyOnly && effect != DragDropEffects.None) effect = DragDropEffects.Copy;
             e.DragEffects = effect;
             e.Handled = true;
             row.Background = effect == DragDropEffects.None ? Brushes.Transparent : Look.AccentSoft;
@@ -758,7 +847,7 @@ public sealed partial class Sidebar : UserControl
             var effect = FilePane.ComputeEffect(e, allowed, paths, folder);
             e.Handled = true;
             if (effect == DragDropEffects.None) return;
-            bool move = effect == DragDropEffects.Move;
+            bool move = effect == DragDropEffects.Move && !copyOnly;
             e.DragEffects = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             var list = paths.ToList();
             Dispatcher.UIThread.Post(async () => await App.Ops.TransferAsync(list, folder, move));

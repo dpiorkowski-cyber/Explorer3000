@@ -51,7 +51,10 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Pakiety Linux (tar.gz, .deb, PKGBUILD)
+      - name: rpmbuild (pakiet .rpm)
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm
+
+      - name: Pakiety Linux (tar.gz, .deb, .rpm, PKGBUILD)
         run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
 
       - name: Nazwa wydania
@@ -73,7 +76,17 @@ jobs:
           files: |
             dist/Explorer3000-*-linux-x64.tar.gz
             dist/explorer3000_*_amd64.deb
+            dist/explorer3000-*.x86_64.rpm
             dist/explorer3000-bin-aur-*.tar.gz
+
+  # Wydanie pełne idzie też do AUR i Fedora COPR (wersje testowe nie). Szczegóły: publish-repos.yml.
+  repos:
+    needs: linux
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/publish-repos.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
 
   release:
     needs: check

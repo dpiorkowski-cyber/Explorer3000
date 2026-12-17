@@ -87,7 +87,7 @@ public sealed partial class MainWindow
             }));
 
         buttons.Add((L.T("Później"), () => { }));
-        ShowPrompt(text, buttons.ToArray());
+        ShowPrompt(text, buttons.ToArray(), emphasis: true);
     }
 
     async void InstallUpdate(UpdateInfo info)
