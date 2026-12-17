@@ -16,6 +16,9 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <!-- Synchronizacja w tle: zadania JobScheduler przetrwają ponowne uruchomienie telefonu (setPersisted). -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <!-- allowBackup=false: hasła są zaszyfrowane kluczem z Android Keystore, którego kopia zapasowa nie przenosi. -->
   <application android:label="Explorer3000" android:icon="@drawable/icon" android:requestLegacyExternalStorage="true"
                android:allowBackup="false">

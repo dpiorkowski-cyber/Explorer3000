@@ -21,12 +21,14 @@ public sealed class FilePane : DockPanel
 {
     // Znaczniki elementów „Ten telefon” (TypeName).
     const string VolumeKind = "e3k:volume", ServerKind = "e3k:server", AddServerKind = "e3k:add-server", SectionKind = "e3k:section",
-        ShareKind = "e3k:share";
+        ShareKind = "e3k:share", SyncKind = "e3k:sync";
 
     static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x70, 0x63));
 
     /// <summary>Po operacji na plikach - odświeżenie wszystkich paneli (drugi mógł pokazywać ten sam folder).</summary>
     public static event Action? FilesChanged;
+
+    public static void RaiseFilesChanged() => FilesChanged?.Invoke();
 
     readonly Button _up, _newFolder, _selectAll, _closeSelection;
     readonly TextBlock _title = new() { FontSize = 18, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -100,6 +102,7 @@ public sealed class FilePane : DockPanel
         FilesChanged += Refresh;
         App.HostsChanged += () => { if (_current == null) Refresh(); };
         PhoneShares.Changed += () => { if (_current == null) Refresh(); };
+        PhoneSync.Changed += () => { if (_current == null) Refresh(); };
 
         Navigate(null);
     }
@@ -257,6 +260,19 @@ public sealed class FilePane : DockPanel
                     DriveSpaceText = PhoneServers.Describe(c),
                 });
         list.Add(new FileItem { Name = L.T("Dodaj serwer…"), FullPath = "e3k:add-server", IsDrive = true, TypeName = AddServerKind });
+        if (PhoneSync.All.Count > 0)
+        {
+            list.Add(new FileItem { Name = L.T("Synchronizacja"), FullPath = "e3k:sync", TypeName = SectionKind });
+            foreach (var j in PhoneSync.All)
+                list.Add(new FileItem
+                {
+                    Name = j.Name,
+                    FullPath = j.Id,
+                    IsDrive = true,
+                    TypeName = SyncKind,
+                    DriveSpaceText = PhoneSync.StateText(j),
+                });
+        }
         if (PhoneShares.All.Count > 0)
         {
             list.Add(new FileItem { Name = L.T("Udostępnione foldery"), FullPath = "e3k:shares", TypeName = SectionKind });
@@ -341,6 +357,7 @@ public sealed class FilePane : DockPanel
         {
             ServerKind => Look.ServerGeo,
             ShareKind => Look.ServerGeo,
+            SyncKind => Look.ServerGeo,
             AddServerKind => Look.PlusGeo,
             _ => null,
         }, 28));
@@ -388,6 +405,9 @@ public sealed class FilePane : DockPanel
                 return;
             case ShareKind:
                 if (PhoneShares.Find(item.FullPath) is { } share) await ShareDialogs.DetailsAsync(share);
+                return;
+            case SyncKind:
+                if (PhoneSync.Find(item.FullPath) is { } job) await SyncDialogs.DetailsAsync(job);
                 return;
         }
         if (item.IsDirectory || item.IsDrive)
@@ -493,6 +513,11 @@ public sealed class FilePane : DockPanel
                     var existing = PhoneShares.All.FirstOrDefault(s => string.Equals(s.Path, folder, StringComparison.Ordinal));
                     if (existing != null) await ShareDialogs.DetailsAsync(existing);
                     else await ShareDialogs.EditAsync(null, folder);
+                });
+                Action(L.T("Synchronizuj z serwerem…"), async () =>
+                {
+                    EndSelection();
+                    await SyncDialogs.NewAsync(folder);
                 });
             }
         }

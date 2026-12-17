@@ -192,7 +192,8 @@ public static class Dialogs
             int index = i;
             var b = new Button
             {
-                Content = options[i],
+                // TextBlock, nie napis: w napisie przycisku „_” to znacznik klawisza skrótu (znika z „Dysk_SMB”).
+                Content = new TextBlock { Text = options[i], TextWrapping = TextWrapping.Wrap },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(12),

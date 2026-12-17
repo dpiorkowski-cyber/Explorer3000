@@ -12,9 +12,7 @@ namespace Explorer3000.Android.Services;
 /// </summary>
 public static class PhoneShares
 {
-    static AppConfig? _config;
-
-    static AppConfig Config => _config ??= ConfigService.Load();
+    static AppConfig Config => PhoneConfig.Current;
 
     /// <summary>Zmiana listy albo stanu udostępnienia (w wątku UI).</summary>
     public static event Action? Changed;
@@ -40,19 +38,19 @@ public static class PhoneShares
     /// <summary>Nowe albo zmienione udostępnienie (po zmianie działające startuje od nowa - robi to okno).</summary>
     public static void Save(SharedFolder share)
     {
-        var list = Config.SharedFolders;
-        int i = list.FindIndex(s => s.Id == share.Id);
-        if (i >= 0) list[i] = share;
-        else list.Add(share);
-        ConfigService.Save(Config);
+        PhoneConfig.Update(cfg =>
+        {
+            int i = cfg.SharedFolders.FindIndex(s => s.Id == share.Id);
+            if (i >= 0) cfg.SharedFolders[i] = share;
+            else cfg.SharedFolders.Add(share);
+        });
         Changed?.Invoke();
     }
 
     public static async Task RemoveAsync(SharedFolder share)
     {
         await ShareManager.ForgetAsync(share);
-        Config.SharedFolders.RemoveAll(s => s.Id == share.Id);
-        ConfigService.Save(Config);
+        PhoneConfig.Update(cfg => cfg.SharedFolders.RemoveAll(s => s.Id == share.Id));
         Changed?.Invoke();
     }
 

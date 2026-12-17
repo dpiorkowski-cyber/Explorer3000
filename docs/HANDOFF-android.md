@@ -137,9 +137,32 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    i połączenie bez TLS odrzucone, `..` nie wychodzi z folderu, działa w tle przy wygaszonym ekranie, „Zatrzymaj”
    w powiadomieniu kończy serwer i usługę, po ponownym uruchomieniu programu udostępnienie jest na liście
    (zatrzymane). Strona HTTPS z telefonu - osobny krok (bez Kestrela).
-9. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; synchronizacja
-   w tle (zdjęcia → PC / NAS); strona HTTPS z telefonu; test na prawdziwym telefonie (udostępnianie: czy Wi-Fi
-   z punktem dostępu operatora / izolacją klientów przepuszcza połączenia; adres w powiadomieniu).
+9. [x] **Synchronizacja z serwerem i w tle** (np. DCIM → NAS): zaznaczony folder → „Synchronizuj z serwerem…” →
+   wybór serwera → połączenie od razu (klucz, certyfikat i hasło potwierdza się w oknie - w tle nie ma kogo zapytać)
+   → okno zadania (nazwa, folder na serwerze, rodzaj, w tle: ręcznie / co godzinę / 6 / 12 godzin) → zapis
+   i pierwsze uruchomienie z postępem. Lista w „Ten telefon” → „Synchronizacja” (odstęp, ostatnie uruchomienie),
+   dotknięcie: Uruchom teraz / Edytuj / Usuń.
+   - Dane i silnik z Core bez zmian: `AppConfig.SyncJobs` (format desktopu, jedna para: lewa = telefon, prawa =
+     serwer), odstęp jako `SyncSchedule` „Interval”, `SyncEngine.Plan/Execute`, `SyncRunner` (blokada, status,
+     dziennik, historia). Rodzaje z opisami pod telefon; domyślny „Kopia na serwer” (Update, nic nie usuwa).
+     Wykluczenia: domyślne desktopu + `.thumbnails`, `.trashed-*`, `.pending-*` (galeria Androida).
+   - Kosz: Android nie ma kosza plików - usunięte / zastąpione po stronie telefonu idą do `.explorer3000-kosz`
+     w folderze pary (`SyncBin`, jak na desktopie bez kosza systemu); po stronie serwera - kosz synchronizacji z Core.
+   - W tle: `Services/SyncJobService.cs` (JobScheduler, bez nowych pakietów; okresowe, tylko sieć bez limitu,
+     `setPersisted` - przetrwa restart). Proces bez okna: połączenia z bazy hostów, hasła z Keystore, bez pytań
+     (jak `SyncRemoteUnattended` na desktopie); błąd = powiadomienie, sukces - cicho. Przy starcie programu
+     `PhoneSync.Reconcile` uzgadnia harmonogram systemu z listą (wymuszone zatrzymanie aplikacji w ustawieniach
+     kasuje jej zadania - wracają po otwarciu programu).
+   - Sprawdzone w emulatorze z SFTP w WSL: nowe zadanie, pierwsze uruchomienie (8 plików, 3 foldery), nowy plik
+     w telefonie wysłany przez zadanie w tle przy zabitym procesie programu (`cmd jobscheduler run -f`).
+   - Do wiadomości: zwykłe zadanie JobScheduler ma limit czasu (ok. 10 min na Androidzie 14+); duża pierwsza
+     kopia zdjęć lepiej „Uruchom teraz” z otwartym programem, a w tle dokończy następne uruchomienie (skopiowane
+     pliki są pomijane). Ewentualnie później: zadanie „user-initiated data transfer” (Android 14+).
+   - Przy okazji: w `Dialogs.ChooseAsync` napis przycisku w `TextBlock` - „_” w nazwie (np. „Dysk_SMB”) Avalonia
+     brała za znacznik skrótu i go ukrywała.
+10. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
+   z telefonu; test na prawdziwym telefonie (udostępnianie: Wi-Fi z izolacją klientów, adres w powiadomieniu;
+   synchronizacja w tle przy oszczędzaniu baterii producenta - Xiaomi, Samsung itp. potrafią wstrzymywać zadania).
 
 ## Klucz podpisu wydań (do zrobienia przez właściciela)
 

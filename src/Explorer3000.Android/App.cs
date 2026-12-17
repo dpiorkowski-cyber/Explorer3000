@@ -55,6 +55,7 @@ public sealed class App : Avalonia.Application
         Remote.Secrets = new KeystoreSecretStore();
         Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;
         PhoneShares.Init();
+        try { PhoneSync.Reconcile(); } catch { } // harmonogram systemu zgodny z listą zadań
         Remote.Connections = () => PhoneServers.All(Hosts);
         Remote.ConnectionChanged = _ => Dispatcher.UIThread.Post(() =>
         {
