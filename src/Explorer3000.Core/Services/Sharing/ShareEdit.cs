@@ -86,17 +86,21 @@ public static class ShareEdit
         return null;
     }
 
-    /// <summary>Jak podłączyć folder jako dysk sieciowy (WebDAV) - opis do okna szczegółów strony HTTPS.</summary>
+    /// <summary>
+    /// Jak podłączyć folder jako dysk sieciowy (WebDAV) - opis do okna szczegółów strony HTTPS. Windows (sprawdzone
+    /// 2026-12-17, klient WebClient): bez zaufanego certyfikatu odmawia od razu („Wzajemne uwierzytelnienie nie powiodło
+    /// się”, błąd 1244), adres musi zawierać nazwę komputera z certyfikatu, pobieranie plików ponad 50 MB zablokowane
+    /// (FileSizeLimitInBytes), wysyłanie bez limitu, Basic tylko po HTTPS (BasicAuthLevel 1).
+    /// </summary>
     public static string DavHelp(SharedFolder s) =>
         (s.DropBox
             ? L.T("Skrzynka jako dysk: inni mogą wrzucać pliki, ale nie zobaczą, co już jest w folderze (tylko to, co sami wysłali).") + "\n"
             : s.Writable ? "" : L.T("Dysk jest tylko do odczytu.") + "\n")
-        + L.T("Windows: Eksplorator → Ten komputer → „Mapuj dysk sieciowy” → adres https://…/dav (zaznacz „Połącz przy użyciu innych poświadczeń”). Windows wymaga zaufanego certyfikatu - bez tego odmówi połączenia; najprościej użyć tu klienta WebDAV (np. WinSCP, Cyberduck, Explorer3000 → Hosty) albo strony w przeglądarce. Pliki ponad 50 MB Windows pobiera dopiero po zmianie limitu w rejestrze (FileSizeLimitInBytes).")
-        + "\n" + L.T("Linux: w menedżerze plików (Nemo, Nautilus, Dolphin) „Połącz z serwerem” → adres davs://…/dav. macOS: Finder → „Połącz z serwerem” → adres https://…/dav. iPhone / iPad: aplikacja z WebDAV (np. Documents, FE File Explorer).")
+        + L.T("Windows („Mapuj dysk sieciowy”): Windows łączy się tylko z zaufanym certyfikatem. Na tamtym komputerze otwórz w przeglądarce adres certyfikatu (niżej), otwórz pobrany plik → „Zainstaluj certyfikat” → „Bieżący użytkownik” → „Umieść wszystkie certyfikaty w następującym magazynie” → „Zaufane główne urzędy certyfikacji” i potwierdź. Potem Eksplorator → Ten komputer → „Mapuj dysk sieciowy” → adres z nazwą komputera (nie IP) i zaznacz „Połącz przy użyciu innych poświadczeń”. Windows nie pobierze plików większych niż 50 MB (limit klienta WebDAV, zmiana w rejestrze wymaga administratora) - wysyłanie działa bez limitu.")
+        + "\n" + L.T("Linux: w menedżerze plików (Nemo, Nautilus, Dolphin) „Połącz z serwerem” → adres davs://… i zaakceptuj certyfikat. macOS: Finder → „Połącz z serwerem” → adres https://…/dav. iPhone / iPad: aplikacja z WebDAV (np. Documents, FE File Explorer).")
         + "\n" + (s.Login == ShareLogin.Guest
             ? L.T("Logowanie: bez hasła (gość, tylko odczyt).")
             : L.T("Logowanie: użytkownik i hasło udostępnienia (te same co na stronie)."));
-
     public static string StateText(ShareStatus st) => st.State switch
     {
         ShareState.Running => st.Connections > 0

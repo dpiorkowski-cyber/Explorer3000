@@ -73,6 +73,8 @@ public static class MenuActions
                 return App.Config.SharedFolders.Any(s => PathUtil.SamePath(s.Path, shareFolder))
                     ? new MenuAction(L.T("Udostępnione w sieci - szczegóły…"), () => ShareUi.New(shareFolder))
                     : new MenuAction(BuiltinLabel(id), () => ShareUi.New(shareFolder));
+            case "shareLink" when files && t.Single is { IsDrive: false } linkItem && Sharing.ShareLinks.CanLink(linkItem.FullPath):
+                return new MenuAction(BuiltinLabel(id), () => ShareUi.ShowLinks(linkItem.FullPath));
             case "saveHost" when !items && pane.CanSaveShare:
                 return new MenuAction(BuiltinLabel(id), pane.SaveShareToHosts);
             case "newFolder" when files:

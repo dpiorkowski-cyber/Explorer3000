@@ -33,6 +33,8 @@ namespace Explorer3000.Services.Sharing;
 public sealed partial class HttpsShareServer : IAsyncDisposable
 {
     const string Assets = "/_/";
+    /// <summary>Certyfikat do pobrania: <c>/_/certyfikat.cer</c>.</summary>
+    public const string CertificateAsset = "certyfikat.cer";
     static readonly TimeSpan SessionTime = TimeSpan.FromHours(12);
     static readonly TimeSpan ActiveTime = TimeSpan.FromMinutes(5);
     static readonly FileExtensionContentTypeProvider Types = new();
@@ -235,6 +237,13 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
                 c.Response.ContentType = "text/css; charset=utf-8";
                 c.Response.Headers.CacheControl = "private, max-age=3600";
                 await c.Response.WriteAsync(SharePage.Css).ConfigureAwait(false);
+                return;
+            case CertificateAsset:
+                // Sam certyfikat (część publiczna - i tak wysyłana przy każdym połączeniu TLS): do zainstalowania na
+                // komputerze, który podłącza folder jako dysk Windows (klient WebDAV Windows wymaga zaufanego certyfikatu).
+                c.Response.ContentType = "application/pkix-cert";
+                c.Response.Headers.ContentDisposition = "attachment; filename=\"Explorer3000-" + Ascii(Environment.MachineName) + ".cer\"";
+                await c.Response.Body.WriteAsync(_cert.Export(X509ContentType.Cert)).ConfigureAwait(false);
                 return;
             case "login" when _share.Login == ShareLogin.Guest:
                 Redirect(c, "/");

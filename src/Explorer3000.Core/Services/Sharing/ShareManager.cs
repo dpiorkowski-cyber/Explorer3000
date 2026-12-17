@@ -301,6 +301,17 @@ public static class ShareManager
     }
 
     /// <summary>
+    /// Adres dla „Mapuj dysk sieciowy” w Windows: nazwa komputera, nie IP - certyfikat zna tylko nazwę (Windows sprawdza
+    /// ją po zaufaniu certyfikatowi). Komputer z Linuksem: nazwa „.local” (mDNS - Windows 10/11 ją rozpoznaje).
+    /// </summary>
+    public static string DavWindowsAddress(SharedFolder s) =>
+        $"https://{Environment.MachineName}{(OperatingSystem.IsWindows() ? "" : ".local")}:{s.EffectivePort}{HttpsShareServer.DavPrefix}";
+
+    /// <summary>Adres certyfikatu do zainstalowania na komputerze, który podłącza dysk (Windows).</summary>
+    public static string CertificateAddress(SharedFolder s) =>
+        $"https://{Environment.MachineName}{(OperatingSystem.IsWindows() ? "" : ".local")}:{s.EffectivePort}/_/{HttpsShareServer.CertificateAsset}";
+
+    /// <summary>
     /// Nowy kod logowania dla telewizora (6 cyfr, 10 minut, jednorazowy) działającej strony HTTPS z hasłem; null - nie działa.
     /// </summary>
     public static (string Code, DateTime UntilUtc)? NewTvCode(SharedFolder s)
