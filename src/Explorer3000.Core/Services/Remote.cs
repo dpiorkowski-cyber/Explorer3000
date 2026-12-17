@@ -135,7 +135,16 @@ public static class Remote
     /// <summary>Lista zapisanych połączeń (z konfiguracji aplikacji).</summary>
     public static Func<IReadOnlyList<RemoteConnection>>? Connections { get; set; }
 
-    static IRemoteProvider For(RemoteConnection c) => c.Protocol == RemoteProtocol.Sftp ? SftpProvider.Instance : FtpProvider.Instance;
+    static IRemoteProvider For(RemoteConnection c) => c.Protocol switch
+    {
+        RemoteProtocol.Sftp => SftpProvider.Instance,
+#if ANDROID
+        RemoteProtocol.Smb => SmbProvider.Instance,
+#else
+        RemoteProtocol.Smb => throw new NotSupportedException(L.T("Udziały SMB otwiera system (adres \\\\serwer\\udział albo smb://serwer/udział).")),
+#endif
+        _ => FtpProvider.Instance,
+    };
 
     /// <summary>Połączenie, do którego należy adres (sftp://user@host:port/..., ftp://, ftps://), albo null.</summary>
     public static RemoteConnection? ConnectionFor(string uri) =>
@@ -167,6 +176,9 @@ public static class Remote
         // Oba: po edycji połączenia protokół mógł się zmienić, a sesja jest pod tym samym Id.
         SftpProvider.Instance.Disconnect(c);
         FtpProvider.Instance.Disconnect(c);
+#if ANDROID
+        SmbProvider.Instance.Disconnect(c);
+#endif
     }
 
     public static bool IsConnected(RemoteConnection c) => For(c).IsConnected(c);

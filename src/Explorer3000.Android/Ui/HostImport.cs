@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Explorer3000.Android.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -6,7 +7,7 @@ namespace Explorer3000.Android.Ui;
 
 /// <summary>
 /// Import serwerów z kopii desktopowego Explorer3000 (.e3kbak - zaszyfrowana hasłem eksportu albo kopii zapasowych):
-/// hosty, zapamiętane hasła i klucze SSH. Na liście telefonu pojawiają się sposoby plikowe (SFTP / FTPS / FTP);
+/// hosty, zapamiętane hasła i klucze SSH. Na liście telefonu pojawiają się sposoby plikowe (SFTP / FTPS / FTP) i udziały SMB;
 /// ustawienia programu z pełnej kopii są pomijane (dotyczą komputera). Plik otwiera się dotknięciem w panelu.
 /// </summary>
 public static class HostImport
@@ -89,9 +90,9 @@ public static class HostImport
             return false;
         }
 
-        int fileHosts = imp.Incoming.Hosts.Count(h => HostEdit.FileMethods(h).Any());
+        int fileHosts = imp.Incoming.Hosts.Count(h => PhoneServers.Of(h).Any());
         var note = fileHosts < imp.HostCount
-            ? "\n\n" + L.T($"Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP): {fileHosts} z {imp.HostCount}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.")
+            ? "\n\n" + L.T($"Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP, SMB): {fileHosts} z {imp.HostCount}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.")
             : "";
         await Dialogs.MessageAsync(L.T("Import zakończony"), summary.Describe() + note);
         return true;

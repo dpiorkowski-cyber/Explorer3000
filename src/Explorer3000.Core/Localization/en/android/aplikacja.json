@@ -39,7 +39,6 @@
   "puste = folder domowy": "empty = home folder",
   "Nazwa (opcjonalnie)": "Name (optional)",
   "Adres serwera": "Server address",
-  "Użytkownik (FTP: puste = anonimowo)": "User (FTP: empty = anonymous)",
   "Podaj adres serwera.": "Enter the server address.",
   "Port to liczba od 1 do 65535.": "The port is a number from 1 to 65535.",
   "SFTP wymaga nazwy użytkownika.": "SFTP needs a user name.",
@@ -62,6 +61,10 @@
   "Pomiń (zostaw obecne)": "Skip (keep current)",
   "Zastąp z kopii": "Replace from backup",
   "Import…": "Importing…",
-  "Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP): {0} z {1}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.": "The phone shows only servers with file access (SFTP, FTPS, FTP): {0} of {1}. The others (e.g. remote desktop only) are stored but hidden.",
-  "Import zakończony": "Import finished"
+  "Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP, SMB): {0} z {1}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.": "The phone shows only servers with file access (SFTP, FTPS, FTP, SMB): {0} of {1}. The others (e.g. remote desktop only) are stored but hidden.",
+  "Import zakończony": "Import finished",
+  "SMB (udział Windows, NAS)": "SMB (Windows share, NAS)",
+  "Użytkownik (FTP i SMB: puste = gość, bez logowania)": "User (FTP and SMB: empty = guest, no sign-in)",
+  "Udział i folder (np. dane albo dane/zdjęcia)": "Share and folder (e.g. data or data/photos)",
+  "puste = lista udziałów": "empty = list of shares"
 }

@@ -39,6 +39,9 @@
   <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
     <!-- Kestrel nie działa na Androidzie: w miejsce strony HTTPS zaślepka HttpsShareServer.Android.cs. -->
     <Compile Remove="Services\Sharing\HttpsShareServer.cs" />
+    <!-- Klient SMB (udziały Windows, Samba, NAS) - tylko na Androidzie; desktop otwiera udziały przez system.
+         LGPL-3.0 (biblioteka dołączona bez zmian, kod programu otwarty): Services/RemoteSmb.Android.cs. -->
+    <PackageReference Include="SMBLibrary" Version="1.5.8.1" />
   </ItemGroup>
   <ItemGroup>
     <!-- Słowniki angielskie (klucz = polski tekst z kodu), jeden plik na obszar programu; ładowane wszystkie. -->

@@ -12,7 +12,7 @@ using Explorer3000.Services.Sync;
 namespace Explorer3000.Android.Ui;
 
 /// <summary>
-/// Panel plików na telefon. „Ten telefon”: nośniki i serwery (SFTP / FTP / FTPS z bazy hostów). Dotknięcie: folder -
+/// Panel plików na telefon. „Ten telefon”: nośniki i serwery (SFTP / FTP / FTPS i udziały SMB z bazy hostów). Dotknięcie: folder -
 /// wejście, plik - otwarcie w innej aplikacji (z serwera najpierw pobrany do pamięci podręcznej). Długie dotknięcie:
 /// zaznaczanie i pasek czynności (kopiuj / przenieś przez schowek programu, zmień nazwę, usuń, udostępnij).
 /// Strzałka albo systemowe „Wstecz” - folder wyżej. Sortowanie jak na desktopie (<see cref="FileItem.Compare"/>).
@@ -244,7 +244,7 @@ public sealed class FilePane : DockPanel
         }).ToList();
         list.Add(new FileItem { Name = L.T("Serwery"), FullPath = "e3k:servers", TypeName = SectionKind });
         foreach (var h in App.Hosts.Database.Hosts)
-            foreach (var (_, c) in HostEdit.FileMethods(h))
+            foreach (var (_, c) in PhoneServers.Of(h))
                 list.Add(new FileItem
                 {
                     Name = string.IsNullOrWhiteSpace(h.Name) ? c.DisplayName : h.Name,
@@ -252,7 +252,7 @@ public sealed class FilePane : DockPanel
                     IsDirectory = true,
                     IsDrive = true,
                     TypeName = ServerKind,
-                    DriveSpaceText = $"{c.ProtocolName} · {(c.Auth == RemoteAuth.Anonymous ? "" : c.User + "@")}{c.Host}:{c.Port}",
+                    DriveSpaceText = PhoneServers.Describe(c),
                 });
         list.Add(new FileItem { Name = L.T("Dodaj serwer…"), FullPath = "e3k:add-server", IsDrive = true, TypeName = AddServerKind });
         return list;
@@ -481,7 +481,7 @@ public sealed class FilePane : DockPanel
 
     async Task ConnectAsync(string connectionId)
     {
-        var c = App.Hosts.Connections.FirstOrDefault(x => x.Id == connectionId);
+        var c = PhoneServers.All(App.Hosts).FirstOrDefault(x => x.Id == connectionId);
         if (c == null) return;
         ShowMessage(L.T($"Łączenie z {c.Host}…"));
         try
@@ -502,7 +502,7 @@ public sealed class FilePane : DockPanel
 
     async Task ServerMenuAsync(string connectionId)
     {
-        var host = App.Hosts.Database.Hosts.FirstOrDefault(h => HostEdit.FileMethods(h).Any(x => x.Connection.Id == connectionId));
+        var host = App.Hosts.Database.Hosts.FirstOrDefault(h => PhoneServers.Of(h).Any(x => x.Connection.Id == connectionId));
         if (host == null) return;
         int r = await Dialogs.ChooseAsync(ServerDialogs.Label(host),
             new[] { L.T("Edytuj…"), L.T("Usuń") });

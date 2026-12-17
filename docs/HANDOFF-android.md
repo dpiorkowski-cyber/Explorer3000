@@ -106,9 +106,27 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    Ustawienia programu z pełnej kopii są na telefonie pomijane. Baza zablokowana hasłem głównym - komunikat (odblokowanie
    na telefonie jeszcze nie istnieje). Sprawdzone w emulatorze: złe hasło, import 3 hostów / 2 haseł, ponowny import
    (okno duplikatów, Pomiń), połączenie SFTP z zaimportowanym hasłem bez pytania.
-7. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; SMB; łączenie
-   z udostępnieniami PC; udostępnianie folderu z telefonu (serwer HTTPS bez Kestrela, CA1416 niżej); synchronizacja
-   w tle; test na prawdziwym telefonie.
+7. [x] **Udziały SMB** (klient SMBLibrary 1.5.8.1, SMB 2/3, tylko cel Android w Core):
+   - Dane jak na desktopie: sposób `HostMethodKind.Smb` (udział + podfolder w `Share`, użytkownik hosta, port tylko
+     inny niż 445) - hosts.json zostaje zgodny. `Services/PhoneServers.cs` (Android) robi z niego w locie
+     `RemoteConnection` z nowym `RemoteProtocol.Smb` (Id = Id sposobu, udział jako `StartPath`, pusty użytkownik =
+     gość) i podaje go `Remote.Connections`; okno serwera ma „SMB (udział Windows, NAS)” z polem „Udział i folder”.
+   - Core: `Services/RemoteSmb.Android.cs` (dostawca `IRemoteProvider` jak FTP: pula 2 sesji na połączenie, hasło
+     z Keystore / pytanie, „DOMENA\użytkownik”, gość: „guest” bez hasła, potem sesja anonimowa). Adres
+     `smb://user@host:445/UDZIAŁ/ścieżka`, „/” = lista udziałów (bez kończących się na `$`). Schemat `smb://` jest
+     „zdalny” tylko na Androidzie (`RemotePath.SmbClient`) - na Linuksie to adres gvfs i ma zostać lokalny.
+   - Port inny niż 445: publiczne `Connect` biblioteki zna tylko 445, więc wewnętrzne `Connect(adres, transport,
+     port)` przez refleksję (`[DynamicDependency]`, wersja pakietu przypięta). Dzięki temu też test w emulatorze.
+   - Licencja SMBLibrary: **LGPL-3.0-or-later** (program MIT, kod otwarty, biblioteka bez zmian) - do decyzji
+     właściciela, czy to akceptuje i gdzie pokazać informację o bibliotece (np. „O programie” na telefonie).
+   - Test w emulatorze z serwerem impacket w WSL (port 4445): lista udziałów, udział startowy, otwarcie pliku,
+     nowy folder, zmiana nazwy, wysłanie folderu z podfolderami, pobranie folderu (daty z serwera zachowane),
+     usuwanie rekurencyjne, złe hasło → pytanie → zapamiętanie. Daty wysłanych plików: impacket ustawia je
+     niestandardowo (bierze ChangeTime), więc niesprawdzone - wysyłamy `FileBasicInformation.LastWriteTime` wg
+     MS-FSCC; **sprawdzić na Windows / Sambie** (wraz z SMB 3 z wymuszonym szyfrowaniem i kontem Microsoft).
+8. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; łączenie
+   z udostępnieniami PC (FTPS już działa, SMB jak wyżej, HTTPS w przeglądarce); udostępnianie folderu z telefonu
+   (serwer HTTPS bez Kestrela, CA1416 niżej); synchronizacja w tle; test na prawdziwym telefonie.
 
 ## Klucz podpisu wydań (do zrobienia przez właściciela)
 
@@ -136,6 +154,11 @@ Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE
   to pokaże. Strona HTTPS z telefonu wymaga innego serwera niż Kestrel (np. EmbedIO / własny na `SslStream`) - osobny krok.
 - `Localization/L.cs`: Android ładuje najpierw `en/android` (nie `en/linux`).
 - `tools/I18n`: trzeci system `android` (pliki z `Explorer3000.Android` sprawdzane w jego słowniku).
+- SMB (krok 7): `RemoteProtocol.Smb` dopisane **na końcu** enuma (zapisane wartości się nie przesuwają; desktop
+  nigdy nie tworzy takiego połączenia, w `Remote.For` poza Androidem rzuca NotSupported). `RemotePath`: schemat `smb`
+  i port 445, ale `IsRemote("smb://…")` tylko na Androidzie (`OperatingSystem.IsAndroid()`), bo Linux używa
+  `smb://serwer/udział` jako adresu gvfs. `RemoteConnection`: nazwa „SMB”, port 445, opis. Pakiet SMBLibrary
+  i `Services/RemoteSmb.Android.cs` tylko w celu Android.
 
 ## Do wiadomości
 

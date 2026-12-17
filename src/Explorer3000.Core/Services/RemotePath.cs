@@ -19,8 +19,15 @@ public static class RemotePath
     {
         RemoteProtocol.Ftp => "ftp",
         RemoteProtocol.Ftps => "ftps",
+        RemoteProtocol.Smb => "smb",
         _ => "sftp",
     };
+
+    /// <summary>
+    /// <c>smb://użytkownik@host:445/udział/ścieżka</c> jest adresem panelu tylko na Androidzie (własny klient SMB).
+    /// Na Linuksie <c>smb://serwer/udział</c> to adres gvfs (folder systemu) - tam ten schemat musi zostać „lokalny”.
+    /// </summary>
+    static readonly bool SmbClient = OperatingSystem.IsAndroid();
 
     /// <summary>
     /// Na pasku stanu panelu z folderem serwera: „Zalogowano jako użytkownik@host (SFTP)” - przy kilku kontach
@@ -29,14 +36,15 @@ public static class RemotePath
     public static string? LoginInfo(string? uri)
     {
         if (!TryParse(uri, out var p)) return null;
-        var proto = p.Protocol switch { RemoteProtocol.Ftp => "FTP", RemoteProtocol.Ftps => "FTPS", _ => "SFTP" };
+        var proto = p.Protocol switch { RemoteProtocol.Ftp => "FTP", RemoteProtocol.Ftps => "FTPS", RemoteProtocol.Smb => "SMB", _ => "SFTP" };
         return L.T($"Zalogowano jako {p.User}@{p.Host} ({proto})");
     }
 
     public static bool IsRemote(string? path) =>
         path != null && (path.StartsWith("sftp://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)
-                         || path.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase));
+                         || path.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase)
+                         || SmbClient && path.StartsWith("smb://", StringComparison.OrdinalIgnoreCase));
 
     static string Escape(string user) => Uri.EscapeDataString(user);
 
@@ -71,8 +79,8 @@ public static class RemotePath
         if (at <= 0) return false;
         var user = Uri.UnescapeDataString(authority[..at]);
         var hostPort = authority[(at + 1)..];
-        var proto = scheme switch { "ftp" => RemoteProtocol.Ftp, "ftps" => RemoteProtocol.Ftps, _ => RemoteProtocol.Sftp };
-        int port = proto == RemoteProtocol.Sftp ? 22 : 21;
+        var proto = scheme switch { "ftp" => RemoteProtocol.Ftp, "ftps" => RemoteProtocol.Ftps, "smb" => RemoteProtocol.Smb, _ => RemoteProtocol.Sftp };
+        int port = proto switch { RemoteProtocol.Sftp => 22, RemoteProtocol.Smb => 445, _ => 21 };
         string host = hostPort;
         // [IPv6]:port albo host:port
         if (hostPort.StartsWith('['))

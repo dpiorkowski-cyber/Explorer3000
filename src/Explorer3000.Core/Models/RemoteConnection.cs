@@ -3,7 +3,11 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Models;
 
-public enum RemoteProtocol { Sftp, Ftp, Ftps }
+/// <summary>
+/// Protokół połączenia. <see cref="Smb"/> - tylko Android (klient SMBLibrary): połączenie powstaje w locie ze sposobu
+/// <see cref="HostMethodKind.Smb"/> i nie jest zapisywane; desktop otwiera udziały przez system.
+/// </summary>
+public enum RemoteProtocol { Sftp, Ftp, Ftps, Smb }
 
 public enum RemoteAuth
 {
@@ -73,6 +77,7 @@ public sealed class RemoteConnection
     public static int DefaultPort(RemoteProtocol protocol, bool implicitTls) => protocol switch
     {
         RemoteProtocol.Sftp => 22,
+        RemoteProtocol.Smb => 445,
         RemoteProtocol.Ftps when implicitTls => 990,
         _ => 21,
     };
@@ -82,6 +87,7 @@ public sealed class RemoteConnection
     {
         RemoteProtocol.Ftp => "FTP",
         RemoteProtocol.Ftps => "FTPS",
+        RemoteProtocol.Smb => "SMB",
         _ => "SFTP",
     };
 
@@ -91,6 +97,7 @@ public sealed class RemoteConnection
         {
             RemoteProtocol.Ftps => FtpsImplicit ? L.T("Połączenie FTPS (szyfrowane, TLS niejawne)") : L.T("Połączenie FTPS (szyfrowane TLS)"),
             RemoteProtocol.Ftp => L.T("Połączenie FTP - bez szyfrowania"),
+            RemoteProtocol.Smb => L.T("Udział sieciowy (SMB)"),
             _ => L.T("Połączenie SFTP (SSH)"),
         } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "")
         + (KeyExchangeSummary is { } kex ? "\n" + kex : "");
