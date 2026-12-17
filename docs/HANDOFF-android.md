@@ -160,7 +160,22 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
      pliki są pomijane). Ewentualnie później: zadanie „user-initiated data transfer” (Android 14+).
    - Przy okazji: w `Dialogs.ChooseAsync` napis przycisku w `TextBlock` - „_” w nazwie (np. „Dysk_SMB”) Avalonia
      brała za znacznik skrótu i go ukrywała.
-10. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
+10. [x] Po scaleniu `feat/v1.5` (2026-12-18) - test całości w emulatorze i poprawki:
+   - Sprawdzone: SMB (zmiana nazwy, pobranie), SFTP (wysyłka z zachowaniem daty), FTPS (nowy certyfikat serwera
+     → pytanie o zaufanie, folder, usuwanie), synchronizacja ręczna i w tle (zabity proces), udostępnianie
+     (lista/pobranie/wysyłka z komputera, złe hasło i brak TLS odrzucone, `..` nie wychodzi z folderu,
+     „Zatrzymaj” w powiadomieniu), import `.e3kbak`.
+   - **WebDAV z 1.5 działa na telefonie bez zmian w Core** (`RemoteWebDav.cs` nie potrzebuje Kestrela): import kopii
+     z serwerem WebDAV, przeglądanie, folder, zmiana nazwy (serwer testowy: wsgidav w WSL, port 8088).
+     Okno serwera na telefonie dostało WebDAV (HTTPS) i WebDAV po HTTP - jak na desktopie: porty 443/80,
+     podpowiedź ścieżki (Nextcloud…), ostrzeżenie dla HTTP, wklejony adres https://… → folder startowy.
+     Bez tego edycja serwera WebDAV z kopii zapisywała go jako SFTP (protokół spoza listy = indeks -1 → pierwszy).
+   - Nagłówek panelu serwera: nazwa hosta jak na liście (było user@adres, gdy połączenie nie miało własnej nazwy -
+     np. FTPS z kopii z desktopu). `PhoneServers.NameOf`.
+   - Okno szczegółów udostępnienia odświeża się, gdy stan zmieni się poza nim („Zatrzymaj” w powiadomieniu,
+     połączenie z komputera); przycisk działa według bieżącego stanu (`Dialogs.ShowAsync(..., out close)`).
+   - Podpisy pól w oknie serwera zawijają się (długi podpis użytkownika był ucięty).
+11. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
    z telefonu; test na prawdziwym telefonie (udostępnianie: Wi-Fi z izolacją klientów, adres w powiadomieniu;
    synchronizacja w tle przy oszczędzaniu baterii producenta - Xiaomi, Samsung itp. potrafią wstrzymywać zadania).
 

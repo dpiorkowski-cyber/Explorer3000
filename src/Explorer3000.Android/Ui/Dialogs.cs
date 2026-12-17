@@ -63,6 +63,13 @@ public static class Dialogs
     public static Task<int> ShowAsync(string title, Control? body, IReadOnlyList<Choice> buttons, Func<int, string?>? validate = null,
         bool cancelable = true) => Show(title, body, buttons, validate, cancelable, out _);
 
+    /// <summary>
+    /// Jak <see cref="ShowAsync(string, Control?, IReadOnlyList{Choice}, Func{int, string?}?, bool)"/>, ale okno da się
+    /// zamknąć z kodu: <paramref name="close"/>(wynik) - np. gdy treść się zdezaktualizowała i trzeba ją pokazać od nowa.
+    /// </summary>
+    public static Task<int> ShowAsync(string title, Control? body, IReadOnlyList<Choice> buttons, out Action<int> close) =>
+        Show(title, body, buttons, null, true, out close);
+
     static Task<int> Show(string title, Control? body, IReadOnlyList<Choice> buttons, Func<int, string?>? validate,
         bool cancelable, out Action<int> close)
     {

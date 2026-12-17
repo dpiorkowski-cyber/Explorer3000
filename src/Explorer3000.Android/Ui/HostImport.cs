@@ -92,7 +92,7 @@ public static class HostImport
 
         int fileHosts = imp.Incoming.Hosts.Count(h => PhoneServers.Of(h).Any());
         var note = fileHosts < imp.HostCount
-            ? "\n\n" + L.T($"Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP, SMB): {fileHosts} z {imp.HostCount}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.")
+            ? "\n\n" + L.T($"Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP, WebDAV, SMB): {fileHosts} z {imp.HostCount}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.")
             : "";
         await Dialogs.MessageAsync(L.T("Import zakończony"), summary.Describe() + note);
         return true;

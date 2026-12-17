@@ -115,6 +115,9 @@ public static class ShareDialogs
         return true;
     }
 
+    /// <summary>Wynik okna szczegółów zamkniętego z kodu - stan się zmienił, okno pokazuje się od nowa.</summary>
+    const int Stale = -2;
+
     /// <summary>Dotknięcie udostępnienia na liście: szczegóły i czynności.</summary>
     public static async Task DetailsAsync(SharedFolder share)
     {
@@ -140,15 +143,27 @@ public static class ShareDialogs
                     body.Children.Add(new SelectableTextBlock { Text = fp, FontSize = 11, FontFamily = new FontFamily("monospace"), TextWrapping = TextWrapping.Wrap });
                 }
             }
-            int r = await Dialogs.ShowAsync(share.Name, body, new[]
+            var shown = ShareEdit.StateText(st);
+            var dialog = Dialogs.ShowAsync(share.Name, body, new[]
             {
                 new Dialogs.Choice(L.T("Zamknij")),
                 new Dialogs.Choice(L.T("Usuń")),
                 new Dialogs.Choice(L.T("Edytuj…")),
                 new Dialogs.Choice(running ? L.T("Zatrzymaj") : L.T("Uruchom"), true),
-            });
+            }, out var close);
+            // Stan zmieniony poza oknem („Zatrzymaj” w powiadomieniu, połączenie z komputera): okno od nowa z aktualnym stanem.
+            void Refresh()
+            {
+                if (ShareEdit.StateText(ShareManager.Status(share.Id)) != shown) close(Stale);
+            }
+            PhoneShares.Changed += Refresh;
+            int r;
+            try { r = await dialog; }
+            finally { PhoneShares.Changed -= Refresh; }
             switch (r)
             {
+                case Stale:
+                    continue;
                 case 1:
                     if (await Dialogs.ConfirmAsync(L.T("Usunąć udostępnienie?"),
                             L.T($"„{share.Name}” zniknie z listy, a serwer się zatrzyma. Folder i pliki zostają."), L.T("Usuń")))
@@ -162,7 +177,8 @@ public static class ShareDialogs
                     share = PhoneShares.Find(share.Id) ?? share;
                     continue;
                 case 3:
-                    if (running) await ShareManager.StopAsync(share);
+                    // Według stanu z tej chwili, nie z chwili otwarcia okna.
+                    if (ShareManager.Status(share.Id).State == ShareState.Running) await ShareManager.StopAsync(share);
                     else await StartAsync(share, showDetails: false);
                     continue;
                 default:

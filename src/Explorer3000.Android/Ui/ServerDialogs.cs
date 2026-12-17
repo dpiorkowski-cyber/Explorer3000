@@ -7,10 +7,12 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Android.Ui;
 
-/// <summary>Okna serwerów (SFTP / FTP / FTPS / SMB): dodanie i edycja hosta, zaufanie kluczowi / certyfikatowi, hasło.</summary>
+/// <summary>Okna serwerów (SFTP / FTP / FTPS / WebDAV / SMB): dodanie i edycja hosta, zaufanie kluczowi / certyfikatowi, hasło.</summary>
 public static class ServerDialogs
 {
-    static readonly RemoteProtocol[] Protocols = { RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp, RemoteProtocol.Smb };
+    // Każdy rodzaj z bazy hostów musi tu być: inaczej edycja (indeks -1) zapisałaby serwer jako SFTP.
+    static readonly RemoteProtocol[] Protocols =
+        { RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp, RemoteProtocol.WebDav, RemoteProtocol.WebDavHttp, RemoteProtocol.Smb };
 
     /// <summary>
     /// Nowy serwer (<paramref name="existing"/> null) albo edycja. Zapis do bazy hostów (wspólny format z desktopem:
@@ -24,7 +26,11 @@ public static class ServerDialogs
         var name = new TextBox { Text = existing?.Name ?? "", PlaceholderText = L.T("np. NAS w domu") };
         var protocol = new ComboBox
         {
-            ItemsSource = new[] { L.T("SFTP (SSH)"), L.T("FTPS (FTP z TLS)"), L.T("FTP - bez szyfrowania"), L.T("SMB (udział Windows, NAS)") },
+            ItemsSource = new[]
+            {
+                L.T("SFTP (SSH)"), L.T("FTPS (FTP z TLS)"), L.T("FTP - bez szyfrowania"),
+                L.T("WebDAV (HTTPS - Nextcloud, Synology…)"), L.T("WebDAV po HTTP (bez szyfrowania)"), L.T("SMB (udział Windows, NAS)"),
+            },
             SelectedIndex = old == null ? 0 : Array.IndexOf(Protocols, old.Protocol),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -44,7 +50,7 @@ public static class ServerDialogs
         var form = new StackPanel { Spacing = 6 };
         TextBlock Field(string label, Control c)
         {
-            var caption = new TextBlock { Text = label, FontSize = 12, Opacity = 0.7, Margin = new Thickness(0, 4, 0, 0) };
+            var caption = new TextBlock { Text = label, FontSize = 12, Opacity = 0.7, Margin = new Thickness(0, 4, 0, 0), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
             form.Children.Add(caption);
             form.Children.Add(c);
             return caption;
@@ -53,16 +59,24 @@ public static class ServerDialogs
         Field(L.T("Protokół"), protocol);
         Field(L.T("Adres serwera"), address);
         Field(L.T("Port"), port);
-        Field(L.T("Użytkownik (FTP i SMB: puste = gość, bez logowania)"), user);
+        Field(L.T("Użytkownik (FTP, WebDAV i SMB: puste = gość, bez logowania)"), user);
         Field(L.T("Hasło"), password);
         var startCaption = Field("", start);
+        // WebDAV: gdzie wpisać ścieżkę (Nextcloud…) i ostrzeżenie dla zwykłego HTTP - te same teksty co na desktopie.
+        var davHint = new TextBlock { Text = WebDavHints.PathHint, FontSize = 12, Opacity = 0.7, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var httpWarning = new TextBlock { Text = WebDavHints.HttpWarning, FontSize = 12, Foreground = Avalonia.Media.Brushes.IndianRed, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        form.Children.Add(davHint);
+        form.Children.Add(httpWarning);
 
         // SMB: zamiast folderu startowego udział (i podfolder); domowego folderu SMB nie ma.
         void ShowStart(RemoteProtocol p)
         {
             bool smb = p == RemoteProtocol.Smb;
+            bool dav = RemoteConnection.IsWebDav(p);
             startCaption.Text = smb ? L.T("Udział i folder (np. dane albo dane/zdjęcia)") : L.T("Folder startowy");
-            start.PlaceholderText = smb ? L.T("puste = lista udziałów") : L.T("puste = folder domowy");
+            start.PlaceholderText = smb ? L.T("puste = lista udziałów") : dav ? L.T("puste = główny folder serwera") : L.T("puste = folder domowy");
+            davHint.IsVisible = dav;
+            httpWarning.IsVisible = p == RemoteProtocol.WebDavHttp;
         }
         ShowStart(old?.Protocol ?? RemoteProtocol.Sftp);
 
@@ -71,7 +85,7 @@ public static class ServerDialogs
         {
             if (protocol.SelectedIndex < 0) return;
             var p = Protocols[protocol.SelectedIndex];
-            if (port.Text is "22" or "21" or "990" or "445" or "") port.Text = RemoteConnection.DefaultPort(p, false).ToString();
+            if (port.Text is "22" or "21" or "990" or "445" or "443" or "80" or "") port.Text = RemoteConnection.DefaultPort(p, false).ToString();
             ShowStart(p);
         };
 
@@ -91,7 +105,9 @@ public static class ServerDialogs
         var host = address.Text!.Trim();
         var login = (user.Text ?? "").Trim();
         int portNo = int.Parse(port.Text!);
-        var startPath = string.IsNullOrWhiteSpace(start.Text) ? "" : RemotePath.Normalize(start.Text.Trim());
+        // WebDAV: wklejony cały adres https://serwer/ścieżka zamienia się na samą ścieżkę (jak na desktopie).
+        var startText = WebDavHints.StartPath(proto, start.Text);
+        var startPath = startText.Length == 0 ? "" : RemotePath.Normalize(startText);
         var oldTarget = old?.CredentialTarget;
         if (old != null) Remote.Disconnect(old);
 

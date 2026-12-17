@@ -12,7 +12,7 @@ using Explorer3000.Services.Sync;
 namespace Explorer3000.Android.Ui;
 
 /// <summary>
-/// Panel plików na telefon. „Ten telefon”: nośniki i serwery (SFTP / FTP / FTPS i udziały SMB z bazy hostów). Dotknięcie: folder -
+/// Panel plików na telefon. „Ten telefon”: nośniki i serwery (SFTP / FTP / FTPS / WebDAV i udziały SMB z bazy hostów). Dotknięcie: folder -
 /// wejście, plik - otwarcie w innej aplikacji (z serwera najpierw pobrany do pamięci podręcznej). Długie dotknięcie:
 /// zaznaczanie i pasek czynności (kopiuj / przenieś przez schowek programu, zmień nazwę, usuń, udostępnij).
 /// Strzałka albo systemowe „Wstecz” - folder wyżej. Sortowanie jak na desktopie (<see cref="FileItem.Compare"/>).
@@ -220,7 +220,7 @@ public sealed class FilePane : DockPanel
         {
             var c = Remote.ConnectionFor(_current!);
             var server = RemotePath.ServerPath(_current!);
-            _title.Text = server is "/" or "" ? c?.DisplayName ?? _current! : RemotePath.Name(_current!);
+            _title.Text = server is "/" or "" ? (c != null ? PhoneServers.NameOf(App.Hosts, c) : _current!) : RemotePath.Name(_current!);
         }
         else
         {
@@ -252,7 +252,7 @@ public sealed class FilePane : DockPanel
             foreach (var (_, c) in PhoneServers.Of(h))
                 list.Add(new FileItem
                 {
-                    Name = string.IsNullOrWhiteSpace(h.Name) ? c.DisplayName : h.Name,
+                    Name = PhoneServers.NameOf(h, c),
                     FullPath = c.Id,
                     IsDirectory = true,
                     IsDrive = true,

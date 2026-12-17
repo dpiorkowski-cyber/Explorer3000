@@ -4,7 +4,7 @@ using Explorer3000.Services;
 namespace Explorer3000.Android.Services;
 
 /// <summary>
-/// Serwery widoczne na telefonie: sposoby „Pliki” hostów (SFTP, FTP, FTPS - połączenie zapisane w bazie) i udziały SMB
+/// Serwery widoczne na telefonie: sposoby „Pliki” hostów (SFTP, FTP, FTPS, WebDAV - połączenie zapisane w bazie) i udziały SMB
 /// (sposób <see cref="HostMethodKind.Smb"/>, ten sam co na desktopie). Dla SMB połączenie powstaje w locie i nie trafia
 /// do bazy: Id = Id sposobu (stałe - pula sesji i adresy paneli), udział i podfolder jako ścieżka startowa,
 /// użytkownik pusty = gość. Hasło SMB w Keystore pod <see cref="RemoteConnection.CredentialTarget"/>.
@@ -21,6 +21,18 @@ public static class PhoneServers
             if (m.Kind == HostMethodKind.Files && m.Connection != null) yield return (m, m.Connection);
             else if (m.Kind == HostMethodKind.Smb && !string.IsNullOrWhiteSpace(h.Address)) yield return (m, Smb(h, m));
         }
+    }
+
+    /// <summary>Nazwa serwera na liście i w nagłówku panelu: nazwa hosta, a bez niej nazwa połączenia albo user@adres.</summary>
+    public static string NameOf(HostEntry h, RemoteConnection c) => string.IsNullOrWhiteSpace(h.Name) ? c.DisplayName : h.Name;
+
+    /// <summary>Nazwa serwera dla połączenia (szuka hosta po Id połączenia; bez hosta - nazwa połączenia).</summary>
+    public static string NameOf(HostsStore? store, RemoteConnection c)
+    {
+        foreach (var h in store?.Database.Hosts ?? [])
+            foreach (var (_, x) in Of(h))
+                if (x.Id == c.Id) return NameOf(h, c);
+        return c.DisplayName;
     }
 
     /// <summary>Wszystkie połączenia (dla <see cref="Remote.Connections"/>; kopia - bezpieczna z wątku łączenia).</summary>
