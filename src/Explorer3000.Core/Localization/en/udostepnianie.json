@@ -143,6 +143,8 @@
   "Twoje konto nie może tworzyć udziałów Samby - nie jest w grupie {0}.\n\n{1}": "Your account cannot create Samba shares - it is not in the {0} group.\n\n{1}",
   "Samba nie ma katalogu udziałów użytkowników ({0}) - udostępnianie przez użytkowników nie jest jeszcze włączone w tym systemie.\n\n{1}": "Samba has no user share directory ({0}) - user sharing is not enabled on this system yet.\n\n{1}",
   "Samba ma wyłączone udziały użytkowników (usershare max shares = 0).\n\n{0}": "Samba has user shares disabled (usershare max shares = 0).\n\n{0}",
+  "Serwer Samby (smbd) nie działa.\n\n{0}": "The Samba server (smbd) is not running.\n\n{0}",
+  "Brak serwera Samby (smbd) - jest tylko polecenie net, pakiet samba nie jest zainstalowany.\n\n{0}": "The Samba server (smbd) is missing - only the net command is present, the samba package is not installed.\n\n{0}",
   "Nietypowa nazwa konta ({0}) - użyj komend z instrukcji.": "Unusual account name ({0}) - use the commands from the instructions.",
   "Brak programu pkexec - użyj komend z instrukcji w terminalu.": "pkexec not found - run the commands from the instructions in a terminal.",
   "Brak uprawnień administratora.": "No administrator rights.",
@@ -176,5 +178,13 @@
   "Ustaw hasło Samby…": "Set Samba password…",
   "Hasło, którym inne komputery logują się do udziałów tego komputera (wymaga hasła administratora)": "The password other computers use to sign in to this computer's shares (requires the administrator password)",
   "Serwer {0} wpuszcza tylko gości, a Windows blokuje dostęp gościa do udziałów sieciowych.\nZaloguj się kontem z tego serwera (na Linuksie: konto Samby, które ustawia się poleceniem smbpasswd albo w Explorer3000 przy udostępnieniu).": "Server {0} only lets guests in, and Windows blocks guest access to network shares.\nSign in with an account from that server (on Linux: a Samba account, set with smbpasswd or in Explorer3000 when sharing).",
-  "Połącz jako użytkownik…": "Connect as user…"
+  "Połącz jako użytkownik…": "Connect as user…",
+  "Brak programu pkexec - zainstaluj w terminalu: sudo apt install libsecret-tools": "pkexec is missing - install in a terminal: sudo apt install libsecret-tools",
+  "Zainstaluj secret-tool menedżerem pakietów systemu (Debian / Ubuntu: libsecret-tools, Arch / Fedora: libsecret).": "Install secret-tool with your system's package manager (Debian / Ubuntu: libsecret-tools, Arch / Fedora: libsecret).",
+  "Pakiet zainstalowany, ale nie widać programu secret-tool.": "The package was installed, but secret-tool can't be found.",
+  "Instalacja nie powiodła się (kod {0}): {1}": "Installation failed (code {0}): {1}",
+  "Hasło udostępnienia program trzyma w pęku kluczy systemu, a do tego potrzebny jest program secret-tool (pakiet libsecret-tools), którego brak.\n\nExplorer3000 może go zainstalować (zapyta o hasło administratora).": "The share password is kept in the system keyring, which needs the secret-tool program (libsecret-tools package) - it's missing.\n\nExplorer3000 can install it (it will ask for the administrator password).",
+  "Zainstaluj (hasło administratora)": "Install (administrator password)",
+  "Instalowanie libsecret-tools…": "Installing libsecret-tools…",
+  "Nie udało się zainstalować secret-tool:\n{0}": "Couldn't install secret-tool:\n{0}"
 }
