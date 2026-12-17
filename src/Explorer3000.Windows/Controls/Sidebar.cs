@@ -85,8 +85,13 @@ public sealed partial class Sidebar : UserControl
         placesHeader.Children.Add(expandAll);
         placesHeader.Children.Add(collapseAll);
         placesHeader.Children.Add(placesTitle);
+        // Zielony pasek nad „Miejscami”, jak nad „Ulubionymi”.
+        var placesBar = new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2) };
+        placesBar.SetResourceReference(Border.BackgroundProperty, "E3AccentBrush");
         var placesBlock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(placesBar, Dock.Top);
         DockPanel.SetDock(placesHeader, Dock.Top);
+        placesBlock.Children.Add(placesBar);
         placesBlock.Children.Add(placesHeader);
         placesBlock.Children.Add(scroll);
 
