@@ -237,10 +237,19 @@ public sealed class App : Application
     /// Połączenia SFTP/FTP/FTPS: hasła w Secret Service (secret-tool), pytania (klucz hosta, certyfikat, hasło) w oknach na wątku UI.
     /// Pytania przychodzą z wątku łączenia, który czeka na odpowiedź; wątek UI w tym czasie nie jest zablokowany.
     /// </summary>
+    static MainWindow? _main;
+
+    /// <summary>Po przywróceniu ustawień z pełnej kopii: ponowne uruchomienie (zapis konfiguracji jest już wstrzymany).</summary>
+    public static void RestartAfterRestore() => _main?.RestartApplication();
+
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
         Remote.Secrets = HostsVaultUi.Install(new SecretToolStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
         HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
+        // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
+        Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;
+        HostsVault.ProgramConfig = () => Config;
+        _main = main;
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

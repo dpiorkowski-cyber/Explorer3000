@@ -316,7 +316,51 @@ public static class HostsVault
     {
         var extra = allKeys ? SshKeys.List().Select(k => k.Path) : null;
         var quiet = secrets is VaultSecretStore v ? v.Quiet : secrets;
-        return HostsBundle.Collect(store.Database, quiet, includeSecrets: true, extra);
+        var content = HostsBundle.Collect(store.Database, quiet, includeSecrets: true, extra);
+        if (ProgramConfig?.Invoke() is { } cfg) AddProgram(content, cfg, quiet);
+        return content;
+    }
+
+    /// <summary>
+    /// Bieżąca konfiguracja programu do pełnej kopii (ustawia aplikacja przy starcie). Null = kopia tylko hostów
+    /// (np. tryb bez okna). Decyzja właściciela 2026-12-17: pełny eksport i kopie zapasowe = kopia całego programu.
+    /// </summary>
+    public static Func<AppConfig?>? ProgramConfig { get; set; }
+
+    /// <summary>Dokłada do paczki config.json i hasła udostępnionych folderów.</summary>
+    public static void AddProgram(HostsBundleContent content, AppConfig cfg, ISecretStore? secrets)
+    {
+        content.Config = System.Text.Json.Nodes.JsonNode.Parse(ConfigService.Serialize(cfg));
+        if (secrets == null) return;
+        foreach (var s in cfg.SharedFolders)
+        {
+            string? p = null;
+            try { p = secrets.Get(s.SecretTarget); } catch { }
+            if (p != null && !content.Secrets.Any(x => string.Equals(x.Target, s.SecretTarget, StringComparison.OrdinalIgnoreCase)))
+                content.Secrets.Add(new BundleSecret(s.SecretTarget, s.User, p));
+        }
+    }
+
+    /// <summary>Ustawienia programu z kopii (do podglądu przed przywróceniem) albo null, gdy kopia ich nie ma.</summary>
+    public static AppConfig? ProgramIn(HostsBundleContent content) =>
+        content.Config == null ? null : ConfigService.Parse(content.Config.ToJsonString());
+
+    /// <summary>
+    /// Przywraca ustawienia programu z kopii: config.json (obecny zostaje jako kopia obok) i hasła udostępnionych folderów.
+    /// Potem program musi się uruchomić ponownie (zapis konfiguracji jest wstrzymany). Nie w wątku UI. Zwraca liczbę haseł.
+    /// </summary>
+    public static int RestoreProgram(HostsBundleContent content, ISecretStore? secrets)
+    {
+        var cfg = ProgramIn(content) ?? throw new InvalidDataException(L.T("Ta kopia nie zawiera ustawień programu."));
+        int restored = 0;
+        if (secrets != null)
+        {
+            var target = secrets is VaultSecretStore v ? v.Quiet : secrets;
+            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            restored = HostsBundle.RestoreSecrets(content, target, overwrite: true, allowed);
+        }
+        ConfigService.ReplaceFile(content.Config!.ToJsonString());
+        return restored;
     }
 
     /// <summary>

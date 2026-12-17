@@ -48,7 +48,7 @@ public partial class MainWindow
     }
 
     /// <summary>Uruchamia program od nowa: nowy proces czeka na koniec tego (jedna instancja), ten zapisuje stan i kończy.</summary>
-    void RestartApplication()
+    internal void RestartApplication()
     {
         try { SingleInstance.StartReplacement(); }
         catch (Exception ex)

@@ -19,6 +19,12 @@ public sealed class HostsBundleContent
     public HostsDatabase? Hosts { get; set; }
     public List<BundleSecret> Secrets { get; set; } = new();
     public List<BundleKey> Keys { get; set; } = new();
+
+    /// <summary>
+    /// Pełna kopia programu: config.json (obszary, synchronizacja, udostępnienia, ustawienia) albo null (starsze kopie).
+    /// Hasła udostępnień są w <see cref="Secrets"/> (cele <c>explorer3000/share/…</c>). Starsze wersje programu pole pomijają.
+    /// </summary>
+    public JsonNode? Config { get; set; }
 }
 
 /// <summary>Co zrobić z hostem z importu, który już jest w bazie (to samo Id albo ten sam adres i nazwa).</summary>

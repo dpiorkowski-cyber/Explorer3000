@@ -39,6 +39,12 @@ public sealed partial class MainWindow
                 "The language will change after the program restarts. Restart now?", // i18n: bez tłumaczenia
                 "Tak / Yes", "Nie / No")) // i18n: bez tłumaczenia
             return;
+        RestartApplication();
+    }
+
+    /// <summary>Uruchamia program od nowa: nowy proces czeka na koniec tego (jedna instancja), ten zapisuje stan i kończy.</summary>
+    internal void RestartApplication()
+    {
         try { SingleInstance.StartReplacement(); }
         catch (Exception ex)
         {

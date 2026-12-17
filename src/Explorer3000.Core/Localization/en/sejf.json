@@ -234,7 +234,6 @@
   "Eksportuj listę hostów": "Export host list",
   "Zapisano listę hostów ({0}) bez haseł: {1}": "Saved the host list ({0}) without passwords: {1}",
   "Hasło eksportu": "Export password",
-  "Plik będzie zaszyfrowany tym hasłem (może być inne niż hasło główne). Zawiera hosty, zapamiętane hasła i klucze SSH. Bez tego hasła pliku nie da się odczytać - także Tobie.": "The file will be encrypted with this password (it can differ from the master password). It contains hosts, saved passwords and SSH keys. Without this password the file can't be read - not even by you.",
   "Eksportuj pełną kopię": "Export full backup",
   "Zapisano: {0}\n\nHosty: {1}\nHasła: {2}\nKlucze SSH: {3}": "Saved: {0}\n\nHosts: {1}\nPasswords: {2}\nSSH keys: {3}",
   "Nie udało się zapisać kopii:\n{0}": "Could not save the backup:\n{0}",
@@ -320,5 +319,14 @@
   "Hasło nie zostało zapamiętane w programie:\n{0}": "The password wasn't saved in the program:\n{0}",
   "Nie znaleziono TightVNC Viewer (tvnviewer.exe w Program Files).\n\nPobierz go z {0} (wystarczy „TightVNC Viewer”, bez serwera) albo wskaż inny program VNC.": "TightVNC Viewer (tvnviewer.exe in Program Files) wasn't found.\n\nDownload it from {0} (“TightVNC Viewer” is enough, no server needed) or choose a different VNC program.",
   "Explorer3000: Pulpit zdalny": "Explorer3000: Remote Desktop",
-  "Menedżerze poświadczeń Windows": "Windows Credential Manager"
+  "Menedżerze poświadczeń Windows": "Windows Credential Manager",
+  "Plik będzie zaszyfrowany tym hasłem (może być inne niż hasło główne). To kopia całego programu: hosty, zapamiętane hasła, klucze SSH i ustawienia (obszary robocze, synchronizacja, udostępnione foldery). Bez tego hasła pliku nie da się odczytać - także Tobie.": "The file will be encrypted with this password (it can differ from the master password). It's a copy of the whole program: hosts, saved passwords, SSH keys and settings (workspaces, sync, shared folders). Without this password the file can't be read - not even by you.",
+  "Ustawienia programu: tak": "Program settings: yes",
+  "Ustawienia programu": "Program settings",
+  "Kopia zawiera też ustawienia programu: obszary robocze ({0}), zadania synchronizacji ({1}), udostępnione foldery ({2}) i pozostałe ustawienia.\n\nPrzywrócić je? Obecne ustawienia zostaną zastąpione (kopia zostaje obok jako config.json.przed-przywroceniem), a program uruchomi się ponownie.": "The backup also contains program settings: workspaces ({0}), sync jobs ({1}), shared folders ({2}) and other settings.\n\nRestore them? The current settings will be replaced (a copy stays alongside as config.json.przed-przywroceniem) and the program will restart.",
+  "Przywróć i uruchom ponownie": "Restore and restart",
+  "Nie przywracaj": "Don't restore",
+  "Nie udało się przywrócić ustawień:\n{0}": "Couldn't restore the settings:\n{0}",
+  "Ta kopia nie zawiera ustawień programu.": "This backup doesn't contain program settings.",
+  "Uszkodzone ustawienia w kopii: {0}": "Damaged settings in the backup: {0}"
 }

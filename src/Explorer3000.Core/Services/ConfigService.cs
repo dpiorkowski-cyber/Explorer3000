@@ -74,8 +74,70 @@ public static class ConfigService
         return def;
     }
 
+    /// <summary>
+    /// Po przywróceniu ustawień z kopii (<see cref="ReplaceFile"/>): program kończy się i startuje od nowa, a w tym czasie
+    /// nic nie może nadpisać przywróconego pliku stanem sprzed przywrócenia.
+    /// </summary>
+    public static bool Frozen { get; private set; }
+
+    /// <summary>JSON konfiguracji tak, jak trafia do pliku (bez tymczasowych obszarów) - też do pełnej kopii programu.</summary>
+    public static string Serialize(AppConfig cfg)
+    {
+        var all = cfg.Workspaces;
+        int active = cfg.ActiveWorkspace;
+        try
+        {
+            if (all.Any(w => w.IsTemporary))
+            {
+                var persistent = all.Where(w => !w.IsTemporary).ToList();
+                var current = active >= 0 && active < all.Count ? all[active] : null;
+                cfg.Workspaces = persistent;
+                cfg.ActiveWorkspace = current is { IsTemporary: false }
+                    ? persistent.IndexOf(current)
+                    : Math.Clamp(cfg.LastPersistentActive, 0, Math.Max(0, persistent.Count - 1));
+            }
+            return JsonSerializer.Serialize(cfg, Options);
+        }
+        finally
+        {
+            cfg.Workspaces = all;
+            cfg.ActiveWorkspace = active;
+        }
+    }
+
+    /// <summary>Odczyt konfiguracji z JSON (kopia programu). Błędny = <see cref="InvalidDataException"/>.</summary>
+    public static AppConfig Parse(string json)
+    {
+        try
+        {
+            var cfg = JsonSerializer.Deserialize<AppConfig>(json, Options) ?? throw new InvalidDataException(L.T("Pusty plik."));
+            cfg.Normalize();
+            return cfg;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException(L.T($"Uszkodzone ustawienia w kopii: {ex.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Podmienia config.json (przywracanie pełnej kopii). Obecny plik zostaje obok jako
+    /// <c>config.json.przed-przywroceniem</c>. Potem zapis jest wstrzymany do ponownego uruchomienia (<see cref="Frozen"/>).
+    /// </summary>
+    public static void ReplaceFile(string json)
+    {
+        Parse(json); // tylko sprawdzenie
+        Directory.CreateDirectory(Dir);
+        if (File.Exists(FilePath)) File.Copy(FilePath, FilePath + ".przed-przywroceniem", overwrite: true);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, FilePath, overwrite: true);
+        Frozen = true;
+    }
+
     public static void Save(AppConfig cfg)
     {
+        if (Frozen) return;
         // Tymczasowa zakładka "Otwarte" nie trafia do pliku.
         var all = cfg.Workspaces;
         int active = cfg.ActiveWorkspace;
