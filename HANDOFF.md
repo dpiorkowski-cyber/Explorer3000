@@ -1,6 +1,10 @@
-# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.3.0, faza 1.4 - udostępnianie folderów w sieci lokalnej)
+# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.4.0 - udostępnianie folderów w sieci lokalnej)
 
-## W toku: faza 1.4 (gałąź `feat/v1.4` od `main` po 1.3.0, jedno wydanie 1.4.0 na końcu)
+## Faza 1.4 - wydana jako 1.4.0 (2026-12-17)
+
+- **Wydane 1.4.0:** PR #29 (zawierał też #28 repo-packaging) scalony przez właściciela, tag `v1.4.0` na `1ac49de`, CI zielone: exe, zip, deb, rpm, tar.gz, PKGBUILD (`explorer3000-bin-aur-1.4.0.tar.gz`). COPR i AUR pominięte - brak sekretów `COPR_CONFIG` / `AUR_SSH_PRIVATE_KEY` (rejestracja w AUR wstrzymana). Polski opis wydania wstawiony. Backlog: strona HTTPS na telewizorze. Do decyzji właściciela: osobne konto GitHub dla agenta (Write, bez bypassu reguł `protect-main` / `protect-release-tags`).
+
+### Historia fazy 1.4 (gałąź `feat/v1.4`)
 
 - Plan, decyzje i wyniki próby: [docs/PLAN.md](docs/PLAN.md). Kolejność FTPS → SMB → HTTPS (strona dla telefonów z kodem QR); SFTP odrzucone; wbudowane serwery działają tylko przy działającym programie.
 - `<Version>` w obu projektach, `app.manifest`, `build-linux.sh` i `build.yml` = 1.4.0 (tagi testowe: `v1.4.0-experimental.N`).
