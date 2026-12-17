@@ -124,6 +124,7 @@ public sealed partial class Sidebar : UserControl
             Child = _layout,
         };
         InitHosts();
+        if (!picker) InitShares();
         Rebuild();
         RefreshMounts();
     }
@@ -308,7 +309,7 @@ public sealed partial class Sidebar : UserControl
     void SetAllSections(bool open)
     {
         _cfg.SidebarThisPcExpanded = _cfg.SidebarUserExpanded = _cfg.SidebarCloudExpanded =
-            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = open;
+            _cfg.SidebarNetworkExpanded = _cfg.SidebarHostsExpanded = _cfg.SidebarVirtualExpanded = _cfg.SidebarSharesExpanded = open;
         Rebuild();
         ConfigChanged?.Invoke();
     }
@@ -461,6 +462,9 @@ public sealed partial class Sidebar : UserControl
 
         // Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
         if (_showHosts) AddHostsSection();
+
+        // Udostępnione (foldery w sieci lokalnej) - Sidebar.Shares.cs; nie w oknie wyboru folderu
+        if (!PickerMode) AddSharesSection();
 
         RebuildPinned();
     }

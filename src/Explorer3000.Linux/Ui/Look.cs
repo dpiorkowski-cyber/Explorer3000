@@ -69,6 +69,7 @@ public static class Look
     /// <summary>Kody symboli jak w WPF-UI <c>SymbolRegular</c> (te same nazwy z sufiksem rozmiaru).</summary>
     public static class Sym
     {
+        public const char Share = '', FolderPeople = ''; // Share24, FolderPeople24 (udostępnianie)
         public const char ChevronLeft = ''; // ChevronLeft16 (para do ChevronRight)
         public const char ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
             Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',

@@ -56,6 +56,7 @@ public sealed class AppConfig
 
     /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
     public bool SidebarHostsExpanded { get; set; } = true;
+    public bool SidebarSharesExpanded { get; set; } = true;
 
     /// <summary>
     /// Zapisane połączenia SFTP / FTP sprzed sekcji „Hosty” (bez haseł). Przy starcie (albo po odblokowaniu bazy)

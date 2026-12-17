@@ -38,6 +38,12 @@ public static class ShareManager
             throw new ShareException(L.T("Baza haseł jest zablokowana - odblokuj ją, żeby uruchomić udostępnienie."));
     }
 
+    /// <summary>
+    /// Sprawdzenie systemu przed startem wbudowanego serwera (Windows: sieć z profilem „Publiczna”) - komunikat
+    /// błędu albo null. Wołane poza wątkiem UI.
+    /// </summary>
+    public static Func<string?>? NetworkCheck { get; set; }
+
     /// <summary>Zmiana stanu albo liczby połączeń (dowolny wątek).</summary>
     public static event Action<string>? Changed;
 
@@ -96,6 +102,7 @@ public static class ShareManager
                         // Poza wątkiem UI: odblokowanie bazy pokazuje okno i na nie czeka.
                         var (password, cert) = await Task.Run(() =>
                         {
+                            if (NetworkCheck?.Invoke() is { } refused) throw new ShareException(refused);
                             EnsureUnlocked();
                             return (share.Login == ShareLogin.Password ? Password(share) : null, ShareCertificate.Get(Secrets));
                         }).ConfigureAwait(false);

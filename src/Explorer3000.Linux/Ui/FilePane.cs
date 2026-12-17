@@ -1647,6 +1647,9 @@ public sealed partial class FilePane : UserControl
             Add(cm, L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, target));
             if (AdminMode.Available && Directory.Exists(target)) Add(cm, L.T("Otwórz jako administrator"), () => OpenAsAdmin(target));
             if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
+            if (!AdminMode.Active && Explorer3000.Services.Sharing.ShareEdit.CanShare(target))
+                Add(cm, App.Config.SharedFolders.Any(s => PathUtil.SamePath(s.Path, target)) ? L.T("Udostępnione w sieci - szczegóły…") : L.T("Udostępnij w sieci…"),
+                    () => ShareUi.New(target));
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
 

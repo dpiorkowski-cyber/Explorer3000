@@ -75,7 +75,7 @@ public sealed class FtpsShareServer : IAsyncDisposable
         services.Configure<FtpServerOptions>(o => { o.ServerAddress = bind.ToString(); o.Port = port; o.MaxActiveConnections = 32; });
         services.Configure<SimplePasvOptions>(o => { o.PasvMinPort = PassiveFirst; o.PasvMaxPort = PassiveLast; });
         services.Configure<AuthTlsOptions>(o => o.ServerCertificate = _cert);
-        services.Configure<FtpConnectionOptions>(o => o.DefaultEncoding = Encoding.UTF8);
+        services.Configure<FtpConnectionOptions>(o => o.DefaultEncoding = new UTF8Encoding(false)); // bez BOM - inaczej znak na początku listingu
         services.AddSingleton<IMembershipProvider>(new ShareMembership(_share, _password));
         services.AddFtpServer(b => b.UseDotNetFileSystem().UseSingleRoot());
         services.AddSingleton<IFtpCatalogLoader, PlainCatalogLoader>();

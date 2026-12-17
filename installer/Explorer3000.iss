@@ -63,10 +63,15 @@ english.RestoreExplorerName=Restore Windows File Explorer
 polish.RestoreExplorerName=Przywróć Eksplorator Windows
 english.RestoreExplorerComment=Restores Windows File Explorer as the default, in case Explorer3000 does not work
 polish.RestoreExplorerComment=Przywraca Eksplorator Windows jako domyślny, gdyby Explorer3000 nie działał
+english.TaskFirewall=Allow sharing folders on the local network (Windows Firewall rule for private networks only; asks for administrator)
+polish.TaskFirewall=Zezwól na udostępnianie folderów w sieci lokalnej (reguła zapory Windows tylko dla sieci prywatnych; zapyta o administratora)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "defaultexplorer"; Description: "{cm:TaskDefaultExplorer}"; GroupDescription: "{cm:GroupIntegration}"; Flags: unchecked
+; Udostępnianie w sieci (1.4): reguła zapory dla programu w profilu „Prywatna” - też przy aktualizacji, jeśli jej nie ma.
+; Bez niej program przy pierwszym udostępnieniu sam zaproponuje dodanie reguły (okno administratora).
+Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:GroupIntegration}"
 Name: "recommended"; Description: "{cm:TaskRecommended}"; GroupDescription: "{cm:GroupAfterInstall}"
 
 [Files]
@@ -123,12 +128,53 @@ begin
   RegDeleteValue(HKU, Sid + '\Software\Microsoft\Windows\CurrentVersion\Run', 'Explorer3000');
 end;
 
+{ Reguła zapory dla udostępniania w sieci lokalnej (ta sama nazwa co w programie: ShareSystem.RuleName).
+  Instalacja dla bieżącego użytkownika działa bez administratora - wtedy netsh przez okno UAC. }
+const
+  FwRule = 'Explorer3000 LAN sharing';
+
+function FirewallRuleExists: Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall show rule name="' + FwRule + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+procedure RunNetsh(const Params: String);
+var
+  Code: Integer;
+begin
+  if IsAdminInstallMode then
+    Exec(ExpandConstant('{cmd}'), '/c ' + Params, '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else
+    ShellExec('runas', ExpandConstant('{cmd}'), '/c ' + Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Exe: String;
+begin
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('firewall') or FirewallRuleExists then Exit;
+  Exe := ExpandConstant('{app}\{#AppExe}');
+  { Usuwa też reguły blokujące, które Windows zakłada po „Anuluj” w swoim oknie zapory. }
+  RunNetsh('netsh advfirewall firewall delete rule name=all dir=in program="' + Exe + '" & ' +
+    'netsh advfirewall firewall add rule name="' + FwRule + '" dir=in action=allow program="' + Exe + '" enable=yes profile=private');
+end;
+
+procedure RemoveFirewallRules;
+begin
+  if not FirewallRuleExists then Exit;
+  RunNetsh('netsh advfirewall firewall delete rule name="' + FwRule + '" & ' +
+    'netsh advfirewall firewall delete rule name=all program="' + ExpandConstant('{app}\{#AppExe}') + '"');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Sids: TArrayOfString;
   i: Integer;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  RemoveFirewallRules;
   if RegGetSubkeyNames(HKU, '', Sids) then
     for i := 0 to GetArrayLength(Sids) - 1 do
       if Pos('_Classes', Sids[i]) = 0 then

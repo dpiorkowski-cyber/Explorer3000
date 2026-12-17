@@ -133,6 +133,7 @@ public partial class App : Application
             window.Show();
         if (external != null) window.OpenExternal(external);
         window.StartBackgroundServices();
+        ShareUi.StartAuto(); // tylko udostępnienia z „uruchamiaj razem z Explorer3000”
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }
@@ -163,6 +164,7 @@ public partial class App : Application
         // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
         Services.Sharing.ShareManager.Secrets = Remote.Secrets;
         HostsVault.ProgramConfig = () => Config;
+        ShareUi.Install();
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

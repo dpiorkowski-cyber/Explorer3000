@@ -1,0 +1,226 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Explorer3000.Services.Sharing;
+using Button = System.Windows.Controls.Button;
+using ListView = System.Windows.Controls.ListView;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = System.Windows.Controls.TextBox;
+
+namespace Explorer3000.Dialogs;
+
+/// <summary>
+/// Szczegóły udostępnienia (bez okna modalnego, jedno na udostępnienie): stan, adresy do skopiowania, użytkownik
+/// i hasło, odcisk certyfikatu, zapora, dziennik połączeń na bieżąco; uruchom / zatrzymaj / edytuj.
+/// </summary>
+public sealed class ShareDetailsDialog : DialogBase
+{
+    readonly string _id;
+    readonly TextBlock _state = Label("");
+    readonly StackPanel _info = new();
+    readonly Button _toggle = new() { MinWidth = 110 };
+    readonly ListView _log = new() { MinHeight = 160, MaxHeight = 260 };
+    readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    ShareLog? _logSource;
+    string? _password;
+    bool _passwordShown;
+    ShareState? _shownState;
+    int _shownConnections = -1;
+
+    SharedFolder? Share => App.Config.SharedFolders.FirstOrDefault(s => s.Id == _id);
+
+    public ShareDetailsDialog(SharedFolder share) : base(L.T($"Udostępnienie: {share.Name}"), 680)
+    {
+        _id = share.Id;
+        SizeToContent = SizeToContent.Height;
+        MaxHeight = SystemParameters.WorkArea.Height - 40;
+        ResizeMode = ResizeMode.CanResize;
+
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        _state.FontWeight = FontWeights.SemiBold;
+        _state.FontSize = 15;
+        body.Children.Add(_state);
+        body.Children.Add(_info);
+
+        var logHead = Label(L.T("Dziennik połączeń (od uruchomienia programu)"));
+        logHead.FontWeight = FontWeights.SemiBold;
+        logHead.Margin = new Thickness(0, 16, 0, 6);
+        body.Children.Add(logHead);
+        _log.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        _log.FontSize = 12;
+        body.Children.Add(Card(_log));
+
+        var buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        close.Click += (_, _) => Close();
+        DockPanel.SetDock(close, Dock.Right);
+        buttons.Children.Add(close);
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        _toggle.Click += (_, _) =>
+        {
+            if (Share is not { } s) return;
+            if (ShareManager.IsRunning(s.Id)) ShareUi.Stop(s);
+            else ShareUi.Start(s);
+        };
+        var edit = new Button { Content = L.T("Edytuj…"), MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+        edit.Click += (_, _) =>
+        {
+            if (Share is { } s) ShareUi.Edit(s);
+        };
+        left.Children.Add(_toggle);
+        left.Children.Add(edit);
+        buttons.Children.Add(left);
+        body.Children.Add(buttons);
+
+        SetBody(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+        ShareManager.Changed += OnChanged;
+        ShareUi.ListChanged += OnListChanged;
+        _timer.Tick += (_, _) => Refresh(); // liczba połączonych zmienia się bez zdarzenia
+        Loaded += async (_, _) =>
+        {
+            _timer.Start();
+            if (Share is { Login: ShareLogin.Password } s) _password = await Task.Run(() => ShareManager.Password(s));
+            Refresh(force: true);
+        };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            ShareManager.Changed -= OnChanged;
+            ShareUi.ListChanged -= OnListChanged;
+            if (_logSource != null) _logSource.Added -= OnLog;
+        };
+    }
+
+    void OnChanged(string id)
+    {
+        if (id == _id) Dispatcher.InvokeAsync(() => Refresh(force: true));
+    }
+
+    void OnListChanged() => Dispatcher.InvokeAsync(async () =>
+    {
+        if (Share is not { } s)
+        {
+            Close(); // usunięte
+            return;
+        }
+        Title = L.T($"Udostępnienie: {s.Name}");
+        if (s.Login == ShareLogin.Password) _password = await Task.Run(() => ShareManager.Password(s));
+        Refresh(force: true);
+    });
+
+    void OnLog(ShareEvent e) => Dispatcher.InvokeAsync(() =>
+    {
+        _log.Items.Add(LogLine(e));
+        _log.ScrollIntoView(_log.Items[^1]);
+    });
+
+    static string LogLine(ShareEvent e) =>
+        $"{e.Time:HH:mm:ss}  {(e.Client ?? "").PadRight(15)}  {e.Text}";
+
+    void Refresh(bool force = false)
+    {
+        if (Share is not { } s) return;
+        var st = ShareManager.Status(s.Id);
+        if (!force && st.State == _shownState && st.Connections == _shownConnections) return;
+        _shownState = st.State;
+        _shownConnections = st.Connections;
+
+        _state.Text = ShareEdit.StateText(st);
+        _state.Foreground = st.State switch
+        {
+            ShareState.Running => new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73)),
+            ShareState.Failed => Brushes.IndianRed,
+            _ => (Brush)FindResource("TextFillColorSecondaryBrush"),
+        };
+        bool running = st.State == ShareState.Running;
+        _toggle.Content = running ? L.T("Zatrzymaj") : L.T("Uruchom");
+        _toggle.IsEnabled = st.State != ShareState.Starting;
+
+        // Dziennik: przy pierwszym pokazaniu cały, potem dopisywanie.
+        var log = ShareManager.Log(s.Id);
+        if (!ReferenceEquals(log, _logSource))
+        {
+            if (_logSource != null) _logSource.Added -= OnLog;
+            _logSource = log;
+            _log.Items.Clear();
+            foreach (var e in log.Items) _log.Items.Add(LogLine(e));
+            log.Added += OnLog;
+            if (_log.Items.Count > 0) _log.ScrollIntoView(_log.Items[^1]);
+        }
+
+        _info.Children.Clear();
+        var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        void Row(string label, string value, string? copy = null, Button? extra = null, bool mono = true)
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var l = Label(label, secondary: true, size: 13);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            l.Margin = new Thickness(0, 4, 10, 4);
+            var v = new TextBox { Text = value, IsReadOnly = true, Margin = new Thickness(0, 3, 0, 3), BorderThickness = new Thickness(0) };
+            if (mono) v.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            Grid.SetRow(l, r);
+            Grid.SetRow(v, r);
+            Grid.SetColumn(v, 1);
+            grid.Children.Add(l);
+            grid.Children.Add(v);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (extra != null) buttons.Children.Add(extra);
+            if (copy != null)
+            {
+                var b = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0) };
+                b.Click += (_, _) =>
+                {
+                    if (App.Ops.SetClipboardText(copy)) App.Ops.Status(L.T("Skopiowano"));
+                };
+                buttons.Children.Add(b);
+            }
+            Grid.SetRow(buttons, r);
+            Grid.SetColumn(buttons, 2);
+            grid.Children.Add(buttons);
+        }
+
+        Row(L.T("Folder"), s.Path, mono: false);
+        Row(L.T("Dostęp"), $"{ShareEdit.ProtocolName(s.Protocol)} - {ShareEdit.AccessText(s)}", mono: false);
+        if (running)
+        {
+            var addresses = ShareManager.Addresses(s);
+            if (addresses.Count == 0)
+                Row(L.T("Adres"), L.T("brak adresu w sieci lokalnej - czy komputer jest podłączony do sieci?"), mono: false);
+            for (int i = 0; i < addresses.Count; i++)
+                Row(i == 0 ? L.T("Adres") : "", addresses[i], addresses[i]);
+        }
+        else Row(L.T("Port"), s.EffectivePort.ToString());
+        if (s.Login == ShareLogin.Password)
+        {
+            Row(L.T("Użytkownik"), s.User, s.User);
+            if (_password != null)
+            {
+                var show = new Button { Content = _passwordShown ? L.T("Ukryj") : L.T("Pokaż") };
+                show.Click += (_, _) =>
+                {
+                    _passwordShown = !_passwordShown;
+                    Refresh(force: true);
+                };
+                Row(L.T("Hasło"), _passwordShown ? _password : new string('•', 12), _password, show);
+            }
+            else Row(L.T("Hasło"), L.T("brak - ustaw je w „Edytuj…”"), mono: false);
+        }
+        if (running && ShareCertificate.CurrentFingerprint is { } fp)
+            Row(L.T("Certyfikat SHA-256"), fp, fp);
+        _info.Children.Add(grid);
+
+        if (running)
+        {
+            var note = Label(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), secondary: true, size: 12);
+            note.Margin = new Thickness(0, 8, 0, 0);
+            _info.Children.Add(note);
+        }
+    }
+}

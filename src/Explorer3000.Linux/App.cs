@@ -206,7 +206,12 @@ public sealed class App : Application
             window.Closed += (_, _) => desktop.Shutdown();
             bool hidden = Program.BackgroundStart && Program.StartupPath == null && Config.RunInBackground;
             if (!hidden) desktop.MainWindow = window; // MainWindow lifetime pokazuje przy starcie
-            if (!AdminMode.Active) window.StartBackgroundServices();
+            if (!AdminMode.Active)
+            {
+                window.StartBackgroundServices();
+                ShareUi.StartAuto(); // tylko udostępnienia z „uruchamiaj razem z Explorer3000”
+                desktop.Exit += (_, _) => ShareUi.StopAll();
+            }
             window.Opened += (_, _) =>
             {
                 if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);

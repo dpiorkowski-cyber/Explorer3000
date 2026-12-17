@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 namespace Explorer3000.Models;
 
 /// <summary>Jak folder jest udostępniany w sieci lokalnej.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ShareProtocol
 {
     /// <summary>Wbudowany serwer FTPS (działa, dopóki działa Explorer3000).</summary>
@@ -14,6 +15,7 @@ public enum ShareProtocol
 }
 
 /// <summary>Kto może się zalogować do udostępnionego folderu.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ShareLogin
 {
     /// <summary>Użytkownik i hasło (hasło w magazynie systemu, nigdy w config.json).</summary>

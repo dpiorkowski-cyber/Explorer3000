@@ -1,0 +1,502 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Explorer3000.Models;
+using Explorer3000.Services;
+using Explorer3000.Services.Sharing;
+
+namespace Explorer3000.Linux.Ui;
+
+/// <summary>
+/// Udostępnianie w oknach Linuksa: nowe / edycja / usuwanie (lista w config.json, hasła w pęku kluczy albo w bazie
+/// z hasłem głównym), start, okno szczegółów z dziennikiem. Pasek boczny i menu folderu wołają tylko to.
+/// </summary>
+public static class ShareUi
+{
+    /// <summary>Lista udostępnień w ustawieniach się zmieniła (pasek boczny przebudowuje sekcję).</summary>
+    public static event Action? ListChanged;
+
+    static Window? Owner =>
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.FirstOrDefault(w => w.IsActive)
+        ?? (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+
+    public static void StartAuto() => _ = ShareManager.StartAutoAsync(App.Config.SharedFolders.ToList());
+
+    /// <summary>Przy zamykaniu programu: serwery wbudowane kończą się razem z nim (najwyżej 3 s).</summary>
+    public static void StopAll()
+    {
+        try { Task.Run(ShareManager.StopAllAsync).Wait(TimeSpan.FromSeconds(3)); } catch { }
+    }
+
+    static async Task Warn(string text)
+    {
+        if (Owner is { } o) await Dialogs.Info(o, L.T("Udostępnianie"), text);
+    }
+
+    /// <summary>Zapora ufw włączona (odczyt bez roota z /etc/ufw/ufw.conf).</summary>
+    public static bool UfwEnabled
+    {
+        get
+        {
+            try
+            {
+                return File.ReadLines("/etc/ufw/ufw.conf").Any(l => l.Trim().Replace(" ", "").Equals("ENABLED=yes", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return false; }
+        }
+    }
+
+    public static async void New(string? path)
+    {
+        if (path != null && App.Config.SharedFolders.FirstOrDefault(s => PathUtil.SamePath(s.Path, path)) is { } existing)
+        {
+            ShowDetails(existing);
+            return;
+        }
+        if (Owner is not { } owner) return;
+        var share = new SharedFolder { Path = path ?? "", Name = path != null ? ShareEdit.DefaultName(path) : "" };
+        var r = await ShareDialog.Show(owner, share, isNew: true, null, App.Config.SharedFolders);
+        if (r == null) return;
+        var s = r.Value.Share;
+        if (!await SavePasswordAsync(s, r.Value.Password)) return;
+        App.Config.SharedFolders.Add(s);
+        App.Config.SidebarSharesExpanded = true;
+        App.Ops.Save();
+        ListChanged?.Invoke();
+        if (r.Value.StartNow && await StartAsync(s)) ShowDetails(s);
+    }
+
+    public static async void Edit(SharedFolder share)
+    {
+        if (Owner is not { } owner) return;
+        var current = share.Login == ShareLogin.Password ? await Task.Run(() => ShareManager.Password(share)) : null;
+        var others = App.Config.SharedFolders.Where(x => x.Id != share.Id).ToList();
+        var r = await ShareDialog.Show(owner, share, isNew: false, current, others);
+        if (r == null) return;
+        var s = r.Value.Share;
+        if (!await SavePasswordAsync(s, r.Value.Password)) return;
+        int i = App.Config.SharedFolders.FindIndex(x => x.Id == share.Id);
+        if (i < 0) return;
+        bool wasRunning = ShareManager.Status(share.Id).State is ShareState.Running or ShareState.Starting;
+        App.Config.SharedFolders[i] = s;
+        App.Ops.Save();
+        ListChanged?.Invoke();
+        if (wasRunning || r.Value.StartNow) await StartAsync(s);
+    }
+
+    static async Task<bool> SavePasswordAsync(SharedFolder s, string? password)
+    {
+        if (password == null) return true;
+        try
+        {
+            await Task.Run(() => ShareManager.SetPassword(s, password));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await Warn(L.T($"Nie udało się zapisać hasła udostępnienia:\n{ex.Message}"));
+            return false;
+        }
+    }
+
+    public static async void Remove(SharedFolder share)
+    {
+        if (Owner is not { } owner) return;
+        if (!await Dialogs.Confirm(owner, L.T("Udostępnianie"),
+                L.T($"Usunąć udostępnienie „{share.Name}”?\n\nFolder i pliki zostają, inni tracą tylko dostęp przez sieć.")))
+            return;
+        await ShareManager.ForgetAsync(share);
+        App.Config.SharedFolders.RemoveAll(x => x.Id == share.Id);
+        App.Ops.Save();
+        ListChanged?.Invoke();
+    }
+
+    public static async void Stop(SharedFolder share) => await ShareManager.StopAsync(share.Id);
+
+    public static async void Start(SharedFolder share, bool details = false)
+    {
+        if (await StartAsync(share) && details) ShowDetails(share);
+    }
+
+    public static async Task<bool> StartAsync(SharedFolder share)
+    {
+        try
+        {
+            await ShareManager.StartAsync(share);
+            App.Ops.Status(L.T($"Udostępniono: {share.Name}"));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await Warn(L.T($"Nie udało się uruchomić udostępnienia „{share.Name}”:\n{ex.Message}"));
+            return false;
+        }
+    }
+
+    static readonly Dictionary<string, ShareDetailsWindow> Open = new();
+
+    public static void ShowDetails(SharedFolder share)
+    {
+        if (Open.TryGetValue(share.Id, out var w))
+        {
+            w.Activate();
+            return;
+        }
+        w = new ShareDetailsWindow(share);
+        Open[share.Id] = w;
+        w.Closed += (_, _) => Open.Remove(share.Id);
+        w.Show();
+    }
+
+    internal static void RaiseListChanged() => ListChanged?.Invoke();
+}
+
+/// <summary>Okno nowego udostępnienia i edycji (jak na Windows).</summary>
+public static class ShareDialog
+{
+    public readonly record struct Result(SharedFolder Share, string? Password, bool StartNow);
+
+    public static async Task<Result?> Show(Window owner, SharedFolder share, bool isNew, string? currentPassword, IReadOnlyList<SharedFolder> others)
+    {
+        var src = share.Clone();
+        if (src.User.Length == 0) src.User = ShareEdit.DefaultUser();
+        var w = new DialogWindow(isNew ? L.T("Udostępnij w sieci") : L.T($"Udostępnienie: {share.Name}"), 600);
+
+        TextBlock Head(string text)
+        {
+            var t = Look.Text(text, 14, bold: true);
+            t.Margin = new Thickness(0, 6, 0, 0);
+            return t;
+        }
+
+        var path = new TextBox { Text = src.Path };
+        var name = new TextBox { Text = src.Name.Length > 0 ? src.Name : src.Path.Length > 0 ? ShareEdit.DefaultName(src.Path) : "" };
+        var browse = new Button { Content = "…", Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(browse, L.T("Wybierz folder"));
+        browse.Click += async (_, _) =>
+        {
+            if (await FolderPickerWindow.PickAsync(w, L.T("Folder do udostępnienia"), path.Text) is { } p)
+            {
+                if ((name.Text ?? "").Trim().Length == 0 || name.Text == ShareEdit.DefaultName(path.Text ?? "")) name.Text = ShareEdit.DefaultName(p);
+                path.Text = p;
+            }
+        };
+        var pathRow = new DockPanel();
+        DockPanel.SetDock(browse, Dock.Right);
+        pathRow.Children.Add(browse);
+        pathRow.Children.Add(path);
+        w.Body.Children.Add(Head(L.T("Folder")));
+        w.Body.Children.Add(pathRow);
+        w.Body.Children.Add(Head(L.T("Nazwa")));
+        w.Body.Children.Add(name);
+
+        // --- sposób
+        w.Body.Children.Add(Head(L.T("Sposób")));
+        var protoRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
+        var protos = new List<(RadioButton Button, ShareProtocol Protocol)>();
+        var protoHelp = Look.Text("", 13, muted: true);
+        foreach (var p in new[] { ShareProtocol.Ftps, ShareProtocol.Smb, ShareProtocol.Https })
+        {
+            var rb = new RadioButton { Content = ShareEdit.ProtocolName(p), GroupName = "proto", IsChecked = src.Protocol == p, IsEnabled = ShareEdit.Available(p) };
+            if (!ShareEdit.Available(p)) ToolTip.SetTip(rb, L.T("Wkrótce"));
+            protos.Add((rb, p));
+            protoRow.Children.Add(rb);
+        }
+        if (!protos.Any(x => x.Button.IsChecked == true && x.Button.IsEnabled)) protos[0].Button.IsChecked = true;
+        ShareProtocol Protocol() => protos.FirstOrDefault(x => x.Button.IsChecked == true).Protocol;
+        w.Body.Children.Add(protoRow);
+        w.Body.Children.Add(protoHelp);
+
+        // --- dostęp i logowanie
+        w.Body.Children.Add(Head(L.T("Dostęp")));
+        var readOnly = new RadioButton { Content = L.T("Tylko odczyt"), GroupName = "access", IsChecked = src.ReadOnly };
+        var readWrite = new RadioButton { Content = L.T("Odczyt i zapis"), GroupName = "access", IsChecked = !src.ReadOnly };
+        ToolTip.SetTip(readWrite, L.T("Inni mogą dodawać, zmieniać i usuwać pliki w tym folderze"));
+        w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { readOnly, readWrite } });
+
+        w.Body.Children.Add(Head(L.T("Logowanie")));
+        var loginPassword = new RadioButton { Content = L.T("Użytkownik i hasło"), GroupName = "login", IsChecked = src.Login == ShareLogin.Password };
+        var loginGuest = new RadioButton { Content = L.T("Gość bez hasła (tylko odczyt)"), GroupName = "login", IsChecked = src.Login == ShareLogin.Guest };
+        ToolTip.SetTip(loginGuest, L.T("Każdy w sieci lokalnej może przeglądać i pobierać pliki"));
+        w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { loginPassword, loginGuest } });
+
+        var user = new TextBox { Text = src.User };
+        var password = new TextBox { Text = currentPassword ?? SharePasswords.Generate(), FontFamily = new FontFamily("monospace") };
+        var gen = new Button { Content = L.T("Losuj nowe"), Margin = new Thickness(6, 0, 0, 0) };
+        gen.Click += (_, _) => password.Text = SharePasswords.Generate();
+        var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0) };
+        copy.Click += async (_, _) =>
+        {
+            if (w.Clipboard is { } clip) await clip.SetTextAsync(password.Text ?? "");
+        };
+        var passRow = new DockPanel();
+        DockPanel.SetDock(copy, Dock.Right);
+        DockPanel.SetDock(gen, Dock.Right);
+        passRow.Children.Add(copy);
+        passRow.Children.Add(gen);
+        passRow.Children.Add(password);
+        var passBlock = new StackPanel { Spacing = 6 };
+        passBlock.Children.Add(Look.Text(L.T("Użytkownik"), 13, muted: true));
+        passBlock.Children.Add(user);
+        passBlock.Children.Add(Look.Text(L.T("Hasło (zapisane w magazynie haseł, nie w ustawieniach)"), 13, muted: true));
+        passBlock.Children.Add(passRow);
+        w.Body.Children.Add(passBlock);
+
+        w.Body.Children.Add(Head(L.T("Port")));
+        var port = new TextBox { Text = src.Port > 0 ? src.Port.ToString() : "", Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
+        w.Body.Children.Add(port);
+        var auto = new CheckBox { Content = L.T("Uruchamiaj razem z Explorer3000"), IsChecked = src.AutoStart };
+        ToolTip.SetTip(auto, L.T("Domyślnie wyłączone: udostępnienie startuje dopiero po kliknięciu"));
+        w.Body.Children.Add(auto);
+        var error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        w.Body.Children.Add(error);
+
+        void Update()
+        {
+            protoHelp.Text = ShareEdit.ProtocolHelp(Protocol());
+            bool guest = loginGuest.IsChecked == true;
+            readWrite.IsEnabled = !guest;
+            if (guest) readOnly.IsChecked = true;
+            passBlock.IsVisible = !guest;
+            port.PlaceholderText = L.T($"domyślny {SharedFolder.DefaultPort(Protocol())}");
+            port.IsEnabled = Protocol() != ShareProtocol.Smb;
+        }
+        foreach (var (rb, _) in protos) rb.IsCheckedChanged += (_, _) => Update();
+        loginGuest.IsCheckedChanged += (_, _) => Update();
+        Update();
+
+        Result? result = null;
+        void Save(bool startNow)
+        {
+            int portValue = 0;
+            var portText = (port.Text ?? "").Trim();
+            string? err = portText.Length > 0 && !int.TryParse(portText, out portValue) ? L.T("Port to liczba, np. 2121 (puste = domyślny).") : null;
+            var s = src.Clone();
+            s.Path = (path.Text ?? "").Trim().Trim('"');
+            var n = (name.Text ?? "").Trim();
+            s.Name = n.Length > 0 ? n : ShareEdit.DefaultName(s.Path);
+            s.Protocol = Protocol();
+            s.Login = loginGuest.IsChecked == true ? ShareLogin.Guest : ShareLogin.Password;
+            s.ReadOnly = s.Login == ShareLogin.Guest || readOnly.IsChecked == true;
+            s.User = (user.Text ?? "").Trim();
+            s.Port = portValue == SharedFolder.DefaultPort(s.Protocol) ? 0 : portValue;
+            s.AutoStart = auto.IsChecked == true;
+            var pw = password.Text ?? "";
+            err ??= ShareEdit.Validate(s, others);
+            if (err == null && s.Login == ShareLogin.Password && pw.Length < 8) err = L.T("Hasło musi mieć co najmniej 8 znaków.");
+            if (err != null)
+            {
+                error.Text = err;
+                error.IsVisible = true;
+                return;
+            }
+            result = new Result(s, s.Login == ShareLogin.Password && (isNew || pw != currentPassword) ? pw : null, startNow);
+            w.Close(true);
+        }
+        w.AddButton(L.T("Zapisz i uruchom"), () => Save(true), primary: true);
+        w.AddButton(L.T("Zapisz"), () => Save(false));
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
+        w.Opened += (_, _) => (string.IsNullOrEmpty(path.Text) ? path : name).Focus();
+        await w.ShowDialog<bool>(owner);
+        return result;
+    }
+}
+
+/// <summary>
+/// Szczegóły udostępnienia (jedno okno na udostępnienie): stan, adresy, użytkownik i hasło, odcisk certyfikatu,
+/// komenda ufw (gdy zapora włączona), dziennik połączeń na bieżąco.
+/// </summary>
+public sealed class ShareDetailsWindow : DialogWindow
+{
+    readonly string _id;
+    readonly TextBlock _state = Look.Text("", 15, bold: true);
+    readonly StackPanel _info = new() { Spacing = 4 };
+    readonly Button _toggle;
+    readonly ListBox _log = new() { MinHeight = 160, MaxHeight = 260, FontFamily = new FontFamily("monospace"), FontSize = 12 };
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    ShareLog? _logSource;
+    string? _password;
+    bool _passwordShown;
+    (ShareState, int)? _shown;
+
+    SharedFolder? Share => App.Config.SharedFolders.FirstOrDefault(s => s.Id == _id);
+
+    public ShareDetailsWindow(SharedFolder share) : base(L.T($"Udostępnienie: {share.Name}"), 700)
+    {
+        _id = share.Id;
+        ShowInTaskbar = true;
+        CanResize = true;
+        Body.Children.Add(_state);
+        Body.Children.Add(_info);
+        Body.Children.Add(Look.Text(L.T("Dziennik połączeń (od uruchomienia programu)"), 14, bold: true));
+        Body.Children.Add(Look.Framed(_log));
+
+        _toggle = AddButton(L.T("Uruchom"), () =>
+        {
+            if (Share is not { } s) return;
+            if (ShareManager.IsRunning(s.Id)) ShareUi.Stop(s);
+            else ShareUi.Start(s);
+        });
+        AddButton(L.T("Edytuj…"), () =>
+        {
+            if (Share is { } s) ShareUi.Edit(s);
+        });
+        AddButton(L.T("Zamknij"), () => Close());
+
+        ShareManager.Changed += OnChanged;
+        ShareUi.ListChanged += OnListChanged;
+        _timer.Tick += (_, _) => Refresh();
+        Opened += async (_, _) =>
+        {
+            _timer.Start();
+            if (Share is { Login: ShareLogin.Password } s) _password = await Task.Run(() => ShareManager.Password(s));
+            Refresh(force: true);
+        };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            ShareManager.Changed -= OnChanged;
+            ShareUi.ListChanged -= OnListChanged;
+            if (_logSource != null) _logSource.Added -= OnLog;
+        };
+    }
+
+    void OnChanged(string id)
+    {
+        if (id == _id) Dispatcher.UIThread.Post(() => Refresh(force: true));
+    }
+
+    void OnListChanged() => Dispatcher.UIThread.Post(async () =>
+    {
+        if (Share is not { } s)
+        {
+            Close();
+            return;
+        }
+        Title = L.T($"Udostępnienie: {s.Name}");
+        if (s.Login == ShareLogin.Password) _password = await Task.Run(() => ShareManager.Password(s));
+        Refresh(force: true);
+    });
+
+    void OnLog(ShareEvent e) => Dispatcher.UIThread.Post(() =>
+    {
+        _log.Items.Add(LogLine(e));
+        _log.ScrollIntoView(_log.Items.Count - 1);
+    });
+
+    static string LogLine(ShareEvent e) => $"{e.Time:HH:mm:ss}  {(e.Client ?? "").PadRight(15)}  {e.Text}";
+
+    void Refresh(bool force = false)
+    {
+        if (Share is not { } s) return;
+        var st = ShareManager.Status(s.Id);
+        if (!force && _shown == (st.State, st.Connections)) return;
+        _shown = (st.State, st.Connections);
+
+        _state.Text = ShareEdit.StateText(st);
+        _state.Foreground = st.State switch
+        {
+            ShareState.Running => new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73)),
+            ShareState.Failed => Brushes.IndianRed,
+            _ => Look.Muted,
+        };
+        bool running = st.State == ShareState.Running;
+        _toggle.Content = running ? L.T("Zatrzymaj") : L.T("Uruchom");
+        _toggle.IsEnabled = st.State != ShareState.Starting;
+
+        var log = ShareManager.Log(s.Id);
+        if (!ReferenceEquals(log, _logSource))
+        {
+            if (_logSource != null) _logSource.Added -= OnLog;
+            _logSource = log;
+            _log.Items.Clear();
+            foreach (var e in log.Items) _log.Items.Add(LogLine(e));
+            log.Added += OnLog;
+            if (_log.Items.Count > 0) _log.ScrollIntoView(_log.Items.Count - 1);
+        }
+
+        _info.Children.Clear();
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*,Auto"), Margin = new Thickness(0, 6, 0, 0) };
+        void Row(string label, string value, string? copy = null, Button? extra = null, bool mono = true)
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = Look.Text(label, 13, muted: true);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            var v = new TextBox { Text = value, IsReadOnly = true, Margin = new Thickness(0, 2), BorderThickness = new Thickness(0) };
+            if (mono) v.FontFamily = new FontFamily("monospace");
+            Grid.SetRow(l, r);
+            Grid.SetRow(v, r);
+            Grid.SetColumn(v, 1);
+            grid.Children.Add(l);
+            grid.Children.Add(v);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            if (extra != null) buttons.Children.Add(extra);
+            if (copy != null)
+            {
+                var b = new Button { Content = L.T("Kopiuj") };
+                b.Click += async (_, _) =>
+                {
+                    if (Clipboard is { } clip) await clip.SetTextAsync(copy);
+                };
+                buttons.Children.Add(b);
+            }
+            Grid.SetRow(buttons, r);
+            Grid.SetColumn(buttons, 2);
+            grid.Children.Add(buttons);
+        }
+
+        Row(L.T("Folder"), s.Path, mono: false);
+        Row(L.T("Dostęp"), $"{ShareEdit.ProtocolName(s.Protocol)} - {ShareEdit.AccessText(s)}", mono: false);
+        if (running)
+        {
+            var addresses = ShareManager.Addresses(s);
+            if (addresses.Count == 0)
+                Row(L.T("Adres"), L.T("brak adresu w sieci lokalnej - czy komputer jest podłączony do sieci?"), mono: false);
+            for (int i = 0; i < addresses.Count; i++)
+                Row(i == 0 ? L.T("Adres") : "", addresses[i], addresses[i]);
+        }
+        else Row(L.T("Port"), s.EffectivePort.ToString());
+        if (s.Login == ShareLogin.Password)
+        {
+            Row(L.T("Użytkownik"), s.User, s.User);
+            if (_password != null)
+            {
+                var show = new Button { Content = _passwordShown ? L.T("Ukryj") : L.T("Pokaż") };
+                show.Click += (_, _) =>
+                {
+                    _passwordShown = !_passwordShown;
+                    Refresh(force: true);
+                };
+                Row(L.T("Hasło"), _passwordShown ? _password : new string('•', 12), _password, show);
+            }
+            else Row(L.T("Hasło"), L.T("brak - ustaw je w „Edytuj…”"), mono: false);
+        }
+        if (running && ShareCertificate.CurrentFingerprint is { } fp)
+            Row(L.T("Certyfikat SHA-256"), fp, fp);
+        _info.Children.Add(grid);
+
+        if (s.Protocol != ShareProtocol.Smb && ShareUi.UfwEnabled)
+        {
+            var cmd = ShareEdit.UfwCommand(s);
+            _info.Children.Add(Look.Text(L.T("Zapora ufw jest włączona - żeby inne urządzenia mogły się połączyć, otwórz port w terminalu (tylko dla sieci lokalnej):"), 12, muted: true));
+            var cmdRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var box = new TextBox { Text = cmd, IsReadOnly = true, FontFamily = new FontFamily("monospace"), TextWrapping = TextWrapping.Wrap };
+            var copyCmd = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+            copyCmd.Click += async (_, _) =>
+            {
+                if (Clipboard is { } clip) await clip.SetTextAsync(cmd);
+            };
+            Grid.SetColumn(copyCmd, 1);
+            cmdRow.Children.Add(box);
+            cmdRow.Children.Add(copyCmd);
+            _info.Children.Add(cmdRow);
+        }
+        if (running)
+            _info.Children.Add(Look.Text(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), 12, muted: true));
+    }
+}

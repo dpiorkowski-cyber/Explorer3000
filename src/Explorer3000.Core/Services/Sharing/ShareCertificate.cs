@@ -39,6 +39,12 @@ public static class ShareCertificate
         }
     }
 
+    /// <summary>Odcisk certyfikatu, którego używają działające serwery (null - jeszcze żaden nie startował).</summary>
+    public static string? CurrentFingerprint
+    {
+        get { lock (Gate) return _cached == null ? null : Fingerprint(_cached); }
+    }
+
     /// <summary>Odcisk SHA256 jak z <c>openssl x509 -fingerprint -sha256</c> (pary szesnastkowe z dwukropkami).</summary>
     public static string Fingerprint(X509Certificate2 cert) =>
         string.Join(":", cert.GetCertHash(HashAlgorithmName.SHA256).Select(b => b.ToString("X2")));

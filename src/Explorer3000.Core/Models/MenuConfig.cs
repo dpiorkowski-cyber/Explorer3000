@@ -83,7 +83,7 @@ public sealed class MenuConfig
         S();
         B("cut"); B("copy"); B("paste"); B("rename"); B("delete"); B("deletePermanent"); B("copyPath");
         S();
-        B("pin"); B("favorite"); B("addSync"); B("newFolder"); B("refresh"); B("setHome");
+        B("pin"); B("favorite"); B("addSync"); B("share"); B("newFolder"); B("refresh"); B("setHome");
         S();
         // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu). Id = nazwa pozycji w natywnym menu
         // (w języku systemu, nie programu), dlatego obie wersje i bez tłumaczenia.
@@ -179,6 +179,7 @@ public static class MenuCatalog
         ["pin"] = (L.T("Przypnij do paska / Odepnij"), ""),
         ["favorite"] = (L.T("Dodaj do ulubionych / Usuń z ulubionych"), "Ctrl+D"),
         ["addSync"] = (L.T("Dodaj do synchronizacji…"), ""),
+        ["share"] = (L.T("Udostępnij w sieci…"), ""),
         ["newFolder"] = (L.T("Nowy folder"), "Ctrl+Shift+N"),
         ["refresh"] = (L.T("Odśwież"), "F5"),
         ["setHome"] = (L.T("Ustaw ten folder jako domowy panelu"), ""),
