@@ -890,6 +890,14 @@ Wszystkie cztery rodzaje sprawdzone też w obu kierunkach na prawdziwych foldera
 
 1. ~~Synchronizacja: wersjonowanie, timer systemd, filtr „uwzględnij”~~ - zrobione (timery systemd były już wcześniej, wersjonowanie i „uwzględnij” w fazie 1.4, opis wyżej).
 2. Strona HTTPS na telewizorze (backlog, decyzja właściciela 2026-12-17): sprawdzić w przeglądarce TV (logowanie hasłem / QR z telefonu, filmy z przewijaniem); właściciel nie wie, jak to uruchomić - przy podejściu przygotować krótką instrukcję (adres z okna udostępnienia wpisany w przeglądarkę TV).
+3. **Osobne konto GitHub dla agenta** (backlog, decyzja właściciela 2026-12-17 - zrobi sam, gdy będzie czas). Cel: wymóg zatwierdzenia PR naprawdę chroni `main` (dziś agent działa na tokenie właściciela, który ma też `delete_repo`, i mógłby obejść reguły). Kroki:
+   1. Konto `explorer3000-bot` (osobny e-mail, np. alias z plusem; 2FA). Regulamin GitHuba: jedno darmowe konto maszynowe na osobę.
+   2. Repo → Settings → Collaborators: bot z rolą **Write**; bot akceptuje zaproszenie.
+   3. Rulesets: `protect-main` - zatwierdzenie 1 zostaje, bypass tylko właściciel, blokada usuwania i force push; `protect-release-tags` - wykluczenie `v*-experimental*` (wersje testowe stawia bot), bypass tylko właściciel.
+   4. Na tym komputerze: `gh auth logout -u dpiorkowski-cyber`, usunąć `git:https://github.com` z Menedżera poświadczeń, `gh auth login` w przeglądarce zalogowanej jako bot, `gh auth setup-git`. Właściciel scala i zmienia ustawienia w przeglądarce.
+   5. Agent sprawdza: `gh auth status` tylko bot; push gałęzi działa; push do `main` i tag `v9.9.9` odrzucone; tag experimental przechodzi.
+   - Decyzja: autor commitów zostaje właściciel (+ `Co-Authored-By`), bot tylko pushuje i otwiera PR.
+4. Odłożone testy ręczne z 1.2 (H4, K6, B5, A9, C/D/E) - nadal otwarte, lista w sekcji „Backlog na wersję 1.3”.
 
 ## Zrobione w v0.7.0 i v0.8.0 (wszystko przetestowane ręcznie)
 
