@@ -1441,7 +1441,7 @@ public sealed partial class MainWindow : Window
             flyout.Hide();
             DiskUsageWindow.ShowFor(path);
         }
-        Control Row(string text, string? detail, string path, double? usage = null)
+        Control Row(string text, string? detail, string path, double? usage = null, Action? click = null)
         {
             var line = new DockPanel();
             if (detail != null)
@@ -1459,7 +1459,7 @@ public sealed partial class MainWindow : Window
             ToolTip.SetTip(b, path);
             b.PointerEntered += (_, _) => b.Background = Look.Hover;
             b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
-            Look.OnClick(b, () => Analyze(path));
+            Look.OnClick(b, click ?? (() => Analyze(path)));
             return b;
         }
         TextBlock Header(string text)
@@ -1518,6 +1518,15 @@ public sealed partial class MainWindow : Window
             foreach (var m in mounts)
                 body.Children.Add(Row($"{m.Name} ({m.Root})", L.T($"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}"), m.Root, 1.0 - (double)m.Free / m.Total));
         }
+        // Duplikaty: okno szukania kopii, startuje z folderem aktywnego panelu (więcej folderów dodaje się w oknie).
+        body.Children.Add(Header(L.T("Duplikaty")));
+        var dupFolder = view?.Active is { IsThisPc: false, IsRemote: false } activePane && Directory.Exists(activePane.State.CurrentPath) ? activePane.State.CurrentPath : null;
+        body.Children.Add(Row(dupFolder != null ? L.T($"Znajdź duplikaty w „{PathUtil.DisplayName(dupFolder)}”…") : L.T("Znajdź duplikaty…"), null, dupFolder ?? "", click: () =>
+        {
+            flyout.Hide();
+            if (dupFolder != null) DuplicatesWindow.ShowFor(dupFolder);
+            else DuplicatesWindow.ShowFor();
+        }));
         flyout.Content = new ScrollViewer { Content = body, MaxHeight = 640 };
         flyout.Opened += (_, _) => box.Focus();
         flyout.ShowAt(_diskUsageButton);

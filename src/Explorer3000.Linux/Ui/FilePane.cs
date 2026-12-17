@@ -1849,6 +1849,12 @@ public sealed partial class FilePane : UserControl
                     () => ShareUi.New(target));
             if (background && !AdminMode.Active && UnsavedShare() != null) Add(cm, L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
+            if (Directory.Exists(target))
+            {
+                // Kilka zaznaczonych folderów naraz albo ten jeden / bieżący.
+                var dirs = !background && selected.Count > 1 && selected.All(i => i.IsDirectory) ? selected.Select(i => i.FullPath).ToArray() : new[] { target };
+                Add(cm, L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(dirs));
+            }
         }
 
         if (singleFile)

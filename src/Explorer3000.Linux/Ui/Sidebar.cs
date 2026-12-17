@@ -790,6 +790,7 @@ public sealed partial class Sidebar : UserControl
                         _ = Dialogs.Info(owner, L.T("Otwórz jako administrator"), error);
                 }, exists);
             Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
+            Add(L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(path), exists);
         }
         if (gvfs != null)
         {
