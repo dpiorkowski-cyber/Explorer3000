@@ -286,5 +286,6 @@
   "Każdy obraz do {0} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa.": "Every image up to {0} is downloaded for its thumbnail - slow on a slow link with large photos.",
   "Za dużo elementów na miniatury ({0}, najwyżej {1}) - zostaje lista.": "Too many items for thumbnails ({0}, at most {1}) - staying with the list.",
   "Zaznacz pliki do skopiowania albo przeniesienia": "Select files to copy or move",
-  "Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami": "There is no other pane - open a layout with at least two panes"
+  "Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami": "There is no other pane - open a layout with at least two panes",
+  "Wpisz co najmniej 3 znaki albo naciśnij Enter": "Type at least 3 characters or press Enter"
 }
