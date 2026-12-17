@@ -1,0 +1,15 @@
+{
+  "Brak użytkownika albo hasła udostępnienia.": "The share has no user name or password.",
+  "Serwer FTPS nie wystartował na porcie {0}.": "The FTPS server didn't start on port {0}.",
+  "Uruchomiono FTPS na porcie {0}.": "FTPS started on port {0}.",
+  "Zatrzymano.": "Stopped.",
+  "Port {0} jest zajęty przez inny program. Wybierz inny port.": "Port {0} is used by another program. Choose a different port.",
+  "Brak dostępu do portu {0} (porty poniżej 1024 wymagają administratora albo są zarezerwowane). Wybierz inny port.": "No access to port {0} (ports below 1024 need administrator rights or are reserved). Choose a different port.",
+  "Odrzucono połączenie spoza sieci lokalnej.": "Rejected a connection from outside the local network.",
+  "Połączenie.": "Connected.",
+  "Zalogowano: {0}": "Signed in: {0}",
+  "Nieudane logowanie: {0}": "Failed sign-in: {0}",
+  "Adres zablokowany na {0} min po zbyt wielu nieudanych logowaniach.": "Address blocked for {0} min after too many failed sign-ins.",
+  "Brak magazynu haseł w systemie.": "No password store is available on this system.",
+  "Ten rodzaj udostępnienia nie jest jeszcze dostępny.": "This kind of sharing isn't available yet."
+}
