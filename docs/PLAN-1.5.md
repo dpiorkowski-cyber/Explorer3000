@@ -50,6 +50,18 @@ Poza zakresem (backlog): zaległe testy z 1.2, konto GitHub dla agenta, podpis i
 - **D14. Telewizor:** logowanie 6-cyfrowym kodem pokazywanym w oknie szczegółów (ważny 10 minut, jednorazowy) zamiast wpisywania hasła pilotem (rekomendacja).
 - **D15. Wydania testowe:** jedno `experimental` po całej serii (zgodnie z prośbą: „wszystkie kroki w jednej serii”) – rekomendacja; alternatywa: experimental po każdym kroku.
 
+### Decyzje po serii (właściciel 2026-12-17, wszystkie poza D21 i D24 według rekomendacji)
+
+- **D16. Klient WebDAV po zwykłym HTTP z Basic:** dopuszczony tylko dla adresów w sieci lokalnej (192.168.x, 10.x, 172.16-31.x, 169.254.x, *.local, nazwa bez kropki), z ostrzeżeniem jak przy zwykłym FTP; adresy z internetu - dalej odmowa.
+- **D17. Duplikaty i pliki ukryte:** w oknie duplikatów pole „Uwzględnij pliki ukryte”, domyślnie wyłączone, niezależne od „Pokaż ukryte”.
+- **D18. Twarde dowiązania (Windows):** rozpoznawane po identyfikatorze pliku NTFS; kilka nazw tego samego pliku = jeden plik, nie duplikat.
+- **D19. Szukanie „W treści plików”:** na żywo od 3 znaków, po pauzie ok. 0,8 s; Enter startuje od razu.
+- **D20. Skrzynka:** tylko z hasłem (bez zmian).
+- **D21 (decyzja, nie rekomendacja): sekret jednorazowego linku w magazynie haseł** (Menedżer poświadczeń / Secret Service, a przy haśle głównym zaszyfrowana baza) - link da się skopiować także po ponownym uruchomieniu. W config dalej tylko skrót.
+- **D22. Certyfikat dla dysku WebDAV na Windows:** bez zmian w certyfikacie (ma nazwę komputera i nazwa.local); adres i instrukcja dla Windows zawsze z nazwą komputera, nie z IP.
+- **D23. Limit 50 MB klienta WebDAV w Windows:** opis w oknie szczegółów + podpowiedź: na Windows lepiej dodać udostępnienie jako host WebDAV w Explorer3000 (bez limitu) albo użyć FTPS / SMB.
+- **D24 (decyzja, nie rekomendacja): „Podłącz jako dysk” w 1.5** - z menu hosta WebDAV: Linux `gio mount davs://`, Windows dysk sieciowy (WebClient) po zaufaniu certyfikatowi (okno systemu).
+
 ## Wyniki kroku 0 (2026-12-17)
 
 ### Archiwa: SharpCompress 1.0.0 – bierzemy
