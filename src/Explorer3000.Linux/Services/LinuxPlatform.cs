@@ -134,7 +134,7 @@ public static class Gvfs
             if (err.Trim().Length == 0)
                 return string.IsNullOrEmpty(user)
                     ? L.T("Serwer wymaga logowania - podaj użytkownika i hasło.")
-                    : L.T("Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują).");
+                    : L.T("Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.");
             var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
             return msg.Replace("gio: ", "");
         }
@@ -251,6 +251,39 @@ public static class Gvfs
         var parts = rest.Split('/');
         for (int i = 1; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
         return uri[..(s + 3)] + string.Join('/', parts);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex SmbShareDir =
+        new(@"/gvfs/smb-share:[^/'""\s]+", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Błąd operacji na udziale SMB z gvfs, który wygląda na zerwaną sesję (np. hasło zmienione na serwerze - Windows zamyka
+    /// sesje, a gvfs przy każdej operacji łączy się ponownie STARYM hasłem, aż Windows zablokuje konto po 10 złych próbach).
+    /// Sprawdza katalog główny udziału; gdy i on nie odpowiada, odłącza udział (koniec prób) i zwraca zrozumiały opis.
+    /// Null = to nie to (np. niedozwolona nazwa pliku na udziale Windows też daje „Invalid argument”) - pokaż zwykły błąd.
+    /// </summary>
+    public static async Task<string?> ExplainStaleShareAsync(string message, string? path = null)
+    {
+        // Windows jako serwer: „Invalid argument”, Samba: „Permission denied” (.NET: „Access … is denied”).
+        string[] signs = ["Invalid argument", "Input/output error", "Permission denied", "is denied", "Connection"];
+        if (!signs.Any(x => message.Contains(x, StringComparison.OrdinalIgnoreCase))) return null;
+        var m = SmbShareDir.Match(path ?? "");
+        if (!m.Success) m = SmbShareDir.Match(message);
+        if (!m.Success) return null;
+        var root = Root + m.Value["/gvfs".Length..];
+        var probe = Task.Run(() => Directory.EnumerateFileSystemEntries(root).Take(1).Count());
+        try
+        {
+            if (await Task.WhenAny(probe, Task.Delay(8000)) == probe && probe.Status == TaskStatus.RanToCompletion) return null;
+        }
+        catch { }
+        await UnmountAsync(root);
+        string Part(string key)
+        {
+            var x = System.Text.RegularExpressions.Regex.Match(m.Value, key + "=([^,]+)");
+            return x.Success ? Uri.UnescapeDataString(x.Groups[1].Value) : "?";
+        }
+        return L.T($"Udział {Part("share")} na {Part("server")} przestał przyjmować połączenie - zwykle po zmianie hasła na serwerze albo zamknięciu sesji.\n\nUdział odłączono, żeby kolejne próby starym hasłem nie zablokowały konta (Windows blokuje je na ok. 10 minut po 10 złych próbach). Otwórz udział ponownie i wpisz aktualne hasło.");
     }
 
     /// <summary>Odłącza udział gvfs (<c>gio mount -u</c>). Null = gotowe.</summary>

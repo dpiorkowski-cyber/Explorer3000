@@ -28,6 +28,7 @@ public sealed class ShareDetailsDialog : DialogBase
     bool _passwordShown;
     ShareState? _shownState;
     int _shownConnections = -1;
+    bool _shownLocked;
 
     SharedFolder? Share => App.Config.SharedFolders.FirstOrDefault(s => s.Id == _id);
 
@@ -185,9 +186,13 @@ public sealed class ShareDetailsDialog : DialogBase
     {
         if (Share is not { } s) return;
         var st = ShareManager.Status(s.Id);
-        if (!force && st.State == _shownState && st.Connections == _shownConnections) return;
+        // Osobne konto do udziałów zablokowane po złych hasłach (np. inny komputer próbuje starym po zmianie hasła).
+        bool locked = s.Protocol == ShareProtocol.Smb && s.SeparateAccount && s.Login == ShareLogin.Password
+            && WindowsSmb.SeparateAccountName is { } account && WindowsSmb.IsLockedOut(account);
+        if (!force && st.State == _shownState && st.Connections == _shownConnections && locked == _shownLocked) return;
         _shownState = st.State;
         _shownConnections = st.Connections;
+        _shownLocked = locked;
 
         _state.Text = ShareEdit.StateText(st);
         _state.Foreground = st.State switch
@@ -226,6 +231,7 @@ public sealed class ShareDetailsDialog : DialogBase
             l.Margin = new Thickness(0, 4, 10, 4);
             var v = new TextBox { Text = value, IsReadOnly = true, Margin = new Thickness(0, 3, 0, 3), BorderThickness = new Thickness(0) };
             if (mono) v.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            else v.TextWrapping = TextWrapping.Wrap;
             Grid.SetRow(l, r);
             Grid.SetRow(v, r);
             Grid.SetColumn(v, 1);
@@ -295,6 +301,18 @@ public sealed class ShareDetailsDialog : DialogBase
             }
             else if (WindowsSmb.SeparateAccountName != null)
                 Row(L.T("Hasło"), L.T("nieznane - ustaw je w „Skonfiguruj konto…”"), mono: false);
+            if (locked && WindowsSmb.SeparateAccountName is { } lockedName)
+            {
+                var unlock = new Button { Content = L.T("Odblokuj") };
+                unlock.Click += async (_, _) =>
+                {
+                    unlock.IsEnabled = false;
+                    try { await Task.Run(() => WindowsSmb.Unlock(lockedName)); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning); }
+                    Refresh(force: true);
+                };
+                Row(L.T("Stan konta"), L.T("zablokowane po zbyt wielu złych hasłach - Windows odblokuje je samo po ok. 10 minutach. Najpierw odłącz komputery, które próbują starym hasłem."), extra: unlock, mono: false);
+            }
         }
         if (running && s.Protocol != ShareProtocol.Smb && ShareCertificate.CurrentFingerprint is { } fp)
             Row(L.T("Certyfikat SHA-256"), fp, fp);

@@ -80,6 +80,14 @@ public sealed class ShareAccountDialog : DialogBase
         _remember.Margin = new Thickness(0, 12, 0, 0);
         body.Children.Add(_remember);
 
+        // Zmiana hasła istniejącego konta: podłączone komputery próbują dalej starym i Windows blokuje konto.
+        if (_oldName != null)
+        {
+            var note = Wrap(L.T("Po zmianie hasła połączone komputery zostaną rozłączone - połącz je ponownie z nowym hasłem. Komputer, który dalej próbuje starym, zablokuje konto na ok. 10 minut (Windows blokuje po 10 złych próbach; szczegóły udziału pokażą wtedy „Odblokuj”)."), secondary: true);
+            note.Margin = new Thickness(0, 10, 0, 0);
+            body.Children.Add(note);
+        }
+
         _error = Label("", size: 13);
         _error.Foreground = Brushes.IndianRed;
         _error.TextWrapping = TextWrapping.Wrap;

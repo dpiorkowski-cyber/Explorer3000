@@ -109,6 +109,8 @@ if ($acc) {{
   if ($acc.Description -ne $d) {{ throw {Quote(taken)} }}
   Set-LocalUser -Name $u -Password $p -PasswordNeverExpires $true
   Enable-LocalUser -Name $u
+  $a = [ADSI]('WinNT://./' + $u + ',user')
+  if ($a.IsAccountLocked) {{ $a.IsAccountLocked = $false; $a.SetInfo() }}
 }} else {{
   New-LocalUser -Name $u -Password $p -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description $d | Out-Null
 }}
@@ -193,4 +195,37 @@ if ({(disconnect ? "$true" : "$false")}) {{
         try { return Marshal.PtrToStructure<ShareInfo1>(buf).Remark; }
         finally { NetApiBufferFree(buf); }
     }
+
+    // ---- NetUserGetInfo poziom 1: flaga UF_LOCKOUT - bez administratora.
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct UserInfo1
+    {
+        public string Name, Password;
+        public uint PasswordAge, Priv;
+        public string HomeDir, Comment;
+        public uint Flags;
+        public string ScriptPath;
+    }
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+    static extern int NetUserGetInfo(string? server, string user, int level, out IntPtr buffer);
+
+    /// <summary>
+    /// Konto zablokowane przez Windows po złych hasłach (domyślnie 10 prób → 10 minut). Zdarza się po zmianie hasła,
+    /// gdy inny komputer dalej próbuje starym.
+    /// </summary>
+    public static bool IsLockedOut(string account)
+    {
+        if (NetUserGetInfo(null, account, 1, out var buf) != 0) return false;
+        try { return (Marshal.PtrToStructure<UserInfo1>(buf).Flags & 0x10) != 0; }
+        finally { NetApiBufferFree(buf); }
+    }
+
+    /// <summary>Zdejmuje blokadę konta (okno administratora).</summary>
+    public static void Unlock(string account) => RunElevated($@"
+$a = [ADSI]('WinNT://./' + {Quote(account)} + ',user')
+$a.IsAccountLocked = $false
+$a.SetInfo()
+"); // i18n: bez tłumaczenia
 }

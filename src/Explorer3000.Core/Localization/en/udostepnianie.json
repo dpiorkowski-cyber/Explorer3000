@@ -298,5 +298,10 @@
   "Osobne konto do udziałów nie istnieje - uruchom „Skonfiguruj konto…” w szczegółach udziału.": "The separate share account doesn't exist - run “Set up account…” in the share details.",
   "Konto „{0}” już jest w systemie (nie z Explorer3000) - wybierz inną nazwę.": "The account “{0}” already exists on the system (not from Explorer3000) - choose a different name.",
   "Sortuj:": "Sort:",
-  "Data": "Date"
+  "Data": "Date",
+  "Udział {0} na {1} przestał przyjmować połączenie - zwykle po zmianie hasła na serwerze albo zamknięciu sesji.\n\nUdział odłączono, żeby kolejne próby starym hasłem nie zablokowały konta (Windows blokuje je na ok. 10 minut po 10 złych próbach). Otwórz udział ponownie i wpisz aktualne hasło.": "The share {0} on {1} stopped accepting the connection - usually after the password was changed on the server or the session was closed.\n\nThe share was disconnected so that further attempts with the old password do not lock the account (Windows locks it for about 10 minutes after 10 wrong attempts). Open the share again and enter the current password.",
+  "Po zmianie hasła połączone komputery zostaną rozłączone - połącz je ponownie z nowym hasłem. Komputer, który dalej próbuje starym, zablokuje konto na ok. 10 minut (Windows blokuje po 10 złych próbach; szczegóły udziału pokażą wtedy „Odblokuj”).": "After the password change, connected computers will be disconnected - connect them again with the new password. A computer that keeps trying the old one will lock the account for about 10 minutes (Windows locks after 10 wrong attempts; the share details will then show “Unlock”).",
+  "Odblokuj": "Unlock",
+  "Stan konta": "Account status",
+  "zablokowane po zbyt wielu złych hasłach - Windows odblokuje je samo po ok. 10 minutach. Najpierw odłącz komputery, które próbują starym hasłem.": "locked after too many wrong passwords - Windows unlocks it by itself after about 10 minutes. First disconnect the computers that are trying the old password."
 }

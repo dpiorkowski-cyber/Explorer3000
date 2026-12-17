@@ -1038,6 +1038,12 @@ public sealed partial class FilePane : UserControl
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
             {
                 bool denied = ex is UnauthorizedAccessException;
+                var stale = Gvfs.Contains(path) ? await Gvfs.ExplainStaleShareAsync(ex.Message, path) : null;
+                if (stale != null)
+                {
+                    if (PathUtil.SamePath(path, State.CurrentPath)) ShowError(stale);
+                    return;
+                }
                 ShowError(denied
                     ? L.T($"Brak uprawnień do tego folderu.\n{path}")
                     : L.T($"Nie można otworzyć folderu.\n{ex.Message}"),

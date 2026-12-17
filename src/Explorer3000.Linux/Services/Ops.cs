@@ -22,7 +22,13 @@ public sealed class Ops
     public Window Owner => _w;
     public void Status(string text) => _w.SetStatus(text);
     public void Save() => _w.ScheduleSave();
-    public async void Warn(string text) => await Dialogs.Info(_w, "Explorer3000", text);
+    public async void Warn(string text)
+    {
+        // Zerwana sesja z udziałem SMB (np. zmienione hasło): odłącz i powiedz po ludzku zamiast „Invalid argument”.
+        var stale = await Gvfs.ExplainStaleShareAsync(text);
+        if (stale != null) _w.RefreshVisiblePanes();
+        await Dialogs.Info(_w, "Explorer3000", stale ?? text);
+    }
     public ProgressCard StartProgress(string title, int delayMs = 0) => _w.StartProgress(title, delayMs);
 
     public bool IsPinned(string path) => _w.IsPinned(path);
