@@ -41,9 +41,24 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
 2. [x] Pusty projekt `Explorer3000.Android` (Avalonia 12.2.1, Fluent, ten sam akcent co desktop) z wspólnym Core;
    buduje APK (69 MB), sprawdzony w emulatorze: start bez wyjątków, tekst z `L.T` po angielsku ze słownika
    `en/android`, `ConfigService.Dir` = `/data/user/0/io.github.explorer3000/files/.config/Explorer3000`.
-3. [ ] Dalej (propozycja kolejności): jeden panel z plikami telefonu (uprawnienia do pamięci: `MANAGE_EXTERNAL_STORAGE`
-   vs. Storage Access Framework - do decyzji), potem hosty SFTP / FTP(S) z Core, magazyn haseł na Android Keystore,
-   CI (job Android + tag `android-v*`, klucz podpisu w sekretach), rozmiar APK (przycinanie).
+3. [x] Jeden panel z plikami telefonu i karty SD (2026-12-17). **Decyzja właściciela: pełny dostęp**
+   (`MANAGE_EXTERNAL_STORAGE`, nie Storage Access Framework) - APK z GitHub Releases, bez wymogów Google Play.
+   - `Services/StorageAccess.cs`: Android 11+ ekran „Dostęp do wszystkich plików” dla tej aplikacji (zapas: lista
+     wszystkich aplikacji), Android 7-10 zwykłe uprawnienia (+ `requestLegacyExternalStorage` dla 10). Bez dostępu
+     `Ui/MainView` pokazuje prośbę; po powrocie do programu (`MainActivity.OnResume` → `App.Resumed`) sprawdza ponownie.
+   - `Services/PhoneVolumes.cs`: „Ten telefon” = `StorageManager.StorageVolumes` (Android 11+, nazwy od systemu - w jego
+     języku), na 7-10 korzenie z `GetExternalFilesDirs`; wolne / całość z `StatFs`.
+   - `Ui/FilePane.cs`: lista (ikony i kolory jak `Explorer3000.Linux/Ui/Look.cs` - kopia w `Ui/Look.cs`), sortowanie
+     `FileItem.Compare`, ukryte pominięte, dotknięcie folderu = wejście, strzałka i systemowe Wstecz = wyżej
+     (`TopLevel.BackRequested`; na „Ten telefon” Wstecz zamyka program). Wiersze ok. 56 dp.
+   - Sprawdzone w emulatorze: prośba → przycisk otwiera ustawienia → przełącznik → powrót pokazuje nośniki;
+     pamięć wewnętrzna, Download, karta SD (`/storage/0000-0000`), Wstecz poziom po poziomie; po polsku
+     (`adb shell cmd locale set-app-locales io.github.explorer3000 --locales pl-PL`) i po angielsku.
+   - Uwaga: na Androidzie są globalne `using Android.Widget` itd. - `Button` koliduje z Avalonią (alias w plikach Ui).
+4. [ ] Dalej (propozycja kolejności): otwieranie plików w innych aplikacjach (FileProvider + `ACTION_VIEW`), operacje
+   (kopiuj / przenieś / usuń / nowa nazwa - długie dotknięcie, zaznaczanie), dwa panele na tablecie i w poziomie,
+   hosty SFTP / FTP(S) z Core, magazyn haseł na Android Keystore, CI (job Android + tag `android-v*`, klucz podpisu
+   w sekretach), rozmiar APK (przycinanie).
 
 ## Zmiany we wspólnym Core (małe i opisane)
 
@@ -59,6 +74,10 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
 - `tools/I18n`: trzeci system `android` (pliki z `Explorer3000.Android` sprawdzane w jego słowniku).
 
 ## Do wiadomości
+
+- Build Core dla Androida (CA1416): `LanFilter.cs` (`IPInterfaceProperties.GatewayAddresses`) i `SystemServices.cs`
+  (`IPGlobalProperties.GetActiveTcpListeners`) używają API sieciowego nieobsługiwanego na Androidzie - ważne przy
+  udostępnianiu folderu z telefonu (filtr sieci lokalnej, sprawdzanie zajętego portu).
 
 - `NU1903`: Newtonsoft.Json 9.0.1 (luka) wchodzi zależnością przechodnią - widać ją w buildzie Androida (SDK 10 sprawdza
   pakiety przechodnie). Do sprawdzenia, czy dotyczy też desktopu, i podbicia wersji.

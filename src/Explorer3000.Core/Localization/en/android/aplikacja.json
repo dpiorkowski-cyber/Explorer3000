@@ -1,3 +1,9 @@
 {
-  "Wersja na Androida - wkrótce.": "Android version - coming soon."
+  "Pamięć wewnętrzna": "Internal storage",
+  "Karta SD": "SD card",
+  "Nie znaleziono pamięci telefonu.": "No phone storage found.",
+  "Brak dostępu do tego folderu.": "No access to this folder.",
+  "Ten telefon": "This phone",
+  "Zezwól na dostęp do plików": "Allow access to files",
+  "Menedżer plików potrzebuje dostępu do wszystkich plików w telefonie i na karcie SD. Po dotknięciu przycisku włącz „Zezwól na dostęp do wszystkich plików” i wróć do programu.": "The file manager needs access to all files on the phone and the SD card. After tapping the button, turn on “Allow access to manage all files” and come back to the app."
 }

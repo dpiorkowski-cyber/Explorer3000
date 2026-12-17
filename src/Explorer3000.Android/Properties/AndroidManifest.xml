@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+          android:installLocation="auto">
   <uses-permission android:name="android.permission.INTERNET" />
-  <application android:label="Explorer3000" android:icon="@drawable/icon" />
+  <!-- Pełny dostęp do plików (decyzja właściciela 2026-12-17): Android 11+ przełącznik „Dostęp do wszystkich plików",
+       Android 7-10 zwykłe uprawnienia do pamięci (Android 10 dodatkowo requestLegacyExternalStorage). -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+  <application android:label="Explorer3000" android:icon="@drawable/icon" android:requestLegacyExternalStorage="true" />
 </manifest>
