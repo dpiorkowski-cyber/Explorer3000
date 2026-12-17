@@ -51,6 +51,26 @@ public static class RemoteFiles
 
     public static async Task OpenAsync(string uri)
     {
+        if (await DownloadAsync(uri) is not { } local) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(local) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(local)! });
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie można otworzyć pliku:\n{ex.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Kopia pliku z serwera w folderze tymczasowym (z pytaniem przy dużym pliku) albo null, gdy przerwano lub się nie udało.
+    /// Kopia z niewysłanymi zmianami zostaje, nie jest nadpisywana.
+    /// </summary>
+    public static async Task<string?> DownloadAsync(string uri)
+    {
         var local = LocalFor(uri);
         Sessions.TryGetValue(local, out var session);
         // Kopia z niewysłanymi zmianami: otwórz ją, nie nadpisuj świeżo pobraną.
@@ -64,11 +84,11 @@ public static class RemoteFiles
             if (total > 0 && RemoteOpenGuard.NotEnoughSpace(TempRoot, name, total) is { } noSpace)
             {
                 App.Ops.Warn(noSpace);
-                return;
+                return null;
             }
             if (total >= RemoteOpenGuard.AskAbove && MessageBox.Show(Application.Current.MainWindow, RemoteOpenGuard.Question(TempRoot, name, total),
                     L.T("Otwieranie pliku z serwera"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
+                return null;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
             using var card = App.Ops.StartProgress(L.T($"Pobieranie {name} do folderu tymczasowego"), delayMs: 700);
             try
@@ -95,13 +115,13 @@ public static class RemoteFiles
             catch (OperationCanceledException)
             {
                 App.Ops.Status(card.Token.IsCancellationRequested ? L.T($"Przerwano pobieranie {name}") : "");
-                return;
+                return null;
             }
             catch (Exception ex)
             {
                 App.Ops.Status("");
                 App.Ops.Warn(L.T($"Nie udało się pobrać pliku:\n{ex.Message}"));
-                return;
+                return null;
             }
             finally
             {
@@ -109,17 +129,7 @@ public static class RemoteFiles
                 try { if (File.Exists(part)) File.Delete(part); } catch { }
             }
         }
-        try
-        {
-            Process.Start(new ProcessStartInfo(local) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(local)! });
-        }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
-        {
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Warn(L.T($"Nie można otworzyć pliku:\n{ex.Message}"));
-        }
+        return local;
     }
 
     static FileSystemWatcher Watch(string local)

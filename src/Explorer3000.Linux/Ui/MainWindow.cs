@@ -1226,7 +1226,7 @@ public sealed partial class MainWindow : Window
             folder = Path.GetDirectoryName(message) ?? message;
             select = Path.GetFileName(message);
         }
-        if (!Directory.Exists(folder)) return;
+        if (!Directory.Exists(folder) && !Archives.IsInside(folder)) return; // ścieżka wewnątrz archiwum - panel wejdzie do środka
 
         int index = Cfg.Workspaces.FindIndex(w => w.IsTemporary);
         if (index < 0)
@@ -1330,7 +1330,7 @@ public sealed partial class MainWindow : Window
         if (_preview == null || !Cfg.PreviewVisible) return;
         var pane = CurrentView?.Active;
         // Plików z serwera nie pobieramy dla samego podglądu.
-        if (pane?.IsRemote == true) _preview.Show(null, 0);
+        if (pane?.IsVirtual == true) _preview.Show(null, 0);
         else _preview.Show(pane?.SingleSelected, pane?.SelectedCount ?? 0);
     }
 
@@ -1420,6 +1420,18 @@ public sealed partial class MainWindow : Window
         mw.ShowFileInActivePane(path.Length > 1 ? path.TrimEnd('/') : path);
     }
 
+    /// <summary>Folder pierwszego innego widocznego panelu tego samego obszaru (cel „do drugiego panelu”) albo null.</summary>
+    public static string? OtherPaneFolder(FilePane pane)
+    {
+        if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw
+            || mw.ViewOf(pane) is not { } view)
+            return null;
+        // Ostatnio aktywny inny panel (D9), a gdy go nie ma - pierwszy inny widoczny.
+        var candidates = view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc).ToList();
+        var chosen = view.Previous is { } prev && candidates.Contains(prev) ? prev : candidates.FirstOrDefault();
+        return string.IsNullOrEmpty(chosen?.State.CurrentPath) ? null : chosen.State.CurrentPath;
+    }
+
     /// <summary>Pojedynczy element tego samego rodzaju zaznaczony w innym panelu tego samego obszaru (dla „Porównaj z…”) albo null.</summary>
     public static string? OtherPaneSelection(FilePane pane, bool directory)
     {
@@ -1441,7 +1453,7 @@ public sealed partial class MainWindow : Window
             flyout.Hide();
             DiskUsageWindow.ShowFor(path);
         }
-        Control Row(string text, string? detail, string path, double? usage = null)
+        Control Row(string text, string? detail, string path, double? usage = null, Action? click = null)
         {
             var line = new DockPanel();
             if (detail != null)
@@ -1459,7 +1471,7 @@ public sealed partial class MainWindow : Window
             ToolTip.SetTip(b, path);
             b.PointerEntered += (_, _) => b.Background = Look.Hover;
             b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
-            Look.OnClick(b, () => Analyze(path));
+            Look.OnClick(b, click ?? (() => Analyze(path)));
             return b;
         }
         TextBlock Header(string text)
@@ -1518,6 +1530,15 @@ public sealed partial class MainWindow : Window
             foreach (var m in mounts)
                 body.Children.Add(Row($"{m.Name} ({m.Root})", L.T($"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}"), m.Root, 1.0 - (double)m.Free / m.Total));
         }
+        // Duplikaty: okno szukania kopii, startuje z folderem aktywnego panelu (więcej folderów dodaje się w oknie).
+        body.Children.Add(Header(L.T("Duplikaty")));
+        var dupFolder = view?.Active is { IsThisPc: false, IsRemote: false } activePane && Directory.Exists(activePane.State.CurrentPath) ? activePane.State.CurrentPath : null;
+        body.Children.Add(Row(dupFolder != null ? L.T($"Znajdź duplikaty w „{PathUtil.DisplayName(dupFolder)}”…") : L.T("Znajdź duplikaty…"), null, dupFolder ?? "", click: () =>
+        {
+            flyout.Hide();
+            if (dupFolder != null) DuplicatesWindow.ShowFor(dupFolder);
+            else DuplicatesWindow.ShowFor();
+        }));
         flyout.Content = new ScrollViewer { Content = body, MaxHeight = 640 };
         flyout.Opened += (_, _) => box.Focus();
         flyout.ShowAt(_diskUsageButton);

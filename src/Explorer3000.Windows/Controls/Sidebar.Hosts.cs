@@ -64,7 +64,7 @@ public sealed partial class Sidebar
     {
         bool open = _cfg.SidebarHostsExpanded;
         var header = SectionRow(L.T("Hosty"), SymbolRegular.Server24, open, v => _cfg.SidebarHostsExpanded = v);
-        header.ToolTip = L.T("Zapisane serwery: pliki (SFTP, FTP), terminal SSH, pulpit zdalny…\nPrawy klik: nowy host, import, baza hostów");
+        header.ToolTip = L.T("Zapisane serwery: pliki (SFTP, FTP, WebDAV), terminal SSH, pulpit zdalny…\nPrawy klik: nowy host, import, baza hostów");
         header.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -72,7 +72,7 @@ public sealed partial class Sidebar
         };
         AddHeaderGear(header, () => ShowHostsMenu(header));
         // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Nowy host…” pod listą.
-        AddHeaderIcon(header, SymbolRegular.Add24, L.T("Nowy host: pliki (SFTP, FTPS, FTP), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i PuTTY: zębatka albo prawy klik"), () => NewHost(null));
+        AddHeaderIcon(header, SymbolRegular.Add24, L.T("Nowy host: pliki (SFTP, FTPS, FTP, WebDAV), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i PuTTY: zębatka albo prawy klik"), () => NewHost(null));
         AddHeaderIcon(header, SymbolRegular.FolderAdd24, L.T("Nowa grupa…"), () => _ = NewGroup(null));
         if (!App.Hosts.IsLocked) HostDropTarget(header, kind: HostDrop.Header, path: "");
         _rows.Children.Add(header);
@@ -220,6 +220,8 @@ public sealed partial class Sidebar
                 Remote.Disconnect(c);
                 App.Ops.Status(L.T($"Rozłączono {c.DisplayName}"));
             }, Remote.IsConnected(c));
+        if (m.Kind == HostMethodKind.Files && m.Connection is { } dav && WebDavDrive.Supported(dav))
+            Add(L.T("Podłącz jako dysk"), () => _ = WebDavDriveUi.MountAsync(dav, OwnerWindow, p => NavigateRequested?.Invoke(p)));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), HostActions.CanForgetPassword(h, m));
         cm.Items.Add(new Separator());
@@ -304,7 +306,7 @@ public sealed partial class Sidebar
             if (pick == null)
             {
                 row.Opacity = 0.45;
-                row.ToolTip = HostTooltip(h) + "\n\n" + L.T("Ten host nie ma połączenia z plikami (SFTP, FTP, FTPS) ani udziału SMB.");
+                row.ToolTip = HostTooltip(h) + "\n\n" + L.T("Ten host nie ma połączenia z plikami (SFTP, FTP, FTPS, WebDAV) ani udziału SMB.");
             }
             row.MouseLeftButtonUp += (_, e) =>
             {

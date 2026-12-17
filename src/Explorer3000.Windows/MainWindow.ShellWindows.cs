@@ -83,7 +83,7 @@ public partial class MainWindow
         var view = CurrentView;
         var pane = view?.Active ?? view?.Panes.FirstOrDefault();
         var path = pane?.State.CurrentPath;
-        if (pane == null || pane.IsThisPc || pane.IsRemote || string.IsNullOrEmpty(path)) return null;
+        if (pane == null || pane.IsThisPc || pane.IsVirtual || string.IsNullOrEmpty(path)) return null;
         // Sieć pomijamy: odczyt folderu niedostępnego serwera na wątku okna trwałby kilkanaście sekund.
         if (path.StartsWith(@"\\") || !Path.IsPathFullyQualified(path)) return null;
         try

@@ -36,7 +36,7 @@ namespace Explorer3000.Services
             Presets.FirstOrDefault(p => p.By == cfg.DefaultSortBy && p.Descending == cfg.DefaultSortDescending).Short ?? cfg.DefaultSortBy;
 
         public static bool IsValidKey(string? key) =>
-            key is "Name" or "Modified" or "Type" or "Size" or "Created" or "Attributes" or "Folder"
+            key is "Name" or "Modified" or "Type" or "Size" or "Created" or "Attributes" or "Folder" or "Match"
             || (key != null && FileItem.AnalystKeys.Contains(key));
 
         /// <summary>Kierunek po pierwszym kliknięciu w nagłówek: daty i rozmiary od największych, tekst od A.</summary>

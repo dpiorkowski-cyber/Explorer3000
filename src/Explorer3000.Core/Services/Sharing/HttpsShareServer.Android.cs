@@ -11,6 +11,16 @@ namespace Explorer3000.Services.Sharing;
 /// </summary>
 public sealed class HttpsShareServer : IAsyncDisposable
 {
+    // Te same stałe co w HttpsShareServer.cs / HttpsShareServer.Dav.cs (adresy w ShareManager).
+    public const string DavPrefix = "/dav";
+    public const string CertificateAsset = "certyfikat.cer";
+
+    // Kod dla telewizora (ShareManager.NewTvCode) - strona nigdy nie działa, więc kod nie ma czego otwierać.
+    public TimeSpan TvCodeLifetime { get; set; } = TimeSpan.FromMinutes(10);
+    public const int TvCodeMaxFailures = 10;
+    public (string Code, DateTime UntilUtc) NewTvCode() =>
+        throw new ShareException(L.T("Strona HTTPS nie jest jeszcze dostępna na Androidzie."));
+
     public ShareLog Log { get; }
     public LoginGuard Guard { get; } = new();
     public string Key { get; } = SharePasswords.Generate(20);

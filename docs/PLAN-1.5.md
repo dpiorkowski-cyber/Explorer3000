@@ -1,0 +1,77 @@
+# Plan: faza 1.5 – archiwa, miniatury, WebDAV, wyszukiwanie, skróty, udostępnianie
+
+Gałąź `feat/v1.5`, wersja 1.5.0, jedno wydanie na końcu (po drodze `v1.5.0-experimental.N`).
+Android równolegle na `feat/android` (osobna sesja, `docs/HANDOFF-android.md`) – nie w tym planie.
+
+## Zakres (decyzja właściciela 2026-12-17)
+
+1. Archiwa jak foldery.
+2. Widok miniatur.
+3. Szukanie w treści plików i szukanie duplikatów.
+4. Skróty w stylu Total Commandera (opcja).
+5. WebDAV – klient (nowy rodzaj hosta).
+6. WebDAV – serwer (w udostępnianiu HTTPS: folder jako dysk sieciowy).
+7. Udostępnianie: „skrzynka” (tylko wysyłanie), jednorazowy link z terminem, telewizor.
+
+Poza zakresem (backlog): zaległe testy z 1.2, konto GitHub dla agenta, podpis instalatora (SignPath).
+
+## Kroki (jedna seria, po każdym: build obu systemów, testy, HANDOFF, commit lokalny)
+
+0. **Próby w konsoli poza repo** (jak krok 0 w 1.4): SharpCompress (odczyt zip / 7z / rar / tar.gz / tar.xz / tar.bz2, zapis zip i tar.gz, zip z hasłem), mały serwer WebDAV na Kestrelu kontra „Mapuj dysk sieciowy” w Windows (certyfikat z tego komputera, limit 50 MB klienta WebClient) i `davs://` w gvfs (WSL), miniatury: Windows `IShellItemImageFactory`, Linux bufor `~/.cache/thumbnails` (freedesktop) i własne dla obrazów.
+1. **Archiwa** – Core: odczyt archiwum jako drzewa (SharpCompress), ścieżka `C:\a\b.zip\folder\plik` (jak w Total Commanderze), wypakowanie do folderu tymczasowego przy otwieraniu pliku, kopiowanie / przeciąganie z archiwum = wypakowanie (z postępem i konfliktami jak zwykłe kopiowanie), „Spakuj…” i „Wypakuj tutaj / do folderu…” w menu. Oba systemy.
+2. **Miniatury** – przełącznik widoku lista / miniatury w nagłówku panelu, rozmiar suwakiem i Ctrl+kółko, zapamiętany dla folderu (jak sortowanie). Miniatury w tle z pamięcią podręczną.
+3. **Szukanie w treści** – w istniejącym wyszukiwaniu opcja „w treści” (podfoldery, tylko pliki tekstowe, limit rozmiaru, pomijanie binarnych). **Duplikaty** – okno jak analiza zajętości: rozmiar → skrót początku → pełny SHA-256, grupy, zaznaczanie według reguły, usuwanie do Kosza.
+4. **Skróty Total Commandera** – opcja w „Ustawieniach programu”: F3 podgląd, F4 edycja, F5 kopiuj do drugiego panelu, F6 przenieś, Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń; odświeżanie wtedy Ctrl+R.
+5. **Klient WebDAV** – sposób połączenia hosta `https://` / `davs://` (Nextcloud, Synology, Hetzner…): przeglądanie, kopiowanie, edycja, synchronizacja – jak SFTP / FTPS (`IRemote`). Certyfikat potwierdzany odciskiem jak przy FTPS.
+6. **Serwer WebDAV** – w udostępnieniu HTTPS (ten sam port, hasło, prawa, blokada adresu). Okno szczegółów: adres do „Mapuj dysk sieciowy” / `davs://` i instrukcja; po stronie Explorer3000 na innym komputerze – „Podłącz jako dysk” (zaufanie certyfikatowi po odcisku).
+7. **Skrzynka, link, telewizor** – rodzaj dostępu „tylko wysyłanie” na stronie HTTPS; jednorazowy link do pliku / folderu z terminem i limitem pobrań (prawy klik → „Udostępnij link…”); logowanie telewizora krótkim kodem.
+8. **Pomoc, README, testy, wydanie testowe** – pomoc i tłumaczenia, README PL / EN, testy w konsoli (archiwa, WebDAV klient ↔ serwer, link, skrzynka), paczka testów na Minta, `v1.5.0-experimental.1` na „ok”.
+
+## Decyzje (właściciel 2026-12-17: D2 zmienione, reszta według rekomendacji)
+
+- **D2 (decyzja): „Spakuj…” zip i tar.gz na obu systemach; do tego integracja z 7-Zip na obu systemach** (gdy zainstalowany: Windows `7z.exe` z Program Files / PATH, Linux `7z` / `7zz` z pakietu `7zip` / `p7zip-full`): tworzenie 7z i wypakowywanie formatów, których SharpCompress nie czyta. Bez 7-Zip pozycje 7z są ukryte albo z podpowiedzią instalacji.
+- Pozostałe D1, D3-D15 - jak rekomendacja poniżej.
+
+### Rekomendacje (przyjęte)
+
+- **D1. Edycja archiwów:** tylko odczyt + wypakowanie + tworzenie nowych (rekomendacja), czy także dodawanie / usuwanie plików wewnątrz istniejącego archiwum (zip; 7z i rar i tak tylko do odczytu).
+- **D2. Formaty „Spakuj…”:** zip na obu systemach, tar.gz dodatkowo na Linuksie (rekomendacja); 7z wymagałby osobnego programu 7-Zip.
+- **D3. Archiwa na serwerze (SFTP / WebDAV):** wejście pobiera archiwum do folderu tymczasowego (rekomendacja: tak, z pytaniem powyżej 200 MB).
+- **D4. Biblioteka archiwów:** SharpCompress (MIT, zip / 7z / rar / tar / gz / xz / bz2) – rekomendacja.
+- **D5. Miniatury – domyślny widok:** lista wszędzie, miniatury włączane ręcznie i zapamiętywane dla folderu (rekomendacja); alternatywa: miniatury automatycznie w folderach, gdzie większość to zdjęcia.
+- **D6. Miniatury na serwerach:** domyślnie wyłączone (pobieranie każdego pliku), włączane ręcznie dla folderu (rekomendacja).
+- **D7. Duplikaty – reguła zaznaczania:** zostaw najstarszy (oryginał), zaznacz kopie (rekomendacja); do wyboru też „zostaw najnowszy” i „zostaw w wybranym folderze”. Usuwanie tylko do Kosza.
+- **D8. Szukanie w treści – zasięg:** dyski lokalne i udziały sieciowe; serwery (SFTP / FTP / WebDAV) bez szukania w treści (rekomendacja – wymagałoby pobrania wszystkiego).
+- **D9. Skróty Total Commandera:** domyślnie wyłączone (rekomendacja). „Drugi panel” przy więcej niż dwóch panelach = ostatnio aktywny inny panel (rekomendacja).
+- **D10. Klient WebDAV – implementacja:** własna na HttpClient (PROPFIND / GET / PUT / MOVE / COPY / DELETE / MKCOL; bez nowej zależności) – rekomendacja.
+- **D11. Serwer WebDAV – zapis:** według praw udostępnienia (tylko odczyt / zapis), gość nigdy nie zapisuje, blokady plików (LOCK) udawane, jak robią to proste serwery – rekomendacja.
+- **D12. Skrzynka:** tylko strona HTTPS (i WebDAV bez listowania) – FTPS bez zmian (rekomendacja). Wysłane pliki nie nadpisują istniejących (dopisek „(2)”).
+- **D13. Jednorazowy link:** domyślnie ważny 24 h, limit pobrań 1, do wyboru 1 h / 24 h / 7 dni i bez limitu; działa bez hasła (sekret jest w linku), tylko w sieci lokalnej, lista aktywnych linków z „Unieważnij” (rekomendacja).
+- **D14. Telewizor:** logowanie 6-cyfrowym kodem pokazywanym w oknie szczegółów (ważny 10 minut, jednorazowy) zamiast wpisywania hasła pilotem (rekomendacja).
+- **D15. Wydania testowe:** jedno `experimental` po całej serii (zgodnie z prośbą: „wszystkie kroki w jednej serii”) – rekomendacja; alternatywa: experimental po każdym kroku.
+
+### Decyzje po serii (właściciel 2026-12-17, wszystkie poza D21 i D24 według rekomendacji)
+
+- **D16. Klient WebDAV po zwykłym HTTP z Basic:** dopuszczony tylko dla adresów w sieci lokalnej (192.168.x, 10.x, 172.16-31.x, 169.254.x, *.local, nazwa bez kropki), z ostrzeżeniem jak przy zwykłym FTP; adresy z internetu - dalej odmowa.
+- **D17. Duplikaty i pliki ukryte:** w oknie duplikatów pole „Uwzględnij pliki ukryte”, domyślnie wyłączone, niezależne od „Pokaż ukryte”.
+- **D18. Twarde dowiązania (Windows):** rozpoznawane po identyfikatorze pliku NTFS; kilka nazw tego samego pliku = jeden plik, nie duplikat.
+- **D19. Szukanie „W treści plików”:** na żywo od 3 znaków, po pauzie ok. 0,8 s; Enter startuje od razu.
+- **D20. Skrzynka:** tylko z hasłem (bez zmian).
+- **D21 (decyzja, nie rekomendacja): sekret jednorazowego linku w magazynie haseł** (Menedżer poświadczeń / Secret Service, a przy haśle głównym zaszyfrowana baza) - link da się skopiować także po ponownym uruchomieniu. W config dalej tylko skrót.
+- **D22. Certyfikat dla dysku WebDAV na Windows:** bez zmian w certyfikacie (ma nazwę komputera i nazwa.local); adres i instrukcja dla Windows zawsze z nazwą komputera, nie z IP.
+- **D23. Limit 50 MB klienta WebDAV w Windows:** opis w oknie szczegółów + podpowiedź: na Windows lepiej dodać udostępnienie jako host WebDAV w Explorer3000 (bez limitu) albo użyć FTPS / SMB.
+- **D24 (decyzja, nie rekomendacja): „Podłącz jako dysk” w 1.5** - z menu hosta WebDAV: Linux `gio mount davs://`, Windows dysk sieciowy (WebClient) po zaufaniu certyfikatowi (okno systemu).
+
+## Wyniki kroku 0 (2026-12-17)
+
+### Archiwa: SharpCompress 1.0.0 – bierzemy
+- `ArchiveFactory` (dostęp swobodny): zip (także ZipCrypto i AES-256 z hasłem), 7z (solid, z hasłem i szyfrowanymi nagłówkami), tar, rar (odczyt). Polskie nazwy OK.
+- tar.gz / tar.xz / tar.bz2: `ArchiveFactory` widzi tylko warstwę gzip (jeden wpis) albo nie rozpoznaje xz / bz2 – trzeba `ReaderFactory` (strumieniowo, wszystkie trzy działają). Listowanie = jedno przejście; wypakowanie pliku = przejście do niego.
+- Zapis: zip (Deflate) i tar.gz przez `WriterFactory` z UTF-8 – oba czytane z powrotem poprawnie.
+- 7-Zip: Windows `C:\Program Files\7-Zip\7z.exe` jest u właściciela; WSL bez 7z (do testów: pakiet `7zip` / `p7zip-full`).
+
+### Podział pracy (właściciel: „możesz odpalić tyle agentów ile chcesz”)
+- Agent „webdav-klient” (worktree): krok 5.
+- Agent „udostepnianie” (worktree): kroki 6 i 7 (serwer WebDAV, skrzynka, link, telewizor).
+- Agent „duplikaty” (worktree): krok 3 (szukanie w treści i duplikaty).
+- Sesja główna: kroki 1, 2, 4 (archiwa, miniatury, skróty – te same pliki paneli), potem scalenie gałęzi agentów i krok 8.

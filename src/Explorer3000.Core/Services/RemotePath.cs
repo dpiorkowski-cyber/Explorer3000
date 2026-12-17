@@ -3,7 +3,8 @@ using Explorer3000.Models;
 namespace Explorer3000.Services;
 
 /// <summary>
-/// Ścieżki zdalne w panelach: <c>sftp://użytkownik@host:port/ścieżka/na/serwerze</c>. Zwykłe funkcje
+/// Ścieżki zdalne w panelach: <c>sftp://użytkownik@host:port/ścieżka/na/serwerze</c> (też ftp, ftps, davs = WebDAV
+/// po HTTPS, dav = WebDAV po HTTP; dla WebDAV ścieżka to ścieżka adresu URL, odkodowana). Zwykłe funkcje
 /// <see cref="Path"/> psują takie adresy (zamieniają / na \), więc dla nich jest ten zestaw.
 /// Część po hoście to zawsze ścieżka bezwzględna z ukośnikami.
 /// </summary>
@@ -19,8 +20,22 @@ public static class RemotePath
     {
         RemoteProtocol.Ftp => "ftp",
         RemoteProtocol.Ftps => "ftps",
+        RemoteProtocol.WebDav => "davs",
+        RemoteProtocol.WebDavHttp => "dav",
         RemoteProtocol.Smb => "smb",
         _ => "sftp",
+    };
+
+    /// <summary>Protokół ze schematu adresu (sftp, ftp, ftps, davs, dav); null - nieznany.</summary>
+    public static RemoteProtocol? FromScheme(string scheme) => scheme.ToLowerInvariant() switch
+    {
+        "sftp" => RemoteProtocol.Sftp,
+        "ftp" => RemoteProtocol.Ftp,
+        "ftps" => RemoteProtocol.Ftps,
+        "davs" => RemoteProtocol.WebDav,
+        "dav" => RemoteProtocol.WebDavHttp,
+        "smb" when SmbClient => RemoteProtocol.Smb,
+        _ => null,
     };
 
     /// <summary>
@@ -36,7 +51,7 @@ public static class RemotePath
     public static string? LoginInfo(string? uri)
     {
         if (!TryParse(uri, out var p)) return null;
-        var proto = p.Protocol switch { RemoteProtocol.Ftp => "FTP", RemoteProtocol.Ftps => "FTPS", RemoteProtocol.Smb => "SMB", _ => "SFTP" };
+        var proto = RemoteConnection.ProtocolNameOf(p.Protocol);
         return L.T($"Zalogowano jako {p.User}@{p.Host} ({proto})");
     }
 
@@ -44,6 +59,8 @@ public static class RemotePath
         path != null && (path.StartsWith("sftp://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase)
+                         || path.StartsWith("davs://", StringComparison.OrdinalIgnoreCase)
+                         || path.StartsWith("dav://", StringComparison.OrdinalIgnoreCase)
                          || SmbClient && path.StartsWith("smb://", StringComparison.OrdinalIgnoreCase));
 
     static string Escape(string user) => Uri.EscapeDataString(user);
@@ -79,8 +96,8 @@ public static class RemotePath
         if (at <= 0) return false;
         var user = Uri.UnescapeDataString(authority[..at]);
         var hostPort = authority[(at + 1)..];
-        var proto = scheme switch { "ftp" => RemoteProtocol.Ftp, "ftps" => RemoteProtocol.Ftps, "smb" => RemoteProtocol.Smb, _ => RemoteProtocol.Sftp };
-        int port = proto switch { RemoteProtocol.Sftp => 22, RemoteProtocol.Smb => 445, _ => 21 };
+        var proto = FromScheme(scheme) ?? RemoteProtocol.Sftp;
+        int port = RemoteConnection.DefaultPort(proto, false);
         string host = hostPort;
         // [IPv6]:port albo host:port
         if (hostPort.StartsWith('['))

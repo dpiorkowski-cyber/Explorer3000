@@ -3,7 +3,8 @@ namespace Explorer3000.Services;
 /// <summary>
 /// Adresy wpisane albo wklejone w pasek adresu, których system plików nie rozumie wprost: udziały SMB w postaci
 /// innego systemu (<c>smb://serwer/udział</c> na Windows, <c>\\serwer\udział</c> na Linuksie), <c>file://</c>
-/// i adresy serwerów bez użytkownika (np. skopiowany adres udostępnienia FTPS <c>ftps://192.168.1.10:2121</c>).
+/// i adresy serwerów bez użytkownika (np. skopiowany adres udostępnienia FTPS <c>ftps://192.168.1.10:2121</c>),
+/// adresy WWW serwerów WebDAV (<c>https://…</c> → <c>davs://…</c>).
 /// </summary>
 public static class TypedAddress
 {
@@ -56,6 +57,7 @@ public static class TypedAddress
     public static string? WithSavedUser(string? text, IEnumerable<Models.RemoteConnection> connections)
     {
         var t = text?.Trim().Trim('"');
+        if (t != null && FromHttp(t) is { } dav) t = dav;
         if (t == null || !RemotePath.IsRemote(t) || RemotePath.TryParse(t, out _)) return null;
         if (!TryHostPort(t, out var scheme, out var host, out var port, out var path)) return null;
         var c = connections.FirstOrDefault(x => RemotePath.Scheme(x.Protocol) == scheme
@@ -71,6 +73,8 @@ public static class TypedAddress
     {
         error = null;
         if (FromFileUri(text) is { } local) return local;
+        // https://użytkownik@serwer/ścieżka (WebDAV) z użytkownikiem: adres programu davs://…
+        if (FromHttp(text) is { } dav && RemotePath.TryParse(dav, out _)) return dav;
         if (WithSavedUser(text, Remote.Connections?.Invoke() ?? Array.Empty<Models.RemoteConnection>()) is { } withUser) return withUser;
         error = UnknownServer(text);
         return text;
@@ -83,6 +87,7 @@ public static class TypedAddress
     public static Models.HostEntry? UnsavedServer(string text, IEnumerable<Models.RemoteConnection> connections)
     {
         var t = text.Trim().Trim('"');
+        if (FromHttp(t) is { } dav) t = dav;
         if (!RemotePath.IsRemote(t)) return null;
         var list = connections.ToList();
         if (RemotePath.TryParse(t, out _) ? list.Any(c => RemotePath.BelongsTo(t, c)) : WithSavedUser(t, list) != null) return null;
@@ -93,6 +98,7 @@ public static class TypedAddress
     public static string? UnknownServer(string text)
     {
         var t = text.Trim().Trim('"');
+        if (FromHttp(t) is { } dav) t = dav;
         if (!RemotePath.IsRemote(t) || RemotePath.TryParse(t, out _)) return null;
         if (!TryHostPort(t, out var scheme, out var host, out var port, out _)) return null;
         return L.T($"Nie ma zapisanego hosta {host}:{port} ({scheme.ToUpperInvariant()}). Dodaj go w sekcji Hosty (+) albo wpisz adres z użytkownikiem, np. {scheme}://użytkownik@{host}:{port}");
@@ -110,7 +116,25 @@ public static class TypedAddress
         return (L.T($"Na serwerze {server} nie ma udziału „{share}”.\nDostępne udziały: {list}"), like.Count == 1 ? like[0] : null);
     }
 
-    /// <summary>Części adresu serwera bez użytkownika (port domyślny: 22 dla sftp, 21 dla ftp i ftps).</summary>
+    /// <summary>
+    /// Adres WWW serwera WebDAV (<c>https://[użytkownik@]serwer[:port]/ścieżka</c>, np. Nextcloud
+    /// <c>https://chmura.pl/remote.php/dav/files/jan/</c>) w postaci adresu programu: <c>davs://…</c> (http:// → <c>dav://</c>),
+    /// z jawnym portem. Null - to nie adres http(s)://.
+    /// </summary>
+    public static string? FromHttp(string? text)
+    {
+        var t = text?.Trim().Trim('"');
+        if (t == null) return null;
+        bool https = t.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        if (!https && !t.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!Uri.TryCreate(t, UriKind.Absolute, out var u) || u.Host.Length == 0) return null;
+        var scheme = https ? "davs" : "dav";
+        var user = u.UserInfo.Length > 0 ? u.UserInfo.Split(':')[0] + "@" : ""; // hasła z adresu nie bierzemy
+        var host = u.HostNameType == UriHostNameType.IPv6 ? "[" + u.Host.Trim('[', ']') + "]" : u.Host;
+        return $"{scheme}://{user}{host}:{u.Port}{u.AbsolutePath}";
+    }
+
+    /// <summary>Części adresu serwera bez użytkownika (port domyślny: 22 dla sftp, 21 dla ftp i ftps, 443 / 80 dla davs / dav).</summary>
     public static bool TryHostPort(string uri, out string scheme, out string host, out int port, out string path)
     {
         scheme = host = path = "";
@@ -123,7 +147,7 @@ public static class TypedAddress
         var authority = slash < 0 ? rest : rest[..slash];
         path = slash < 0 ? "/" : Unescape(rest[slash..]);
         if (authority.Contains('@')) return false;
-        port = scheme == "sftp" ? 22 : 21;
+        port = RemotePath.FromScheme(scheme) is { } proto ? Models.RemoteConnection.DefaultPort(proto, false) : 21;
         host = authority;
         int colon = authority.LastIndexOf(':');
         if (colon > 0 && !authority.EndsWith(']'))

@@ -31,13 +31,70 @@ public static class ShareUi
         var list = App.Config.SharedFolders.ToList();
         _ = ShareManager.StartAutoAsync(list);
         _ = ShareManager.RefreshSystemAsync(list); // udziały Samby z poprzedniej sesji
+        // Jednorazowe linki: lista prosto z ustawień; serwer linków rusza tylko, gdy są aktywne.
+        ShareLinks.Install(App.Config.ShareLinks, App.Config.ShareLinkPort);
+        ShareLinks.Changed += () => Dispatcher.UIThread.Post(() =>
+        {
+            ShareLinks.Prune();
+            App.Ops.Save();
+            LinksChanged?.Invoke();
+        });
+        _ = ShareLinks.StartIfNeededAsync();
     }
 
     /// <summary>Przy zamykaniu programu: serwery wbudowane kończą się razem z nim (najwyżej 3 s).</summary>
     public static void StopAll()
     {
-        try { Task.Run(ShareManager.StopAllAsync).Wait(TimeSpan.FromSeconds(3)); } catch { }
+        try { Task.Run(async () => { await ShareManager.StopAllAsync(); await ShareLinks.StopAsync(); }).Wait(TimeSpan.FromSeconds(3)); } catch { }
     }
+
+    /// <summary>Lista jednorazowych linków albo licznik pobrań się zmienił (pasek boczny, okno linków).</summary>
+    public static event Action? LinksChanged;
+
+    static ShareLinkWindow? _links;
+
+    /// <summary>„Udostępnij link…” z menu pliku / folderu albo lista linków z paska bocznego (path = null).</summary>
+    public static void ShowLinks(string? path)
+    {
+        if (_links != null)
+        {
+            if (path != null) _links.ForPath(path);
+            _links.Activate();
+            return;
+        }
+        _links = new ShareLinkWindow(path);
+        _links.Closed += (_, _) => _links = null;
+        _links.Show();
+    }
+
+    /// <summary>Nowy link (serwer linków); błąd w oknie, null = nie powstał.</summary>
+    public static async Task<ShareLink?> CreateLinkAsync(string path, TimeSpan valid, int maxDownloads)
+    {
+        try
+        {
+            return await Task.Run(() => ShareLinks.CreateAsync(path, valid, maxDownloads));
+        }
+        catch (Exception ex)
+        {
+            await Warn(L.T($"Nie udało się utworzyć linku:\n{ex.Message}"));
+            return null;
+        }
+    }
+
+    /// <summary>Kod dla telewizora: 6 cyfr do wpisania na stronie logowania (10 minut, jednorazowy).</summary>
+    public static (string Code, DateTime UntilUtc)? NewTvCode(SharedFolder share)
+    {
+        try { return ShareManager.NewTvCode(share); }
+        catch (Exception ex)
+        {
+            _ = Warn(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Komenda ufw dla portu (gdy zapora włączona) - null, gdy niepotrzebna.</summary>
+    public static string? UfwHint(int port) =>
+        UfwEnabled ? L.T("Zapora ufw jest włączona - otwórz port w terminalu (tylko dla sieci lokalnej):") + "\n" + ShareEdit.UfwCommand(port.ToString()) : null;
 
     static async Task Warn(string text)
     {
@@ -517,10 +574,13 @@ public static class ShareDialog
 
         // --- dostęp i logowanie
         w.Body.Children.Add(Head(L.T("Dostęp")));
-        var readOnly = new RadioButton { Content = L.T("Tylko odczyt"), GroupName = "access", IsChecked = src.ReadOnly };
-        var readWrite = new RadioButton { Content = L.T("Odczyt i zapis"), GroupName = "access", IsChecked = !src.ReadOnly };
+        var readOnly = new RadioButton { Content = L.T("Tylko odczyt"), GroupName = "access", IsChecked = src.ReadOnly && !src.UploadOnly };
+        var readWrite = new RadioButton { Content = L.T("Odczyt i zapis"), GroupName = "access", IsChecked = !src.ReadOnly && !src.UploadOnly };
         ToolTip.SetTip(readWrite, L.T("Inni mogą dodawać, zmieniać i usuwać pliki w tym folderze"));
-        w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { readOnly, readWrite } });
+        // Skrzynka: tylko strona HTTPS z hasłem - inni wysyłają pliki, ale nie widzą zawartości folderu.
+        var uploadOnly = new RadioButton { Content = L.T("Tylko wysyłanie (skrzynka)"), GroupName = "access", IsChecked = src.UploadOnly };
+        ToolTip.SetTip(uploadOnly, L.T("Inni mogą tylko wrzucać pliki - bez przeglądania i pobierania; plik o zajętej nazwie dostaje dopisek (2). Tylko HTTPS z hasłem."));
+        w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { readOnly, readWrite, uploadOnly } });
 
         w.Body.Children.Add(Head(L.T("Logowanie")));
         var loginPassword = new RadioButton { Content = L.T("Użytkownik i hasło"), GroupName = "login", IsChecked = src.Login == ShareLogin.Password };
@@ -571,6 +631,9 @@ public static class ShareDialog
             bool guest = loginGuest.IsChecked == true;
             readWrite.IsEnabled = !guest;
             if (guest) readOnly.IsChecked = true;
+            bool dropOk = !guest && Protocol() == ShareProtocol.Https;
+            uploadOnly.IsEnabled = dropOk;
+            if (!dropOk && uploadOnly.IsChecked == true) readOnly.IsChecked = true;
             bool smb = Protocol() == ShareProtocol.Smb;
             // SMB: logowanie kontem Samby albo gość (hasło programu nie ma tu zastosowania).
             passBlock.IsVisible = !guest && !smb;
@@ -597,7 +660,9 @@ public static class ShareDialog
             s.Name = n.Length > 0 ? n : ShareEdit.DefaultName(s.Path);
             s.Protocol = Protocol();
             s.Login = loginGuest.IsChecked == true ? ShareLogin.Guest : ShareLogin.Password;
-            s.ReadOnly = s.Login == ShareLogin.Guest || readOnly.IsChecked == true;
+            s.UploadOnly = s.Login == ShareLogin.Password && s.Protocol == ShareProtocol.Https && uploadOnly.IsChecked == true;
+            // Skrzynka zapisana jako „tylko odczyt” - poza stroną HTTPS (i w starszych wersjach) nic nie zapisze.
+            s.ReadOnly = s.Login == ShareLogin.Guest || readOnly.IsChecked == true || s.UploadOnly;
             s.User = (user.Text ?? "").Trim();
             s.Port = portValue == SharedFolder.DefaultPort(s.Protocol) ? 0 : portValue;
             s.AutoStart = auto.IsChecked == true;
@@ -821,6 +886,11 @@ public sealed class ShareDetailsWindow : DialogWindow
 
         if (running && s.Protocol == ShareProtocol.Https && ShareManager.QrAddress(s) is { } qr)
             _info.Children.Add(QrPanel(s, qr));
+        if (running && s.Protocol == ShareProtocol.Https)
+        {
+            if (s.Login == ShareLogin.Password) _info.Children.Add(TvPanel(s));
+            _info.Children.Add(DavPanel(s));
+        }
 
         if (s.Protocol == ShareProtocol.Smb && ShareManager.System is { } sys)
         {
@@ -853,6 +923,77 @@ public sealed class ShareDetailsWindow : DialogWindow
         }
         if (running && s.Protocol == ShareProtocol.Ftps)
             _info.Children.Add(Look.Text(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), 12, muted: true));
+    }
+
+    (string Code, DateTime UntilUtc)? _tvCode;
+
+    /// <summary>
+    /// Telewizor: przycisk „Kod dla telewizora” → 6 cyfr dużą czcionką (10 minut, jednorazowy) do wpisania pilotem
+    /// na stronie logowania zamiast hasła.
+    /// </summary>
+    Control TvPanel(SharedFolder s)
+    {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        panel.Children.Add(Look.Text(L.T("Telewizor"), 13, bold: true));
+        var button = new Button { Content = L.T("Kod dla telewizora"), VerticalAlignment = VerticalAlignment.Center };
+        var code = new TextBlock { FontSize = 30, FontWeight = FontWeight.SemiBold, FontFamily = new FontFamily("monospace"), VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { button, code } });
+        panel.Children.Add(Look.Text(L.T("Wpisz w przeglądarce telewizora adres strony (wyżej), a na stronie logowania - kod w polu „kod dla telewizora”. Kod działa 10 minut i tylko raz; złe kody liczą się jak złe hasła."), 12, muted: true));
+        void Show()
+        {
+            if (_tvCode is { } c && c.UntilUtc > DateTime.UtcNow)
+            {
+                code.Text = c.Code[..3] + " " + c.Code[3..];
+                ToolTip.SetTip(code, L.T($"Ważny do {c.UntilUtc.ToLocalTime():HH:mm}"));
+                button.Content = L.T("Nowy kod");
+            }
+        }
+        button.Click += (_, _) =>
+        {
+            _tvCode = ShareUi.NewTvCode(s);
+            Show();
+        };
+        Show();
+        return panel;
+    }
+
+    /// <summary>Folder jako dysk sieciowy (WebDAV): adresy dla Linuksa, Windows i innych, certyfikat do zaufania, opis.</summary>
+    Control DavPanel(SharedFolder s)
+    {
+        var panel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
+        panel.Children.Add(Look.Text(L.T("Dysk sieciowy (WebDAV)"), 13, bold: true));
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*,Auto") };
+        void Row(string label, string value)
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var l = Look.Text(label, 13, muted: true);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            var v = new TextBox { Text = value, IsReadOnly = true, Margin = new Thickness(0, 2), BorderThickness = new Thickness(0), FontFamily = new FontFamily("monospace") };
+            var b = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            b.Click += async (_, _) =>
+            {
+                if (Clipboard is { } clip) await clip.SetTextAsync(value);
+            };
+            Grid.SetRow(l, r);
+            Grid.SetRow(v, r);
+            Grid.SetColumn(v, 1);
+            Grid.SetRow(b, r);
+            Grid.SetColumn(b, 2);
+            grid.Children.Add(l);
+            grid.Children.Add(v);
+            grid.Children.Add(b);
+        }
+        var (https, davs) = ShareManager.DavAddresses(s);
+        if (davs.Count > 0) Row(L.T("Linux"), davs[0]);
+        Row(L.T("Windows"), ShareManager.DavWindowsAddress(s));
+        Row(L.T("Certyfikat (Windows)"), ShareManager.CertificateAddress(s));
+        if (https.Count > 0) Row(L.T("macOS, aplikacje"), https[0]);
+        panel.Children.Add(grid);
+        var help = Look.Text(ShareEdit.DavHelp(s), 12, muted: true);
+        help.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(help);
+        return panel;
     }
 
     /// <summary>Kod QR strony HTTPS z opisem (przy logowaniu hasłem adres zawiera klucz - logowanie bez wpisywania hasła).</summary>

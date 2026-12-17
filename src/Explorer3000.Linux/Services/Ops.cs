@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Explorer3000.Linux.Ui;
@@ -47,6 +46,20 @@ public sealed class Ops
     public async Task TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
     {
         if (sources.Count == 0) return;
+        // Archiwa są tylko do odczytu (decyzja D1): do archiwum nic nie trafia, z archiwum tylko kopia (wypakowanie
+        // do folderu tymczasowego, potem zwykłe kopiowanie z konfliktami, postępem i Cofnij).
+        if (Archives.IsInside(targetDir))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
+        if (sources.Any(Archives.IsInside))
+        {
+            if (await ArchiveUi.ExtractToTempAsync(sources) is not { } extracted) return;
+            try { await TransferAsync(extracted.Paths, targetDir, isMove: false); }
+            finally { ArchiveUi.TryDelete(extracted.Temp); }
+            return;
+        }
         if (RemoteTransfer.Involves(sources, targetDir))
         {
             await TransferRemoteAsync(sources, targetDir, isMove);
@@ -283,15 +296,23 @@ public sealed class Ops
     /// Kopiuje / wycina pliki: do schowka aplikacji i do schowka systemu w formatach menedżerów plików,
     /// więc wkleja się je też w Nemo, Nautilusie, Dolphinie, a ścieżki jako tekst w terminalu i edytorze.
     /// </summary>
+    public static string ArchiveReadOnlyText => L.T("Archiwum jest tylko do odczytu. Wypakuj pliki (skopiuj je do zwykłego folderu) albo utwórz nowe archiwum („Spakuj…”).");
+
     public async void CopyToClipboard(IReadOnlyList<string> paths, bool cut)
     {
         if (paths.Count == 0) return;
+        if (cut && paths.Any(Archives.IsInside))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
         SetClipboardFiles(paths, cut);
         Status(cut ? L.T($"Wycięto {Fmt.Count(paths.Count)}") : L.T($"Skopiowano do schowka {Fmt.Count(paths.Count)}"));
         try
         {
             if (SystemClipboard is not { } clip) { }
-            else if (paths.Any(RemotePath.IsRemote)) await FileClipboard.SetRemoteAsync(clip, paths, cut);
+            // Ścieżek w archiwum nie ma na dysku: inne programy dostają je jak adresy z serwera (tekst), aplikacja - całe.
+            else if (paths.Any(RemotePath.IsRemote) || paths.Any(Archives.IsInside)) await FileClipboard.SetRemoteAsync(clip, paths, cut);
             else await FileClipboard.SetAsync(clip, paths, cut, string.Join("\n", paths));
         }
         catch { }
@@ -380,9 +401,15 @@ public sealed class Ops
 
     // ---------------------------------------------------------- kosz i usuwanie
 
-    public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent)
+    /// <param name="trashOnly">Tylko do kosza: bez propozycji trwałego usunięcia, gdy kosz zawiedzie (okno duplikatów).</param>
+    public async Task DeleteAsync(IReadOnlyList<string> paths, bool permanent, bool trashOnly = false)
     {
         if (paths.Count == 0) return;
+        if (paths.Any(Archives.IsInside))
+        {
+            Warn(ArchiveReadOnlyText);
+            return;
+        }
         if (paths.Any(RemotePath.IsRemote))
         {
             await DeleteRemoteAsync(paths);
@@ -431,6 +458,11 @@ public sealed class Ops
         }
         _w.RefreshVisiblePanes();
 
+        if (failed.Count > 0 && trashOnly)
+        {
+            ShowErrors(L.T("Nie udało się przenieść do kosza:"), messages);
+            return;
+        }
         if (failed.Count > 0)
         {
             // Np. dysk bez możliwości utworzenia kosza: zaproponuj usunięcie trwałe.
@@ -629,63 +661,26 @@ public sealed class Ops
         return errors;
     }
 
-    // ---------------------------------------------------------- ZIP
+    // ---------------------------------------------------------- archiwa
 
-    public async Task ZipAsync(IReadOnlyList<string> paths, string dir)
-    {
-        var baseName = paths.Count == 1
-            ? (Directory.Exists(paths[0]) ? Path.GetFileName(paths[0].TrimEnd('/')) : Path.GetFileNameWithoutExtension(paths[0]))
-            : PathUtil.DisplayName(dir);
-        var dest = Path.Combine(dir, baseName + ".zip");
-        if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, false);
-        Status(L.T($"Tworzę {Path.GetFileName(dest)}…"));
-        try
-        {
-            await Task.Run(() =>
-            {
-                using var zip = ZipFile.Open(dest, ZipArchiveMode.Create);
-                foreach (var p in paths)
-                {
-                    if (Directory.Exists(p))
-                    {
-                        var root = Path.GetFileName(p.TrimEnd('/'));
-                        foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories))
-                            zip.CreateEntryFromFile(f, Path.Combine(root, Path.GetRelativePath(p, f)));
-                    }
-                    else if (File.Exists(p))
-                    {
-                        zip.CreateEntryFromFile(p, Path.GetFileName(p));
-                    }
-                }
-            });
-            Status(L.T($"Utworzono {Path.GetFileName(dest)}"));
-        }
-        catch (Exception ex)
-        {
-            try { File.Delete(dest); } catch { }
-            Status(L.T("Gotowe"));
-            Warn(L.T($"Nie udało się utworzyć archiwum:\n{ex.Message}"));
-        }
-        _w.RefreshVisiblePanes();
-    }
+    /// <summary>„Spakuj…”: okno z nazwą i formatem (zip, tar.gz, 7z z 7-Zip).</summary>
+    public Task ZipAsync(IReadOnlyList<string> paths, string dir) => ArchiveUi.PackAsync(paths, dir);
 
-    public async Task UnzipAsync(IReadOnlyList<string> zips, string dir)
+    /// <summary>„Wypakuj do folderu”: każde archiwum do nowego folderu o swojej nazwie (zwykłe kopiowanie z postępem i Cofnij).</summary>
+    public async Task UnzipAsync(IReadOnlyList<string> archives, string dir)
     {
-        foreach (var zipPath in zips)
+        foreach (var archive in archives)
         {
-            var dest = Path.Combine(dir, Path.GetFileNameWithoutExtension(zipPath));
+            var dest = Path.Combine(dir, ArchiveUi.StripArchiveExtension(Path.GetFileName(archive)));
             if (PathUtil.Exists(dest)) dest = PathUtil.UniqueName(dest, true);
-            Status(L.T($"Rozpakowuję {Path.GetFileName(zipPath)}…"));
-            try
-            {
-                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, dest));
-                Status(L.T($"Rozpakowano do {Path.GetFileName(dest)}"));
-            }
+            try { Directory.CreateDirectory(dest); }
             catch (Exception ex)
             {
-                Status(L.T("Gotowe"));
-                Warn(L.T($"Nie udało się rozpakować {Path.GetFileName(zipPath)}:\n{ex.Message}"));
+                Warn(ex.Message);
+                continue;
             }
+            await ArchiveUi.ExtractAllAsync(archive, dest, intoFolder: false);
+            try { if (!Directory.EnumerateFileSystemEntries(dest).Any()) Directory.Delete(dest); } catch { }
         }
         _w.RefreshVisiblePanes();
     }

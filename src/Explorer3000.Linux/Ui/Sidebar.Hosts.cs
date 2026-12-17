@@ -86,12 +86,12 @@ public sealed partial class Sidebar
             ConfigChanged?.Invoke();
         }
         var header = MakeRow(0, L.T("Hosty"), Look.Symbol(Look.Sym.Server), open, Toggle,
-            L.T("Zapisane serwery: pliki (SFTP, FTP), terminal SSH, pulpit zdalny…\nPrawy klik: nowy host, import, baza hostów"));
+            L.T("Zapisane serwery: pliki (SFTP, FTP, WebDAV), terminal SSH, pulpit zdalny…\nPrawy klik: nowy host, import, baza hostów"));
         OnLeft(header, () => Toggle(!open));
         OnRight(header, () => ShowHostsMenu(header));
         AddHeaderGear(header, () => ShowHostsMenu(header));
         // „+” w linii nagłówka (jak w Synchronizacji) zamiast wiersza „Nowy host…” pod listą.
-        AddHeaderIcon(header, Look.Sym.Add, L.T("Nowy host: pliki (SFTP, FTPS, FTP), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i Remminy: zębatka albo prawy klik"), () => NewHost(null));
+        AddHeaderIcon(header, Look.Sym.Add, L.T("Nowy host: pliki (SFTP, FTPS, FTP, WebDAV), terminal SSH, pulpit zdalny…\nImport z ~/.ssh/config i Remminy: zębatka albo prawy klik"), () => NewHost(null));
         AddHeaderIcon(header, Look.Sym.FolderAdd, L.T("Nowa grupa…"), () => _ = NewGroup(null));
         if (!App.Hosts.IsLocked) HostDropTarget(header, HostDrop.Header, "");
         _rows.Children.Add(header);
@@ -225,6 +225,8 @@ public sealed partial class Sidebar
                 Remote.Disconnect(c);
                 App.Ops.Status(L.T($"Rozłączono {c.DisplayName}"));
             }, Remote.IsConnected(c));
+        if (m.Kind == HostMethodKind.Files && m.Connection is { } dav && WebDavDrive.Supported(dav))
+            Add(L.T("Podłącz jako dysk"), () => _ = WebDavDriveUi.MountAsync(dav, p => NavigateRequested?.Invoke(p)));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), await HostActions.CanForgetPasswordAsync(h, m));
         cm.Items.Add(new Separator());
@@ -308,7 +310,7 @@ public sealed partial class Sidebar
             if (pick == null)
             {
                 row.Opacity = 0.45;
-                ToolTip.SetTip(row, HostTooltip(h) + "\n\n" + L.T("Ten host nie ma połączenia z plikami (SFTP, FTP, FTPS) ani udziału SMB."));
+                ToolTip.SetTip(row, HostTooltip(h) + "\n\n" + L.T("Ten host nie ma połączenia z plikami (SFTP, FTP, FTPS, WebDAV) ani udziału SMB."));
             }
             Look.OnClick(row, () =>
             {

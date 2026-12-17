@@ -83,7 +83,7 @@ public sealed class MenuConfig
         S();
         B("cut"); B("copy"); B("paste"); B("rename"); B("delete"); B("deletePermanent"); B("copyPath");
         S();
-        B("pin"); B("favorite"); B("addSync"); B("share"); B("saveHost"); B("newFolder"); B("refresh"); B("setHome");
+        B("pin"); B("favorite"); B("addSync"); B("share"); B("shareLink"); B("saveHost"); B("newFolder"); B("refresh"); B("setHome");
         S();
         // 2. Wybrane z Windows (pokazują się tylko, jeśli są w natywnym menu). Id = nazwa pozycji w natywnym menu
         // (w języku systemu, nie programu), dlatego obie wersje i bez tłumaczenia.
@@ -103,6 +103,7 @@ public sealed class MenuConfig
         X("unzip");
         X("compare");
         X("diskUsage");
+        X("duplicates");
         m.Entries.Add(new MenuEntry { Kind = MenuEntryKind.AnalystGroup, Id = "analyst" });
         X("hash", analyst: true);
         X("virustotal", analyst: true);
@@ -180,6 +181,7 @@ public static class MenuCatalog
         ["favorite"] = (L.T("Dodaj do ulubionych / Usuń z ulubionych"), "Ctrl+D"),
         ["addSync"] = (L.T("Dodaj do synchronizacji…"), ""),
         ["share"] = (L.T("Udostępnij w sieci…"), ""),
+        ["shareLink"] = (L.T("Udostępnij link…"), ""),
         ["saveHost"] = (L.T("Zapisz połączenie w Hostach…"), ""),
         ["newFolder"] = (L.T("Nowy folder"), "Ctrl+Shift+N"),
         ["refresh"] = (L.T("Odśwież"), "F5"),
@@ -193,10 +195,11 @@ public static class MenuCatalog
         ["notepadpp"] = (L.T("Otwórz w Notepad++"), L.T("Tylko jeśli Notepad++ jest zainstalowany")),
         ["obsidian"] = (L.T("Otwórz w Obsidianie"), L.T("Pliki .md leżące w jednym z vaultów Obsidiana")),
         ["notepad"] = (L.T("Otwórz w Notatniku"), L.T("Podgląd dowolnego pliku jako tekstu")),
-        ["zip"] = (L.T("Utwórz archiwum ZIP"), L.T("Wbudowane, bez 7-Zipa")),
-        ["unzip"] = (L.T("Rozpakuj tutaj"), L.T("Pliki .zip do folderu o tej samej nazwie")),
+        ["zip"] = (L.T("Spakuj…"), L.T("zip i tar.gz wbudowane, 7z z zainstalowanym 7-Zip")),
+        ["unzip"] = (L.T("Wypakuj do folderu"), L.T("zip, 7z, rar, tar.gz… do folderu o tej samej nazwie (z 7-Zip także iso, cab)")),
         ["compare"] = (L.T("Porównaj…"), L.T("Dwa zaznaczone foldery albo pliki, albo element zaznaczony tu z elementem zaznaczonym w drugim panelu")),
         ["diskUsage"] = (L.T("Analizuj zajętość…"), L.T("Drzewo folderów od największego, największe pliki i typy plików")),
+        ["duplicates"] = (L.T("Znajdź duplikaty…"), L.T("Pliki o identycznej treści w zaznaczonych folderach, usuwanie kopii do Kosza")),
         ["hash"] = (L.T("Oblicz hash"), L.T("SHA-256, SHA-1 i MD5 z kopiowaniem")),
         ["virustotal"] = (L.T("Sprawdź w VirusTotal"), L.T("Wyszukuje sam hash SHA-256, plik nie jest wysyłany")),
         ["signature"] = (L.T("Sprawdź podpis cyfrowy"), L.T("Wystawca, ważność i łańcuch certyfikatów")),

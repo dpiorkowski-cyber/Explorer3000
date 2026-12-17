@@ -97,6 +97,16 @@ public partial class MainWindow
                 L.T("Gdy inny program (np. „Prześlij plik” w przeglądarce) otworzy okno wyboru pliku, obok pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Działa, gdy Explorer3000 jest uruchomiony (także w tle)."), body);
             bar.Click += (_, _) => _main.SetFileDialogBar(bar.IsChecked == true);
 
+            // --- Klawiatura ---
+            body.Children.Add(Section(L.T("Klawiatura")));
+            var tc = Option(L.T("Skróty w stylu Total Commandera"), Cfg.TotalCommanderKeys,
+                L.T("F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń. Odświeżanie wtedy Ctrl+R."), body);
+            tc.Click += (_, _) =>
+            {
+                Cfg.TotalCommanderKeys = tc.IsChecked == true;
+                _main.ScheduleSave();
+            };
+
             // --- Kopiowanie i menu ---
             body.Children.Add(Section(L.T("Kopiowanie i menu kontekstowe")));
             var more = new WrapPanel();

@@ -182,6 +182,91 @@ public sealed class ShareDetailsDialog : DialogBase
         }
     }
 
+    (string Code, DateTime UntilUtc)? _tvCode;
+
+    /// <summary>
+    /// Telewizor: przycisk „Kod dla telewizora” → 6 cyfr dużą czcionką (10 minut, jednorazowy) do wpisania pilotem
+    /// na stronie logowania zamiast hasła.
+    /// </summary>
+    FrameworkElement TvPanel(SharedFolder s)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+        var head = Label(L.T("Telewizor"));
+        head.FontWeight = FontWeights.SemiBold;
+        panel.Children.Add(head);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var button = new Button { Content = L.T("Kod dla telewizora"), VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(button);
+        var code = Label("");
+        code.FontSize = 30;
+        code.FontWeight = FontWeights.SemiBold;
+        code.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        code.Margin = new Thickness(16, 0, 0, 0);
+        code.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(code);
+        panel.Children.Add(row);
+        var hint = Label(L.T("Wpisz w przeglądarce telewizora adres strony (wyżej), a na stronie logowania - kod w polu „kod dla telewizora”. Kod działa 10 minut i tylko raz; złe kody liczą się jak złe hasła."), secondary: true, size: 12);
+        hint.Margin = new Thickness(0, 6, 0, 0);
+        panel.Children.Add(hint);
+        void Show()
+        {
+            if (_tvCode is { } c && c.UntilUtc > DateTime.UtcNow)
+            {
+                code.Text = c.Code[..3] + " " + c.Code[3..];
+                code.ToolTip = L.T($"Ważny do {c.UntilUtc.ToLocalTime():HH:mm}");
+                button.Content = L.T("Nowy kod");
+            }
+        }
+        button.Click += (_, _) =>
+        {
+            _tvCode = ShareUi.NewTvCode(s);
+            Show();
+        };
+        Show();
+        return panel;
+    }
+
+    /// <summary>Folder jako dysk sieciowy (WebDAV): adresy dla Windows, Linuksa i innych, certyfikat do zaufania, opis.</summary>
+    FrameworkElement DavPanel(SharedFolder s)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+        var head = Label(L.T("Dysk sieciowy (WebDAV)"));
+        head.FontWeight = FontWeights.SemiBold;
+        panel.Children.Add(head);
+        var grid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        void Row(string label, string value)
+        {
+            int r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var l = Label(label, secondary: true, size: 13);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            var v = new TextBox { Text = value, IsReadOnly = true, Margin = new Thickness(0, 3, 0, 3), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+            var b = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            b.Click += (_, _) => ShareUi.CopyText(value, L.T("Skopiowano"));
+            Grid.SetRow(l, r);
+            Grid.SetRow(v, r);
+            Grid.SetColumn(v, 1);
+            Grid.SetRow(b, r);
+            Grid.SetColumn(b, 2);
+            grid.Children.Add(l);
+            grid.Children.Add(v);
+            grid.Children.Add(b);
+        }
+        var (https, davs) = ShareManager.DavAddresses(s);
+        Row(L.T("Windows"), ShareManager.DavWindowsAddress(s));
+        Row(L.T("Certyfikat (Windows)"), ShareManager.CertificateAddress(s));
+        if (davs.Count > 0) Row(L.T("Linux"), davs[0]);
+        if (https.Count > 0) Row(L.T("macOS, aplikacje"), https[0]);
+        panel.Children.Add(grid);
+        var help = Label(ShareEdit.DavHelp(s), secondary: true, size: 12);
+        help.Margin = new Thickness(0, 6, 0, 0);
+        panel.Children.Add(help);
+        return panel;
+    }
+
     void Refresh(bool force = false)
     {
         if (Share is not { } s) return;
@@ -320,6 +405,11 @@ public sealed class ShareDetailsDialog : DialogBase
 
         if (running && s.Protocol == ShareProtocol.Https && ShareManager.QrAddress(s) is { } qr)
             _info.Children.Add(QrPanel(s, qr));
+        if (running && s.Protocol == ShareProtocol.Https)
+        {
+            if (s.Login == ShareLogin.Password) _info.Children.Add(TvPanel(s));
+            _info.Children.Add(DavPanel(s));
+        }
 
         if (s.Protocol == ShareProtocol.Smb && s.Login == ShareLogin.Password && ShareManager.System is { } sys)
         {

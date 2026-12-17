@@ -27,10 +27,14 @@ namespace Explorer3000.Services.Sharing;
 /// i junction ukryte;</item>
 /// <item>pliki ze strony nie wykonują skryptów w jej imieniu (CSP <c>sandbox</c>, HTML / SVG tylko do pobrania).</item>
 /// </list>
+/// Pod <c>/dav/</c> ten sam folder jako WebDAV (dysk sieciowy, <c>HttpsShareServer.Dav.cs</c>); „skrzynka”
+/// (<see cref="SharedFolder.DropBox"/>) = tylko formularz wysyłania; kod dla telewizora (<see cref="NewTvCode"/>).
 /// </summary>
-public sealed class HttpsShareServer : IAsyncDisposable
+public sealed partial class HttpsShareServer : IAsyncDisposable
 {
     const string Assets = "/_/";
+    /// <summary>Certyfikat do pobrania: <c>/_/certyfikat.cer</c>.</summary>
+    public const string CertificateAsset = "certyfikat.cer";
     static readonly TimeSpan SessionTime = TimeSpan.FromHours(12);
     static readonly TimeSpan ActiveTime = TimeSpan.FromMinutes(5);
     static readonly FileExtensionContentTypeProvider Types = new();
@@ -39,6 +43,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
     readonly string? _password;
     readonly X509Certificate2 _cert;
     readonly string _root;
+    readonly ShareJail _jail;
     readonly string _cookie;
     readonly ConcurrentDictionary<string, DateTime> _sessions = new();
     readonly ConcurrentDictionary<IPAddress, DateTime> _seen = new();
@@ -57,7 +62,8 @@ public sealed class HttpsShareServer : IAsyncDisposable
         _share = share.Clone();
         _password = password;
         _cert = cert;
-        _root = Path.GetFullPath(share.Path).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        _jail = new ShareJail(share.Path);
+        _root = _jail.Root;
         _cookie = "e3k" + share.EffectivePort; // ciasteczka nie rozróżniają portów - dwie strony na jednym komputerze
         Log = log ?? new ShareLog();
     }
@@ -123,6 +129,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
         try { using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)); await app.StopAsync(cts.Token).ConfigureAwait(false); } catch { }
         try { await app.DisposeAsync().ConfigureAwait(false); } catch { }
         _sessions.Clear();
+        lock (_tvLock) _tvCode = null;
         Log.Add(ShareEventKind.Stopped, null, L.T("Zatrzymano."));
     }
 
@@ -153,6 +160,18 @@ public sealed class HttpsShareServer : IAsyncDisposable
         _seen[ip] = DateTime.UtcNow;
 
         var path = c.Request.Path.Value ?? "/";
+        // WebDAV (dysk sieciowy): osobna ścieżka, logowanie Basic zamiast ciasteczka.
+        if (path == DavPrefix || path.StartsWith(DavPrefix + "/", StringComparison.Ordinal))
+        {
+            await DavAsync(c, ip, path[DavPrefix.Length..]).ConfigureAwait(false);
+            return;
+        }
+        // Klient WebDAV Windows pyta najpierw o główny adres serwera (OPTIONS / PROPFIND „/”).
+        if (DavProbe(c, path))
+        {
+            await DavRootProbeAsync(c, ip).ConfigureAwait(false);
+            return;
+        }
         if (path.StartsWith(Assets, StringComparison.Ordinal))
         {
             await AssetAsync(c, ip, path[Assets.Length..]).ConfigureAwait(false);
@@ -178,6 +197,12 @@ public sealed class HttpsShareServer : IAsyncDisposable
         if (!Authorized(c))
         {
             Redirect(c, Assets + "login?r=" + Uri.EscapeDataString(path));
+            return;
+        }
+
+        if (_share.DropBox)
+        {
+            await DropBoxAsync(c, ip, path).ConfigureAwait(false);
             return;
         }
 
@@ -213,6 +238,13 @@ public sealed class HttpsShareServer : IAsyncDisposable
                 c.Response.Headers.CacheControl = "private, max-age=3600";
                 await c.Response.WriteAsync(SharePage.Css).ConfigureAwait(false);
                 return;
+            case CertificateAsset:
+                // Sam certyfikat (część publiczna - i tak wysyłana przy każdym połączeniu TLS): do zainstalowania na
+                // komputerze, który podłącza folder jako dysk Windows (klient WebDAV Windows wymaga zaufanego certyfikatu).
+                c.Response.ContentType = "application/pkix-cert";
+                c.Response.Headers.ContentDisposition = "attachment; filename=\"Explorer3000-" + Ascii(Environment.MachineName) + ".cer\"";
+                await c.Response.Body.WriteAsync(_cert.Export(X509ContentType.Cert)).ConfigureAwait(false);
+                return;
             case "login" when _share.Login == ShareLogin.Guest:
                 Redirect(c, "/");
                 return;
@@ -241,6 +273,21 @@ public sealed class HttpsShareServer : IAsyncDisposable
         var form = await c.Request.ReadFormAsync().ConfigureAwait(false);
         string back = SafeReturn(form["r"]);
         if (Guard.IsBlocked(ip)) { await PageAsync(c, 429, L.T("Zablokowano"), BlockedText()).ConfigureAwait(false); return; }
+        // Telewizor: sam kod z okna szczegółów (6 cyfr, jednorazowy). Zły kod liczy się jak złe hasło.
+        if (form.ContainsKey("code"))
+        {
+            if (TryTvCode(form["code"].ToString()))
+            {
+                Guard.Succeeded(ip);
+                Log.Add(ShareEventKind.LoggedIn, ip, L.T("Zalogowano kodem dla telewizora."));
+                StartSession(c);
+                Redirect(c, back);
+                return;
+            }
+            await FailedAsync(ip, L.T("Nieudane logowanie: zły albo nieważny kod dla telewizora")).ConfigureAwait(false);
+            await LoginPageAsync(c, back, Guard.IsBlocked(ip) ? BlockedText() : L.T("Zły albo nieważny kod. Kod jest jednorazowy i działa 10 minut - poproś o nowy w oknie udostępnienia na komputerze.")).ConfigureAwait(false);
+            return;
+        }
         string user = form["user"].ToString().Trim();
         // Nazwa bez rozróżniania wielkości liter (telefon lubi zaczynać od wielkiej), hasło dokładnie.
         bool ok = string.Equals(user, _share.User, StringComparison.OrdinalIgnoreCase) & SharePasswords.Matches(_password, form["password"].ToString());
@@ -262,6 +309,59 @@ public sealed class HttpsShareServer : IAsyncDisposable
         Log.Add(ShareEventKind.LoginFailed, ip, text);
         if (blocked) Log.Add(ShareEventKind.Blocked, ip, L.T($"Adres zablokowany na {(int)LoginGuard.BlockTime.TotalMinutes} min po zbyt wielu nieudanych logowaniach."));
         await Task.Delay(delay).ConfigureAwait(false);
+    }
+
+    // ---------------------------------------------------------------- kod dla telewizora
+
+    readonly object _tvLock = new();
+    string? _tvCode;
+    DateTime _tvUntil;
+    int _tvFailures;
+
+    /// <summary>Czas ważności kodu dla telewizora (10 minut; testy skracają).</summary>
+    public TimeSpan TvCodeLifetime { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Po tylu złych kodach (z dowolnych adresów) bieżący kod przestaje działać - zgadywanie z wielu urządzeń.</summary>
+    public const int TvCodeMaxFailures = 10;
+
+    /// <summary>
+    /// Nowy kod logowania dla telewizora: 6 cyfr, jednorazowy, ważny <see cref="TvCodeLifetime"/>; poprzedni przestaje
+    /// działać. Tylko przy logowaniu hasłem (gość loguje się bez niczego).
+    /// </summary>
+    public (string Code, DateTime UntilUtc) NewTvCode()
+    {
+        if (_share.Login != ShareLogin.Password) throw new ShareException(L.T("Kod dla telewizora jest potrzebny tylko przy logowaniu hasłem."));
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        lock (_tvLock)
+        {
+            _tvCode = code;
+            _tvUntil = DateTime.UtcNow + TvCodeLifetime;
+            _tvFailures = 0;
+            Log.Add(ShareEventKind.Started, null, L.T("Utworzono kod dla telewizora (ważny 10 minut, jednorazowy)."));
+            return (code, _tvUntil);
+        }
+    }
+
+    /// <summary>Sprawdza i zużywa kod (spacje i myślniki pomijane). Porównanie w stałym czasie.</summary>
+    bool TryTvCode(string given)
+    {
+        var digits = new string(given.Where(ch => ch is not (' ' or '-')).ToArray());
+        lock (_tvLock)
+        {
+            if (_tvCode == null) return false;
+            if (DateTime.UtcNow >= _tvUntil) { _tvCode = null; return false; }
+            if (SharePasswords.Matches(_tvCode, digits))
+            {
+                _tvCode = null; // jednorazowy
+                return true;
+            }
+            if (++_tvFailures >= TvCodeMaxFailures)
+            {
+                _tvCode = null;
+                Log.Add(ShareEventKind.Blocked, null, L.T("Kod dla telewizora unieważniony po zbyt wielu złych próbach."));
+            }
+            return false;
+        }
     }
 
     static string ForeignForm() =>
@@ -339,62 +439,9 @@ public sealed class HttpsShareServer : IAsyncDisposable
     /// Plik albo folder pod ścieżką z adresu - null, gdy nie istnieje, wychodzi poza folder albo prowadzi przez
     /// dowiązanie. Ścieżka jest już odkodowana przez Kestrel.
     /// </summary>
-    internal FileSystemInfo? Resolve(string urlPath)
-    {
-        var parts = urlPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var current = _root.TrimEnd(Path.DirectorySeparatorChar);
-        if (OperatingSystem.IsWindows() && current.EndsWith(':')) current += Path.DirectorySeparatorChar; // dysk C:\
-        FileSystemInfo info = new DirectoryInfo(current);
-        foreach (var part in parts)
-        {
-            if (JailFileSystem.BadName(part) || part.Contains('/')) return null;
-            if (info is not DirectoryInfo) return null;
-            var next = Path.Combine(current, part);
-            if (!Inside(next)) return null;
-            if (Directory.Exists(next)) info = new DirectoryInfo(next);
-            else if (File.Exists(next)) info = new FileInfo(next);
-            else return null;
-            if (!Visible(info)) return null;
-            current = next;
-        }
-        return info;
-    }
+    internal FileSystemInfo? Resolve(string urlPath) => _jail.Resolve(urlPath);
 
-    bool Inside(string full)
-    {
-        try
-        {
-            var f = Path.GetFullPath(full).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return f.StartsWith(_root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Bez dowiązań i junction (mogłyby prowadzić poza folder) i bez plików systemowych Windows (desktop.ini).</summary>
-    static bool Visible(FileSystemInfo i)
-    {
-        try
-        {
-            if (i.LinkTarget != null) return false;
-            var a = i.Attributes;
-            return !(a.HasFlag(FileAttributes.Hidden) && a.HasFlag(FileAttributes.System));
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    IEnumerable<FileSystemInfo> Entries(DirectoryInfo dir)
-    {
-        FileSystemInfo[] all;
-        try { all = dir.GetFileSystemInfos(); }
-        catch { return Array.Empty<FileSystemInfo>(); }
-        return all.Where(e => Visible(e) && !JailFileSystem.BadName(e.Name) && Inside(e.FullName));
-    }
+    IEnumerable<FileSystemInfo> Entries(DirectoryInfo dir) => _jail.Entries(dir);
 
     /// <summary>
     /// Sortowanie listy: „?sort=name|date|size” (z „-desc” / „-asc” na odwrócenie) zapamiętane w ciasteczku, więc obowiązuje
@@ -463,7 +510,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
         return (type == "text/plain" ? "text/plain; charset=utf-8" : type, true);
     }
 
-    string Relative(string full) => full.Length >= _root.Length ? full[_root.Length..].Replace('\\', '/') : full;
+    string Relative(string full) => _jail.Relative(full);
 
     async Task ZipAsync(HttpContext c, IPAddress ip, DirectoryInfo dir)
     {
@@ -480,7 +527,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
             await Task.Run(() =>
             {
                 using var zip = new ZipArchive(c.Response.Body, ZipArchiveMode.Create, leaveOpen: true);
-                AddFolder(zip, dir, "", c.RequestAborted);
+                _jail.AddFolder(zip, dir, "", c.RequestAborted);
             }, c.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException)
@@ -489,38 +536,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
         }
     }
 
-    void AddFolder(ZipArchive zip, DirectoryInfo dir, string prefix, CancellationToken ct)
-    {
-        var entries = Entries(dir).ToList();
-        if (entries.Count == 0 && prefix.Length > 0) zip.CreateEntry(prefix);
-        foreach (var e in entries)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (e is DirectoryInfo d)
-            {
-                AddFolder(zip, d, prefix + d.Name + "/", ct);
-                continue;
-            }
-            FileStream src;
-            try { src = new FileStream(e.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
-            catch { continue; } // zablokowany albo bez dostępu - pomijamy
-            using (src)
-            {
-                var entry = zip.CreateEntry(prefix + e.Name, Compressible(e.Name) ? CompressionLevel.Fastest : CompressionLevel.NoCompression);
-                try { entry.LastWriteTime = e.LastWriteTime; } catch { }
-                using var dst = entry.Open();
-                src.CopyTo(dst);
-            }
-        }
-    }
-
-    /// <summary>Zdjęcia, filmy, muzyka i archiwa są już skompresowane - pakowanie ich tylko zabiera czas.</summary>
-    static bool Compressible(string name) =>
-        !(Path.GetExtension(name).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".heic" or ".mp4" or ".mkv"
-            or ".mov" or ".avi" or ".webm" or ".mp3" or ".m4a" or ".aac" or ".ogg" or ".opus" or ".flac" or ".zip" or ".7z" or ".rar"
-            or ".gz" or ".xz" or ".bz2" or ".zst" or ".docx" or ".xlsx" or ".pptx" or ".pdf");
-
-    static string Ascii(string s)
+    internal static string Ascii(string s)
     {
         var sb = new StringBuilder();
         foreach (var ch in s.Normalize(NormalizationForm.FormD))
@@ -533,7 +549,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
     async Task UploadAsync(HttpContext c, IPAddress ip, DirectoryInfo dir, string urlPath)
     {
         if (!urlPath.EndsWith('/')) urlPath += "/";
-        if (!_share.Writable) { await PageAsync(c, 403, L.T("Błąd"), L.T("To udostępnienie jest tylko do odczytu.")).ConfigureAwait(false); return; }
+        if (!_share.Writable && !_share.DropBox) { await PageAsync(c, 403, L.T("Błąd"), L.T("To udostępnienie jest tylko do odczytu.")).ConfigureAwait(false); return; }
         if (!SameOrigin(c)) { await PageAsync(c, 403, L.T("Błąd"), ForeignForm()).ConfigureAwait(false); return; }
         var boundary = HeaderUtilities.RemoveQuotes(MediaTypeHeaderValue.TryParse(c.Request.ContentType, out var mt) ? mt.Boundary : default).Value;
         if (string.IsNullOrEmpty(boundary) || !c.Request.ContentType!.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase))
@@ -554,7 +570,7 @@ public sealed class HttpsShareServer : IAsyncDisposable
                 var name = CleanName(raw);
                 if (name == null) continue; // pusty wybór pliku albo zła nazwa
                 var final = FreeName(dir.FullName, name);
-                var temp = Path.Combine(dir.FullName, "." + Guid.NewGuid().ToString("N")[..8] + ".e3k-upload");
+                var temp = ShareJail.TempUploadPath(dir.FullName);
                 try
                 {
                     await using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
@@ -592,19 +608,28 @@ public sealed class HttpsShareServer : IAsyncDisposable
     }
 
     /// <summary>Wolna nazwa: istniejącego pliku nie nadpisujemy - „zdjęcie (2).jpg”.</summary>
-    internal static string FreeName(string dir, string name)
-    {
-        var path = Path.Combine(dir, name);
-        if (!File.Exists(path) && !Directory.Exists(path)) return path;
-        var stem = Path.GetFileNameWithoutExtension(name);
-        var ext = Path.GetExtension(name);
-        for (int i = 2; ; i++)
-        {
-            path = Path.Combine(dir, $"{stem} ({i}){ext}");
-            if (!File.Exists(path) && !Directory.Exists(path)) return path;
-        }
-    }
+    internal static string FreeName(string dir, string name) => ShareJail.FreeName(dir, name);
 
+    /// <summary>
+    /// „Skrzynka”: tylko formularz wysyłania do folderu głównego. Bez listy, pobierania, zipa i podfolderów - inni
+    /// nie widzą, co już jest w folderze. Wysłany plik nie nadpisuje istniejącego (dopisek „(2)”).
+    /// </summary>
+    async Task DropBoxAsync(HttpContext c, IPAddress ip, string path)
+    {
+        if (path != "/")
+        {
+            await PageAsync(c, 403, L.T("Skrzynka"), L.T("To jest skrzynka - można tylko wysyłać pliki, bez przeglądania folderu.")).ConfigureAwait(false);
+            return;
+        }
+        if (HttpMethods.IsPost(c.Request.Method))
+        {
+            await UploadAsync(c, ip, new DirectoryInfo(_root), path).ConfigureAwait(false);
+            return;
+        }
+        if (!HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method)) { await PageAsync(c, 405, L.T("Błąd"), L.T("Nieobsługiwane żądanie.")).ConfigureAwait(false); return; }
+        int uploaded = int.TryParse(c.Request.Query["ok"], out var n) ? n : -1;
+        await HtmlAsync(c, 200, SharePage.DropBox(_share, uploaded, c.Request.Query["err"].ToString())).ConfigureAwait(false);
+    }
     // ---------------------------------------------------------------- strony
 
     Task LoginPageAsync(HttpContext c, string back, string? error) =>

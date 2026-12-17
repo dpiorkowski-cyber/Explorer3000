@@ -45,6 +45,8 @@ public partial class App : Application
             args.Handled = true;
         };
 
+        _ = Task.Run(Archives.CleanupTemp); // stare pliki wypakowane z archiwów do otwarcia
+
         var args = e.Args;
         args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));

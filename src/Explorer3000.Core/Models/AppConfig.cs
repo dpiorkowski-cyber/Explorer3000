@@ -52,6 +52,9 @@ public sealed class AppConfig
 
     /// <summary>Menu „Widok”: pliki ukryte (wyszarzone; chronione pliki systemowe Windows dalej schowane) i rozszerzenia nazw.</summary>
     public bool ShowHidden { get; set; }
+
+    /// <summary>Ostatnio wybrany format w „Spakuj…” (<c>Archives.PackFormat</c>: 0 zip, 1 tar.gz, 2 7z).</summary>
+    public int LastPackFormat { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
     /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
@@ -102,6 +105,13 @@ public sealed class AppConfig
     /// <summary>Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS), bez haseł.</summary>
     public List<SharedFolder> SharedFolders { get; set; } = new();
 
+    /// <summary>Jednorazowe linki do plików i folderów (bez sekretów - tylko skróty).</summary>
+    public List<ShareLink> ShareLinks { get; set; } = new();
+
+    /// <summary>Port serwera jednorazowych linków (0 = domyślny 8444). Stały, bo jest częścią wysłanych linków.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ShareLinkPort { get; set; }
+
     /// <summary>
     /// Linux: nazwa, którą inne komputery logują się do udziałów SMB zamiast nazwy konta (Samba „username map”,
     /// ustawia kreator logowania). Null = nazwa konta. Windows: nazwa osobnego konta do udziałów
@@ -125,6 +135,18 @@ public sealed class AppConfig
     /// i obszarze roboczym. Klucz: znormalizowana ścieżka.
     /// </summary>
     public Dictionary<string, FolderSort> FolderSorts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Widok zapamiętany dla folderu (miniatury, miniatury z serwera) - <see cref="ViewPrefs"/>. Klucz jak w FolderSorts.</summary>
+    public Dictionary<string, FolderView> FolderViews { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Skróty w stylu Total Commandera (faza 1.5, D9; domyślnie wyłączone): F3 podgląd, F4 edycja, F5 / F6 kopiuj / przenieś
+    /// do drugiego panelu, Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń; odświeżanie wtedy Ctrl+R.
+    /// </summary>
+    public bool TotalCommanderKeys { get; set; }
+
+    /// <summary>Rozmiar miniatur w pikselach (suwak w nagłówku panelu, Ctrl+kółko).</summary>
+    public int ThumbSize { get; set; } = ViewPrefs.DefaultSize;
 
     public MenuConfig Menu { get; set; } = MenuConfig.CreateDefault();
 
@@ -247,7 +269,12 @@ public sealed class AppConfig
             s.Name ??= "";
             s.User ??= "";
             if (s.Port is < 0 or > 65535) s.Port = 0;
+            if (s.UploadOnly) s.ReadOnly = true; // skrzynka zapisana zawsze z „tylko odczyt” (bezpieczne poza HTTPS)
         }
+        ShareLinks ??= new();
+        var now = DateTime.UtcNow;
+        ShareLinks.RemoveAll(l => l == null || string.IsNullOrWhiteSpace(l.Path) || !l.IsActive(now));
+        if (ShareLinkPort is < 1024 or > 65535) ShareLinkPort = 0;
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)
@@ -284,6 +311,11 @@ public sealed class AppConfig
             (FolderSorts ?? new()).Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null && SortPrefs.IsValidKey(kv.Value.By))
                 .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()),
             StringComparer.OrdinalIgnoreCase);
+        FolderViews = new Dictionary<string, FolderView>(
+            (FolderViews ?? new()).Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value is { } v && (v.Thumbs || v.RemoteThumbs))
+                .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()),
+            StringComparer.OrdinalIgnoreCase);
+        ThumbSize = ViewPrefs.ClampSize(ThumbSize == 0 ? ViewPrefs.DefaultSize : ThumbSize);
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);

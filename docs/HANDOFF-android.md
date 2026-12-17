@@ -188,9 +188,13 @@ Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE
   „Strona HTTPS nie jest jeszcze dostępna na Androidzie.”). **Przy zmianach w `HttpsShareServer` na `feat/v1.5`
   (strona na TV, jednorazowe linki) nowe składowe używane poza klasą trzeba dodać też do zaślepki** - build Androida
   to pokaże. Strona HTTPS z telefonu wymaga innego serwera niż Kestrel (np. EmbedIO / własny na `SslStream`) - osobny krok.
+  Po scaleniu `feat/v1.5` (2026-12-18): w celu Android wyłączone też `HttpsShareServer.Dav.cs` (WebDAV) i `ShareLinks.cs`
+  (jednorazowe linki - też Kestrel); zaślepka `HttpsShareServer.Android.cs` dostała `DavPrefix`, `CertificateAsset`,
+  `NewTvCode`, a nowa `ShareLinks.Android.cs` ma publiczny kształt `ShareLinks` bez działania (brak linków, `CanLink` = false).
 - `Localization/L.cs`: Android ładuje najpierw `en/android` (nie `en/linux`).
 - `tools/I18n`: trzeci system `android` (pliki z `Explorer3000.Android` sprawdzane w jego słowniku).
-- SMB (krok 7): `RemoteProtocol.Smb` dopisane **na końcu** enuma (zapisane wartości się nie przesuwają; desktop
+- SMB (krok 7): `RemoteProtocol.Smb` dopisane **na końcu** enuma, po `WebDav` i `WebDavHttp` z `feat/v1.5` (wartość 5;
+  zapisane wartości się nie przesuwają, a SMB nie było jeszcze w żadnym wydaniu; desktop
   nigdy nie tworzy takiego połączenia, w `Remote.For` poza Androidem rzuca NotSupported). `RemotePath`: schemat `smb`
   i port 445, ale `IsRemote("smb://…")` tylko na Androidzie (`OperatingSystem.IsAndroid()`), bo Linux używa
   `smb://serwer/udział` jako adresu gvfs. `RemoteConnection`: nazwa „SMB”, port 445, opis. Pakiet SMBLibrary

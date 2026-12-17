@@ -78,10 +78,32 @@ public static class ShareEdit
                 return L.T($"Porty {FtpsShareServer.PassiveFirst}-{FtpsShareServer.PassiveLast} są zajęte na przesyłanie danych FTPS - wybierz inny.");
             var clash = others.FirstOrDefault(o => o.Protocol != ShareProtocol.Smb && o.EffectivePort == s.EffectivePort);
             if (clash != null) return L.T($"Port {s.EffectivePort} ma już udostępnienie „{clash.Name}”.");
+            if (s.EffectivePort == ShareLinks.Port)
+                return L.T($"Port {s.EffectivePort} jest zajęty przez jednorazowe linki - wybierz inny.");
         }
+        if (s.UploadOnly && !(s.Protocol == ShareProtocol.Https && s.Login == ShareLogin.Password))
+            return L.T("Skrzynka (tylko wysyłanie) działa tylko na stronie HTTPS z logowaniem hasłem.");
         return null;
     }
 
+    /// <summary>
+    /// Jak podłączyć folder jako dysk sieciowy (WebDAV) - opis do okna szczegółów strony HTTPS. Windows (sprawdzone
+    /// 2026-12-17, klient WebClient): bez zaufanego certyfikatu odmawia od razu („Wzajemne uwierzytelnienie nie powiodło
+    /// się”, błąd 1244), adres musi zawierać nazwę komputera z certyfikatu (D22: certyfikat ma w SAN tylko nazwę
+    /// i nazwa.local, więc z IP się nie połączy), pobieranie plików ponad 50 MB zablokowane (FileSizeLimitInBytes - D23:
+    /// opis i podpowiedź host WebDAV w Explorer3000 / FTPS / SMB), wysyłanie bez limitu, Basic tylko po HTTPS
+    /// (BasicAuthLevel 1). Linux (gio / Nemo) i macOS łączą się także po IP - po zaakceptowaniu ostrzeżenia o certyfikacie.
+    /// </summary>
+    public static string DavHelp(SharedFolder s) =>
+        (s.DropBox
+            ? L.T("Skrzynka jako dysk: inni mogą wrzucać pliki, ale nie zobaczą, co już jest w folderze (tylko to, co sami wysłali).") + "\n"
+            : s.Writable ? "" : L.T("Dysk jest tylko do odczytu.") + "\n")
+        + L.T($"Windows („Mapuj dysk sieciowy”): adres zawsze z nazwą komputera, czyli {ShareManager.DavWindowsAddress(s)} - z adresem IP się nie połączy, bo certyfikat zna tylko nazwę komputera. Windows łączy się też tylko z zaufanym certyfikatem: na tamtym komputerze otwórz w przeglądarce adres certyfikatu (wyżej), otwórz pobrany plik → „Zainstaluj certyfikat” → „Bieżący użytkownik” → „Umieść wszystkie certyfikaty w następującym magazynie” → „Zaufane główne urzędy certyfikacji” i potwierdź. Potem Eksplorator → Ten komputer → „Mapuj dysk sieciowy” → ten adres i zaznacz „Połącz przy użyciu innych poświadczeń”.")
+        + "\n" + L.T("Limit 50 MB w Windows: wbudowany w Windows klient WebDAV nie pobierze z dysku pliku większego niż 50 MB (wysyłanie działa bez limitu). Limit zmienia tylko administrator tamtego komputera (wartość FileSizeLimitInBytes w rejestrze). Na Windows lepiej dodać to udostępnienie w Explorer3000 jako host: Hosty → Nowy host → „Pliki (WebDAV)” z adresem jak wyżej - bez limitu i bez instalowania certyfikatu (program raz zapyta o jego odcisk). Można też udostępnić folder przez FTPS albo SMB.")
+        + "\n" + L.T("Linux: w menedżerze plików (Nemo, Nautilus, Dolphin) „Połącz z serwerem” → adres davs://… i zaakceptuj certyfikat (ostrzeżenie o certyfikacie z tego komputera, przy adresie IP także o niezgodnej nazwie, jest normalne). macOS: Finder → „Połącz z serwerem” → adres https://…/dav i „Kontynuuj” przy pytaniu o certyfikat. iPhone / iPad: aplikacja z WebDAV (np. Documents, FE File Explorer).")
+        + "\n" + (s.Login == ShareLogin.Guest
+            ? L.T("Logowanie: bez hasła (gość, tylko odczyt).")
+            : L.T("Logowanie: użytkownik i hasło udostępnienia (te same co na stronie)."));
     public static string StateText(ShareStatus st) => st.State switch
     {
         ShareState.Running => st.Connections > 0
@@ -101,6 +123,7 @@ public static class ShareEdit
             var who = s.SeparateAccount ? L.T("osobne konto do udziałów") : L.T("konto tego komputera");
             return s.ReadOnly ? L.T($"{who}, tylko odczyt") : L.T($"{who}, odczyt i zapis");
         }
+        if (s.DropBox) return L.T($"użytkownik {s.User}, tylko wysyłanie (skrzynka)");
         return s.ReadOnly ? L.T($"użytkownik {s.User}, tylko odczyt") : L.T($"użytkownik {s.User}, odczyt i zapis");
     }
 
