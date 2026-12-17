@@ -23,7 +23,7 @@ public sealed class ShareDialog : DialogBase
 
     readonly TextBox _path = new(), _name = new(), _user = new(), _password = new();
     readonly Wpf.Ui.Controls.TextBox _port = new() { Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly RadioButton _ftps, _smb, _https, _readOnly, _readWrite, _loginPassword, _loginGuest, _loginSeparate;
+    readonly RadioButton _ftps, _smb, _https, _readOnly, _readWrite, _uploadOnly, _loginPassword, _loginGuest, _loginSeparate;
     readonly TextBlock _protoHelp, _error, _smbHelp;
     readonly CheckBox _auto = new();
     readonly StackPanel _passwordBlock = new();
@@ -96,10 +96,13 @@ public sealed class ShareDialog : DialogBase
         // --- dostęp i logowanie
         body.Children.Add(Header(L.T("Dostęp")));
         var accessRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _readOnly = new RadioButton { Content = L.T("Tylko odczyt"), GroupName = "access", IsChecked = src.ReadOnly, Margin = new Thickness(0, 0, 18, 0) };
-        _readWrite = new RadioButton { Content = L.T("Odczyt i zapis"), GroupName = "access", IsChecked = !src.ReadOnly, ToolTip = L.T("Inni mogą dodawać, zmieniać i usuwać pliki w tym folderze") };
+        _readOnly = new RadioButton { Content = L.T("Tylko odczyt"), GroupName = "access", IsChecked = src.ReadOnly && !src.UploadOnly, Margin = new Thickness(0, 0, 18, 0) };
+        _readWrite = new RadioButton { Content = L.T("Odczyt i zapis"), GroupName = "access", IsChecked = !src.ReadOnly && !src.UploadOnly, Margin = new Thickness(0, 0, 18, 0), ToolTip = L.T("Inni mogą dodawać, zmieniać i usuwać pliki w tym folderze") };
+        // Skrzynka: tylko strona HTTPS z hasłem - inni wysyłają pliki, ale nie widzą zawartości folderu.
+        _uploadOnly = new RadioButton { Content = L.T("Tylko wysyłanie (skrzynka)"), GroupName = "access", IsChecked = src.UploadOnly, ToolTip = L.T("Inni mogą tylko wrzucać pliki - bez przeglądania i pobierania; plik o zajętej nazwie dostaje dopisek (2). Tylko HTTPS z hasłem.") };
         accessRow.Children.Add(_readOnly);
         accessRow.Children.Add(_readWrite);
+        accessRow.Children.Add(_uploadOnly);
         body.Children.Add(accessRow);
 
         body.Children.Add(Header(L.T("Logowanie")));
@@ -189,11 +192,14 @@ public sealed class ShareDialog : DialogBase
 
     void Update()
     {
-        if (_protoHelp == null || _readWrite == null || _passwordBlock == null || _smbHelp == null || _loginSeparate == null) return;
+        if (_protoHelp == null || _readWrite == null || _uploadOnly == null || _passwordBlock == null || _smbHelp == null || _loginSeparate == null) return;
         _protoHelp.Text = ShareEdit.ProtocolHelp(Protocol);
         bool guest = _loginGuest.IsChecked == true;
         _readWrite.IsEnabled = !guest;
         if (guest) _readOnly.IsChecked = true;
+        bool dropOk = !guest && Protocol == ShareProtocol.Https;
+        _uploadOnly.IsEnabled = dropOk;
+        if (!dropOk && _uploadOnly.IsChecked == true) _readOnly.IsChecked = true;
         bool smb = Protocol == ShareProtocol.Smb;
         // Osobne konto tylko przy SMB; przy innym sposobie zaznaczone przechodzi na „Użytkownik i hasło”.
         _loginSeparate.Visibility = smb ? Visibility.Visible : Visibility.Collapsed;
@@ -223,7 +229,9 @@ public sealed class ShareDialog : DialogBase
         s.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : ShareEdit.DefaultName(s.Path);
         s.Protocol = Protocol;
         s.Login = _loginGuest.IsChecked == true ? ShareLogin.Guest : ShareLogin.Password;
-        s.ReadOnly = s.Login == ShareLogin.Guest || _readOnly.IsChecked == true;
+        s.UploadOnly = s.Login == ShareLogin.Password && s.Protocol == ShareProtocol.Https && _uploadOnly.IsChecked == true;
+        // Skrzynka zapisana jako „tylko odczyt” - poza stroną HTTPS (i w starszych wersjach) nic nie zapisze.
+        s.ReadOnly = s.Login == ShareLogin.Guest || _readOnly.IsChecked == true || s.UploadOnly;
         s.SeparateAccount = s.Protocol == ShareProtocol.Smb && _loginSeparate.IsChecked == true;
         s.User = _user.Text.Trim();
         s.Port = port == SharedFolder.DefaultPort(s.Protocol) ? 0 : port;

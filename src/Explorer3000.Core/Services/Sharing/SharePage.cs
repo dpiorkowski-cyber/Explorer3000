@@ -21,7 +21,61 @@ static class SharePage
         b.Append("<label>").Append(E(L.T("Użytkownik"))).Append("<input name=\"user\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" required></label>");
         b.Append("<label>").Append(E(L.T("Hasło"))).Append("<input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label>");
         b.Append("<button type=\"submit\">").Append(E(L.T("Zaloguj"))).Append("</button></form>");
-        b.Append("<p class=\"muted small\">").Append(E(L.T("Hasło i kod QR są w oknie udostępnienia w Explorer3000 na komputerze."))).Append("</p></main>");
+        // Telewizor: 6 cyfr z okna udostępnienia zamiast wpisywania hasła pilotem (osobny formularz - bez pól wymaganych wyżej).
+        b.Append("<form method=\"post\" action=\"/_/login\" class=\"tv\">");
+        b.Append("<input type=\"hidden\" name=\"r\" value=\"").Append(E(back)).Append("\">");
+        b.Append("<label>").Append(E(L.T("albo kod dla telewizora (6 cyfr)")))
+         .Append("<input name=\"code\" class=\"code\" inputmode=\"numeric\" pattern=\"[0-9 ]*\" maxlength=\"7\" autocomplete=\"one-time-code\" required></label>");
+        b.Append("<button type=\"submit\">").Append(E(L.T("Zaloguj kodem"))).Append("</button></form>");
+        b.Append("<p class=\"muted small\">").Append(E(L.T("Hasło, kod QR i kod dla telewizora są w oknie udostępnienia w Explorer3000 na komputerze."))).Append("</p></main>");
+        return End(b);
+    }
+
+    /// <summary>„Skrzynka”: sam formularz wysyłania, bez listy plików.</summary>
+    public static string DropBox(SharedFolder s, int uploaded, string? error)
+    {
+        var b = Start(s, s.Name);
+        b.Append("<header><nav class=\"crumbs\">").Append(E(s.Name)).Append("</nav>");
+        b.Append("<form method=\"post\" action=\"/_/logout\" class=\"logout\"><button type=\"submit\" class=\"link\">")
+         .Append(E(L.T("Wyloguj"))).Append("</button></form></header><main>");
+        if (uploaded > 0)
+            b.Append("<p class=\"ok\">").Append(E(L.T($"Wysłano plików: {uploaded}"))).Append("</p>");
+        else if (uploaded == 0 && string.IsNullOrEmpty(error))
+            b.Append("<p class=\"error\">").Append(E(L.T("Nie wysłano żadnego pliku. Wybierz pliki i spróbuj jeszcze raz."))).Append("</p>");
+        if (!string.IsNullOrEmpty(error))
+            b.Append("<p class=\"error\">").Append(E(L.T($"Błąd: {error}"))).Append("</p>");
+        b.Append("<p>").Append(E(L.T("To jest skrzynka: możesz wysłać pliki, ale nie widzisz, co już jest w folderze. Plik o tej samej nazwie nie nadpisze istniejącego - dostanie dopisek (2)."))).Append("</p>");
+        b.Append("<form method=\"post\" enctype=\"multipart/form-data\" class=\"upload\">"); // i18n: bez tłumaczenia
+        b.Append("<label>").Append(E(L.T("Wybierz pliki do wysłania"))).Append("<input type=\"file\" name=\"files\" multiple required></label>");
+        b.Append("<button type=\"submit\">").Append(E(L.T("Wyślij"))).Append("</button>");
+        b.Append("<p class=\"muted small\">").Append(E(L.T("Wybór plików nie reaguje? Otwórz ten adres w zwykłej przeglądarce (Chrome, Firefox, Safari), a nie w aplikacji do skanowania kodów."))).Append("</p></form>");
+        b.Append("</main>");
+        return End(b);
+    }
+
+    /// <summary>
+    /// Strona jednorazowego linku: nazwa, rozmiar, ważność i przycisk pobierania. Samo otwarcie strony nie zużywa
+    /// pobrania (podglądy linków w komunikatorach) - liczy się dopiero „Pobierz”.
+    /// </summary>
+    public static string Link(string name, bool folder, string size, DateTime expiresUtc, int left, string downloadHref)
+    {
+        var s = new SharedFolder { Name = "Explorer3000" };
+        var b = Start(s, name);
+        b.Append("<main class=\"card\"><h1>").Append(folder ? "📁 " : "📄 ").Append(E(name)).Append("</h1>");
+        b.Append("<p class=\"muted\">").Append(E(size)).Append("</p>");
+        b.Append("<p class=\"muted small\">").Append(E(L.T($"Link ważny do {expiresUtc.ToLocalTime():yyyy-MM-dd HH:mm}"))).Append(left > 0
+            ? E(" · " + L.T($"pozostało pobrań: {left}")) : "").Append("</p>");
+        b.Append("<p><a class=\"button\" href=\"").Append(E(downloadHref)).Append("\" download>")
+         .Append(E(folder ? L.T("Pobierz folder (zip)") : L.T("Pobierz"))).Append("</a></p>");
+        b.Append("<p class=\"muted small\">").Append(E(L.T("Udostępnione z Explorer3000 w sieci lokalnej."))).Append("</p></main>");
+        return End(b);
+    }
+
+    /// <summary>Komunikat bez odnośnika do udostępnionego folderu (strony jednorazowych linków).</summary>
+    public static string Plain(string title, string text)
+    {
+        var b = Start(new SharedFolder { Name = "Explorer3000" }, title);
+        b.Append("<main class=\"card\"><h1>").Append(E(title)).Append("</h1><p>").Append(E(text)).Append("</p></main>");
         return End(b);
     }
 
@@ -242,6 +296,8 @@ static class SharePage
         .sort a.on { font-weight: 600; color: var(--fg); }
         .upload { margin: 0 0 16px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; }
         .upload label { margin-top: 0; } .upload p { margin: 10px 0 0; }
+        form.tv { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--line); }
+        input.code { font-size: 2em; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
         .list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
         .list li { display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--line); min-height: 56px; }
         .list li:first-child { border-top: 0; }

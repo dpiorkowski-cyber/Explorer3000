@@ -105,6 +105,13 @@ public sealed class AppConfig
     /// <summary>Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS), bez haseł.</summary>
     public List<SharedFolder> SharedFolders { get; set; } = new();
 
+    /// <summary>Jednorazowe linki do plików i folderów (bez sekretów - tylko skróty).</summary>
+    public List<ShareLink> ShareLinks { get; set; } = new();
+
+    /// <summary>Port serwera jednorazowych linków (0 = domyślny 8444). Stały, bo jest częścią wysłanych linków.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ShareLinkPort { get; set; }
+
     /// <summary>
     /// Linux: nazwa, którą inne komputery logują się do udziałów SMB zamiast nazwy konta (Samba „username map”,
     /// ustawia kreator logowania). Null = nazwa konta. Windows: nazwa osobnego konta do udziałów
@@ -262,7 +269,12 @@ public sealed class AppConfig
             s.Name ??= "";
             s.User ??= "";
             if (s.Port is < 0 or > 65535) s.Port = 0;
+            if (s.UploadOnly) s.ReadOnly = true; // skrzynka zapisana zawsze z „tylko odczyt” (bezpieczne poza HTTPS)
         }
+        ShareLinks ??= new();
+        var now = DateTime.UtcNow;
+        ShareLinks.RemoveAll(l => l == null || string.IsNullOrWhiteSpace(l.Path) || !l.IsActive(now));
+        if (ShareLinkPort is < 1024 or > 65535) ShareLinkPort = 0;
         SyncJobs ??= new();
         SyncJobs.RemoveAll(j => j == null);
         foreach (var j in SyncJobs)

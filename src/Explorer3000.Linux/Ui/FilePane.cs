@@ -2001,6 +2001,12 @@ public sealed partial class FilePane : UserControl
                 Add(cm, L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(dirs));
             }
         }
+        // Jednorazowy link do pliku albo folderu (serwer linków, tylko sieć lokalna).
+        if (!background && single != null && !AdminMode.Active && Explorer3000.Services.Sharing.ShareLinks.CanLink(single.FullPath))
+        {
+            var linkPath = single.FullPath;
+            Add(cm, L.T("Udostępnij link…"), () => ShareUi.ShowLinks(linkPath));
+        }
 
         if (singleFile)
         {

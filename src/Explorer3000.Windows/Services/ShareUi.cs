@@ -37,12 +37,68 @@ public static class ShareUi
         var list = App.Config.SharedFolders.ToList();
         _ = ShareManager.StartAutoAsync(list);
         _ = ShareManager.RefreshSystemAsync(list); // udziały SMB z poprzedniej sesji
+        // Jednorazowe linki: lista prosto z ustawień; serwer linków rusza tylko, gdy są aktywne.
+        ShareLinks.Install(App.Config.ShareLinks, App.Config.ShareLinkPort);
+        ShareLinks.Changed += () => Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            ShareLinks.Prune();
+            App.Ops.SaveConfig();
+            LinksChanged?.Invoke();
+        });
+        _ = ShareLinks.StartIfNeededAsync();
     }
 
     /// <summary>Przy zamykaniu programu: serwery wbudowane kończą się razem z nim (najwyżej 3 s).</summary>
     public static void StopAll()
     {
-        try { Task.Run(ShareManager.StopAllAsync).Wait(TimeSpan.FromSeconds(3)); } catch { }
+        try { Task.Run(async () => { await ShareManager.StopAllAsync(); await ShareLinks.StopAsync(); }).Wait(TimeSpan.FromSeconds(3)); } catch { }
+    }
+
+    /// <summary>Lista jednorazowych linków albo licznik pobrań się zmienił (pasek boczny, okno linków).</summary>
+    public static event Action? LinksChanged;
+
+    static ShareLinkDialog? _links;
+
+    /// <summary>„Udostępnij link…” z menu pliku / folderu albo lista linków z paska bocznego (path = null).</summary>
+    public static void ShowLinks(string? path)
+    {
+        if (_links != null)
+        {
+            if (path != null) _links.ForPath(path);
+            _links.Activate();
+            return;
+        }
+        _links = new ShareLinkDialog(path) { Owner = Application.Current.MainWindow?.IsVisible == true ? Application.Current.MainWindow : null };
+        _links.Closed += (_, _) => _links = null;
+        _links.Show();
+    }
+
+    /// <summary>Nowy link (zapora, serwer linków); błąd w oknie, null = nie powstał.</summary>
+    public static async Task<ShareLink?> CreateLinkAsync(string path, TimeSpan valid, int maxDownloads)
+    {
+        if (!await EnsureFirewallAsync()) return null;
+        try
+        {
+            var link = await Task.Run(() => ShareLinks.CreateAsync(path, valid, maxDownloads));
+            App.Ops.Status(L.T($"Utworzono link: {link.Name}"));
+            return link;
+        }
+        catch (Exception ex)
+        {
+            Warn(L.T($"Nie udało się utworzyć linku:\n{ex.Message}"));
+            return null;
+        }
+    }
+
+    /// <summary>Kod dla telewizora: 6 cyfr do wpisania na stronie logowania (10 minut, jednorazowy).</summary>
+    public static (string Code, DateTime UntilUtc)? NewTvCode(SharedFolder share)
+    {
+        try { return ShareManager.NewTvCode(share); }
+        catch (Exception ex)
+        {
+            Warn(ex.Message);
+            return null;
+        }
     }
 
     static string PublicMessage(IReadOnlyList<string> networks) =>
@@ -235,22 +291,7 @@ public static class ShareUi
         if (share.Protocol == ShareProtocol.Smb && share.SeparateAccount && WindowsSmb.SeparateAccountName == null
             && !await ConfigureAccountAsync(share))
             return false;
-        if (!_firewallDeclined && share.Protocol != ShareProtocol.Smb)
-        {
-            var fw = await Task.Run(() => ShareSystem.Check());
-            if (fw is ShareSystem.Firewall.NoRule or ShareSystem.Firewall.Blocked)
-            {
-                var text = (fw == ShareSystem.Firewall.Blocked
-                        ? L.T("Zapora Windows blokuje połączenia do Explorer3000 - inne urządzenia nie połączą się z udostępnieniem.")
-                        : L.T("Zapora Windows nie ma reguły dla Explorer3000 - inne urządzenia mogą się nie połączyć."))
-                    + "\n\n" + L.T("Dodać regułę (tylko sieci prywatne)? Potrzebne uprawnienia administratora.\n\nTak - dodaj regułę\nNie - uruchom bez reguły\nAnuluj - nie uruchamiaj");
-                var r = MessageBox.Show(Owner!, text, L.T("Udostępnianie"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                if (r == MessageBoxResult.Cancel) return false;
-                if (r == MessageBoxResult.No) _firewallDeclined = true;
-                else if (!await Task.Run(() => ShareSystem.AddRule()))
-                    Warn(L.T("Reguła zapory nie została dodana (anulowane albo brak uprawnień). Udostępnienie i tak wystartuje; Windows może zapytać o zgodę osobno."));
-            }
-        }
+        if (share.Protocol != ShareProtocol.Smb && !await EnsureFirewallAsync()) return false;
         try
         {
             await ShareManager.StartAsync(share);
@@ -269,6 +310,27 @@ public static class ShareUi
             else Warn(L.T($"Nie udało się uruchomić udostępnienia „{share.Name}”:\n{ex.Message}"));
             return false;
         }
+    }
+
+    /// <summary>
+    /// Zapora przed startem wbudowanego serwera (udostępnienie albo serwer linków): brak reguły = pytanie o dodanie.
+    /// False = anulowane.
+    /// </summary>
+    static async Task<bool> EnsureFirewallAsync()
+    {
+        if (_firewallDeclined) return true;
+        var fw = await Task.Run(() => ShareSystem.Check());
+        if (fw is not (ShareSystem.Firewall.NoRule or ShareSystem.Firewall.Blocked)) return true;
+        var text = (fw == ShareSystem.Firewall.Blocked
+                ? L.T("Zapora Windows blokuje połączenia do Explorer3000 - inne urządzenia nie połączą się z udostępnieniem.")
+                : L.T("Zapora Windows nie ma reguły dla Explorer3000 - inne urządzenia mogą się nie połączyć."))
+            + "\n\n" + L.T("Dodać regułę (tylko sieci prywatne)? Potrzebne uprawnienia administratora.\n\nTak - dodaj regułę\nNie - uruchom bez reguły\nAnuluj - nie uruchamiaj");
+        var r = MessageBox.Show(Owner!, text, L.T("Udostępnianie"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Cancel) return false;
+        if (r == MessageBoxResult.No) _firewallDeclined = true;
+        else if (!await Task.Run(() => ShareSystem.AddRule()))
+            Warn(L.T("Reguła zapory nie została dodana (anulowane albo brak uprawnień). Udostępnienie i tak wystartuje; Windows może zapytać o zgodę osobno."));
+        return true;
     }
 
     static readonly Dictionary<string, ShareDetailsDialog> Open = new();
