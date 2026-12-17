@@ -80,6 +80,15 @@ public partial class MainWindow
                 SetStatus(enable ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
             hotkey.IsChecked = Hotkey.IsEnabled;
         };
+        // --- Klawiatura ---
+        w.Body.Children.Add(Section(L.T("Klawiatura")));
+        var tc = Option(w, L.T("Skróty w stylu Total Commandera"), Cfg.TotalCommanderKeys,
+            L.T("F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń. Odświeżanie wtedy Ctrl+R."));
+        tc.Click += (_, _) =>
+        {
+            Cfg.TotalCommanderKeys = tc.IsChecked == true;
+            ScheduleSave();
+        };
         // --- Okna i menu ---
         w.Body.Children.Add(Section(L.T("Okna i menu kontekstowe")));
         var more = new WrapPanel();

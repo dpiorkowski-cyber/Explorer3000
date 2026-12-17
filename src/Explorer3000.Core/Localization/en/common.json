@@ -242,5 +242,8 @@
   "Nie udało się utworzyć folderu: {0}": "Couldn't create the folder: {0}",
   "Zamień lewy i prawy folder miejscami": "Swap the left and right folders",
   "Przewiń obszary w lewo": "Scroll workspaces left",
-  "Przewiń obszary w prawo": "Scroll workspaces right"
+  "Przewiń obszary w prawo": "Scroll workspaces right",
+  "Klawiatura": "Keyboard",
+  "Skróty w stylu Total Commandera": "Total Commander-style shortcuts",
+  "F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń. Odświeżanie wtedy Ctrl+R.": "F3 preview, F4 edit, F5 copy and F6 move to the other pane (the last active one), Shift+F6 rename, F7 new folder, F8 delete. Refresh then becomes Ctrl+R."
 }

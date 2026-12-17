@@ -1484,12 +1484,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             .FirstOrDefault(i => i != null && i.IsDirectory == directory)?.FullPath;
     }
 
-    /// <summary>Folder pierwszego innego widocznego panelu tego samego obszaru (cel „do drugiego panelu”) albo null.</summary>
+    /// <summary>
+    /// Folder „drugiego panelu” (F5 / F6 w stylu Total Commandera, wypakowanie z archiwum): ostatnio aktywny inny panel
+    /// tego obszaru (D9), a gdy go nie ma - pierwszy inny widoczny. Null = brak.
+    /// </summary>
     public static string? OtherPaneFolder(FilePane pane)
     {
         if (Application.Current?.MainWindow is not MainWindow mw || mw.ViewOf(pane) is not { } view) return null;
-        return view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc)
-            .Select(p => p.State.CurrentPath).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+        var candidates = view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc).ToList();
+        var chosen = view.Previous is { } prev && candidates.Contains(prev) ? prev : candidates.FirstOrDefault();
+        return string.IsNullOrEmpty(chosen?.State.CurrentPath) ? null : chosen.State.CurrentPath;
     }
 
     /// <summary>

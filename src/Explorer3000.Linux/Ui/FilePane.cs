@@ -1607,6 +1607,12 @@ public sealed partial class FilePane : UserControl
         bool alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
         bool files = !IsThisPc;
 
+        if (App.Config.TotalCommanderKeys && HandleCommanderKey(e.Key, e.KeyModifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Enter: OpenSelected(); break;
@@ -1632,6 +1638,54 @@ public sealed partial class FilePane : UserControl
             default: return;
         }
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Skróty w stylu Total Commandera (opcja w „Ustawieniach programu”, D9). F5 kopiuje zamiast odświeżać - odświeżanie Ctrl+R.
+    /// Kopiowanie i przenoszenie bez pytania, jak przeciąganie: konflikty, postęp i Cofnij jak zwykle.
+    /// F4 otwiera plik domyślnym programem (Linux nie ma osobnego czasownika „edytuj”).
+    /// </summary>
+    bool HandleCommanderKey(Key key, KeyModifiers mods)
+    {
+        bool none = mods == KeyModifiers.None;
+        switch (key)
+        {
+            case Key.R when mods == KeyModifiers.Control:
+                HardRefresh();
+                return true;
+            case Key.F3 when none:
+                (TopLevel.GetTopLevel(this) as MainWindow)?.TogglePreview();
+                return true;
+            case Key.F4 when none:
+                if (SingleSelected is { IsDirectory: false, IsDrive: false } item) OpenItem(item);
+                return true;
+            case Key.F5 when none:
+            case Key.F6 when none:
+                if (IsThisPc) return true;
+                var paths = SelectedPaths;
+                if (paths.Count == 0)
+                {
+                    App.Ops.Status(L.T("Zaznacz pliki do skopiowania albo przeniesienia"));
+                    return true;
+                }
+                if (MainWindow.OtherPaneFolder(this) is not { } target)
+                {
+                    App.Ops.Status(L.T("Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami"));
+                    return true;
+                }
+                _ = App.Ops.TransferAsync(paths, target, isMove: key == Key.F6);
+                return true;
+            case Key.F6 when mods == KeyModifiers.Shift:
+                if (!IsThisPc) _ = RenameSelected();
+                return true;
+            case Key.F7 when none:
+                if (!IsThisPc) _ = NewFolder();
+                return true;
+            case Key.F8 when none || mods == KeyModifiers.Shift:
+                if (!IsThisPc) _ = App.Ops.DeleteAsync(SelectedPaths, permanent: mods == KeyModifiers.Shift);
+                return true;
+        }
+        return false;
     }
 
     void Grid_TextInput(object? sender, TextInputEventArgs e)

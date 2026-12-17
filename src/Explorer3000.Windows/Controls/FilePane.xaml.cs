@@ -1294,6 +1294,11 @@ public partial class FilePane : UserControl
             e.Handled = true;
             return;
         }
+        if (App.Config?.TotalCommanderKeys == true && HandleCommanderKey(key, mods))
+        {
+            e.Handled = true;
+            return;
+        }
 
         switch (key)
         {
@@ -1357,6 +1362,73 @@ public partial class FilePane : UserControl
                 return;
         }
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Skróty w stylu Total Commandera (opcja w „Ustawieniach programu”, D9). F5 kopiuje zamiast odświeżać - odświeżanie Ctrl+R.
+    /// Kopiowanie i przenoszenie bez pytania, jak przeciąganie: konflikty, postęp i Cofnij jak zwykle.
+    /// </summary>
+    bool HandleCommanderKey(Key key, ModifierKeys mods)
+    {
+        bool none = mods == ModifierKeys.None;
+        switch (key)
+        {
+            case Key.R when mods == ModifierKeys.Control:
+                HardRefresh();
+                return true;
+            case Key.F3 when none:
+                (Window.GetWindow(this) as MainWindow)?.TogglePreview();
+                return true;
+            case Key.F4 when none:
+                EditSelected();
+                return true;
+            case Key.F5 when none:
+            case Key.F6 when none:
+                if (IsThisPc) return true;
+                var paths = SelectedPaths;
+                if (paths.Count == 0)
+                {
+                    App.Ops.Status(L.T("Zaznacz pliki do skopiowania albo przeniesienia"));
+                    return true;
+                }
+                if (MainWindow.OtherPaneFolder(this) is not { } target)
+                {
+                    App.Ops.Status(L.T("Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami"));
+                    return true;
+                }
+                _ = App.Ops.TransferAsync(paths, target, isMove: key == Key.F6);
+                return true;
+            case Key.F6 when mods == ModifierKeys.Shift:
+                RenameSelected();
+                return true;
+            case Key.F7 when none:
+                NewFolder();
+                return true;
+            case Key.F8 when none || mods == ModifierKeys.Shift:
+                if (!IsThisPc) _ = App.Ops.DeleteAsync(SelectedPaths, permanent: mods == ModifierKeys.Shift);
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>F4: plik do edycji - czasownik „Edytuj” z Windows, bez niego Notatnik; z serwera i z archiwum jak otwieranie.</summary>
+    void EditSelected()
+    {
+        if (SingleSelected is not { IsDirectory: false, IsDrive: false } item) return;
+        if (RemotePath.IsRemote(item.FullPath) || Archives.IsInside(item.FullPath))
+        {
+            OpenItem(item);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true, Verb = "edit", WorkingDirectory = State.CurrentPath });
+        }
+        catch
+        {
+            try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{item.FullPath}\"") { UseShellExecute = true }); }
+            catch (Exception ex) { App.Ops.Warn(L.T($"Nie można otworzyć pliku:\n{ex.Message}")); }
+        }
     }
 
     // =====================================================================

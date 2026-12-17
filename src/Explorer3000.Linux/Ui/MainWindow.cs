@@ -1426,8 +1426,10 @@ public sealed partial class MainWindow : Window
         if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow is not MainWindow mw
             || mw.ViewOf(pane) is not { } view)
             return null;
-        return view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc)
-            .Select(p => p.State.CurrentPath).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+        // Ostatnio aktywny inny panel (D9), a gdy go nie ma - pierwszy inny widoczny.
+        var candidates = view.Panes.Where(p => p != pane && p.IsVisible && !p.IsThisPc).ToList();
+        var chosen = view.Previous is { } prev && candidates.Contains(prev) ? prev : candidates.FirstOrDefault();
+        return string.IsNullOrEmpty(chosen?.State.CurrentPath) ? null : chosen.State.CurrentPath;
     }
 
     /// <summary>Pojedynczy element tego samego rodzaju zaznaczony w innym panelu tego samego obszaru (dla „Porównaj z…”) albo null.</summary>

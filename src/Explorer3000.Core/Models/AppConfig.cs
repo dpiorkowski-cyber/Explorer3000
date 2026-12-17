@@ -132,6 +132,12 @@ public sealed class AppConfig
     /// <summary>Widok zapamiętany dla folderu (miniatury, miniatury z serwera) - <see cref="ViewPrefs"/>. Klucz jak w FolderSorts.</summary>
     public Dictionary<string, FolderView> FolderViews { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Skróty w stylu Total Commandera (faza 1.5, D9; domyślnie wyłączone): F3 podgląd, F4 edycja, F5 / F6 kopiuj / przenieś
+    /// do drugiego panelu, Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń; odświeżanie wtedy Ctrl+R.
+    /// </summary>
+    public bool TotalCommanderKeys { get; set; }
+
     /// <summary>Rozmiar miniatur w pikselach (suwak w nagłówku panelu, Ctrl+kółko).</summary>
     public int ThumbSize { get; set; } = ViewPrefs.DefaultSize;
 
