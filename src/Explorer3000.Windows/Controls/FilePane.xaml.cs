@@ -2325,6 +2325,12 @@ public partial class FilePane : UserControl
             return;
         }
 
+        if (IsArchive)
+        {
+            SearchStatus.Text = L.T("w archiwum: tylko filtr bieżącego folderu (zasięg „Ten folder”)");
+            return;
+        }
+
         if (Scope == ContentScope)
         {
             await RunContentSearch(text, cts);

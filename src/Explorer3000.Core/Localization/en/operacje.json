@@ -254,5 +254,6 @@
   "Format 7z jest dostępny po zainstalowaniu 7-Zip (7-zip.org).": "The 7z format is available once 7-Zip is installed (7-zip.org).",
   "Nieprawidłowa nazwa pliku.": "Invalid file name.",
   "Archiwum jest tylko do odczytu. Wypakuj pliki (skopiuj je do zwykłego folderu) albo utwórz nowe archiwum („Spakuj…”).": "The archive is read-only. Extract the files (copy them to a regular folder) or create a new archive (\"Compress…\").",
-  "Format 7z jest dostępny po zainstalowaniu 7-Zip (pakiet 7zip albo p7zip).": "The 7z format is available once 7-Zip is installed (package 7zip or p7zip)."
+  "Format 7z jest dostępny po zainstalowaniu 7-Zip (pakiet 7zip albo p7zip).": "The 7z format is available once 7-Zip is installed (package 7zip or p7zip).",
+  "w archiwum: tylko filtr bieżącego folderu (zasięg „Ten folder”)": "in an archive: only the current-folder filter (scope \"This folder\")"
 }
