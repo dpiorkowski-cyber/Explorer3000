@@ -3,7 +3,8 @@
 ## Plan: faza 1.5 (desktop) i Android - równolegle (decyzje właściciela 2026-12-17)
 
 - **Gałęzie:** `feat/v1.5` (Windows + Linux, ten folder) i `feat/android` (osobny worktree `C:\DEV\VisualStudio\Explorer3000-android`, osobna sesja Claude, własny `docs/HANDOFF-android.md`, żeby nie było konfliktów w tym pliku). Core wspólny: zmiany w Core małe i opisane; `feat/android` regularnie scala `main` / `feat/v1.5`.
-- **1.5 - zakres (wszystko poza WebDAV i porządkami):**
+- **Pełny plan 1.5 z krokami i decyzjami D1-D15: `docs/PLAN-1.5.md`** (klient WebDAV też w 1.5 - decyzja właściciela 2026-12-17). Właściciel: najpierw plan i wszystkie decyzje, potem wszystkie kroki w jednej serii.
+- **1.5 - zakres (pierwsza wersja listy):**
   1. Archiwa jak foldery: wejście do zip / 7z / tar.gz w panelu, wypakowanie przeciąganiem, „Spakuj…”.
   2. Widok miniatur (siatka, rozmiar suwakiem) obok listy szczegółów.
   3. Udostępnianie: folder tylko do wysyłania („skrzynka”), jednorazowy link z terminem ważności, strona HTTPS na telewizorze.
