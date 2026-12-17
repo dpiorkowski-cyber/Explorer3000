@@ -73,12 +73,15 @@ public static class HelpContent
                 windows
                     ? L.T("Z uruchomionym Everything szukanie obejmuje natychmiast cały komputer.")
                     : L.T("Z zainstalowanym plocate szukanie obejmuje cały komputer."),
+                L.T("Zasięg „W treści plików” szuka tekstu w zawartości plików bieżącego folderu i podfolderów, bez rozróżniania wielkości liter. Tylko pliki tekstowe do 20 MB (binarne są pomijane), kodowanie UTF-8, UTF-16 albo Windows-1250. Wyniki pojawiają się w trakcie, kolumna „Trafienie” pokazuje numer linii i fragment. Na serwerach (SFTP, FTP, WebDAV) niedostępne - trzeba by pobrać wszystkie pliki."),
             }),
             new(L.T("Widok analityka"), new[]
             {
                 L.T("Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz prawym klikiem na nagłówku."),
                 L.T("Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików."),
                 L.T("Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików."),
+                L.T("Duplikaty: prawy klik na folderze (także na kilku zaznaczonych) → Znajdź duplikaty…, albo przycisk analizy zajętości na górnym pasku → Duplikaty. W oknie można dodać więcej folderów. Pliki o identycznej treści (ten sam rozmiar i SHA-256) są w grupach z miejscem do odzyskania; puste pliki, dowiązania i foldery chmury są pomijane."),
+                L.T("Domyślnie zostaje najstarszy plik z grupy, a kopie są zaznaczone; do wyboru „zostaw najnowszy” i „zostaw w wybranym folderze”, pola wyboru zmienisz też ręcznie (spacja). Zaznaczone trafiają tylko do Kosza (Ctrl+Z cofa), a z każdej grupy zawsze zostaje co najmniej jedna kopia."),
             }),
             new(L.T("Serwery SFTP i FTP"), new[]
             {
