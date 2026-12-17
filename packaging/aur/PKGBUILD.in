@@ -6,7 +6,7 @@ pkgdesc="File explorer with workspaces, multiple panes and an analyst view"
 arch=('x86_64')
 url="https://github.com/dpiorkowski-cyber/Explorer3000"
 license=('MIT')
-depends=('icu' 'fontconfig' 'libx11' 'libice' 'libsm' 'xdg-utils')
+depends=('icu' 'fontconfig' 'libx11' 'libice' 'libsm' 'gnutls' 'xdg-utils')
 optdepends=('plocate: wyszukiwanie na całym komputerze'
             'libxtst: pasek folderów przy oknach otwierania i zapisu (X11)')
 provides=('explorer3000')

@@ -36,4 +36,14 @@
     <PackageReference Include="WPF-UI" Version="3.0.5" />
   </ItemGroup>
 
+  <!-- Biblioteki GnuTLS dla FTPS przez GnuTLS (FluentFTP.GnuTLS w Core, wersja musi się zgadzać). Obok programu, nie w pojedynczym pliku: ładuje je LoadLibrary. -->
+  <ItemGroup>
+    <ContentWithTargetPath Include="$(NuGetPackageRoot)fluentftp.gnutls/1.0.40/content/*.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      <TargetPath>%(Filename)%(Extension)</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+
 </Project>
