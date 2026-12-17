@@ -1,6 +1,14 @@
-# HANDOFF: dalsze prace (stan na 2026-12-16, wydane 1.2.1, faza 1.3: wersja angielska, „Pokaż w folderze” i synchronizacja zdalna gotowe; 2026-12-17: FTPS z FileZilla Server przez GnuTLS, wydanie 1.3.0)
+# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.3.0, faza 1.4 - udostępnianie folderów w sieci lokalnej)
 
-## W toku: faza 1.3 (gałąź `feat/v1.3`, jedno wydanie 1.3.0 na końcu)
+## W toku: faza 1.4 (gałąź `feat/v1.4` od `main` po 1.3.0, jedno wydanie 1.4.0 na końcu)
+
+- Plan, decyzje i wyniki próby: [docs/PLAN.md](docs/PLAN.md). Kolejność FTPS → SMB → HTTPS (strona dla telefonów z kodem QR); SFTP odrzucone; wbudowane serwery działają tylko przy działającym programie.
+- `<Version>` w obu projektach, `app.manifest`, `build-linux.sh` i `build.yml` = 1.4.0 (tagi testowe: `v1.4.0-experimental.N`).
+- Gałąź utworzona z `origin/main` (`b36ede2`) + przeniesione commity, których nie było w PR #27: PlaceholderText w oknie wyboru folderu (Linux), HANDOFF, plan 1.4, krok 0. Gałąź **nie śledzi** `origin/main` (pierwszy push: `git push -u origin feat/v1.4`).
+- Krok 0 (próba) - zrobiony: FubarDev.FtpServer 3.1.2 + nakładki `TlsGuard` / `JailFs` (kod w `docs/krok0-ftps/`), Kestrel do HTTPS, QRCoder 1.9.0. Decyzje: Kestrel; reguła zapory w instalatorze, zapas w programie.
+- Następny: krok 1 (Core).
+
+## Faza 1.3 (wydana jako 1.3.0)
 
 - Gałąź z `main` po wydaniu 1.2.0; `<Version>` w obu projektach i domyślna wersja w `build-linux.sh` = 1.3.0 (tagi testowe: `v1.3.0-experimental.N`).
 - Plan = backlog niżej („Backlog na wersję 1.3”): synchronizacja z lokalizacjami zdalnymi (krok 4 z 1.2), odłożone testy C/D/E (`bledy.log` na Linuksie wydany w 1.2.1).

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
-# Użycie: packaging/linux/build-linux.sh 1.3.0   (wersja testowa: 1.3.0-experimental.1)
+# Użycie: packaging/linux/build-linux.sh 1.4.0   (wersja testowa: 1.4.0-experimental.1)
 set -euo pipefail
 
-VERSION="${1:-1.3.0}"
+VERSION="${1:-1.4.0}"
 # dpkg: „-” rozdziela wersję i rewizję Debiana (1.2.0-experimental.1 byłoby NOWSZE od 1.2.0).
 # „~” sortuje przed wszystkim, więc 1.2.0~experimental.1 < 1.2.0 - wydanie pełne zastąpi testowe.
 DEB_VERSION="${VERSION//-/\~}"
