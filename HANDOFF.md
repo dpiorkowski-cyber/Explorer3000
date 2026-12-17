@@ -1,4 +1,17 @@
-# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.4.0 - udostępnianie folderów w sieci lokalnej)
+# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.4.0; w toku faza 1.5 na `feat/v1.5`, Android równolegle na `feat/android`)
+
+## Plan: faza 1.5 (desktop) i Android - równolegle (decyzje właściciela 2026-12-17)
+
+- **Gałęzie:** `feat/v1.5` (Windows + Linux, ten folder) i `feat/android` (osobny worktree `C:\DEV\VisualStudio\Explorer3000-android`, osobna sesja Claude, własny `docs/HANDOFF-android.md`, żeby nie było konfliktów w tym pliku). Core wspólny: zmiany w Core małe i opisane; `feat/android` regularnie scala `main` / `feat/v1.5`.
+- **1.5 - zakres (wszystko poza WebDAV i porządkami):**
+  1. Archiwa jak foldery: wejście do zip / 7z / tar.gz w panelu, wypakowanie przeciąganiem, „Spakuj…”.
+  2. Widok miniatur (siatka, rozmiar suwakiem) obok listy szczegółów.
+  3. Udostępnianie: folder tylko do wysyłania („skrzynka”), jednorazowy link z terminem ważności, strona HTTPS na telewizorze.
+  4. Szukanie w treści plików i szukanie duplikatów (skróty z widoku analityka).
+  5. Skróty w stylu Total Commandera jako opcja (F5 kopiuj do drugiego panelu, F6 przenieś, F7 nowy folder).
+  - Odrzucone: WebDAV (właściciel nie widzi zastosowania). W backlogu zostają: zaległe testy z 1.2, konto dla bota.
+  - **Podpis instalatora Windows (SmartScreen) - do decyzji:** (a) SignPath Foundation - darmowo dla publicznych projektów open source (MIT, publiczne repo OK), podpis w GitHub Actions, wydawca „SignPath Foundation”, wymóg 2FA i dopisku o SignPath; (b) Certum Open Source Code Signing (polski urząd, ok. 69 € / rok, wydawca = właściciel; klucz w chmurze SimplySign z kodem z telefonu - trudno zautomatyzować w CI). Azure Artifact Signing odpada - osoby prywatne tylko USA / Kanada. Podpis nie usuwa ostrzeżenia od razu: reputacja SmartScreen rośnie z pobraniami, ale przechodzi na kolejne wydania z tym samym certyfikatem.
+- **Android - założenia:** trzeci program w tym samym repo (`Explorer3000.Android`, Avalonia + wspólny Core), nie fork. Minimum: jeden panel (dwa na tablecie / w poziomie), pliki telefonu i karty SD; hosty SFTP / FTPS / FTP z Core (SMB - osobna biblioteka, np. SMBLibrary); łączenie z udostępnieniami PC i udostępnianie folderu z telefonu (HTTPS / FTPS); synchronizacja w tle (zdjęcia → PC / NAS); import hostów z `.e3kbak`. Bez układów 3x3, widoku analityka, terminala. Hasła: Android Keystore (nowa implementacja magazynu). Dystrybucja: APK w Releases z CI (osobne tagi, np. `android-v0.1.0`, żeby nie uruchamiać wydania desktopu). **Właściciel nie ma Androida** (ma iPhone) - na razie bez testów na telefonie; agent buduje APK i sprawdza w emulatorze; tester / telefon później. iOS: Avalonia umie, ale budowanie wymaga macOS (runner GitHuba), dystrybucja konta Apple Developer (99 USD / rok), a menedżer plików na iOS jest mocno ograniczony (piaskownica) - odłożone.
 
 ## Faza 1.4 - wydana jako 1.4.0 (2026-12-17)
 
