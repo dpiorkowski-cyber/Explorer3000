@@ -679,7 +679,7 @@ public static class SyncEngine
                         side.MoveToBin(a.Relative, ct);
                         remoteBins.Add(side);
                         result.Deleted++;
-                        Log(a.IsDirectory ? L.T($"Usunięto folder (do {SyncBin.Name})") : L.T($"Usunięto (do {SyncBin.Name})"), p, a.Bytes);
+                        Log(a.IsDirectory ? L.F("Usunięto folder (do {0})", SyncBin.Name) : L.F("Usunięto (do {0})", SyncBin.Name), p, a.Bytes);
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
@@ -707,7 +707,7 @@ public static class SyncEngine
                                 continue;
                             }
                             result.Deleted++;
-                            Log(a.IsDirectory ? L.T($"Usunięto folder (do {SyncBin.Name} - kosz systemu odmówił)") : L.T($"Usunięto (do {SyncBin.Name} - kosz systemu odmówił)"), p, a.Bytes);
+                            Log(a.IsDirectory ? L.F("Usunięto folder (do {0} - kosz systemu odmówił)", SyncBin.Name) : L.F("Usunięto (do {0} - kosz systemu odmówił)", SyncBin.Name), p, a.Bytes);
                         }
                         else
                         {

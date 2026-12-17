@@ -232,7 +232,7 @@ public static class HostLaunch
             var tight = FindTightVnc();
             if (tight == null)
             {
-                OfferSettings(owner, L.T($"Nie znaleziono TightVNC Viewer (tvnviewer.exe w Program Files).\n\nPobierz go z {TightVncDownload} (wystarczy „TightVNC Viewer”, bez serwera) albo wskaż inny program VNC."));
+                OfferSettings(owner, L.F("Nie znaleziono TightVNC Viewer (tvnviewer.exe w Program Files).\n\nPobierz go z {0} (wystarczy „TightVNC Viewer”, bez serwera) albo wskaż inny program VNC.", TightVncDownload));
                 return;
             }
             cmd = HostCommand.VncViewer(tight, t);
