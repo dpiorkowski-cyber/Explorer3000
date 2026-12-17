@@ -3,7 +3,11 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Models;
 
-public enum RemoteProtocol { Sftp, Ftp, Ftps }
+/// <summary>
+/// Protokół połączenia plikowego. WebDav = WebDAV po HTTPS (adresy <c>davs://</c>), WebDavHttp = WebDAV po zwykłym
+/// HTTP (<c>dav://</c>, bez szyfrowania - tylko z ostrzeżeniem). Nowe wartości zawsze na końcu (zapis w hosts.json).
+/// </summary>
+public enum RemoteProtocol { Sftp, Ftp, Ftps, WebDav, WebDavHttp }
 
 public enum RemoteAuth
 {
@@ -69,19 +73,31 @@ public sealed class RemoteConnection
     /// <summary>FTPS niejawne (TLS od razu, zwykle port 990) zamiast jawnego (AUTH TLS na porcie 21).</summary>
     public bool FtpsImplicit { get; set; }
 
-    /// <summary>Domyślny port protokołu: 22 (SFTP), 21 (FTP, FTPS jawne), 990 (FTPS niejawne).</summary>
+    /// <summary>Domyślny port protokołu: 22 (SFTP), 21 (FTP, FTPS jawne), 990 (FTPS niejawne), 443 / 80 (WebDAV).</summary>
     public static int DefaultPort(RemoteProtocol protocol, bool implicitTls) => protocol switch
     {
         RemoteProtocol.Sftp => 22,
         RemoteProtocol.Ftps when implicitTls => 990,
+        RemoteProtocol.WebDav => 443,
+        RemoteProtocol.WebDavHttp => 80,
         _ => 21,
     };
 
+    /// <summary>WebDAV (HTTPS albo HTTP).</summary>
+    public static bool IsWebDav(RemoteProtocol p) => p is RemoteProtocol.WebDav or RemoteProtocol.WebDavHttp;
+
+    /// <summary>Protokół z certyfikatem TLS potwierdzanym odciskiem (FTPS, WebDAV po HTTPS).</summary>
+    public static bool UsesCertificate(RemoteProtocol p) => p is RemoteProtocol.Ftps or RemoteProtocol.WebDav;
+
     [JsonIgnore]
-    public string ProtocolName => Protocol switch
+    public string ProtocolName => ProtocolNameOf(Protocol);
+
+    public static string ProtocolNameOf(RemoteProtocol p) => p switch
     {
         RemoteProtocol.Ftp => "FTP",
         RemoteProtocol.Ftps => "FTPS",
+        RemoteProtocol.WebDav => "WebDAV",
+        RemoteProtocol.WebDavHttp => "WebDAV/HTTP",
         _ => "SFTP",
     };
 
@@ -91,6 +107,8 @@ public sealed class RemoteConnection
         {
             RemoteProtocol.Ftps => FtpsImplicit ? L.T("Połączenie FTPS (szyfrowane, TLS niejawne)") : L.T("Połączenie FTPS (szyfrowane TLS)"),
             RemoteProtocol.Ftp => L.T("Połączenie FTP - bez szyfrowania"),
+            RemoteProtocol.WebDav => L.T("Połączenie WebDAV (szyfrowane HTTPS)"),
+            RemoteProtocol.WebDavHttp => L.T("Połączenie WebDAV po HTTP - bez szyfrowania"),
             _ => L.T("Połączenie SFTP (SSH)"),
         } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "")
         + (KeyExchangeSummary is { } kex ? "\n" + kex : "");

@@ -309,7 +309,7 @@ internal sealed class FtpProvider : IRemoteProvider
     internal static string Fingerprint(X509Certificate2 cert) =>
         string.Join(':', cert.GetCertHash(System.Security.Cryptography.HashAlgorithmName.SHA256).Select(b => b.ToString("X2")));
 
-    static string Problem(SslPolicyErrors errors, X509Chain? chain)
+    internal static string Problem(SslPolicyErrors errors, X509Chain? chain)
     {
         var parts = new List<string>();
         if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add(L.T("certyfikat wystawiono na inną nazwę serwera"));

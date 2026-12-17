@@ -118,7 +118,7 @@ public sealed class HostMethod
     public static int DefaultPort(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
     {
         HostMethodKind.Ssh => 22,
-        HostMethodKind.Files => protocol == RemoteProtocol.Sftp ? 22 : 21,
+        HostMethodKind.Files => RemoteConnection.DefaultPort(protocol, false),
         HostMethodKind.Rdp => 3389,
         HostMethodKind.Vnc => 5900,
         HostMethodKind.Web => 443,
@@ -130,7 +130,7 @@ public sealed class HostMethod
     /// konkretnego protokołu (wcześniej „Pliki (SFTP)” stało nad wybranym FTPS).
     /// </summary>
     public static string KindChoiceName(HostMethodKind kind) =>
-        kind == HostMethodKind.Files ? L.T("Pliki (SFTP, FTP, FTPS)") : KindName(kind);
+        kind == HostMethodKind.Files ? L.T("Pliki (SFTP, FTP, FTPS, WebDAV)") : KindName(kind);
 
     public static string KindName(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
     {
@@ -139,6 +139,8 @@ public sealed class HostMethod
         {
             RemoteProtocol.Ftp => L.T("Pliki (FTP)"),
             RemoteProtocol.Ftps => L.T("Pliki (FTPS)"),
+            RemoteProtocol.WebDav => L.T("Pliki (WebDAV)"),
+            RemoteProtocol.WebDavHttp => L.T("Pliki (WebDAV, HTTP)"),
             _ => L.T("Pliki (SFTP)"),
         },
         HostMethodKind.Rdp => L.T("Pulpit zdalny (RDP)"),

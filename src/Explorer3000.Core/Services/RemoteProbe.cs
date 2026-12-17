@@ -56,9 +56,8 @@ public sealed record ProtocolSuggestion(RemoteProtocol Protocol, bool FtpsImplic
 {
     public string Name => Protocol switch
     {
-        RemoteProtocol.Sftp => "SFTP",
-        RemoteProtocol.Ftp => "FTP",
-        _ => FtpsImplicit ? L.T("FTPS niejawne") : "FTPS",
+        RemoteProtocol.Ftps => FtpsImplicit ? L.T("FTPS niejawne") : "FTPS",
+        _ => RemoteConnection.ProtocolNameOf(Protocol),
     };
 }
 
@@ -112,9 +111,8 @@ public static class RemoteProbe
 
     public static string ConfiguredName(RemoteConnection c) => c.Protocol switch
     {
-        RemoteProtocol.Sftp => "SFTP",
-        RemoteProtocol.Ftp => "FTP",
-        _ => c.FtpsImplicit ? L.T("FTPS niejawne") : "FTPS",
+        RemoteProtocol.Ftps => c.FtpsImplicit ? L.T("FTPS niejawne") : "FTPS",
+        _ => c.ProtocolName,
     };
 
     /// <summary>Pełne sprawdzenie portu (z próbą TLS, gdy serwer milczy). Nie rzuca wyjątków poza anulowaniem.</summary>
@@ -259,6 +257,8 @@ public static class RemoteProbe
         ProbedService.FtpWithTls => current?.Protocol == RemoteProtocol.Ftp ? new(RemoteProtocol.Ftp, false) : new(RemoteProtocol.Ftps, false),
         ProbedService.Ftp => new(RemoteProtocol.Ftp, false),
         ProbedService.FtpsImplicit => new(RemoteProtocol.Ftps, true),
+        // TLS bez FTP: najpewniej HTTPS, czyli (dla serwera plików) WebDAV.
+        ProbedService.OtherTls => new(RemoteProtocol.WebDav, false),
         _ => null,
     };
 
@@ -269,7 +269,9 @@ public static class RemoteProbe
         ProbedService.Ftp => c.Protocol == RemoteProtocol.Ftp,
         ProbedService.FtpWithTls => c.Protocol == RemoteProtocol.Ftp || c.Protocol == RemoteProtocol.Ftps && !c.FtpsImplicit,
         ProbedService.FtpsImplicit => c.Protocol == RemoteProtocol.Ftps && c.FtpsImplicit,
-        ProbedService.Other or ProbedService.OtherTls => false,
+        // WebDAV po HTTPS: TLS bez FTP; po HTTP serwer milczy (nieznane, czyli pasuje - niżej).
+        ProbedService.OtherTls => c.Protocol == RemoteProtocol.WebDav,
+        ProbedService.Other => false,
         _ => true,
     };
 
@@ -281,6 +283,8 @@ public static class RemoteProbe
     public static async Task EnsureProtocolAsync(RemoteConnection c, CancellationToken ct)
     {
         if (c.Protocol == RemoteProtocol.Ftps && c.FtpsImplicit) return;
+        // HTTP(S) też milczy do pierwszego zapytania: czekanie na powitanie tylko opóźniłoby połączenie.
+        if (RemoteConnection.IsWebDav(c.Protocol)) return;
         var key = Key(c);
         if (Checked.ContainsKey(key)) return;
         var r = await DetectAsync(c.Host, c.Port, tryTls: false, ct).ConfigureAwait(false);

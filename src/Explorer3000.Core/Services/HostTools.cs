@@ -463,7 +463,8 @@ public static class HostEdit
 
     /// <summary>
     /// Nowy host z adresu wpisanego w pasek albo otwartego udziału: <c>ftps://[użytkownik@]host:port/ścieżka</c>
-    /// (też sftp, ftp) = pliki z protokołem, portem i folderem startowym (SFTP także terminal SSH);
+    /// (też sftp, ftp, davs, dav, a https:// i http:// jako WebDAV) = pliki z protokołem, portem i folderem startowym
+    /// (SFTP także terminal SSH);
     /// <c>smb://[użytkownik@]serwer/udział/…</c> albo <c>\\serwer\udział\…</c> = udział SMB. Null - to nie adres serwera.
     /// </summary>
     public static HostEntry? FromAddress(string text)
@@ -482,6 +483,7 @@ public static class HostEdit
             smb.Methods.Add(new HostMethod { Kind = HostMethodKind.Smb, Share = full.Length > 0 ? full : null });
             return smb;
         }
+        t = TypedAddress.FromHttp(t) ?? t; // https://serwer/ścieżka (np. Nextcloud) = WebDAV
         string scheme, host, user, path;
         int port;
         if (RemotePath.TryParse(t, out var p))
@@ -491,7 +493,7 @@ public static class HostEdit
         }
         else if (TypedAddress.TryHostPort(t, out scheme, out host, out port, out path)) user = "";
         else return null;
-        RemoteProtocol? protocol = scheme switch { "sftp" => RemoteProtocol.Sftp, "ftps" => RemoteProtocol.Ftps, "ftp" => RemoteProtocol.Ftp, _ => null };
+        RemoteProtocol? protocol = RemotePath.FromScheme(scheme);
         if (protocol is not { } proto || host.Length == 0) return null;
         var h = new HostEntry { Address = host, User = user };
         var c = new RemoteConnection
@@ -599,6 +601,7 @@ public static class HostEdit
             if (c.Protocol == RemoteProtocol.Sftp && c.Auth == RemoteAuth.Anonymous) c.Auth = RemoteAuth.Password;
             if (c.Protocol != RemoteProtocol.Sftp && c.Auth == RemoteAuth.Key) c.Auth = RemoteAuth.Password;
             if (c.Protocol != RemoteProtocol.Ftps) c.FtpsImplicit = false;
+            if (!RemoteConnection.UsesCertificate(c.Protocol)) c.CertificateSha256 = null;
             c.Host = h.Address;
             c.User = c.Auth == RemoteAuth.Anonymous ? "anonymous" : h.UserFor(m);
             c.KeyPath = c.Auth == RemoteAuth.Key ? h.KeyPath : null;

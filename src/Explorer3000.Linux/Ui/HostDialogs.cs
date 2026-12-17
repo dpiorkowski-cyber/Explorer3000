@@ -66,6 +66,7 @@ public static class HostDialogs
         (HostMethodKind.Files, RemoteProtocol.Sftp, L.T("Pliki (SFTP)")),
         (HostMethodKind.Files, RemoteProtocol.Ftps, L.T("Pliki (FTPS)")),
         (HostMethodKind.Files, RemoteProtocol.Ftp, L.T("Pliki (FTP)")),
+        (HostMethodKind.Files, RemoteProtocol.WebDav, L.T("Pliki (WebDAV)")),
         (HostMethodKind.Smb, RemoteProtocol.Sftp, L.T("Udział sieciowy (SMB)")),
         (HostMethodKind.Rdp, RemoteProtocol.Sftp, L.T("Pulpit zdalny (RDP)")),
         (HostMethodKind.Vnc, RemoteProtocol.Sftp, "VNC"),
@@ -420,7 +421,7 @@ public static class HostDialogs
     // =====================================================================
 
     static readonly HostMethodKind[] Kinds = [HostMethodKind.Ssh, HostMethodKind.Files, HostMethodKind.Smb, HostMethodKind.Rdp, HostMethodKind.Vnc, HostMethodKind.Web, HostMethodKind.Custom];
-    static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
+    static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp, RemoteProtocol.WebDav, RemoteProtocol.WebDavHttp];
 
     /// <summary>Jeden sposób połączenia; null = anulowano. Pola zależne od rodzaju; port i logowanie jak w oknie połączenia.</summary>
     /// <param name="extras">Z menu sposobu w pasku: pokazuje „Usuń połączenie”, „Zapomnij hasło” i „domyślny”; wynik trafia do tego obiektu.</param>
@@ -440,7 +441,8 @@ public static class HostDialogs
         var user = new TextBox { Text = m.User ?? "", PlaceholderText = host.User.Length > 0 ? L.T($"puste = użytkownik hosta ({host.User})") : L.T("puste = użytkownik hosta") };
         var protocol = new ComboBox
         {
-            ItemsSource = new[] { "SFTP (SSH)", L.T("FTPS (FTP z szyfrowaniem TLS)"), L.T("FTP (bez szyfrowania)") },
+            ItemsSource = new[] { "SFTP (SSH)", L.T("FTPS (FTP z szyfrowaniem TLS)"), L.T("FTP (bez szyfrowania)"),
+                L.T("WebDAV (HTTPS - Nextcloud, Synology…)"), L.T("WebDAV po HTTP (bez szyfrowania)") },
             SelectedIndex = Array.IndexOf(Protocols, c.Protocol), HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         var implicitTls = new CheckBox { Content = L.T("FTPS niejawne (TLS od razu, zwykle port 990)"), IsChecked = c.FtpsImplicit, Margin = new Thickness(0, 4, 0, 0) };
@@ -457,6 +459,9 @@ public static class HostDialogs
             Text = L.T("FTP bez szyfrowania: hasło i pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Jeśli serwer to umie (np. TrueNAS), wybierz FTPS albo SFTP."),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange,
         };
+        // WebDAV: gdzie wpisać ścieżkę (Nextcloud…) i ostrzeżenie dla zwykłego HTTP.
+        var davHint = new TextBlock { Text = WebDavHints.PathHint, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.Muted };
+        var httpWarning = new TextBlock { Text = WebDavHints.HttpWarning, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange };
 
         // RDP / VNC / własny: program z „Programy połączeń” (rodzaj), domyślny z ustawień albo wpisany w sposobie.
         var original = method.Clone();
@@ -588,6 +593,8 @@ public static class HostDialogs
         var filesBox = new StackPanel { Spacing = 8 };
         filesBox.Children.Add(filesGrid);
         filesBox.Children.Add(ftpWarning);
+        filesBox.Children.Add(davHint);
+        filesBox.Children.Add(httpWarning);
         // Zwykły FTP: okno samo sprawdza port (bez logowania); serwer z AUTH TLS = podpowiedź i „Przełącz na FTPS”.
         var ftpWarningText = ftpWarning.Text;
         var toFtps = new Button { Content = L.T("Przełącz na FTPS"), IsVisible = false };
@@ -660,6 +667,9 @@ public static class HostDialogs
             if (auth.SelectedIndex < 0 || !authItems[auth.SelectedIndex].IsEnabled) auth.SelectedIndex = 0;
             implicitTls.IsVisible = Protocol() == RemoteProtocol.Ftps;
             ftpWarning.IsVisible = Protocol() == RemoteProtocol.Ftp;
+            davHint.IsVisible = RemoteConnection.IsWebDav(Protocol());
+            httpWarning.IsVisible = Protocol() == RemoteProtocol.WebDavHttp;
+            start.PlaceholderText = RemoteConnection.IsWebDav(Protocol()) ? L.T("np. /remote.php/dav/files/jan albo cały adres https://…") : L.T("puste = katalog domowy");
             filesBox.IsVisible = k == HostMethodKind.Files;
             webGrid.IsVisible = k == HostMethodKind.Web;
             smbBox.IsVisible = k == HostMethodKind.Smb;
@@ -823,7 +833,7 @@ public static class HostDialogs
                 c.FtpsImplicit = Implicit();
                 c.Port = portValue ?? DefaultFor(k);
                 c.Auth = (RemoteAuth)Math.Max(0, auth.SelectedIndex);
-                var s = (start.Text ?? "").Trim();
+                var s = WebDavHints.StartPath(Protocol(), start.Text);
                 c.StartPath = s.Length == 0 ? "" : RemotePath.Normalize(s.StartsWith('/') ? s : "/" + s);
                 m.Connection = c;
                 m.Port = null; // port plików trzyma połączenie

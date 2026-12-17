@@ -187,6 +187,8 @@ public static class SavedPasswords
             "sftp" => (SavedPasswordKind.Files, L.T("Pliki (SFTP)"), name),
             "ftp" => (SavedPasswordKind.Files, L.T("Pliki (FTP)"), name),
             "ftps" => (SavedPasswordKind.Files, L.T("Pliki (FTPS)"), name),
+            "webdav" => (SavedPasswordKind.Files, L.T("Pliki (WebDAV)"), name),
+            "webdavhttp" => (SavedPasswordKind.Files, L.T("Pliki (WebDAV, HTTP)"), name),
             "ssh" => (SavedPasswordKind.Ssh, HostMethod.KindName(HostMethodKind.Ssh), name),
             "rdp" => (SavedPasswordKind.Rdp, HostMethod.KindName(HostMethodKind.Rdp), name),
             "vnc" => (SavedPasswordKind.Vnc, HostMethod.KindName(HostMethodKind.Vnc), name),

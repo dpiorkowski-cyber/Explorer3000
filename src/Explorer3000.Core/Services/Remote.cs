@@ -78,7 +78,7 @@ public sealed class RemoteCancelledException() : OperationCanceledException(L.T(
 public sealed record RemoteEntry(string Name, string ServerPath, bool IsDirectory, bool IsLink, long Length, DateTime Modified, int Mode);
 
 /// <summary>
-/// Jeden protokół (SFTP, FTP/FTPS): własna pula połączeń i operacje na ścieżkach serwera (część adresu po hoście).
+/// Jeden protokół (SFTP, FTP/FTPS, WebDAV): własna pula połączeń i operacje na ścieżkach serwera (część adresu po hoście).
 /// Pytania do użytkownika i magazyn sekretów bierze z <see cref="Remote"/>.
 /// </summary>
 internal interface IRemoteProvider
@@ -111,7 +111,7 @@ internal interface IRemoteProvider
 }
 
 /// <summary>
-/// Połączenia z serwerami (SFTP, FTP, FTPS): jedna pula sesji na połączenie, weryfikacja klucza hosta (SSH)
+/// Połączenia z serwerami (SFTP, FTP, FTPS, WebDAV): jedna pula sesji na połączenie, weryfikacja klucza hosta (SSH)
 /// albo certyfikatu (FTPS), hasła z magazynu poświadczeń albo z pytania do użytkownika. Pytania (klucz hosta,
 /// certyfikat, hasło) są wywoływane z wątku łączenia - aplikacja musi je przekazać do wątku UI i poczekać na odpowiedź.
 /// Protokół wybiera <see cref="RemoteConnection.Protocol"/>; reszta aplikacji zna tylko te metody i adresy <see cref="RemotePath"/>.
@@ -135,9 +135,14 @@ public static class Remote
     /// <summary>Lista zapisanych połączeń (z konfiguracji aplikacji).</summary>
     public static Func<IReadOnlyList<RemoteConnection>>? Connections { get; set; }
 
-    static IRemoteProvider For(RemoteConnection c) => c.Protocol == RemoteProtocol.Sftp ? SftpProvider.Instance : FtpProvider.Instance;
+    static IRemoteProvider For(RemoteConnection c) => c.Protocol switch
+    {
+        RemoteProtocol.Sftp => SftpProvider.Instance,
+        RemoteProtocol.WebDav or RemoteProtocol.WebDavHttp => WebDavProvider.Instance,
+        _ => FtpProvider.Instance,
+    };
 
-    /// <summary>Połączenie, do którego należy adres (sftp://user@host:port/..., ftp://, ftps://), albo null.</summary>
+    /// <summary>Połączenie, do którego należy adres (sftp://user@host:port/..., ftp://, ftps://, davs://, dav://), albo null.</summary>
     public static RemoteConnection? ConnectionFor(string uri) =>
         Connections?.Invoke().FirstOrDefault(c => RemotePath.BelongsTo(uri, c));
 
@@ -167,6 +172,7 @@ public static class Remote
         // Oba: po edycji połączenia protokół mógł się zmienić, a sesja jest pod tym samym Id.
         SftpProvider.Instance.Disconnect(c);
         FtpProvider.Instance.Disconnect(c);
+        WebDavProvider.Instance.Disconnect(c);
     }
 
     public static bool IsConnected(RemoteConnection c) => For(c).IsConnected(c);
@@ -365,10 +371,14 @@ public static class Remote
         return For(c).SetModifiedAsync(c, RemotePath.ServerPath(uri), modifiedUtc, ct);
     }
 
-    /// <summary>Czy serwer podaje dokładne daty i pozwala je ustawić (SFTP tak; FTP tylko z MLSD i MFMT).</summary>
+    /// <summary>
+    /// Czy serwer podaje dokładne daty i pozwala je ustawić (SFTP tak; FTP tylko z MLSD i MFMT; WebDAV - gdy próba
+    /// zmiany daty folderu <paramref name="uri"/> się uda, np. Nextcloud).
+    /// </summary>
     public static Task<bool> PreservesTimesAsync(string uri, CancellationToken ct = default)
     {
         var c = Require(uri);
+        if (For(c) is WebDavProvider dav) return dav.PreservesTimesAsync(c, RemotePath.ServerPath(uri), ct);
         return For(c).PreservesTimesAsync(c, ct);
     }
 }
