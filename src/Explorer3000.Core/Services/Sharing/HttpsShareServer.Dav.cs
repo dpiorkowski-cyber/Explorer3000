@@ -325,7 +325,18 @@ public sealed partial class HttpsShareServer
 
     async Task DavGetAsync(HttpContext c, IPAddress ip, string rel)
     {
-        if (_share.DropBox) { c.Response.StatusCode = 403; return; }
+        // Skrzynka: bez pobierania; HEAD tylko własnego pliku (Windows sprawdza nim plik zaraz po wysłaniu).
+        if (_share.DropBox)
+        {
+            if (HttpMethods.IsHead(c.Request.Method) && DavFind(rel, ip) is FileInfo own)
+            {
+                c.Response.ContentLength = own.Length;
+                c.Response.Headers.LastModified = own.LastWriteTimeUtc.ToString("R");
+                c.Response.StatusCode = 200;
+            }
+            else c.Response.StatusCode = 403;
+            return;
+        }
         var target = Resolve(rel);
         if (target == null) { c.Response.StatusCode = 404; return; }
         if (target is DirectoryInfo)
