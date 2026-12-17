@@ -137,6 +137,13 @@ public sealed class DiskUsageOptions
     public int Threads { get; init; } = Math.Clamp(Environment.ProcessorCount, 2, 6);
     /// <summary>Zapamiętywać pojedyncze pliki (lista plików, największe pliki, typy). False: same sumy, mniej pamięci.</summary>
     public bool KeepFiles { get; init; } = true;
+    /// <summary>Pomija ukryte pliki i foldery (Windows: atrybut ukryty albo systemowy, Linux: nazwa od kropki).</summary>
+    public bool SkipHidden { get; init; }
+    /// <summary>
+    /// Wołane na wątku roboczym po odczytaniu każdego folderu z jego plikami (także bez <see cref="KeepFiles"/>) -
+    /// dla szukania w treści i duplikatów, które idą tymi samymi regułami co analiza zajętości.
+    /// </summary>
+    public Action<DiskNode, IReadOnlyList<DiskFile>>? FilesListed { get; init; }
 }
 
 /// <summary>
@@ -326,7 +333,8 @@ public sealed class DiskUsageScanner
     {
         _current = node.FullPath;
         var dirs = new List<DiskNode>();
-        var files = _opt.KeepFiles ? new List<DiskFile>() : null;
+        var files = _opt.KeepFiles || _opt.FilesListed != null ? new List<DiskFile>() : null;
+        bool skipHidden = _opt.SkipHidden;
         long size = 0, alloc = 0, latest = 0, filesLatest = 0;
         int fileCount = 0;
         bool denied = false;
@@ -352,6 +360,7 @@ public sealed class DiskUsageScanner
                     Interlocked.Increment(ref _skipped); // inny system plików (np. /proc, dysk USB, montaż sieciowy)
                     continue;
                 }
+                if (skipHidden && IsHidden(e)) continue;
                 var path = Path.Join(node.FullPath, e.Name);
                 if (e.IsDirectory || (e.Attributes & FileAttributes.Directory) != 0)
                 {
@@ -404,9 +413,15 @@ public sealed class DiskUsageScanner
         if (denied) node.MarkDenied();
 
         var children = dirs.ToArray();
+        var fileArray = files?.ToArray() ?? Array.Empty<DiskFile>();
         // Najpierw zapowiedź dzieci (żeby folder nie uznał się za skończony za wcześnie), potem publikacja.
         Interlocked.Add(ref node._pending, children.Length);
-        node.Publish(children, files?.ToArray() ?? Array.Empty<DiskFile>());
+        node.Publish(children, _opt.KeepFiles ? fileArray : Array.Empty<DiskFile>());
+        if (_opt.FilesListed is { } listed && fileArray.Length > 0)
+        {
+            try { listed(node, fileArray); }
+            catch { /* błąd odbiorcy nie zatrzymuje skanowania */ }
+        }
 
         // Sumy w górę aż do korzenia (także ponad gałęzią skanowaną ponownie - jej stare sumy odjęto wcześniej).
         for (var a = node; a != null; a = a.Parent)
@@ -442,6 +457,10 @@ public sealed class DiskUsageScanner
             if (ReferenceEquals(n, _runTop)) return;
         }
     }
+
+    static bool IsHidden(in Entry e) => OperatingSystem.IsWindows()
+        ? (e.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0
+        : e.Name.Length > 1 && e.Name[0] == '.';
 
     bool ShouldDescend(string path, in Entry e)
     {

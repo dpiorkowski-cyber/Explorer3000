@@ -121,6 +121,29 @@ public static class Hasher
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
                 entropy);
     }
+
+    /// <summary>
+    /// Sam SHA-256 (małe litery, hex) z pierwszych <paramref name="limit"/> bajtów albo z całego pliku (limit &lt; 0).
+    /// <paramref name="read"/> dostaje liczbę bajtów po każdym kawałku (pasek postępu). Używane przez szukanie duplikatów.
+    /// </summary>
+    public static string Sha256(string path, CancellationToken ct, long limit = -1, Action<int>? read = null)
+    {
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1 << 16, limit >= 0 && limit <= 1 << 16 ? FileOptions.None : FileOptions.SequentialScan);
+        var buffer = new byte[limit >= 0 ? (int)Math.Min(limit, 1 << 20) : 1 << 20];
+        long left = limit >= 0 ? limit : long.MaxValue;
+        while (left > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            int n = fs.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+            if (n <= 0) break;
+            sha256.AppendData(buffer.AsSpan(0, n));
+            left -= n;
+            read?.Invoke(n);
+        }
+        return Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant();
+    }
 }
 
 /// <summary>
