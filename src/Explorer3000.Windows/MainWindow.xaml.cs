@@ -322,13 +322,44 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _toastTimer.Start();
     }
 
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    static readonly System.Windows.Media.SolidColorBrush PromptViolet = MakeFrozen(0x8B, 0x5C, 0xF6);
+
+    static System.Windows.Media.SolidColorBrush MakeFrozen(byte r, byte g, byte b)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
+    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
     {
         PromptText.Text = text;
+        PromptText.FontSize = emphasis ? 15 : 14;
+        PromptText.FontWeight = emphasis ? FontWeights.SemiBold : FontWeights.Normal;
+        PromptText.MaxWidth = emphasis ? 640 : 560;
+        PromptBar.Padding = emphasis ? new Thickness(20, 14, 20, 14) : new Thickness(16, 8, 16, 8);
+        PromptBar.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
+        if (emphasis) PromptBar.BorderBrush = PromptViolet;
+        else PromptBar.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
+        PromptBar.Effect = emphasis
+            ? new System.Windows.Media.Effects.DropShadowEffect { Color = System.Windows.Media.Color.FromRgb(0x8B, 0x5C, 0xF6), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.7 }
+            : null;
         PromptButtons.Children.Clear();
+        bool first = true;
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
+            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = emphasis ? new Thickness(16, 7, 16, 7) : new Thickness(12, 4, 12, 4) };
+            if (emphasis && first)
+            {
+                b.Background = PromptViolet;
+                b.Foreground = System.Windows.Media.Brushes.White;
+                b.FontWeight = FontWeights.SemiBold;
+            }
+            first = false;
             b.Click += (_, _) =>
             {
                 PromptBar.Visibility = Visibility.Collapsed;

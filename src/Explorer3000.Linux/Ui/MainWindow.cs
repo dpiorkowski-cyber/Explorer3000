@@ -490,13 +490,34 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Pytanie z kilkoma przyciskami u góry okna; znika po wybraniu odpowiedzi.</summary>
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    static readonly IBrush PromptViolet = new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6));
+
+    /// <summary>
+    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
+    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
     {
         _promptText.Text = text;
+        _promptText.FontSize = emphasis ? 15 : 14;
+        _promptText.FontWeight = emphasis ? FontWeight.SemiBold : FontWeight.Normal;
+        _promptText.MaxWidth = emphasis ? 640 : 560;
+        _prompt.Padding = emphasis ? new Thickness(20, 14) : new Thickness(16, 8);
+        _prompt.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
+        _prompt.BorderBrush = emphasis ? PromptViolet : Look.Accent;
+        _prompt.BoxShadow = emphasis ? BoxShadows.Parse("0 0 22 0 #B38B5CF6") : default;
         _promptButtons.Children.Clear();
+        bool first = true;
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Padding = new Thickness(12, 4) };
+            var b = new Button { Content = label, Padding = emphasis ? new Thickness(16, 7) : new Thickness(12, 4) };
+            if (emphasis && first)
+            {
+                b.Background = PromptViolet;
+                b.Foreground = Brushes.White;
+                b.FontWeight = FontWeight.SemiBold;
+            }
+            first = false;
             b.Click += (_, _) =>
             {
                 _prompt.IsVisible = false;
