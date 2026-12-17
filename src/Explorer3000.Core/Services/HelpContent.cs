@@ -124,6 +124,20 @@ public static class HelpContent
                 L.T("Własny program: program i argumenty ze zmiennymi {host} (adres), {address} (to samo), {name} (nazwa hosta z listy), {port}, {user}, {key}. Najpierw podział argumentów (\"…\" grupuje), potem podstawienie, więc wartość nigdy nie tworzy nowego argumentu. Adres i użytkownik nie mogą zaczynać się od „-” ani mieć spacji (wyjątek: użytkownik RDP, np. „Jan Kowalski”)."),
                 L.T("Przy pierwszym uruchomieniu programu z bazy hostów i po każdej jego zmianie widać dokładny program i argumenty i trzeba się zgodzić - baza od kogoś innego mogłaby zawierać szkodliwe polecenie. Zgody są ważne tylko na tym komputerze."),
             }),
+            new(L.T("Udostępnianie folderów w sieci lokalnej"), new[]
+            {
+                L.T("Prawy klik na folderze → „Udostępnij w sieci…” albo „+” w sekcji „Udostępnione” na pasku bocznym. Kropka przy udostępnieniu: zielona działa, pomarańczowa startuje, czerwona błąd, puste kółko zatrzymane. Klik uruchamia albo pokazuje adresy, hasło, kod QR i dziennik połączeń."),
+                L.T("FTPS - dla komputerów: FileZilla („Wymagaj jawnego FTP przez TLS”), WinSCP, Explorer3000 (Hosty), menedżer plików Linuksa. Port 2121 i porty danych 50000-50100. Przy pierwszym połączeniu klient pokaże certyfikat tego komputera - porównaj odcisk z oknem szczegółów."),
+                windows
+                    ? L.T("SMB - udział systemowy Windows (dysk sieciowy, \\\\KOMPUTER\\nazwa). Tworzenie i usuwanie wymaga okna administratora. Logowanie kontem Windows tego komputera (konto Microsoft: e-mail i hasło, nie PIN). Działa także po zamknięciu programu - do zatrzymania.")
+                    : L.T("SMB - udział Samby (net usershare, jak w Nemo), smb://komputer.local/nazwa. Wymaga pakietu samba i grupy sambashare - okno podpowie komendy. Logowanie kontem Samby (sudo smbpasswd -a użytkownik) albo gość. Działa także po zamknięciu programu - do zatrzymania."),
+                L.T("HTTPS - strona dla telefonów i telewizorów: lista plików, filmy z przewijaniem, zdjęcia, pobieranie folderu jako zip, wysyłanie plików przy „odczyt i zapis”. Kod QR w oknie szczegółów loguje telefon bez wpisywania hasła (do zatrzymania udostępnienia). Przeglądarka ostrzeże o certyfikacie - to normalne, połączenie jest szyfrowane."),
+                L.T("Bezpiecznie domyślnie: tylko sieć lokalna, tylko szyfrowane połączenia, domyślnie tylko odczyt, gość nigdy nie zapisuje. Losowe hasło w magazynie haseł (przy haśle głównym w zaszyfrowanej bazie). Po 5 złych hasłach adres jest blokowany na 15 minut; wszystko widać w dzienniku połączeń."),
+                L.T("FTPS i HTTPS działają, dopóki działa Explorer3000 (także w tle); „Uruchamiaj razem z Explorer3000” włącza udostępnienie przy starcie programu."),
+                windows
+                    ? L.T("Zapora: instalator dodaje regułę dla sieci prywatnych; bez niej program zapyta o jej dodanie. W sieci z profilem „Publiczna” wbudowane serwery nie startują - okno wyjaśni, jak zmienić profil.")
+                    : L.T("Zapora: przy włączonym ufw okno szczegółów pokazuje komendę otwierającą port tylko dla sieci lokalnej, do skopiowania do terminala."),
+            }),
         };
         if (!windows)
             list.Add(new(L.T("Okna otwierania i zapisu"), new[]
@@ -141,7 +155,7 @@ public static class HelpContent
                 : L.T("Hasło główne szyfruje bazę hostów (AES-256, klucz z hasła przez Argon2id). Zapamiętane hasła serwerów i kluczy przechodzą wtedy z pęku kluczy systemu do zaszyfrowanej bazy, więc inne programy nie mogą ich stamtąd wyciągnąć. Przy haśle głównym inne programy użytkownika nie mogą też czytać pamięci Explorer3000."),
             L.T("Po starcie baza jest zablokowana; program pyta o hasło przy pierwszym użyciu hostów. Blokuje się sama po bezczynności (domyślnie 15 minut), przy blokadzie ekranu i przed uśpieniem, a połączenia, które wzięły hasło z bazy, są wtedy rozłączane (trwające kopiowanie dobiega końca)."),
             L.T("Hasła głównego nie da się odzyskać ani zresetować. Jeśli je zapomnisz, zostaje przywrócenie hostów z kopii zapasowej - dlatego włącz kopie."),
-            L.T("Eksport: lista hostów jako JSON (bez haseł) albo pełna kopia .e3kbak z hasłami i kluczami SSH, zaszyfrowana osobnym hasłem. Import pokazuje, co jest w pliku, i pyta, co zrobić z hostami, które już są (pomiń / zastąp / zachowaj oba), i z kluczami o zajętych nazwach."),
+            L.T("Eksport: lista hostów jako JSON (bez haseł) albo pełna kopia .e3kbak - kopia całego programu: hosty z hasłami, klucze SSH, ustawienia (obszary, zadania synchronizacji, udostępnienia z hasłami), zaszyfrowana osobnym hasłem. Import pokazuje, co jest w pliku, i pyta, co zrobić z hostami, które już są (pomiń / zastąp / zachowaj oba), i z kluczami o zajętych nazwach; ustawienia programu przywraca na życzenie (z ponownym uruchomieniem)."),
             L.T("Kopie zapasowe: przy starcie i/lub raz na dobę do wybranego folderu, zostaje 10 najnowszych (do zmiany). „Synchronizuj folder kopii…” tworzy zadanie synchronizacji, np. na NAS albo do chmury."),
         }));
         return list;

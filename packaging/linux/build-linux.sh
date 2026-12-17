@@ -52,6 +52,7 @@ Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
 Installed-Size: $SIZE_KB
 Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libgnutls30, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
 Recommends: xdg-utils, plocate, libxtst6
+Suggests: samba
 Homepage: https://github.com/dpiorkowski-cyber/Explorer3000
 Description: File explorer with workspaces and multiple panes (English and Polish)
  Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,

@@ -1,6 +1,6 @@
 # Plan: faza 1.4 – udostępnianie folderów w sieci lokalnej
 
-Stan: zaplanowane 2026-12-17, start po wydaniu 1.3.0. Gałąź `feat/v1.4` od `main` po scaleniu 1.3.
+Stan (2026-12-17): kroki 0-5 zrobione przez agenta na gałęzi `feat/v1.4`; czekają testy ręczne właściciela (Windows i Mint, telefon, telewizor), potem wydanie 1.4.0. Szczegóły i lista testów: `HANDOFF.md`.
 
 ## Cel
 
@@ -44,11 +44,11 @@ Z poziomu Explorer3000 udostępnić folder innym urządzeniom w sieci lokalnej: 
 ## Kroki
 
 0. **Próba (konsola, bez UI) – zrobione, wyniki niżej, kod w `docs/krok0-ftps/`:** serwer FTPS na .NET 8 ([FubarDev.FtpServer](https://www.nuget.org/packages/FubarDev.FtpServer) 3.1.2 z 2021 – licencja, TLS, tryb pasywny, polskie znaki, wyjście poza folder); klienci: nasz, FileZilla, Mint. Serwer HTTPS: własny na `TcpListener` + `SslStream` (bez `HttpListener` – na Windows wymaga rezerwacji adresu przez administratora) albo Kestrel (rozmiar programu) – decyzja po próbie. Kod QR: biblioteka MIT albo własny generator. Wynik: wybór bibliotek.
-1. **Core:** wyniki kroku 0 przenieść do Core (`JailFs`, `TlsGuard` z testami), model `SharedFolder` w configu (bez haseł), menedżer serwerów (start / stop / stan / dziennik), filtr sieci lokalnej, certyfikat, adresy IP komputera, wspólna logika okna.
-2. **FTPS:** UI na obu systemach (okno, sekcja w pasku, menu folderu, zapora). Testy właściciela.
-3. **SMB:** Windows `New-SmbShare` / `Remove-SmbShare` przez UAC, uprawnienia udziału, profil sieci, „Udostępnianie plików i drukarek”; Linux `net usershare`, wykrycie braków (samba, grupa) z instrukcją. Testy właściciela.
-4. **HTTPS:** strona (lista, pobieranie, pobieranie folderu jako zip, opcjonalnie wysyłanie przy zapisie), logowanie, kod QR, wygląd na telefonie. Testy właściciela (telefon, telewizor).
-5. Pomoc, README, tłumaczenia, wydanie 1.4.0.
+1. **Core – zrobione:** wyniki kroku 0 przenieść do Core (`JailFs`, `TlsGuard` z testami), model `SharedFolder` w configu (bez haseł), menedżer serwerów (start / stop / stan / dziennik), filtr sieci lokalnej, certyfikat, adresy IP komputera, wspólna logika okna.
+2. **FTPS – zrobione:** UI na obu systemach (okno, sekcja w pasku, menu folderu, zapora). Testy właściciela.
+3. **SMB – zrobione:** Windows `New-SmbShare` / `Remove-SmbShare` przez UAC, uprawnienia udziału, profil sieci, „Udostępnianie plików i drukarek”; Linux `net usershare`, wykrycie braków (samba, grupa) z instrukcją. Testy właściciela.
+4. **HTTPS – zrobione (Kestrel, QRCoder):** strona (lista, pobieranie, pobieranie folderu jako zip, opcjonalnie wysyłanie przy zapisie), logowanie, kod QR, wygląd na telefonie. Testy właściciela (telefon, telewizor).
+5. Pomoc, README, tłumaczenia – zrobione; wydanie 1.4.0 po testach właściciela.
 
 ## Wyniki kroku 0 (2026-12-17, Windows, próba w konsoli poza repo)
 
