@@ -1501,7 +1501,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             popup.IsOpen = false;
             DiskUsageDialog.ShowFor(path);
         }
-        FrameworkElement Row(ImageSource? icon, string text, string? detail, string path, double? usage = null)
+        FrameworkElement Row(ImageSource? icon, string text, string? detail, string path, double? usage = null, Action? click = null)
         {
             var name = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
             var line = new DockPanel();
@@ -1525,7 +1525,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var b = new Border { Child = content, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = path };
             b.MouseEnter += (_, _) => b.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
             b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
-            Services.Click.On(b, () => Analyze(path));
+            Services.Click.On(b, click ?? (() => Analyze(path)));
             return b;
         }
         TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12, Opacity = 0.7, Margin = new Thickness(8, 10, 0, 3) };
@@ -1587,6 +1587,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             foreach (var d in drives)
                 body.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, L.T($"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}"), d.Root, 1.0 - (double)d.Free / d.Total));
         }
+
+        // Duplikaty: okno szukania kopii, startuje z folderem aktywnego panelu (więcej folderów dodaje się w oknie).
+        body.Children.Add(Header(L.T("Duplikaty")));
+        var dupFolder = view?.Active is { IsThisPc: false, IsRemote: false } activePane && Directory.Exists(activePane.State.CurrentPath) ? activePane.State.CurrentPath : null;
+        body.Children.Add(Row(null, dupFolder != null ? L.T($"Znajdź duplikaty w „{PathUtil.DisplayName(dupFolder)}”…") : L.T("Znajdź duplikaty…"), null, dupFolder ?? "", click: () =>
+        {
+            popup.IsOpen = false;
+            if (dupFolder != null) DuplicatesDialog.ShowFor(dupFolder);
+            else DuplicatesDialog.ShowFor();
+        }));
 
         var border = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
         border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
