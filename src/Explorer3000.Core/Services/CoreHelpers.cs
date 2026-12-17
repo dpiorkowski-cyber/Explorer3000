@@ -25,6 +25,19 @@ public static class Fmt
     public static string Count(int n) => $"{n} {Items(n)}";
 }
 
+/// <summary>Rodzaje plików po rozszerzeniu, wspólne dla obu systemów.</summary>
+public static class FileKinds
+{
+    /// <summary>Archiwa i obrazy płyt: ikona w innym kolorze niż folder, żeby się nie myliły.</summary>
+    public static readonly HashSet<string> Archives = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".txz", ".bz2", ".tbz2", ".zst", ".lz", ".lzma", ".cab",
+        ".deb", ".rpm", ".iso", ".img", ".appimage",
+    };
+
+    public static bool IsArchive(string name) => Archives.Contains(Path.GetExtension(name));
+}
+
 /// <summary>Operacje na ścieżkach działające na Windows (bez rozróżniania wielkości liter) i Linuxie (z rozróżnianiem).</summary>
 public static class PathUtil
 {
