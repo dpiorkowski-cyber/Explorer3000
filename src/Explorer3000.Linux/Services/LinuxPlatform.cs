@@ -91,6 +91,22 @@ public static class Gvfs
     {
         try
         {
+            // smb://jan@serwer/udział: gio nie pyta wtedy o użytkownika, więc odpowiedzi na wejściu by się przesunęły
+            // (domena = nazwa, hasło = WORKGROUP). Nazwa z adresu idzie do pytań, adres jest bez niej.
+            int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+            if (scheme > 0)
+            {
+                var rest = uri[(scheme + 3)..];
+                int slash = rest.IndexOf('/');
+                var authority = slash < 0 ? rest : rest[..slash];
+                int at = authority.LastIndexOf('@');
+                if (at > 0)
+                {
+                    var fromUri = Uri.UnescapeDataString(authority[..at].Split(':')[0]);
+                    if (string.IsNullOrEmpty(user)) user = fromUri;
+                    uri = uri[..(scheme + 3)] + rest[(at + 1)..];
+                }
+            }
             var psi = new System.Diagnostics.ProcessStartInfo("gio")
             {
                 RedirectStandardInput = true,
