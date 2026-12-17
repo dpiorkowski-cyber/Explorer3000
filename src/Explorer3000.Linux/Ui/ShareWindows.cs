@@ -24,7 +24,13 @@ public static class ShareUi
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.FirstOrDefault(w => w.IsActive)
         ?? (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
-    public static void StartAuto() => _ = ShareManager.StartAutoAsync(App.Config.SharedFolders.ToList());
+    public static void StartAuto()
+    {
+        ShareManager.System = new Explorer3000.Linux.Services.SambaShares();
+        var list = App.Config.SharedFolders.ToList();
+        _ = ShareManager.StartAutoAsync(list);
+        _ = ShareManager.RefreshSystemAsync(list); // udziały Samby z poprzedniej sesji
+    }
 
     /// <summary>Przy zamykaniu programu: serwery wbudowane kończą się razem z nim (najwyżej 3 s).</summary>
     public static void StopAll()
@@ -82,6 +88,8 @@ public static class ShareUi
         int i = App.Config.SharedFolders.FindIndex(x => x.Id == share.Id);
         if (i < 0) return;
         bool wasRunning = ShareManager.Status(share.Id).State is ShareState.Running or ShareState.Starting;
+        // Działające: najpierw stare zatrzymane (udział SMB pod starą nazwą znika), potem od nowa z nowymi ustawieniami.
+        if (wasRunning && !await StopAsync(share)) return;
         App.Config.SharedFolders[i] = s;
         App.Ops.Save();
         ListChanged?.Invoke();
@@ -109,13 +117,32 @@ public static class ShareUi
         if (!await Dialogs.Confirm(owner, L.T("Udostępnianie"),
                 L.T($"Usunąć udostępnienie „{share.Name}”?\n\nFolder i pliki zostają, inni tracą tylko dostęp przez sieć.")))
             return;
-        await ShareManager.ForgetAsync(share);
+        try { await ShareManager.ForgetAsync(share); }
+        catch (Exception ex)
+        {
+            await Warn(L.T($"Nie udało się usunąć udziału z systemu:\n{ex.Message}"));
+            return;
+        }
         App.Config.SharedFolders.RemoveAll(x => x.Id == share.Id);
         App.Ops.Save();
         ListChanged?.Invoke();
     }
 
-    public static async void Stop(SharedFolder share) => await ShareManager.StopAsync(share.Id);
+    public static async void Stop(SharedFolder share) => await StopAsync(share);
+
+    static async Task<bool> StopAsync(SharedFolder share)
+    {
+        try
+        {
+            await ShareManager.StopAsync(share);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await Warn(L.T($"Nie udało się zatrzymać udostępnienia „{share.Name}”:\n{ex.Message}"));
+            return false;
+        }
+    }
 
     public static async void Start(SharedFolder share, bool details = false)
     {
@@ -223,6 +250,8 @@ public static class ShareDialog
         var loginGuest = new RadioButton { Content = L.T("Gość bez hasła (tylko odczyt)"), GroupName = "login", IsChecked = src.Login == ShareLogin.Guest };
         ToolTip.SetTip(loginGuest, L.T("Każdy w sieci lokalnej może przeglądać i pobierać pliki"));
         w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { loginPassword, loginGuest } });
+        var smbHelp = Look.Text("", 13, muted: true);
+        w.Body.Children.Add(smbHelp);
 
         var user = new TextBox { Text = src.User };
         var password = new TextBox { Text = currentPassword ?? SharePasswords.Generate(), FontFamily = new FontFamily("monospace") };
@@ -261,7 +290,12 @@ public static class ShareDialog
             bool guest = loginGuest.IsChecked == true;
             readWrite.IsEnabled = !guest;
             if (guest) readOnly.IsChecked = true;
-            passBlock.IsVisible = !guest;
+            bool smb = Protocol() == ShareProtocol.Smb;
+            // SMB: logowanie kontem Samby albo gość (hasło programu nie ma tu zastosowania).
+            passBlock.IsVisible = !guest && !smb;
+            loginPassword.Content = smb ? L.T("Konto tego komputera") : L.T("Użytkownik i hasło");
+            smbHelp.Text = smb && ShareManager.System is { } sys ? sys.LoginHelp(new SharedFolder { Login = guest ? ShareLogin.Guest : ShareLogin.Password }) : "";
+            smbHelp.IsVisible = smbHelp.Text.Length > 0;
             port.PlaceholderText = L.T($"domyślny {SharedFolder.DefaultPort(Protocol())}");
             port.IsEnabled = Protocol() != ShareProtocol.Smb;
         }
@@ -287,14 +321,15 @@ public static class ShareDialog
             s.AutoStart = auto.IsChecked == true;
             var pw = password.Text ?? "";
             err ??= ShareEdit.Validate(s, others);
-            if (err == null && s.Login == ShareLogin.Password && pw.Length < 8) err = L.T("Hasło musi mieć co najmniej 8 znaków.");
+            bool ownPassword = s.Login == ShareLogin.Password && s.Protocol != ShareProtocol.Smb;
+            if (err == null && ownPassword && pw.Length < 8) err = L.T("Hasło musi mieć co najmniej 8 znaków.");
             if (err != null)
             {
                 error.Text = err;
                 error.IsVisible = true;
                 return;
             }
-            result = new Result(s, s.Login == ShareLogin.Password && (isNew || pw != currentPassword) ? pw : null, startNow);
+            result = new Result(s, ownPassword && (isNew || pw != currentPassword) ? pw : null, startNow);
             w.Close(true);
         }
         w.AddButton(L.T("Zapisz i uruchom"), () => Save(true), primary: true);
@@ -355,6 +390,7 @@ public sealed class ShareDetailsWindow : DialogWindow
             _timer.Start();
             if (Share is { Login: ShareLogin.Password } s) _password = await Task.Run(() => ShareManager.Password(s));
             Refresh(force: true);
+            if (Share is { Protocol: ShareProtocol.Smb } smb) await ShareManager.RefreshSystemAsync(new[] { smb });
         };
         Closed += (_, _) =>
         {
@@ -460,8 +496,8 @@ public sealed class ShareDetailsWindow : DialogWindow
             for (int i = 0; i < addresses.Count; i++)
                 Row(i == 0 ? L.T("Adres") : "", addresses[i], addresses[i]);
         }
-        else Row(L.T("Port"), s.EffectivePort.ToString());
-        if (s.Login == ShareLogin.Password)
+        else if (s.Protocol != ShareProtocol.Smb) Row(L.T("Port"), s.EffectivePort.ToString());
+        if (s.Login == ShareLogin.Password && s.Protocol != ShareProtocol.Smb)
         {
             Row(L.T("Użytkownik"), s.User, s.User);
             if (_password != null)
@@ -480,7 +516,9 @@ public sealed class ShareDetailsWindow : DialogWindow
             Row(L.T("Certyfikat SHA-256"), fp, fp);
         _info.Children.Add(grid);
 
-        if (s.Protocol != ShareProtocol.Smb && ShareUi.UfwEnabled)
+        if (s.Protocol == ShareProtocol.Smb && ShareManager.System is { } sys)
+            _info.Children.Add(Look.Text(sys.LoginHelp(s), 12, muted: true));
+        if (ShareUi.UfwEnabled)
         {
             var cmd = ShareEdit.UfwCommand(s);
             _info.Children.Add(Look.Text(L.T("Zapora ufw jest włączona - żeby inne urządzenia mogły się połączyć, otwórz port w terminalu (tylko dla sieci lokalnej):"), 12, muted: true));
@@ -496,7 +534,7 @@ public sealed class ShareDetailsWindow : DialogWindow
             cmdRow.Children.Add(copyCmd);
             _info.Children.Add(cmdRow);
         }
-        if (running)
+        if (running && s.Protocol != ShareProtocol.Smb)
             _info.Children.Add(Look.Text(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), 12, muted: true));
     }
 }

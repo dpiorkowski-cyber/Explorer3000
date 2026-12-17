@@ -44,6 +44,9 @@ public static class ShareManager
     /// </summary>
     public static Func<string?>? NetworkCheck { get; set; }
 
+    /// <summary>Udziały systemowe SMB (ustawia aplikacja; null = niedostępne na tej platformie).</summary>
+    public static ISystemShares? System { get; set; }
+
     /// <summary>Zmiana stanu albo liczby połączeń (dowolny wątek).</summary>
     public static event Action<string>? Changed;
 
@@ -76,10 +79,10 @@ public static class ShareManager
         (Secrets ?? throw new ShareException(L.T("Brak magazynu haseł w systemie."))).Set(s.SecretTarget, s.User, password);
     }
 
-    /// <summary>Usunięcie udostępnienia z listy: zatrzymuje i kasuje hasło.</summary>
+    /// <summary>Usunięcie udostępnienia z listy: zatrzymuje (SMB: usuwa udział z systemu) i kasuje hasło.</summary>
     public static async Task ForgetAsync(SharedFolder s)
     {
-        await StopAsync(s.Id).ConfigureAwait(false);
+        await StopAsync(s).ConfigureAwait(false);
         try { Secrets?.Delete(s.SecretTarget); } catch { }
         lock (Items) Items.Remove(s.Id);
     }
@@ -109,6 +112,15 @@ public static class ShareManager
                         var server = new FtpsShareServer(share, password, cert, r.Log);
                         await server.StartAsync().ConfigureAwait(false);
                         r.Ftps = server;
+                        break;
+                    case ShareProtocol.Smb when System is { } sys:
+                        // Udział systemowy: okno administratora (Windows) albo net usershare (Linux), poza wątkiem UI.
+                        await Task.Run(() =>
+                        {
+                            if (NetworkCheck?.Invoke() is { } refusedSmb) throw new ShareException(refusedSmb);
+                            sys.Start(share);
+                        }).ConfigureAwait(false);
+                        r.Log.Add(ShareEventKind.Started, null, L.T("Udział SMB utworzony."));
                         break;
                     default:
                         throw new ShareException(L.T("Ten rodzaj udostępnienia nie jest jeszcze dostępny."));
@@ -145,7 +157,45 @@ public static class ShareManager
         }
     }
 
-    /// <summary>Przy zamykaniu programu.</summary>
+    /// <summary>
+    /// Zatrzymanie z okna: wbudowany serwer kończy się, udział SMB jest usuwany z systemu (może zapytać
+    /// o administratora). Błąd SMB = wyjątek, stan bez zmian.
+    /// </summary>
+    public static async Task StopAsync(SharedFolder share)
+    {
+        if (share.Protocol == ShareProtocol.Smb && System is { } sys)
+        {
+            await Task.Run(() => sys.Stop(share)).ConfigureAwait(false);
+            Running r;
+            lock (Items) r = Get(share.Id);
+            r.Log.Add(ShareEventKind.Stopped, null, L.T("Udział SMB usunięty."));
+            Set(share.Id, r, ShareState.Stopped, null);
+            return;
+        }
+        await StopAsync(share.Id).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stan udziałów SMB z systemu (działają też bez programu - np. utworzone w poprzedniej sesji). Przy starcie
+    /// programu i po otwarciu szczegółów; poza wątkiem UI.
+    /// </summary>
+    public static async Task RefreshSystemAsync(IEnumerable<SharedFolder> shares)
+    {
+        if (System is not { } sys) return;
+        foreach (var s in shares.Where(x => x.Protocol == ShareProtocol.Smb).ToList())
+        {
+            bool on;
+            try { on = await Task.Run(() => sys.IsActive(s)).ConfigureAwait(false); }
+            catch { continue; }
+            Running r;
+            lock (Items) r = Get(s.Id);
+            if (r.State == ShareState.Starting) continue;
+            if (on && r.State != ShareState.Running) Set(s.Id, r, ShareState.Running, null);
+            else if (!on && r.State == ShareState.Running) Set(s.Id, r, ShareState.Stopped, null);
+        }
+    }
+
+    /// <summary>Przy zamykaniu programu (udziały SMB zostają - należą do systemu).</summary>
     public static async Task StopAllAsync()
     {
         List<string> ids;
@@ -188,6 +238,7 @@ public static class ShareManager
         {
             ShareProtocol.Ftps => lan.Select(a => $"ftps://{a.Address}:{s.EffectivePort}").ToList(),
             ShareProtocol.Https => lan.Select(a => $"https://{a.Address}:{s.EffectivePort}").ToList(),
+            ShareProtocol.Smb when System is { } sys => sys.Addresses(s, lan),
             _ => new List<string>(),
         };
     }

@@ -18,7 +18,7 @@ public static class ShareEdit
     };
 
     /// <summary>Które sposoby są już gotowe (kolejne kroki fazy 1.4: SMB, HTTPS).</summary>
-    public static bool Available(ShareProtocol p) => p == ShareProtocol.Ftps;
+    public static bool Available(ShareProtocol p) => p == ShareProtocol.Ftps || p == ShareProtocol.Smb && ShareManager.System != null;
 
     /// <summary>Krótki opis protokołu do okna (kto się połączy i czym).</summary>
     public static string ProtocolHelp(ShareProtocol p) => p switch
@@ -62,7 +62,14 @@ public static class ShareEdit
             if (s.User.Length > 32 || s.User.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
                 return L.T("Nazwa użytkownika: litery a-z, cyfry, kropka, podkreślenie albo myślnik (do 32 znaków).");
         }
-        if (s.Protocol != ShareProtocol.Smb)
+        if (s.Protocol == ShareProtocol.Smb)
+        {
+            if (SmbNames.NameError(s.Name.Trim()) is { } nameError) return nameError;
+            if (ShareManager.System?.Validate(s) is { } systemError) return systemError;
+            var same = others.FirstOrDefault(o => o.Protocol == ShareProtocol.Smb && string.Equals(o.Name.Trim(), s.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (same != null) return L.T($"Udział SMB o nazwie „{same.Name}” już jest na liście.");
+        }
+        else
         {
             if (s.Port != 0 && s.Port is < 1024 or > 65535)
                 return L.T("Port od 1024 do 65535 (niższe wymagają administratora).");
@@ -113,9 +120,12 @@ public static class ShareEdit
     public static string UfwCommand(SharedFolder s, IReadOnlyList<LanAddress>? lan = null)
     {
         lan ??= LanAddresses.Get();
-        var ports = s.Protocol == ShareProtocol.Ftps
-            ? $"{s.EffectivePort},{FtpsShareServer.PassiveFirst}:{FtpsShareServer.PassiveLast}"
-            : s.EffectivePort.ToString();
+        var ports = s.Protocol switch
+        {
+            ShareProtocol.Ftps => $"{s.EffectivePort},{FtpsShareServer.PassiveFirst}:{FtpsShareServer.PassiveLast}",
+            ShareProtocol.Smb => "139,445",
+            _ => s.EffectivePort.ToString(),
+        };
         var nets = lan.Select(a => PrivateRange(a.Address)).Where(n => n != null).Distinct().ToList();
         if (nets.Count == 0) nets.Add("192.168.0.0/16");
         return string.Join("\n", nets.Select(n => $"sudo ufw allow proto tcp from {n} to any port {ports}")); // i18n: bez tłumaczenia

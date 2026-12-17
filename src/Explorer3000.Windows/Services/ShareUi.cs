@@ -27,10 +27,16 @@ public static class ShareUi
             var (pub, priv) = ShareSystem.PublicNetworks();
             return pub.Count > 0 && !priv ? PublicMessage(pub) : null;
         };
+        ShareManager.System = new WindowsSmb();
         Application.Current.Exit += (_, _) => StopAll();
     }
 
-    public static void StartAuto() => _ = ShareManager.StartAutoAsync(App.Config.SharedFolders.ToList());
+    public static void StartAuto()
+    {
+        var list = App.Config.SharedFolders.ToList();
+        _ = ShareManager.StartAutoAsync(list);
+        _ = ShareManager.RefreshSystemAsync(list); // udziały SMB z poprzedniej sesji
+    }
 
     /// <summary>Przy zamykaniu programu: serwery wbudowane kończą się razem z nim (najwyżej 3 s).</summary>
     public static void StopAll()
@@ -78,10 +84,11 @@ public static class ShareUi
         int i = App.Config.SharedFolders.FindIndex(x => x.Id == share.Id);
         if (i < 0) return;
         bool wasRunning = ShareManager.Status(share.Id).State is ShareState.Running or ShareState.Starting;
+        // Działające: najpierw stare zatrzymane (udział SMB pod starą nazwą znika), potem od nowa z nowymi ustawieniami.
+        if (wasRunning && !await StopAsync(share)) return;
         App.Config.SharedFolders[i] = s;
         App.Ops.SaveConfig();
         ListChanged?.Invoke();
-        // Działające albo „Zapisz i uruchom”: od nowa z nowymi ustawieniami.
         if (wasRunning || dlg.StartNow) await StartAsync(s);
     }
 
@@ -104,13 +111,32 @@ public static class ShareUi
     {
         if (!Ask(L.T($"Usunąć udostępnienie „{share.Name}”?\n\nFolder i pliki zostają, inni tracą tylko dostęp przez sieć.")))
             return;
-        await ShareManager.ForgetAsync(share);
+        try { await ShareManager.ForgetAsync(share); }
+        catch (Exception ex)
+        {
+            Warn(L.T($"Nie udało się usunąć udziału z systemu:\n{ex.Message}"));
+            return;
+        }
         App.Config.SharedFolders.RemoveAll(x => x.Id == share.Id);
         App.Ops.SaveConfig();
         ListChanged?.Invoke();
     }
 
-    public static async void Stop(SharedFolder share) => await ShareManager.StopAsync(share.Id);
+    public static async void Stop(SharedFolder share) => await StopAsync(share);
+
+    static async Task<bool> StopAsync(SharedFolder share)
+    {
+        try
+        {
+            await ShareManager.StopAsync(share);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Warn(L.T($"Nie udało się zatrzymać udostępnienia „{share.Name}”:\n{ex.Message}"));
+            return false;
+        }
+    }
 
     public static async void Start(SharedFolder share, bool details = false)
     {

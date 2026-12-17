@@ -24,7 +24,7 @@ public sealed class ShareDialog : DialogBase
     readonly TextBox _path = new(), _name = new(), _user = new(), _password = new();
     readonly Wpf.Ui.Controls.TextBox _port = new() { Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
     readonly RadioButton _ftps, _smb, _https, _readOnly, _readWrite, _loginPassword, _loginGuest;
-    readonly TextBlock _protoHelp, _error;
+    readonly TextBlock _protoHelp, _error, _smbHelp;
     readonly CheckBox _auto = new();
     readonly StackPanel _passwordBlock = new();
     readonly IReadOnlyList<SharedFolder> _others;
@@ -111,6 +111,9 @@ public sealed class ShareDialog : DialogBase
         loginRow.Children.Add(_loginPassword);
         loginRow.Children.Add(_loginGuest);
         body.Children.Add(loginRow);
+        _smbHelp = Label("", secondary: true, size: 13);
+        _smbHelp.Margin = new Thickness(0, 8, 0, 0);
+        body.Children.Add(_smbHelp);
 
         var userLabel = Label(L.T("Użytkownik"), secondary: true, size: 13);
         userLabel.Margin = new Thickness(0, 10, 0, 4);
@@ -181,12 +184,17 @@ public sealed class ShareDialog : DialogBase
 
     void Update()
     {
-        if (_protoHelp == null || _readWrite == null || _passwordBlock == null) return;
+        if (_protoHelp == null || _readWrite == null || _passwordBlock == null || _smbHelp == null) return;
         _protoHelp.Text = ShareEdit.ProtocolHelp(Protocol);
         bool guest = _loginGuest.IsChecked == true;
         _readWrite.IsEnabled = !guest;
         if (guest) _readOnly.IsChecked = true;
-        _passwordBlock.Visibility = guest ? Visibility.Collapsed : Visibility.Visible;
+        bool smb = Protocol == ShareProtocol.Smb;
+        // SMB: logowanie kontem systemu (hasło programu nie ma tu zastosowania).
+        _passwordBlock.Visibility = guest || smb ? Visibility.Collapsed : Visibility.Visible;
+        _loginPassword.Content = smb ? L.T("Konto tego komputera") : L.T("Użytkownik i hasło");
+        _smbHelp.Text = smb && !guest && ShareManager.System is { } sys ? sys.LoginHelp(Result) : "";
+        _smbHelp.Visibility = _smbHelp.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _port.PlaceholderText = L.T($"domyślny {SharedFolder.DefaultPort(Protocol)}");
         _port.IsEnabled = Protocol != ShareProtocol.Smb; // SMB: port systemu (445)
     }
@@ -210,7 +218,8 @@ public sealed class ShareDialog : DialogBase
         s.Port = port == SharedFolder.DefaultPort(s.Protocol) ? 0 : port;
         s.AutoStart = _auto.IsChecked == true;
         var err = ShareEdit.Validate(s, _others);
-        if (err == null && s.Login == ShareLogin.Password && _password.Text.Length < 8)
+        bool ownPassword = s.Login == ShareLogin.Password && s.Protocol != ShareProtocol.Smb;
+        if (err == null && ownPassword && _password.Text.Length < 8)
             err = L.T("Hasło musi mieć co najmniej 8 znaków.");
         if (err != null)
         {
@@ -218,7 +227,7 @@ public sealed class ShareDialog : DialogBase
             return;
         }
         Result = s;
-        Password = s.Login == ShareLogin.Password && (_isNew || _password.Text != _oldPassword) ? _password.Text : null;
+        Password = ownPassword && (_isNew || _password.Text != _oldPassword) ? _password.Text : null;
         StartNow = startNow;
         DialogResult = true;
     }

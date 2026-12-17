@@ -84,6 +84,7 @@ public sealed class ShareDetailsDialog : DialogBase
             _timer.Start();
             if (Share is { Login: ShareLogin.Password } s) _password = await Task.Run(() => ShareManager.Password(s));
             Refresh(force: true);
+            if (Share is { Protocol: ShareProtocol.Smb } smb) await ShareManager.RefreshSystemAsync(new[] { smb });
         };
         Closed += (_, _) =>
         {
@@ -196,8 +197,8 @@ public sealed class ShareDetailsDialog : DialogBase
             for (int i = 0; i < addresses.Count; i++)
                 Row(i == 0 ? L.T("Adres") : "", addresses[i], addresses[i]);
         }
-        else Row(L.T("Port"), s.EffectivePort.ToString());
-        if (s.Login == ShareLogin.Password)
+        else if (s.Protocol != ShareProtocol.Smb) Row(L.T("Port"), s.EffectivePort.ToString());
+        if (s.Login == ShareLogin.Password && s.Protocol != ShareProtocol.Smb)
         {
             Row(L.T("Użytkownik"), s.User, s.User);
             if (_password != null)
@@ -216,7 +217,13 @@ public sealed class ShareDetailsDialog : DialogBase
             Row(L.T("Certyfikat SHA-256"), fp, fp);
         _info.Children.Add(grid);
 
-        if (running)
+        if (s.Protocol == ShareProtocol.Smb && s.Login == ShareLogin.Password && ShareManager.System is { } sys)
+        {
+            var help = Label(sys.LoginHelp(s), secondary: true, size: 12);
+            help.Margin = new Thickness(0, 8, 0, 0);
+            _info.Children.Add(help);
+        }
+        else if (running)
         {
             var note = Label(L.T("Przy pierwszym połączeniu klient (FileZilla, Explorer3000, WinSCP) pokaże certyfikat tego komputera - porównaj odcisk z tym powyżej i zaakceptuj. Działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."), secondary: true, size: 12);
             note.Margin = new Thickness(0, 8, 0, 0);
