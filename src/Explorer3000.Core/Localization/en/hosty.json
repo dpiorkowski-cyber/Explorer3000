@@ -465,7 +465,6 @@
   "Serwer {0} nie odpowiada (minął limit czasu).": "Server {0} is not responding (timed out).",
   "Brak połączenia z serwerem {0}:{1}: {2}": "Cannot connect to server {0}:{1}: {2}",
   "Serwer {0} wymaga logowania - nie pozwala wejść anonimowo.": "Server {0} requires a login - anonymous access is not allowed.",
-  "Serwer {0} po zwykłym HTTP przyjmuje hasło tylko jawnym tekstem (Basic) - program go tak nie wyśle.": "Over plain HTTP, server {0} only accepts the password in clear text (Basic) - the program will not send it that way.",
   "Użyj WebDAV po HTTPS (szyfrowane) albo włącz na serwerze logowanie Digest.": "Use WebDAV over HTTPS (encrypted) or enable Digest login on the server.",
   "Serwer {0} chce logowania, którego program nie obsługuje: {1}.": "Server {0} wants a login method the program does not support: {1}.",
   "Serwer {0} odrzucił logowanie (401). Sprawdź użytkownika i hasło.": "Server {0} rejected the login (401). Check the user name and password.",
@@ -485,9 +484,10 @@
   "Pobieranie {0} przerwane: {1} z {2} B.": "Download of {0} interrupted: {1} of {2} B.",
   "serwer przestał wysyłać dane (minął limit czasu)": "the server stopped sending data (timed out)",
   "WebDAV: ścieżkę na serwerze wpisz w „Folder startowy” - Nextcloud i ownCloud: /remote.php/dav/files/użytkownik, Synology: /home albo nazwa folderu współdzielonego, Hetzner Storage Box: puste. Można wkleić cały adres https://….": "WebDAV: enter the server path in \"Start folder\" - Nextcloud and ownCloud: /remote.php/dav/files/user, Synology: /home or the shared folder name, Hetzner Storage Box: empty. You can paste the whole https://… address.",
-  "WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle tylko logowaniem Digest (nigdy jawnym tekstem). Jeśli serwer to umie, wybierz WebDAV (HTTPS).": "WebDAV over HTTP without encryption: files travel over the network in clear text and anyone along the way can read them. The program sends the password only with Digest login (never in clear text). If the server supports it, choose WebDAV (HTTPS).",
   "WebDAV (HTTPS - Nextcloud, Synology…)": "WebDAV (HTTPS - Nextcloud, Synology…)",
   "WebDAV po HTTP (bez szyfrowania)": "WebDAV over HTTP (unencrypted)",
   "np. /remote.php/dav/files/jan albo cały adres https://…": "e.g. /remote.php/dav/files/john or the whole https://… address",
-  "Ścieżka WebDAV na serwerze, np. /remote.php/dav/files/jan (można wkleić cały adres https://…)": "WebDAV path on the server, e.g. /remote.php/dav/files/john (you can paste the whole https://… address)"
+  "Ścieżka WebDAV na serwerze, np. /remote.php/dav/files/jan (można wkleić cały adres https://…)": "WebDAV path on the server, e.g. /remote.php/dav/files/john (you can paste the whole https://… address)",
+  "Serwer {0} po zwykłym HTTP przyjmuje hasło tylko jawnym tekstem (Basic), a nie jest w sieci lokalnej - program nie wyśle tak hasła przez internet.": "Server {0} accepts the password over plain HTTP only as clear text (Basic), and it is not on the local network - the program will not send a password like that over the internet.",
+  "WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle logowaniem Digest, a gdy serwer go nie umie - jawnym tekstem, ale tylko do serwera w sieci lokalnej (jak zwykły FTP). Jeśli serwer to umie, wybierz WebDAV (HTTPS).": "WebDAV over HTTP without encryption: files travel over the network as clear text and anyone along the way can read them. The program sends the password with Digest sign-in, and if the server does not support it - as clear text, but only to a server on the local network (like plain FTP). If the server supports it, choose WebDAV (HTTPS)."
 }

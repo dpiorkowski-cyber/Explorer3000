@@ -16,8 +16,9 @@ namespace Explorer3000.Services;
 /// Ścieżka serwera to ścieżka adresu URL (odkodowana; kodujemy ją przy każdym zapytaniu), np. Nextcloud
 /// <c>/remote.php/dav/files/jan/Dokumenty</c>.
 /// <para>
-/// Hasło: po HTTPS Basic wysyłany od razu z każdym zapytaniem (bez dodatkowej rundy 401). Po zwykłym HTTP tylko Digest
-/// (hasło nie idzie jawnym tekstem); serwer, który po HTTP chce Basic, dostaje odmowę z wyjaśnieniem.
+/// Hasło: po HTTPS Basic wysyłany od razu z każdym zapytaniem (bez dodatkowej rundy 401). Po zwykłym HTTP najpierw Digest
+/// (hasło nie idzie jawnym tekstem); Basic po HTTP tylko do serwera w sieci lokalnej (D16, jak zwykły FTP - z ostrzeżeniem
+/// w oknie sposobu połączenia), serwer z internetu, który po HTTP chce Basic, dostaje odmowę z wyjaśnieniem.
 /// </para>
 /// <para>
 /// Certyfikat jak przy FTPS: zaufany przez system przechodzi bez pytań, inny - pytanie z odciskiem SHA-256 i zapamiętanie
@@ -276,11 +277,13 @@ internal sealed class WebDavProvider : IRemoteProvider
         }
         bool digest = schemes.Any(x => x.Equals("Digest", StringComparison.OrdinalIgnoreCase));
         bool basic = schemes.Any(x => x.Equals("Basic", StringComparison.OrdinalIgnoreCase));
-        if (!Https(c) && !digest)
+        if (schemes.Length == 0) basic = true; // 401 bez wyzwania: zwyczajowo Basic
+        // Basic po zwykłym HTTP (hasło jawnym tekstem) tylko w sieci lokalnej (D16), i tylko gdy serwer nie umie Digest.
+        bool plainBasic = !Https(c) && !digest && basic && await WebDavHints.IsLanHostAsync(c.Host, ct).ConfigureAwait(false);
+        if (!Https(c) && !digest && !plainBasic)
             throw new InvalidOperationException(
-                L.T($"Serwer {c.Host} po zwykłym HTTP przyjmuje hasło tylko jawnym tekstem (Basic) - program go tak nie wyśle.") + "\n\n" +
+                L.T($"Serwer {c.Host} po zwykłym HTTP przyjmuje hasło tylko jawnym tekstem (Basic), a nie jest w sieci lokalnej - program nie wyśle tak hasła przez internet.") + "\n\n" +
                 L.T("Użyj WebDAV po HTTPS (szyfrowane) albo włącz na serwerze logowanie Digest."));
-        if (Https(c) && schemes.Length == 0) basic = true; // 401 bez wyzwania: zwyczajowo Basic
         if (Https(c) && !basic && !digest && schemes.Length > 0)
             throw new InvalidOperationException(L.T($"Serwer {c.Host} chce logowania, którego program nie obsługuje: {string.Join(", ", schemes)}."));
 
@@ -302,14 +305,14 @@ internal sealed class WebDavProvider : IRemoteProvider
             }
             var cred = new NetworkCredential(c.User, secret);
             HttpClient http;
-            if (Https(c) && basic)
+            if ((Https(c) && basic) || plainBasic)
             {
                 s.Basic = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{c.User}:{secret}")));
                 http = CreateClient(s, null);
             }
             else
             {
-                // Digest liczy .NET (wyzwanie serwera, nonce); Basic nigdy po HTTP - cache ma tylko Digest.
+                // Digest liczy .NET (wyzwanie serwera, nonce); Basic po HTTP tylko powyżej (sieć lokalna) - cache ma tylko Digest.
                 s.Basic = null;
                 var cache = new CredentialCache { { new Uri(url.GetLeftPart(UriPartial.Authority)), "Digest", cred } };
                 http = CreateClient(s, cache);
@@ -765,7 +768,26 @@ public static class WebDavHints
     public static string PathHint => L.T("WebDAV: ścieżkę na serwerze wpisz w „Folder startowy” - Nextcloud i ownCloud: /remote.php/dav/files/użytkownik, Synology: /home albo nazwa folderu współdzielonego, Hetzner Storage Box: puste. Można wkleić cały adres https://….");
 
     /// <summary>Ostrzeżenie przy WebDAV po zwykłym HTTP.</summary>
-    public static string HttpWarning => L.T("WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle tylko logowaniem Digest (nigdy jawnym tekstem). Jeśli serwer to umie, wybierz WebDAV (HTTPS).");
+    /// <summary>
+    /// Czy serwer jest w sieci lokalnej: wszystkie adresy, na które wskazuje nazwa, są prywatne / link-local / pętlą
+    /// (<see cref="Sharing.LanFilter.IsLocal(System.Net.IPAddress?)"/>). Nazwa, której nie da się rozwiązać - nie.
+    /// </summary>
+    public static async Task<bool> IsLanHostAsync(string host, CancellationToken ct = default)
+    {
+        try
+        {
+            var addresses = System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip)
+                ? new[] { ip }
+                : await System.Net.Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+            return addresses.Length > 0 && addresses.All(a => Sharing.LanFilter.IsLocal(a));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    public static string HttpWarning => L.T("WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle logowaniem Digest, a gdy serwer go nie umie - jawnym tekstem, ale tylko do serwera w sieci lokalnej (jak zwykły FTP). Jeśli serwer to umie, wybierz WebDAV (HTTPS).");
 
     /// <summary>
     /// Folder startowy z pola okna: dla WebDAV wklejony cały adres (<c>https://serwer/remote.php/dav/files/jan/</c>)
