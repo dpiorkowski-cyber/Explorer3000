@@ -49,3 +49,17 @@ Poza zakresem (backlog): zaległe testy z 1.2, konto GitHub dla agenta, podpis i
 - **D13. Jednorazowy link:** domyślnie ważny 24 h, limit pobrań 1, do wyboru 1 h / 24 h / 7 dni i bez limitu; działa bez hasła (sekret jest w linku), tylko w sieci lokalnej, lista aktywnych linków z „Unieważnij” (rekomendacja).
 - **D14. Telewizor:** logowanie 6-cyfrowym kodem pokazywanym w oknie szczegółów (ważny 10 minut, jednorazowy) zamiast wpisywania hasła pilotem (rekomendacja).
 - **D15. Wydania testowe:** jedno `experimental` po całej serii (zgodnie z prośbą: „wszystkie kroki w jednej serii”) – rekomendacja; alternatywa: experimental po każdym kroku.
+
+## Wyniki kroku 0 (2026-12-17)
+
+### Archiwa: SharpCompress 1.0.0 – bierzemy
+- `ArchiveFactory` (dostęp swobodny): zip (także ZipCrypto i AES-256 z hasłem), 7z (solid, z hasłem i szyfrowanymi nagłówkami), tar, rar (odczyt). Polskie nazwy OK.
+- tar.gz / tar.xz / tar.bz2: `ArchiveFactory` widzi tylko warstwę gzip (jeden wpis) albo nie rozpoznaje xz / bz2 – trzeba `ReaderFactory` (strumieniowo, wszystkie trzy działają). Listowanie = jedno przejście; wypakowanie pliku = przejście do niego.
+- Zapis: zip (Deflate) i tar.gz przez `WriterFactory` z UTF-8 – oba czytane z powrotem poprawnie.
+- 7-Zip: Windows `C:\Program Files\7-Zip\7z.exe` jest u właściciela; WSL bez 7z (do testów: pakiet `7zip` / `p7zip-full`).
+
+### Podział pracy (właściciel: „możesz odpalić tyle agentów ile chcesz”)
+- Agent „webdav-klient” (worktree): krok 5.
+- Agent „udostepnianie” (worktree): kroki 6 i 7 (serwer WebDAV, skrzynka, link, telewizor).
+- Agent „duplikaty” (worktree): krok 3 (szukanie w treści i duplikaty).
+- Sesja główna: kroki 1, 2, 4 (archiwa, miniatury, skróty – te same pliki paneli), potem scalenie gałęzi agentów i krok 8.
