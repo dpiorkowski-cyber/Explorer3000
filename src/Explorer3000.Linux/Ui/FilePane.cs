@@ -1848,6 +1848,12 @@ public sealed partial class FilePane : UserControl
             if (background && !AdminMode.Active && UnsavedShare() != null) Add(cm, L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
             if (Directory.Exists(target)) Add(cm, L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(target));
         }
+        // Jednorazowy link do pliku albo folderu (serwer linków, tylko sieć lokalna).
+        if (!background && single != null && !AdminMode.Active && Explorer3000.Services.Sharing.ShareLinks.CanLink(single.FullPath))
+        {
+            var linkPath = single.FullPath;
+            Add(cm, L.T("Udostępnij link…"), () => ShareUi.ShowLinks(linkPath));
+        }
 
         if (singleFile)
         {

@@ -21,6 +21,7 @@ public sealed partial class Sidebar
     void InitShares()
     {
         ShareUi.ListChanged += OnSharesChanged;
+        ShareUi.LinksChanged += OnSharesChanged; // wiersz „Jednorazowe linki (N)”
         ShareUi.ListChanged += RefreshSystemServices; // np. po przejęciu udziału albo usunięciu udostępnienia
         SystemServices.Changed += OnSharesChanged;
         _ = Task.Delay(TimeSpan.FromSeconds(3)).ContinueWith(_ => SystemServices.RefreshAsync());
@@ -54,7 +55,19 @@ public sealed partial class Sidebar
             _rows.Children.Add(hint);
         }
         foreach (var s in _cfg.SharedFolders) _rows.Children.Add(ShareRow(s));
+        AddLinksRow();
         AddSystemServices();
+    }
+
+    /// <summary>Wiersz „Jednorazowe linki (N)” - tylko gdy są aktywne linki; klik = okno z listą i „Unieważnij”.</summary>
+    void AddLinksRow()
+    {
+        int n = ShareLinks.Active.Count;
+        if (n == 0) return;
+        var row = MakeRow(1, L.T($"Jednorazowe linki ({n})"), Look.Symbol(Look.Sym.Globe, 15, Look.Muted), null, null,
+            L.T("Aktywne jednorazowe linki do plików i folderów\nKliknięcie: lista z „Unieważnij”"));
+        OnLeft(row, () => ShareUi.ShowLinks(null));
+        _rows.Children.Add(row);
     }
 
     /// <summary>
