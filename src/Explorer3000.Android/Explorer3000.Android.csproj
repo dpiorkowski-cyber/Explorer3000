@@ -15,6 +15,9 @@
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- Pełne AOT: start ok. 2,4 s w emulatorze; domyślne AOT profilowane dawało APK 41 MB, ale start 4,5 s (profil
+         .NET nie obejmuje Avalonii, a własnego profilu Mono.AotProfiler.Android nie da się nagrać na .NET 10;
+         AndroidStripILAfterAOT nie zmniejszało pakietu). Szczegóły: docs/HANDOFF-android.md. -->
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
   </PropertyGroup>
 
@@ -34,8 +37,7 @@
   </ItemGroup>
 
   <!-- Core ma cel Androida tylko ze zmienną Explorer3000Android=true (build-android.ps1 albo zmienna środowiska). -->
-  <Target Name="E3kCheckAndroidCore" BeforeTargets="CollectPackageReferences;ResolveProjectReferences"
-          Condition="'$(Explorer3000Android)' != 'true'">
+  <Target Name="E3kCheckAndroidCore" BeforeTargets="CollectPackageReferences;ResolveProjectReferences" Condition="'$(Explorer3000Android)' != 'true'">
     <Error Text="Ustaw zmienną środowiska Explorer3000Android=true (albo użyj build-android.ps1) - bez niej Core nie ma celu net10.0-android." />
   </Target>
 

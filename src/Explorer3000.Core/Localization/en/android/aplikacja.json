@@ -51,5 +51,17 @@
   "Certyfikat bez zaufania": "Untrusted certificate",
   "Serwer {0} przedstawił certyfikat, któremu system nie ufa: {1}\n\nDla: {2}\nWystawca: {3}\nWażny: {4:d} - {5:d}\nOdcisk SHA-256:\n{6}\n\nZaufać temu certyfikatowi i go zapamiętać?": "The server {0} presented a certificate the system does not trust: {1}\n\nFor: {2}\nIssuer: {3}\nValid: {4:d} - {5:d}\nSHA-256 fingerprint:\n{6}\n\nTrust this certificate and remember it?",
   "Zapamiętaj hasło": "Remember password",
-  "Hasło do klucza dla {0}": "Key passphrase for {0}"
+  "Hasło do klucza dla {0}": "Key passphrase for {0}",
+  "Import serwerów": "Import servers",
+  "Baza serwerów jest zablokowana hasłem głównym - na telefonie nie da się jej jeszcze odblokować.": "The server list is locked with a master password - it cannot be unlocked on the phone yet.",
+  "{0} to kopia serwerów z Explorer3000 na komputerze. Zaimportować serwery, zapamiętane hasła i klucze SSH?": "{0} is a server backup from Explorer3000 on a computer. Import the servers, saved passwords and SSH keys?",
+  "Plik jest zaszyfrowany. Podaj hasło, którym go zapisano (hasło eksportu albo hasło kopii zapasowych).": "The file is encrypted. Enter the password it was saved with (the export password or the backup password).",
+  "Odszyfrowywanie…": "Decrypting…",
+  "Odczyt…": "Reading…",
+  "Serwery, które już są na liście: {0}": "Servers already on the list: {0}",
+  "Pomiń (zostaw obecne)": "Skip (keep current)",
+  "Zastąp z kopii": "Replace from backup",
+  "Import…": "Importing…",
+  "Na telefonie widać tylko serwery z dostępem do plików (SFTP, FTPS, FTP): {0} z {1}. Pozostałe (np. tylko pulpit zdalny) są w bazie, ale ukryte.": "The phone shows only servers with file access (SFTP, FTPS, FTP): {0} of {1}. The others (e.g. remote desktop only) are stored but hidden.",
+  "Import zakończony": "Import finished"
 }

@@ -376,6 +376,11 @@ public sealed class FilePane : DockPanel
             Navigate(item.FullPath);
             return;
         }
+        if (!RemotePath.IsRemote(item.FullPath) && HostImport.IsBackup(item.FullPath))
+        {
+            if (await HostImport.ImportAsync(item.FullPath)) FilesChanged?.Invoke();
+            return;
+        }
         await OpenFileAsync(item);
     }
 

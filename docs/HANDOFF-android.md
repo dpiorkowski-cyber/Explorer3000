@@ -88,10 +88,27 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
      podpis kluczem z sekretów, `Explorer3000-X.Y.Z-android.apk` w Releases **z `make_latest: false`** (desktopowy
      program sprawdza `/releases/latest`; tag `android-v…` i tak nie przechodzi przez `Updates.TryParseVersion`).
      Ścieżka podpisu sprawdzona lokalnie jednorazowym kluczem (apksigner: CN=test, versionCode z parametru).
-5. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; rozmiar APK (66 MB:
-   wszystkie ABI + nieprzycięte biblioteki - przycinanie, ewentualnie osobne APK na ABI); SMB; łączenie
-   z udostępnieniami PC; udostępnianie folderu z telefonu (serwer HTTPS bez Kestrela, CA1416 niżej); import hostów
-   z `.e3kbak`; synchronizacja w tle; test na prawdziwym telefonie.
+5. [x] **Rozmiar APK - zostaje pełne AOT (66 MB).** ABI są już tylko dwa (arm64-v8a, x86_64), przycinanie IL działa.
+   Pomiary w emulatorze (zimny start, mediana z 5× `am start -W`):
+
+   | Wariant | APK | Start |
+   | --- | --- | --- |
+   | pełne AOT (`AndroidEnableProfiledAot=false`) | 66 MB | ok. 1,9-2,5 s |
+   | domyślne AOT profilowane | 40,8 MB | ok. 4,5 s |
+
+   Profil .NET nie obejmuje Avalonii, a własnego profilu nie da się nagrać: `Mono.AotProfiler.Android` (9.0.0) na
+   .NET 10 kończy się „The 'aot' profiler wasn't found” (brak `libmono-profiler-aot.so`). `AndroidStripILAfterAOT`
+   nie zmniejszało magazynu zestawów (9,19 MB bez zmian). Wrócić do tematu, gdy będzie narzędzie profilu dla .NET 10.
+6. [x] **Import serwerów z `.e3kbak`** (`Ui/HostImport.cs`): stuknięcie pliku `.e3kbak` w panelu → potwierdzenie →
+   hasło (pętla z komunikatem „Złe hasło”) → przy duplikatach wybór Pomiń / Zastąp / Zachowaj oba →
+   `HostsVault.Apply` (Core, jak na komputerze: hasła do Keystore, klucze SSH do `SshKeys.Folder`) → podsumowanie
+   z informacją, ile serwerów ma dostęp do plików (tylko te widać na telefonie; RDP-only zostają w bazie).
+   Ustawienia programu z pełnej kopii są na telefonie pomijane. Baza zablokowana hasłem głównym - komunikat (odblokowanie
+   na telefonie jeszcze nie istnieje). Sprawdzone w emulatorze: złe hasło, import 3 hostów / 2 haseł, ponowny import
+   (okno duplikatów, Pomiń), połączenie SFTP z zaimportowanym hasłem bez pytania.
+7. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; SMB; łączenie
+   z udostępnieniami PC; udostępnianie folderu z telefonu (serwer HTTPS bez Kestrela, CA1416 niżej); synchronizacja
+   w tle; test na prawdziwym telefonie.
 
 ## Klucz podpisu wydań (do zrobienia przez właściciela)
 
