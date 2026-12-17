@@ -8,11 +8,12 @@ public sealed partial class MainWindow
     /// <summary>Pierwsze pokazanie okna: najpierw okno powitalne (nowa instalacja), potem sprawdzenie aktualizacji z już wybranym ustawieniem.</summary>
     async Task FirstOpenAsync()
     {
+        if (AdminMode.Active) return; // okno administratora: bez kreatora i bez aktualizacji jako root
         if (!Cfg.FirstRunDone)
         {
             await Task.Delay(300); // okno główne niech się najpierw narysuje pod oknem powitalnym
             try { await ShowFirstRunAsync(firstRun: true); }
-            catch (Exception ex) { App.Ops.Warn("Okno powitalne:\n" + ex.Message); }
+            catch (Exception ex) { App.Ops.Warn(L.T($"Okno powitalne:\n{ex.Message}")); }
         }
         CheckForUpdatesOnStartup();
     }
@@ -43,7 +44,7 @@ public sealed partial class MainWindow
         if (w.RunInBackground != Cfg.RunInBackground) SetRunInBackground(w.RunInBackground);
         if (w.DefaultFileManagerOn != DefaultFileManager.IsEnabled) SetDefaultFileManager(w.DefaultFileManagerOn);
         if (w.HotkeyOn is bool hotkey && hotkey != Hotkey.IsEnabled && TrySetHotkey(hotkey))
-            SetStatus(hotkey ? "Super+E otwiera teraz Explorer3000" : "Super+E wróciło do poprzedniej akcji");
+            SetStatus(hotkey ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
         if (w.FolderBarOn is bool bar && bar != Cfg.FolderBarEnabled)
         {
             Cfg.FolderBarEnabled = bar;
@@ -53,5 +54,7 @@ public sealed partial class MainWindow
         // Na końcu: może pytać o hasło (pkexec) i o restart usługi portalu.
         if (w.PortalOn is bool portal && portal != w.PortalWasEnabled)
             await FileDialogsWindow.SetPortalAsync(this, this, portal);
+        // Zmiana języka uruchamia program ponownie (przy pierwszym starcie bez pytania - właśnie go wybrano).
+        if (w.Language != Cfg.Language) await SetLanguageAsync(w.Language, ask: !firstRun);
     }
 }

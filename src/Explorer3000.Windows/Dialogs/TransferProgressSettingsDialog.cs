@@ -17,22 +17,22 @@ namespace Explorer3000.Dialogs;
 public sealed class TransferProgressSettingsDialog : DialogBase
 {
     readonly AppConfig _cfg;
-    readonly RadioButton _criteria = new() { Content = "Według kryteriów", GroupName = "tp", Margin = new Thickness(0, 4, 0, 0) };
-    readonly RadioButton _always = new() { Content = "Zawsze", GroupName = "tp", Margin = new Thickness(0, 8, 0, 0) };
-    readonly RadioButton _never = new() { Content = "Nigdy (tylko pasek stanu i powiadomienie)", GroupName = "tp", Margin = new Thickness(0, 8, 0, 0) };
+    readonly RadioButton _criteria = new() { Content = L.T("Według kryteriów"), GroupName = "tp", Margin = new Thickness(0, 4, 0, 0) };
+    readonly RadioButton _always = new() { Content = L.T("Zawsze"), GroupName = "tp", Margin = new Thickness(0, 8, 0, 0) };
+    readonly RadioButton _never = new() { Content = L.T("Nigdy (tylko pasek stanu i powiadomienie)"), GroupName = "tp", Margin = new Thickness(0, 8, 0, 0) };
     readonly TextBox _mb = new() { Width = 90 };
     readonly TextBox _items = new() { Width = 90 };
     readonly StackPanel _criteriaBox = new() { Margin = new Thickness(28, 8, 0, 0) };
-    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)", Margin = new Thickness(0, 16, 0, 0) };
+    readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)"), Margin = new Thickness(0, 16, 0, 0) };
     readonly TextBlock _error;
 
-    public TransferProgressSettingsDialog(AppConfig cfg) : base("Okno postępu kopiowania", 560)
+    public TransferProgressSettingsDialog(AppConfig cfg) : base(L.T("Okno postępu kopiowania"), 560)
     {
         _cfg = cfg;
         SizeToContent = SizeToContent.Height;
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
 
-        var title = Label("Kiedy pokazywać okno postępu kopiowania i przenoszenia");
+        var title = Label(L.T("Kiedy pokazywać okno postępu kopiowania i przenoszenia"));
         title.FontWeight = FontWeights.SemiBold;
         title.Margin = new Thickness(0, 6, 0, 4);
         body.Children.Add(title);
@@ -54,9 +54,9 @@ public sealed class TransferProgressSettingsDialog : DialogBase
         }
         _mb.Text = cfg.TransferProgressMinMb.ToString();
         _items.Text = cfg.TransferProgressMinItems.ToString();
-        _criteriaBox.Children.Add(Row("Od rozmiaru danych", _mb, "MB"));
-        _criteriaBox.Children.Add(Row("albo od liczby plików", _items, "plików"));
-        var slow = Label($"Okno pokaże się też, gdy kopiowanie trwa dłużej niż {AppConfig.TransferProgressSlowSeconds:0} s (wolny dysk, sieć).", secondary: true, size: 12);
+        _criteriaBox.Children.Add(Row(L.T("Od rozmiaru danych"), _mb, "MB"));
+        _criteriaBox.Children.Add(Row(L.T("albo od liczby plików"), _items, L.T("plików")));
+        var slow = Label(L.T($"Okno pokaże się też, gdy kopiowanie trwa dłużej niż {AppConfig.TransferProgressSlowSeconds:0} s (wolny dysk, sieć)."), secondary: true, size: 12);
         slow.TextWrapping = TextWrapping.Wrap;
         _criteriaBox.Children.Add(slow);
         body.Children.Add(_criteriaBox);
@@ -81,11 +81,11 @@ public sealed class TransferProgressSettingsDialog : DialogBase
         body.Children.Add(_error);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var save = new Button { Content = "Zapisz", MinWidth = 100, IsDefault = true };
+        var save = new Button { Content = L.T("Zapisz"), MinWidth = 100, IsDefault = true };
         save.SetResourceReference(BackgroundProperty, "E3AccentBrush");
         save.Foreground = Brushes.White;
         save.Click += (_, _) => Save();
-        var cancel = new Button { Content = "Anuluj", MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
         body.Children.Add(buttons);
@@ -96,7 +96,7 @@ public sealed class TransferProgressSettingsDialog : DialogBase
     {
         if (!int.TryParse(_mb.Text.Trim(), out var mb) || mb < 0 || !int.TryParse(_items.Text.Trim(), out var items) || items < 0)
         {
-            _error.Text = "Podaj liczby całkowite (0 lub więcej).";
+            _error.Text = L.T("Podaj liczby całkowite (0 lub więcej).");
             return;
         }
         _cfg.TransferProgress = _always.IsChecked == true ? TransferProgressMode.Always

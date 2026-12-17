@@ -54,9 +54,9 @@ public sealed record SecretAnswer(string Secret, bool Remember, bool ForBatch = 
 
 /// <summary>Klucz hosta różni się od potwierdzonego: możliwy atak (MITM) albo przeinstalowany serwer. Połączenie zablokowane.</summary>
 public sealed class HostKeyChangedException(RemoteConnection c, string expected, string actual)
-    : Exception($"Klucz serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n" +
-                "To może oznaczać podsłuch połączenia albo przeinstalowany serwer. Połączenie zablokowane. " +
-                "Jeśli wiesz, że serwer zmienił klucz, użyj „Zapomnij klucz serwera…” w menu hosta (pasek boczny, sekcja „Hosty”).")
+    : Exception(L.T($"Klucz serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n") +
+                L.T("To może oznaczać podsłuch połączenia albo przeinstalowany serwer. Połączenie zablokowane. ") +
+                L.T("Jeśli wiesz, że serwer zmienił klucz, użyj „Zapomnij klucz serwera…” w menu hosta (pasek boczny, sekcja „Hosty”)."))
 {
     public string Expected { get; } = expected;
     public string Actual { get; } = actual;
@@ -64,15 +64,15 @@ public sealed class HostKeyChangedException(RemoteConnection c, string expected,
 
 /// <summary>Certyfikat FTPS różni się od zapamiętanego: możliwy atak (MITM) albo nowy certyfikat serwera. Połączenie zablokowane.</summary>
 public sealed class CertificateChangedException(RemoteConnection c, string expected, string actual)
-    : Exception($"Certyfikat serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n" +
-                "To może oznaczać podsłuch połączenia albo nowy certyfikat na serwerze. Połączenie zablokowane. " +
-                "Jeśli wiesz, że serwer dostał nowy certyfikat, zapomnij zapamiętany certyfikat (menu hosta w sekcji „Hosty”).")
+    : Exception(L.T($"Certyfikat serwera {c.Host} się zmienił.\nOczekiwany: {expected}\nOtrzymany: {actual}\n\n") +
+                L.T("To może oznaczać podsłuch połączenia albo nowy certyfikat na serwerze. Połączenie zablokowane. ") +
+                L.T("Jeśli wiesz, że serwer dostał nowy certyfikat, zapomnij zapamiętany certyfikat (menu hosta w sekcji „Hosty”)."))
 {
     public string Expected { get; } = expected;
     public string Actual { get; } = actual;
 }
 
-public sealed class RemoteCancelledException() : OperationCanceledException("Połączenie anulowane.");
+public sealed class RemoteCancelledException() : OperationCanceledException(L.T("Połączenie anulowane."));
 
 /// <summary>Element katalogu zdalnego.</summary>
 public sealed record RemoteEntry(string Name, string ServerPath, bool IsDirectory, bool IsLink, long Length, DateTime Modified, int Mode);
@@ -102,6 +102,12 @@ internal interface IRemoteProvider
 
     /// <summary>Data modyfikacji; serwer bez takiej możliwości - po cichu nic.</summary>
     Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct);
+
+    /// <summary>
+    /// Czy daty z serwera są dokładne (UTC) i da się je ustawić po wysłaniu pliku - bez tego synchronizacja
+    /// porównuje tylko rozmiar (FTP bez MLSD albo MFMT).
+    /// </summary>
+    Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct);
 }
 
 /// <summary>
@@ -138,7 +144,7 @@ public static class Remote
     /// <summary>Gotowy klient SFTP dla połączenia SFTP (łączy przy pierwszym użyciu i po zerwaniu).</summary>
     public static Task<SftpClient> ClientAsync(RemoteConnection c, CancellationToken ct = default)
     {
-        if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException("To nie jest połączenie SFTP: " + c.DisplayName);
+        if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException(L.T($"To nie jest połączenie SFTP: {c.DisplayName}"));
         return SftpProvider.Instance.ClientAsync(c, ct);
     }
 
@@ -148,7 +154,7 @@ public static class Remote
     /// </summary>
     public static Task<SftpClient> ConnectOnceAsync(RemoteConnection c, Func<SecretQuestion, SecretAnswer?>? ask, CancellationToken ct = default)
     {
-        if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException("To nie jest połączenie SFTP: " + c.DisplayName);
+        if (c.Protocol != RemoteProtocol.Sftp) throw new InvalidOperationException(L.T($"To nie jest połączenie SFTP: {c.DisplayName}"));
         return Task.Run(() => SftpProvider.Connect(c, ct, ask), ct);
     }
 
@@ -193,7 +199,7 @@ public static class Remote
     // =====================================================================
 
     static RemoteConnection Require(string uri) =>
-        ConnectionFor(uri) ?? throw new InvalidOperationException("Brak zapisanego połączenia dla " + uri);
+        ConnectionFor(uri) ?? throw new InvalidOperationException(L.T($"Brak zapisanego połączenia dla {uri}"));
 
     /// <summary>Ścieżka startowa połączenia (StartPath albo katalog domowy z serwera).</summary>
     public static async Task<string> StartUriAsync(RemoteConnection c, CancellationToken ct = default)
@@ -343,5 +349,12 @@ public static class Remote
     {
         var c = Require(uri);
         return For(c).SetModifiedAsync(c, RemotePath.ServerPath(uri), modifiedUtc, ct);
+    }
+
+    /// <summary>Czy serwer podaje dokładne daty i pozwala je ustawić (SFTP tak; FTP tylko z MLSD i MFMT).</summary>
+    public static Task<bool> PreservesTimesAsync(string uri, CancellationToken ct = default)
+    {
+        var c = Require(uri);
+        return For(c).PreservesTimesAsync(c, ct);
     }
 }

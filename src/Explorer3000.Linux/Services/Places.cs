@@ -44,14 +44,14 @@ public static class Places
     {
         var groups = new List<PlaceGroup>
         {
-            new("Ten komputer", Ordered(cfg, "pc", mounts.Where(m => !m.Network && !m.Cloud)
+            new(L.T("Ten komputer"), Ordered(cfg, "pc", mounts.Where(m => !m.Network && !m.Cloud)
                 .Select(m => (m.Root, new Place(m.Name, m.Root, PlaceKind.Drive))))),
             new(Environment.UserName, new[] { new Place(Environment.UserName, KnownPaths.Profile, PlaceKind.Home) }
                 .Concat(Ordered(cfg, "user", UserDirs().Select(d => (d, new Place(PathUtil.DisplayName(d), d, PlaceKind.UserDir)))))
                 .ToList()),
-            new("Chmura", Ordered(cfg, "cloud", mounts.Where(m => m.Cloud).Select(m => (m.Root, new Place(m.Name, m.Root, PlaceKind.Cloud)))
+            new(L.T("Chmura"), Ordered(cfg, "cloud", mounts.Where(m => m.Cloud).Select(m => (m.Root, new Place(m.Name, m.Root, PlaceKind.Cloud)))
                 .Concat(gvfs.Where(g => g.Cloud).Select(g => (g.Uri, new Place(g.Name, g.Path, PlaceKind.Cloud)))))),
-            new("Sieć", Ordered(cfg, "net", mounts.Where(m => m.Network).Select(m => (m.Root, new Place(m.Name, m.Root, PlaceKind.Network)))
+            new(L.T("Sieć"), Ordered(cfg, "net", mounts.Where(m => m.Network).Select(m => (m.Root, new Place(m.Name, m.Root, PlaceKind.Network)))
                 .Concat(gvfs.Where(g => !g.Cloud).Select(g => (g.Uri.Length > 0 ? Gvfs.WithoutUser(g.Uri) : g.Path, new Place(g.Name, g.Path, PlaceKind.Network)))))),
         };
         return groups.Where(g => g.Items.Count > 0).ToList();
@@ -95,13 +95,13 @@ public static class Places
             foreach (var g in node.Groups) AddGroup(g);
         }
         foreach (var g in root.Groups) AddGroup(g);
-        return items.Count > 0 ? new PlaceGroup("Przypięte", items) : null;
+        return items.Count > 0 ? new PlaceGroup(L.T("Przypięte"), items) : null;
     }
 
     /// <summary>Foldery otwarte w panelach Explorer3000 (bieżący obszar najpierw). Null, gdy nic nie ma.</summary>
     public static PlaceGroup? Open(AppConfig cfg, Func<string, bool> exists, int max = 12)
     {
         var items = OpenFolders.FromConfig(cfg, exists, max).Select(p => new Place(PathUtil.DisplayName(p), p, PlaceKind.Open)).ToList();
-        return items.Count > 0 ? new PlaceGroup("Otwarte w Explorer3000", items, Accent: true) : null;
+        return items.Count > 0 ? new PlaceGroup(L.T("Otwarte w Explorer3000"), items, Accent: true) : null;
     }
 }

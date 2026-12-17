@@ -13,12 +13,12 @@ public partial class ConflictDialog : Wpf.Ui.Controls.FluentWindow
     public ConflictDialog(List<TransferStep> conflicts, int totalSteps, string targetDir)
     {
         InitializeComponent();
-        Title = "Pliki już istnieją";
+        Title = L.T("Pliki już istnieją");
         _rows = conflicts.Select(s => new ConflictRow(s, targetDir)).ToList();
         Rows.ItemsSource = _rows;
         HeaderText.Text = conflicts.Count == 1
-            ? "1 plik już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania."
-            : $"{conflicts.Count} plików z {totalSteps} już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania.";
+            ? L.T("1 plik już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania.")
+            : L.T($"{conflicts.Count} plików z {totalSteps} już istnieje w folderze docelowym. Pozostałe elementy zostaną przeniesione bez pytania.");
     }
 
     void SetAll(Func<ConflictRow, ConflictChoice> pick)
@@ -37,7 +37,7 @@ public partial class ConflictDialog : Wpf.Ui.Controls.FluentWindow
 
 public sealed class ConflictRow : INotifyPropertyChanged
 {
-    static readonly string[] AllOptions = { "Zastąp", "Pomiń", "Zachowaj oba" };
+    static readonly string[] AllOptions = { L.T("Zastąp"), L.T("Pomiń"), L.T("Zachowaj oba") };
 
     readonly TransferStep _step;
 
@@ -46,8 +46,8 @@ public sealed class ConflictRow : INotifyPropertyChanged
         _step = step;
         Name = Path.GetRelativePath(targetDir, step.Dest);
         SourceNewer = step.SourceModified > step.DestModified;
-        SourceInfo = $"{step.SourceModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.SourceSize)}" + (SourceNewer ? " · nowszy" : "");
-        DestInfo = $"{step.DestModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.DestSize)}" + (step.DestModified > step.SourceModified ? " · nowszy" : "");
+        SourceInfo = $"{step.SourceModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.SourceSize)}" + (SourceNewer ? L.T(" · nowszy") : "");
+        DestInfo = $"{step.DestModified:dd.MM.yyyy HH:mm} · {Fmt.Size(step.DestSize)}" + (step.DestModified > step.SourceModified ? L.T(" · nowszy") : "");
     }
 
     public string Name { get; }

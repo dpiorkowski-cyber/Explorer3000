@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:local="clr-namespace:Explorer3000.Controls"
+             xmlns:l="clr-namespace:Explorer3000.Localization"
              AllowDrop="True" Margin="3">
     <UserControl.Resources>
         <!-- Lekki szablon nazwy dla zwykłych plików (tysiące wierszy) -->
@@ -47,46 +48,49 @@
 
             <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież -->
             <DockPanel x:Name="HeaderBar" Grid.Row="0" Margin="6,6,6,4" LastChildFill="True">
-                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Wstecz (Alt+←, boczny przycisk myszy)" Click="Back_Click">
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
-                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="W górę (Backspace)" Click="Up_Click">
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'W górę (Backspace)'}" Click="Up_Click">
                     <ui:SymbolIcon Symbol="ArrowUp24" />
                 </Button>
-                <Button x:Name="HomeButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="Folder domowy panelu" Click="Home_Click">
+                <Button x:Name="HomeButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Folder domowy panelu'}" Click="Home_Click">
                     <ui:SymbolIcon Symbol="Home24" />
                 </Button>
-                <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="Dyski i szybkie lokalizacje" Content="Dyski ▾" Click="Drives_Click" />
-                <Button x:Name="RefreshButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" ToolTip="Odśwież (F5)" Click="Refresh_Click">
+                <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="{l:T 'Dyski i szybkie lokalizacje'}" Content="{l:T 'Dyski ▾'}" Click="Drives_Click" />
+                <Button x:Name="RefreshButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" ToolTip="{l:T 'Odśwież (F5)'}" Click="Refresh_Click">
                     <ui:SymbolIcon Symbol="ArrowClockwise24" />
                 </Button>
                 <Button x:Name="AnalystButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0" BorderThickness="1"
-                        ToolTip="Widok analityka (Ctrl+Shift+A)" Click="Analyst_Click">
+                        ToolTip="{l:T 'Widok analityka (Ctrl+Shift+A)'}" Click="Analyst_Click">
                     <ui:SymbolIcon Symbol="Shield24" />
                 </Button>
-                <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="Szukaj (Ctrl+F albo zacznij pisać)" Click="Search_Click">
+                <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="{l:T 'Szukaj (Ctrl+F albo zacznij pisać)'}" Click="Search_Click">
                     <ui:SymbolIcon Symbol="Search24" />
                 </Button>
                 <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
-                         ToolTip="Wpisz ścieżkę i naciśnij Enter"
+                         ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
                          KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
 
             <!-- Wyszukiwanie -->
             <DockPanel x:Name="SearchBar" Grid.Row="1" Margin="6,0,6,4" Visibility="Collapsed" LastChildFill="True">
-                <Button DockPanel.Dock="Right" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="Zamknij wyszukiwanie (Esc)" Click="SearchClose_Click" />
+                <Button DockPanel.Dock="Right" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="{l:T 'Zamknij wyszukiwanie (Esc)'}" Click="SearchClose_Click" />
                 <ComboBox x:Name="SearchScope" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
-                    <ComboBoxItem Content="Ten folder" />
-                    <ComboBoxItem Content="Z podfolderami" />
-                    <ComboBoxItem Content="Cały komputer (Everything)" />
+                    <ComboBoxItem Content="{l:T 'Ten folder'}" />
+                    <ComboBoxItem Content="{l:T 'Z podfolderami'}" />
+                    <ComboBoxItem Content="{l:T 'Cały komputer (Everything)'}" />
                 </ComboBox>
                 <TextBlock x:Name="SearchStatus" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <ui:TextBox x:Name="SearchBox" PlaceholderText="Szukaj… (działają * i ?)"
+                <ui:TextBox x:Name="SearchBox" PlaceholderText="{l:T 'Szukaj… (działają * i ?)'}"
                             TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
             </DockPanel>
 
-            <local:FileGrid x:Name="Files" Grid.Row="2" Margin="4,0,4,4"
+            <!-- Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
+                 Tło Transparent łapie kliknięcia; obsługa myszy listy jest podpięta do tego obramowania. -->
+            <Border x:Name="FilesHost" Grid.Row="2" Margin="4,0,4,4" Padding="8,2,8,16" Background="Transparent">
+            <local:FileGrid x:Name="Files"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       SelectionMode="Extended" SelectionUnit="FullRow"
                       HeadersVisibility="Column" GridLinesVisibility="None"
@@ -152,13 +156,13 @@
                     </Style>
                 </local:FileGrid.CellStyle>
                 <local:FileGrid.Columns>
-                    <DataGridTemplateColumn Header="Nazwa" Width="*" MinWidth="140" SortMemberPath="Name" CanUserSort="True"
+                    <DataGridTemplateColumn Header="{l:T 'Nazwa'}" Width="*" MinWidth="140" SortMemberPath="Name" CanUserSort="True"
                                             CellTemplate="{StaticResource NameTemplate}" />
-                    <DataGridTextColumn Header="Folder" Binding="{Binding ParentFolder}" Width="220" SortMemberPath="Folder" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="Data modyfikacji" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
-                    <DataGridTextColumn Header="Data utworzenia" Binding="{Binding CreatedText}" Width="128" SortMemberPath="Created" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="Typ" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />
-                    <DataGridTextColumn Header="Rozmiar" Binding="{Binding SizeText}" Width="82" SortMemberPath="Size">
+                    <DataGridTextColumn Header="{l:T 'Folder'}" Binding="{Binding ParentFolder}" Width="220" SortMemberPath="Folder" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Data modyfikacji'}" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
+                    <DataGridTextColumn Header="{l:T 'Data utworzenia'}" Binding="{Binding CreatedText}" Width="128" SortMemberPath="Created" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Typ'}" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />
+                    <DataGridTextColumn Header="{l:T 'Rozmiar'}" Binding="{Binding SizeText}" Width="82" SortMemberPath="Size">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right" />
@@ -167,7 +171,7 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Atrybuty" Binding="{Binding AttributesText}" Width="70" SortMemberPath="Attributes" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Atrybuty'}" Binding="{Binding AttributesText}" Width="70" SortMemberPath="Attributes" Visibility="Collapsed" />
                     <DataGridTextColumn Header="SHA-256" Binding="{Binding A.Sha256Text}" Width="150" SortMemberPath="Sha256" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
@@ -179,7 +183,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="SHA-1" Binding="{Binding A.Sha1Text}" Width="300" SortMemberPath="Sha1" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
                     <DataGridTextColumn Header="MD5" Binding="{Binding A.Md5Text}" Width="250" SortMemberPath="Md5" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
-                    <DataGridTextColumn Header="Podpis" Binding="{Binding A.SignatureText}" Width="210" SortMemberPath="Signature" Visibility="Collapsed">
+                    <DataGridTextColumn Header="{l:T 'Podpis'}" Binding="{Binding A.SignatureText}" Width="210" SortMemberPath="Signature" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -204,9 +208,9 @@
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="ADS" Binding="{Binding A.AdsText}" Width="48" SortMemberPath="Ads" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="Firma" Binding="{Binding A.Company}" Width="160" SortMemberPath="Company" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="Wersja" Binding="{Binding A.Version}" Width="110" SortMemberPath="Version" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="Oryginalna nazwa" Binding="{Binding A.OrigName}" Width="160" SortMemberPath="OrigName" Visibility="Collapsed">
+                    <DataGridTextColumn Header="{l:T 'Firma'}" Binding="{Binding A.Company}" Width="160" SortMemberPath="Company" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Wersja'}" Binding="{Binding A.Version}" Width="110" SortMemberPath="Version" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Oryginalna nazwa'}" Binding="{Binding A.OrigName}" Width="160" SortMemberPath="OrigName" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -214,23 +218,28 @@
                                     <DataTrigger Binding="{Binding A.OrigNameAlert}" Value="True">
                                         <Setter Property="Foreground" Value="#E8590C" />
                                         <Setter Property="FontWeight" Value="SemiBold" />
-                                        <Setter Property="ToolTip" Value="Nazwa pliku różni się od oryginalnej nazwy z metadanych" />
+                                        <Setter Property="ToolTip" Value="{l:T 'Nazwa pliku różni się od oryginalnej nazwy z metadanych'}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Entropia" Binding="{Binding A.EntropyText}" Width="72" SortMemberPath="Entropy" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Entropia'}" Binding="{Binding A.EntropyText}" Width="72" SortMemberPath="Entropy" Visibility="Collapsed" />
                 </local:FileGrid.Columns>
             </local:FileGrid>
+            </Border>
 
-            <TextBlock x:Name="ErrorText" Grid.Row="2" Visibility="Collapsed" TextWrapping="Wrap"
-                       Margin="24" TextAlignment="Center"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <StackPanel x:Name="ErrorBox" Grid.Row="2" Visibility="Collapsed"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ErrorText" TextWrapping="Wrap"
+                           Margin="24,24,24,12" TextAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <!-- Np. „Zmień na SFTP i połącz” po wykryciu innego protokołu na porcie -->
+                <Button x:Name="ErrorAction" Visibility="Collapsed" HorizontalAlignment="Center" Click="ErrorAction_Click" />
+            </StackPanel>
 
             <!-- Prostokąt zaznaczania (przytrzymanie LPM i przeciągnięcie) - ten sam układ co lista -->
-            <Canvas Grid.Row="2" Margin="4,0,4,4" IsHitTestVisible="False" ClipToBounds="True">
+            <Canvas x:Name="MarqueeCanvas" Grid.Row="2" IsHitTestVisible="False" ClipToBounds="True">
                 <Rectangle x:Name="MarqueeRect" Visibility="Collapsed" StrokeThickness="1"
                            Stroke="{DynamicResource E3AccentBrush}" Fill="{DynamicResource E3SelectionBrush}" Opacity="0.6" />
             </Canvas>

@@ -72,7 +72,7 @@ public sealed record SavedPasswordForget(IReadOnlyList<SavedPassword> Removed, I
 public static class SavedPasswords
 {
     /// <summary>Opis miejsca dla haseł w zaszyfrowanej bazie.</summary>
-    public const string VaultPlace = "baza hostów (hasło główne)";
+    public static string VaultPlace => L.T("baza hostów (hasło główne)");
 
     /// <summary>Wpisy programu w magazynach zaczynają się od „Explorer3000/” (cele są zwykle małymi literami).</summary>
     public const string Prefix = "explorer3000/";
@@ -81,7 +81,7 @@ public static class SavedPasswords
 
     /// <summary>„1 hasło”, „3 hasła”, „5 haseł”, „22 hasła”.</summary>
     public static string CountText(int n) =>
-        n == 1 ? "1 hasło" : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? $"{n} hasła" : $"{n} haseł";
+        $"{n} {L.Pl(n, "hasło", "hasła", "haseł")}";
 
     /// <summary>
     /// Hasła hostów pogrupowane po hoście (licznik przy nazwie w oknie „Zapisane hasła”); kolejność jak na liście.
@@ -112,7 +112,7 @@ public static class SavedPasswords
                 if (m.Kind == HostMethodKind.Files)
                 {
                     if (m.Connection is not { } c || c.Auth == RemoteAuth.Anonymous) continue;
-                    var name = MethodLabel($"Pliki ({c.ProtocolName})", m) + (c.Auth == RemoteAuth.Key ? ", hasło do klucza" : "");
+                    var name = MethodLabel(L.T($"Pliki ({c.ProtocolName})"), m) + (c.Auth == RemoteAuth.Key ? L.T(", hasło do klucza") : "");
                     raw.Add(new SecretCandidate(c.CredentialTarget, SavedPasswordKind.Files, name, h.DisplayName, group, c.User,
                         SavedPasswordSection.Hosts, h.Id, m.Id));
                 }
@@ -123,18 +123,18 @@ public static class SavedPasswords
                 }
             }
             if (h.KeySecretTarget is { } kt)
-                raw.Add(new SecretCandidate(kt, SavedPasswordKind.Key, $"Hasło do klucza prywatnego ({KeyName(h.KeyPath!)})",
+                raw.Add(new SecretCandidate(kt, SavedPasswordKind.Key, L.T($"Hasło do klucza prywatnego ({KeyName(h.KeyPath!)})"),
                     h.DisplayName, group, h.User, SavedPasswordSection.Hosts, h.Id));
         }
         foreach (var c in extra ?? Array.Empty<RemoteConnection>())
         {
             if (c.Auth == RemoteAuth.Anonymous) continue;
             raw.Add(new SecretCandidate(c.CredentialTarget, SavedPasswordKind.Files,
-                $"Pliki ({c.ProtocolName}){(c.Auth == RemoteAuth.Key ? ", hasło do klucza" : "")}, połączenie z ustawień",
+                c.Auth == RemoteAuth.Key ? L.T($"Pliki ({c.ProtocolName}), hasło do klucza, połączenie z ustawień") : L.T($"Pliki ({c.ProtocolName}), połączenie z ustawień"),
                 c.DisplayName, "", c.User, SavedPasswordSection.Hosts));
         }
-        raw.Add(new SecretCandidate(HostsVault.BackupSecretTarget, SavedPasswordKind.Backup, "Hasło kopii zapasowych bazy",
-            "Baza hostów", "", "", SavedPasswordSection.Backup));
+        raw.Add(new SecretCandidate(HostsVault.BackupSecretTarget, SavedPasswordKind.Backup, L.T("Hasło kopii zapasowych bazy"),
+            L.T("Baza hostów"), "", "", SavedPasswordSection.Backup));
 
         // Jeden wpis na cel; nazwy hostów, które go dzielą, razem.
         return raw.GroupBy(c => c.Target, StringComparer.OrdinalIgnoreCase)
@@ -148,8 +148,10 @@ public static class SavedPasswords
     }
 
     static string MethodLabel(string kindName, HostMethod m) =>
+        // L.T(nazwa): metoda nazwana polską nazwą rodzaju (np. „Terminal SSH”) to nadal nazwa domyślna w wersji angielskiej
         !string.IsNullOrWhiteSpace(m.Name) && !string.Equals(m.Name.Trim(), kindName, StringComparison.CurrentCultureIgnoreCase)
-            ? $"{kindName} „{m.Name.Trim()}”"
+            && !string.Equals(L.T(m.Name.Trim()), kindName, StringComparison.CurrentCultureIgnoreCase)
+            ? L.T($"{kindName} „{m.Name.Trim()}”")
             : kindName;
 
     static string KeyName(string path)
@@ -173,23 +175,23 @@ public static class SavedPasswords
     public static (SavedPasswordKind Kind, string KindName, string Name) DescribeTarget(string target)
     {
         if (string.Equals(target, HostsVault.BackupSecretTarget, StringComparison.OrdinalIgnoreCase))
-            return (SavedPasswordKind.Backup, "Hasło kopii zapasowych bazy", "Baza hostów");
+            return (SavedPasswordKind.Backup, L.T("Hasło kopii zapasowych bazy"), L.T("Baza hostów"));
         var rest = IsOwnTarget(target) ? target[Prefix.Length..] : target;
         int slash = rest.IndexOf('/');
         var kind = slash > 0 ? rest[..slash].ToLowerInvariant() : "";
         var name = slash > 0 ? rest[(slash + 1)..] : rest;
         return kind switch
         {
-            "sftp" => (SavedPasswordKind.Files, "Pliki (SFTP)", name),
-            "ftp" => (SavedPasswordKind.Files, "Pliki (FTP)", name),
-            "ftps" => (SavedPasswordKind.Files, "Pliki (FTPS)", name),
+            "sftp" => (SavedPasswordKind.Files, L.T("Pliki (SFTP)"), name),
+            "ftp" => (SavedPasswordKind.Files, L.T("Pliki (FTP)"), name),
+            "ftps" => (SavedPasswordKind.Files, L.T("Pliki (FTPS)"), name),
             "ssh" => (SavedPasswordKind.Ssh, HostMethod.KindName(HostMethodKind.Ssh), name),
             "rdp" => (SavedPasswordKind.Rdp, HostMethod.KindName(HostMethodKind.Rdp), name),
             "vnc" => (SavedPasswordKind.Vnc, HostMethod.KindName(HostMethodKind.Vnc), name),
             "web" => (SavedPasswordKind.Web, HostMethod.KindName(HostMethodKind.Web), name),
             "custom" => (SavedPasswordKind.Custom, HostMethod.KindName(HostMethodKind.Custom), name),
-            "key" => (SavedPasswordKind.Key, "Hasło do klucza prywatnego", name),
-            _ => (SavedPasswordKind.Other, "Inne hasło programu", rest),
+            "key" => (SavedPasswordKind.Key, L.T("Hasło do klucza prywatnego"), name),
+            _ => (SavedPasswordKind.Other, L.T("Inne hasło programu"), rest),
         };
     }
 
@@ -279,19 +281,19 @@ public static class SavedPasswords
                 bool still;
                 if (item.Location == SecretLocation.Vault)
                 {
-                    if (hosts.IsLocked) throw new InvalidOperationException("Baza hostów jest zablokowana.");
+                    if (hosts.IsLocked) throw new InvalidOperationException(L.T("Baza hostów jest zablokowana."));
                     hosts.DeleteSecret(item.Target);
                     also?.Invoke(item);
                     still = hosts.HasSecret(item.Target);
                 }
                 else
                 {
-                    if (system == null) throw new InvalidOperationException("Magazyn haseł systemu jest niedostępny.");
+                    if (system == null) throw new InvalidOperationException(L.T("Magazyn haseł systemu jest niedostępny."));
                     system.Delete(item.Target);
                     also?.Invoke(item);
                     still = system.Exists(item.Target);
                 }
-                if (still) failed.Add((item, "hasło nadal jest w magazynie"));
+                if (still) failed.Add((item, L.T("hasło nadal jest w magazynie")));
                 else removed.Add(item);
             }
             catch (Exception ex)
@@ -310,9 +312,9 @@ public static class SavedPasswords
     public static string ConfirmText(IReadOnlyList<SavedPassword> items, int max = 15)
     {
         var lines = items.Take(max).Select(i => "• " + i.Describe()).ToList();
-        if (items.Count > max) lines.Add($"• i {items.Count - max} więcej");
-        var head = items.Count == 1 ? "Zapomnieć zapisane hasło?" : $"Zapomnieć zapisane hasła ({items.Count})?";
+        if (items.Count > max) lines.Add(L.T($"• i {items.Count - max} więcej"));
+        var head = items.Count == 1 ? L.T("Zapomnieć zapisane hasło?") : L.T($"Zapomnieć zapisane hasła ({items.Count})?");
         return head + "\n\n" + string.Join("\n", lines) +
-               "\n\nPołączenia z serwerami, które używają tych haseł, zostaną rozłączone. Przy następnym połączeniu program zapyta o hasło.";
+               "\n\n" + L.T("Połączenia z serwerami, które używają tych haseł, zostaną rozłączone. Przy następnym połączeniu program zapyta o hasło.");
     }
 }

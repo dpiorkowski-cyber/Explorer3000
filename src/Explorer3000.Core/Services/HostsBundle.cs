@@ -50,13 +50,13 @@ public static class HostsBundle
     {
         try
         {
-            var db = JsonSerializer.Deserialize<HostsDatabase>(json, HostsStore.Json) ?? throw new InvalidDataException("Pusty plik.");
+            var db = JsonSerializer.Deserialize<HostsDatabase>(json, HostsStore.Json) ?? throw new InvalidDataException(L.T("Pusty plik."));
             db.Secrets = null;
             return db;
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("To nie jest plik hostów Explorer3000: " + ex.Message);
+            throw new InvalidDataException(L.T($"To nie jest plik hostów Explorer3000: {ex.Message}"));
         }
     }
 
@@ -114,8 +114,8 @@ public static class HostsBundle
         try
         {
             var c = JsonSerializer.Deserialize<HostsBundleContent>(plain, HostsStore.Json);
-            if (c == null || c.App != "Explorer3000") throw new InvalidDataException("To nie jest kopia hostów Explorer3000.");
-            if (c.Version > 1) throw new InvalidDataException("Kopię zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
+            if (c == null || c.App != "Explorer3000") throw new InvalidDataException(L.T("To nie jest kopia hostów Explorer3000."));
+            if (c.Version > 1) throw new InvalidDataException(L.T("Kopię zapisała nowsza wersja Explorer3000. Zaktualizuj program."));
             if (c.Hosts != null) c.Hosts.Secrets = null;
             c.Secrets ??= new();
             c.Keys ??= new();

@@ -216,7 +216,7 @@ public static class Updates
     /// </summary>
     public static string BackupConfigBeforeDowngrade(string configDir, string targetLabel, DateTime now)
     {
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(configDir)) ?? throw new InvalidOperationException("Brak folderu nadrzędnego konfiguracji.");
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(configDir)) ?? throw new InvalidOperationException(L.T("Brak folderu nadrzędnego konfiguracji."));
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(configDir));
         var target = Path.Combine(parent, $"{name}-kopia-przed-{targetLabel}-{now:yyyyMMdd-HHmmss}");
         CopyDir(configDir, target, top: true);
@@ -230,7 +230,7 @@ public static class Updates
             foreach (var d in Directory.EnumerateDirectories(from))
             {
                 var n = Path.GetFileName(d);
-                if (top && string.Equals(n, "Ulubione", StringComparison.OrdinalIgnoreCase)) continue;
+                if (top && string.Equals(n, "Ulubione", StringComparison.OrdinalIgnoreCase)) continue; // i18n: bez tłumaczenia (folder na dysku)
                 if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
                 CopyDir(d, Path.Combine(to, n), top: false);
             }
@@ -256,7 +256,7 @@ public static class Updates
     public static async Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default)
     {
         if (info.InstallerUrl == null || info.InstallerName == null)
-            throw new InvalidOperationException("To wydanie nie zawiera pliku instalacyjnego dla tego systemu.");
+            throw new InvalidOperationException(L.T("To wydanie nie zawiera pliku instalacyjnego dla tego systemu."));
 
         var dir = Path.Combine(Path.GetTempPath(), "Explorer3000-update");
         Directory.CreateDirectory(dir);
@@ -294,7 +294,7 @@ public static class Updates
             if (actual != info.InstallerSha256)
             {
                 try { File.Delete(part); } catch { }
-                throw new InvalidDataException("Suma SHA-256 pobranego pliku nie zgadza się z opublikowaną. Aktualizacja przerwana.");
+                throw new InvalidDataException(L.T("Suma SHA-256 pobranego pliku nie zgadza się z opublikowaną. Aktualizacja przerwana."));
             }
         }
 

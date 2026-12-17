@@ -35,5 +35,7 @@ public partial class MainWindow
         if (dlg.RunInBackground != Cfg.RunInBackground) SetRunInBackground(dlg.RunInBackground);
         if (dlg.DefaultExplorerOn != DefaultExplorer.IsEnabled) SetDefaultExplorer(dlg.DefaultExplorerOn);
         ScheduleSave();
+        // Na końcu: zmiana języka uruchamia program ponownie (przy pierwszym starcie bez pytania - właśnie go wybrano).
+        if (dlg.Language != Cfg.Language) SetLanguage(dlg.Language, ask: !firstRun);
     }
 }

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Explorer3000.Models;
@@ -38,6 +39,28 @@ public static class Look
         HoverBrush.Color = Color.Parse(dark ? "#0FFFFFFF" : "#0A000000");
         MutedBrush.Color = Color.Parse(dark ? "#9E9E9E" : "#6E6E6E");
         TextBrush.Color = Color.Parse(dark ? "#FFFFFF" : "#1B1B1B");
+    }
+
+    /// <summary>
+    /// Karta jak panele głównego okna (tło <see cref="Card"/>, ramka, zaokrąglenie 8): lista w oknie odcina się od tła.
+    /// Lista w środku dostaje przezroczyste tło i bez własnej ramki.
+    /// </summary>
+    public static Border Framed(Control child, Thickness? padding = null)
+    {
+        if (child is TemplatedControl t)
+        {
+            t.Background = Brushes.Transparent;
+            t.BorderThickness = new Thickness(0);
+        }
+        return new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            Background = Card,
+            BorderBrush = Stroke,
+            Padding = padding ?? new Thickness(4),
+            Child = child,
+        };
     }
 
     /// <summary>Czcionka ikon wersji Windows (Fluent UI System Icons, MIT).</summary>
@@ -81,7 +104,7 @@ public static class Look
         return sp;
     }
 
-    static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
+    public static readonly IBrush FolderBrush = new SolidColorBrush(Color.Parse("#E0A23A"));
     static readonly IBrush FileBrush = new SolidColorBrush(Color.Parse("#9AA3AD"));
     static readonly IBrush ImageBrush = new SolidColorBrush(Color.Parse("#9B6BD3"));
     static readonly IBrush ArchiveBrush = new SolidColorBrush(Color.Parse("#C9852B"));
@@ -197,8 +220,8 @@ public static class Look
 
     public static string TypeName(FileItem item)
     {
-        if (item.IsDirectory) return "Folder";
+        if (item.IsDirectory) return L.T("Folder");
         var ext = Path.GetExtension(item.Name).TrimStart('.');
-        return ext.Length == 0 ? "Plik" : $"Plik {ext.ToUpperInvariant()}";
+        return ext.Length == 0 ? L.T("Plik") : L.T($"Plik {ext.ToUpperInvariant()}");
     }
 }

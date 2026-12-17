@@ -23,15 +23,15 @@ public sealed class SyncRunDialog : DialogBase
     readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0) };
     readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
     readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
-    readonly Button _cancel = new() { Content = "Anuluj", MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
-    readonly Button _report = new() { Content = "Pokaż raport", MinWidth = 120, Visibility = Visibility.Collapsed, ToolTip = "Podsumowanie i dziennik: co po kolei zrobiono" };
+    readonly Button _cancel = new() { Content = L.T("Anuluj"), MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _report = new() { Content = L.T("Pokaż raport"), MinWidth = 120, Visibility = Visibility.Collapsed, ToolTip = L.T("Podsumowanie i dziennik: co po kolei zrobiono") };
     readonly Button _override = new()
     {
-        Content = "Synchronizuj mimo to",
+        Content = L.T("Synchronizuj mimo to"),
         MinWidth = 130,
         Margin = new Thickness(0, 0, 8, 0),
         Visibility = Visibility.Collapsed,
-        ToolTip = "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia",
+        ToolTip = L.T("Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia"),
     };
     static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
     readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
@@ -74,7 +74,7 @@ public sealed class SyncRunDialog : DialogBase
         }
     }
 
-    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base($"Synchronizacja: {job.Name}", 980)
+    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base(L.T($"Synchronizacja: {job.Name}"), 980)
     {
         _job = job;
         _skipPreview = skipPreview;
@@ -83,7 +83,7 @@ public sealed class SyncRunDialog : DialogBase
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        _title = Label("Analiza folderów…");
+        _title = Label(L.T("Analiza folderów…"));
         _title.FontWeight = FontWeights.SemiBold;
         _title.FontSize = 15;
         _info = Label($"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")), secondary: true, size: 13);
@@ -102,12 +102,12 @@ public sealed class SyncRunDialog : DialogBase
         _override.Click += async (_, _) =>
         {
             if (MessageBox.Show(this,
-                    "Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian.",
-                    "Synchronizuj mimo to", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian."),
+                    L.T("Synchronizuj mimo to"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
             _override.Visibility = Visibility.Collapsed;
             _title.ClearValue(TextBlock.ForegroundProperty);
-            _title.Text = "Analiza folderów…";
+            _title.Text = L.T("Analiza folderów…");
             _list.Visibility = Visibility.Collapsed;
             _preview.Visibility = Visibility.Collapsed;
             _bar.Visibility = Visibility.Visible;
@@ -121,7 +121,7 @@ public sealed class SyncRunDialog : DialogBase
         _report.Click += (_, _) =>
         {
             if (Result == null) return;
-            new ReportDialog($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
+            new ReportDialog(L.T($"Raport: {_job.Name}"), SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
         };
         buttons.Children.Add(_report);
         buttons.Children.Add(_override);
@@ -160,29 +160,29 @@ public sealed class SyncRunDialog : DialogBase
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
         {
-            Done("To zadanie już trwa (np. uruchomione z harmonogramu).", null);
+            Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), null);
             return;
         }
         try
         {
             _running = true;
-            _cancel.Content = "Przerwij";
+            _cancel.Content = L.T("Przerwij");
             var started = System.Diagnostics.Stopwatch.StartNew();
             var last = SyncRunner.LoadScanStats(_job);
             var scan = new Progress<SyncScanProgress>(p =>
             {
                 if (!_running) return;
                 var est = SyncRunner.ScanEstimate(last, p.TotalFiles, started.Elapsed);
-                _title.Text = $"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}"
-                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? $" · zostało ok. {SyncSpeedMeter.Clock(r)}" : "") : "")
-                    + (p.Pairs > 1 ? $" (para {p.Pair} z {p.Pairs})" : "");
+                _title.Text = L.T($"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}")
+                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? L.T($" · zostało ok. {SyncSpeedMeter.Clock(r)}") : "") : "")
+                    + (p.Pairs > 1 ? L.T($" (para {p.Pair} z {p.Pairs})") : "");
                 if (est is { } e2)
                 {
                     _bar.IsIndeterminate = false;
                     _bar.Maximum = 1000;
                     _bar.Value = e2.Fraction * 1000;
                 }
-                _info.Text = $"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}";
+                _info.Text = L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}");
             });
             _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
             SyncRunner.SaveScanStats(_job, _plan);
@@ -197,11 +197,11 @@ public sealed class SyncRunDialog : DialogBase
         catch (Exception ex)
         {
             _running = false;
-            Done("Analiza się nie udała", new[] { ex.Message });
+            Done(L.T("Analiza się nie udała"), new[] { ex.Message });
             return;
         }
         _running = false;
-        _cancel.Content = "Anuluj";
+        _cancel.Content = L.T("Anuluj");
         ShowPreview();
         if (!_plan.HasChanges && !_plan.Fatals.Any())
         {
@@ -241,17 +241,17 @@ public sealed class SyncRunDialog : DialogBase
         _bar.Visibility = Visibility.Collapsed;
 
         var parts = new List<string>();
-        if (plan.Copies > 0) parts.Add($"skopiuje {plan.Copies}");
-        if (plan.Overwrites > 0) parts.Add($"zaktualizuje {plan.Overwrites}");
-        if (plan.Deletes > 0) parts.Add($"usunie {plan.Deletes} (do Kosza)");
-        if (plan.CreatedDirs > 0) parts.Add($"utworzy folderów {plan.CreatedDirs}");
+        if (plan.Copies > 0) parts.Add(L.T($"skopiuje {plan.Copies}"));
+        if (plan.Overwrites > 0) parts.Add(L.T($"zaktualizuje {plan.Overwrites}"));
+        if (plan.Deletes > 0) parts.Add(L.T($"usunie {plan.Deletes} (do Kosza)"));
+        if (plan.CreatedDirs > 0) parts.Add(L.T($"utworzy folderów {plan.CreatedDirs}"));
         if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
         // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.
         int skipped = plan.Pairs.Count(p => p.Fatal != null);
         _title.Text = skipped > 0
-            ? (skipped == plan.Pairs.Count ? "Wstrzymano - nic nie zostanie zrobione" : $"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów")
-              + (plan.HasChanges ? ". Pozostałe: " + string.Join(", ", parts) : "")
-            : plan.HasChanges ? "Zmiany: " + string.Join(", ", parts) : "Foldery są zsynchronizowane - nie ma nic do zrobienia";
+            ? (skipped == plan.Pairs.Count ? L.T("Wstrzymano - nic nie zostanie zrobione") : L.T($"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów"))
+              + (plan.HasChanges ? L.T($". Pozostałe: {string.Join(", ", parts)}") : "")
+            : plan.HasChanges ? L.T($"Zmiany: {string.Join(", ", parts)}") : L.T("Foldery są zsynchronizowane - nie ma nic do zrobienia");
         if (skipped > 0) _title.Foreground = AlertBrush;
         else _title.ClearValue(TextBlock.ForegroundProperty);
         _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
@@ -263,20 +263,20 @@ public sealed class SyncRunDialog : DialogBase
 
         if (plan.HasChanges)
         {
-            _primary.Content = "Synchronizuj";
+            _primary.Content = L.T("Synchronizuj");
             _primary.Visibility = Visibility.Visible;
             _primary.Focus();
         }
         else
         {
-            _cancel.Content = "Zamknij";
+            _cancel.Content = L.T("Zamknij");
         }
     }
 
     async void Primary()
     {
         if (_plan == null || _running) return;
-        if (_primary.Content as string == "Zamknij")
+        if (_primary.Content as string == L.T("Zamknij")) // tekst przycisku w języku interfejsu
         {
             Close();
             return;
@@ -284,19 +284,19 @@ public sealed class SyncRunDialog : DialogBase
 
         _running = true;
         _primary.Visibility = Visibility.Collapsed;
-        _cancel.Content = "Przerwij";
+        _cancel.Content = L.T("Przerwij");
         _list.Visibility = Visibility.Collapsed;
         _preview.Visibility = Visibility.Collapsed;
         _bar.Visibility = Visibility.Collapsed;
         _progress.Visibility = Visibility.Visible;
         _progress.Start();
-        _title.Text = "Synchronizacja…";
+        _title.Text = L.T("Synchronizacja…");
 
         var progress = new Progress<SyncProgress>(p =>
         {
             if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
-            _title.Text = $"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}";
+            _title.Text = L.T($"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}");
             _progress.Report(p);
             _info.Text = p.Describe(); // skąd i dokąd
         });
@@ -316,9 +316,9 @@ public sealed class SyncRunDialog : DialogBase
         Result = result;
         _progress.Finish(result);
         _entry = SyncRunner.Record(_job, result, scheduled: false);
-        Done(result.Cancelled ? "Przerwano: " + result.Summary()
-            : result.Ok ? "Gotowe: " + result.Summary()
-            : "Zakończono z błędami: " + result.Summary(), result.Errors);
+        Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
+            : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
     }
 
     void Done(string title, IEnumerable<string>? errors)
@@ -331,7 +331,7 @@ public sealed class SyncRunDialog : DialogBase
         _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _primary.Visibility = Visibility.Collapsed;
         _report.Visibility = Result != null ? Visibility.Visible : Visibility.Collapsed;
-        _cancel.Content = "Zamknij";
+        _cancel.Content = L.T("Zamknij");
         _cancel.IsDefault = true;
         _cancel.Focus();
         Finish(success: Result is { Ok: true, Cancelled: false } && _list.Items.Count == 0);

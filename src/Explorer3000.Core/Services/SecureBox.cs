@@ -6,7 +6,7 @@ using Konscious.Security.Cryptography;
 namespace Explorer3000.Services;
 
 /// <summary>Złe hasło albo uszkodzony / zmieniony plik (tych dwóch przypadków nie da się odróżnić - i tak ma być).</summary>
-public sealed class WrongPasswordException() : Exception("Złe hasło albo plik jest uszkodzony.");
+public sealed class WrongPasswordException() : Exception(L.T("Złe hasło albo plik jest uszkodzony."));
 
 /// <summary>
 /// Szyfrowanie hasłem: plik eksportu, kopia zapasowa i (opcjonalnie) baza hostów.
@@ -130,9 +130,9 @@ public static class SecureBox
 
     static KdfParams ReadParams(ReadOnlySpan<byte> data)
     {
-        if (!IsSecureBox(data)) throw new InvalidDataException("To nie jest zaszyfrowany plik Explorer3000.");
+        if (!IsSecureBox(data)) throw new InvalidDataException(L.T("To nie jest zaszyfrowany plik Explorer3000."));
         if (data[6] != FormatVersion || data[7] != KdfArgon2id)
-            throw new InvalidDataException("Plik zapisała nowsza wersja Explorer3000. Zaktualizuj program.");
+            throw new InvalidDataException(L.T("Plik zapisała nowsza wersja Explorer3000. Zaktualizuj program."));
         return new KdfParams(BinaryPrimitives.ReadInt32LittleEndian(data[8..12]),
             BinaryPrimitives.ReadInt32LittleEndian(data[12..16]), data[16]);
     }

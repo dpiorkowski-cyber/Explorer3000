@@ -57,6 +57,8 @@ internal sealed class SftpProvider : IRemoteProvider
     internal static SftpClient Connect(RemoteConnection c, CancellationToken ct, Func<SecretQuestion, SecretAnswer?>? ask = null)
     {
         ask ??= Remote.AskSecret;
+        // Na porcie inny protokół (np. FTP)? Powiedz od razu, zanim program zapyta o klucz i hasło.
+        RemoteProbe.EnsureProtocolAsync(c, ct).GetAwaiter().GetResult();
         // Nowy serwer: najpierw jego klucz (bez logowania), dopiero potem hasło - nie wysyłamy hasła niesprawdzonemu serwerowi.
         if (c.HostKeySha256 == null && ProbeHostKey(c) is { } probed)
         {
@@ -98,7 +100,7 @@ internal sealed class SftpProvider : IRemoteProvider
                 // Złe hasło do klucza (SSH.NET nie umie odszyfrować pliku): zapomnij zapamiętane i zapytaj.
                 if (fromStore && secret != null) secrets?.Delete(c.CredentialTarget);
                 fromStore = false;
-                error = "Złe hasło do klucza prywatnego. Spróbuj jeszcze raz.";
+                error = L.T("Złe hasło do klucza prywatnego. Spróbuj jeszcze raz.");
                 continue;
             }
             var client = new SftpClient(info);
@@ -136,9 +138,12 @@ internal sealed class SftpProvider : IRemoteProvider
                 // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
                 if (fromStore && secret != null && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
+                // Z jakim serwerem rozmawialiśmy (port i jego powitanie): pomyłka portu - np. inny serwer SSH,
+                // który nie zna tego konta - widać ją od razu.
+                var server = info.ServerVersion is { Length: > 0 } v ? $"{c.Host}:{c.Port}, {v}" : $"{c.Host}:{c.Port}";
                 error = c.Auth == RemoteAuth.Key && !needSecret
-                    ? "Serwer odrzucił klucz: " + ex.Message
-                    : "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+                    ? L.T($"Serwer odrzucił klucz ({server}): {ex.Message}")
+                    : L.T($"Serwer odrzucił hasło ({server}). Spróbuj jeszcze raz.");
                 if (!needSecret) throw new InvalidOperationException(error, ex);
             }
             catch (SshConnectionException) when (changed != null)
@@ -157,13 +162,21 @@ internal sealed class SftpProvider : IRemoteProvider
                 Remote.ConnectionChanged?.Invoke(c);
                 if (secret != null) carried = new SecretAnswer(secret, remember);
             }
+            catch (Exception ex) when (ex is SshConnectionException or SshOperationTimeoutException or System.Net.Sockets.SocketException or IOException)
+            {
+                client.Dispose();
+                ct.ThrowIfCancellationRequested();
+                // Błąd sieci albo protokołu: sprawdź, co naprawdę jest na porcie (zamknięty, inna usługa…).
+                if (RemoteProbe.ExplainAsync(c, ex, ct).GetAwaiter().GetResult() is { } better) throw better;
+                throw;
+            }
             catch
             {
                 client.Dispose();
                 throw;
             }
         }
-        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+        throw new InvalidOperationException(error ?? L.T("Nie udało się zalogować."));
     }
 
     /// <summary>Klucz hosta bez logowania: połączenie przerywane zaraz po wymianie kluczy. Null, gdy się nie udało.</summary>
@@ -183,19 +196,27 @@ internal sealed class SftpProvider : IRemoteProvider
 
     static ConnectionInfo BuildInfo(RemoteConnection c, string? secret)
     {
-        AuthenticationMethod method;
         if (c.Auth == RemoteAuth.Key)
         {
             if (string.IsNullOrEmpty(c.KeyPath) || !File.Exists(c.KeyPath))
-                throw new InvalidOperationException("Nie ma pliku klucza prywatnego: " + c.KeyPath);
+                throw new InvalidOperationException(L.T($"Nie ma pliku klucza prywatnego: {c.KeyPath}"));
             var key = string.IsNullOrEmpty(secret) ? new PrivateKeyFile(c.KeyPath) : new PrivateKeyFile(c.KeyPath, secret);
-            method = new PrivateKeyAuthenticationMethod(c.User, key);
+            return new ConnectionInfo(c.Host, c.Port, c.User, new PrivateKeyAuthenticationMethod(c.User, key)) { Timeout = TimeSpan.FromSeconds(20) };
         }
-        else
+        // Hasło: metodą „password”, a gdy serwer jej nie przyjmuje - „keyboard-interactive” (tak jak klient ssh;
+        // np. SFTPGo pozwala wyłączyć „password” dla użytkownika, a wtedy hasło podaje się tylko tą drugą drogą).
+        // Odpowiadamy hasłem na pytanie o hasło; inne pytania (np. kod jednorazowy) zostają bez odpowiedzi.
+        var keyboard = new KeyboardInteractiveAuthenticationMethod(c.User);
+        keyboard.AuthenticationPrompt += (_, e) =>
         {
-            method = new PasswordAuthenticationMethod(c.User, secret ?? "");
-        }
-        return new ConnectionInfo(c.Host, c.Port, c.User, method) { Timeout = TimeSpan.FromSeconds(20) };
+            foreach (var prompt in e.Prompts)
+                if (e.Prompts.Count() == 1 || prompt.Request.Contains("pass", StringComparison.OrdinalIgnoreCase) || prompt.Request.Contains("hasł", StringComparison.OrdinalIgnoreCase)) // i18n: bez tłumaczenia (tekst z serwera)
+                    prompt.Response = secret ?? "";
+        };
+        return new ConnectionInfo(c.Host, c.Port, c.User, new PasswordAuthenticationMethod(c.User, secret ?? ""), keyboard)
+        {
+            Timeout = TimeSpan.FromSeconds(20),
+        };
     }
 
     // =====================================================================
@@ -305,4 +326,6 @@ internal sealed class SftpProvider : IRemoteProvider
         attrs.LastWriteTimeUtc = modifiedUtc;
         await Task.Run(() => client.SetAttributes(path, attrs), ct).ConfigureAwait(false);
     }
+
+    public Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct) => Task.FromResult(true);
 }

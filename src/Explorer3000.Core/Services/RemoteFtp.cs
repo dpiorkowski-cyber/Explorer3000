@@ -21,6 +21,12 @@ namespace Explorer3000.Services;
 /// pośpiechu i łączymy od nowa. Nowy serwer jest najpierw sprawdzany sondą (sam TLS, bez logowania), żeby hasło
 /// nie poszło do serwera z niesprawdzonym certyfikatem i żeby pytanie o certyfikat było przed pytaniem o hasło.
 /// </para>
+/// <para>
+/// TLS: domyślnie .NET SslStream. Serwer, który wymaga wznowienia sesji TLS na połączeniu danych (FileZilla Server:
+/// „425 … TLS session of data connection not resumed”, vsftpd: „522 … session reuse required”), odrzuca jego połączenia
+/// danych - wtedy przełączamy serwer (adres i port, do końca działania programu) na GnuTLS (FluentFTP.GnuTLS)
+/// i powtarzamy operację. Przy GnuTLS bez ALPN: FileZilla Server zrywa uzgadnianie, gdy klient GnuTLS poda „ftp”.
+/// </para>
 /// </summary>
 internal sealed class FtpProvider : IRemoteProvider
 {
@@ -32,9 +38,10 @@ internal sealed class FtpProvider : IRemoteProvider
     /// <summary>Sesja nieużywana dłużej niż tyle: przed użyciem NOOP, bo serwer mógł ją zamknąć.</summary>
     static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(30);
 
-    sealed class Session(AsyncFtpClient client)
+    sealed class Session(AsyncFtpClient client, bool gnuTls)
     {
         public readonly AsyncFtpClient Client = client;
+        public readonly bool GnuTls = gnuTls; // sesja przez GnuTLS (inaczej SslStream)
         public DateTime LastUsed = DateTime.UtcNow;
     }
 
@@ -47,9 +54,33 @@ internal sealed class FtpProvider : IRemoteProvider
         public string? Secret; // hasło, które zadziałało (tylko w pamięci)
         public bool ChainTrusted; // certyfikat zaufany przez system - bez sondy przy kolejnych sesjach
         public bool Closed;
+        public string Server = ""; // host:port (pula jest po identyfikatorze połączenia)
+        public volatile bool GnuTls; // nowe sesje przez GnuTLS; stare przez SslStream są zamykane
     }
 
     readonly ConcurrentDictionary<string, Pool> _pools = new();
+
+    /// <summary>Serwery (host:port), które wymagają wznowienia sesji TLS - łączone przez GnuTLS do końca działania programu.</summary>
+    static readonly ConcurrentDictionary<string, bool> NeedsGnuTls = new(StringComparer.OrdinalIgnoreCase);
+
+    static string ServerKey(RemoteConnection c) => $"{c.Host}:{c.Port}";
+
+    /// <summary>
+    /// Serwer odrzucił połączenie danych, bo nie wznowiło sesji TLS połączenia sterującego (wymóg FileZilla Server, vsftpd
+    /// z require_ssl_reuse i innych). Szukamy w całym łańcuchu wyjątków - transfery FluentFTP opakowują błąd serwera.
+    /// </summary>
+    internal static bool IsSessionReuseRequired(Exception? ex)
+    {
+        for (; ex != null; ex = ex.InnerException)
+        {
+            if (ex is not FtpCommandException fe) continue;
+            if (fe.CompletionCode is not ("425" or "522" or "450" or "534")) continue;
+            var m = fe.Message;
+            if (m.Contains("resum", StringComparison.OrdinalIgnoreCase) || m.Contains("reuse", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>Serwer odmówił (plik albo folder już jest) - sesja jest w porządku i wraca do puli.</summary>
     sealed class RefusedException(string message) : IOException(message);
@@ -58,12 +89,13 @@ internal sealed class FtpProvider : IRemoteProvider
     sealed class Lease(FtpProvider owner, Pool pool, Session session) : IAsyncDisposable
     {
         public AsyncFtpClient Client => session.Client;
+        public bool GnuTls => session.GnuTls;
         public bool Broken;
 
         public async ValueTask DisposeAsync()
         {
             session.LastUsed = DateTime.UtcNow;
-            if (pool.Closed || Broken || !session.Client.IsConnected)
+            if (pool.Closed || Broken || !session.Client.IsConnected || session.GnuTls != pool.GnuTls)
             {
                 Interlocked.Decrement(ref pool.Open);
                 await owner.Close(session).ConfigureAwait(false);
@@ -78,13 +110,13 @@ internal sealed class FtpProvider : IRemoteProvider
 
     async Task<Lease> AcquireAsync(RemoteConnection c, CancellationToken ct)
     {
-        var pool = _pools.GetOrAdd(c.Id, _ => new Pool());
+        var pool = _pools.GetOrAdd(c.Id, _ => new Pool { Server = ServerKey(c), GnuTls = NeedsGnuTls.ContainsKey(ServerKey(c)) });
         await pool.Slots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             while (pool.Idle.TryDequeue(out var s))
             {
-                if (s.Client.IsConnected && (DateTime.UtcNow - s.LastUsed < IdleCheck || await StillConnected(s.Client, ct).ConfigureAwait(false)))
+                if (s.GnuTls == pool.GnuTls && s.Client.IsConnected && (DateTime.UtcNow - s.LastUsed < IdleCheck || await StillConnected(s.Client, ct).ConfigureAwait(false)))
                     return new Lease(this, pool, s);
                 // Serwer zamknął bezczynną sesję: łączymy od nowa (niżej).
                 Interlocked.Decrement(ref pool.Open);
@@ -93,9 +125,10 @@ internal sealed class FtpProvider : IRemoteProvider
             await pool.ConnectGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                var client = await Task.Run(() => Connect(c, pool, ct), ct).ConfigureAwait(false);
+                bool gnu = pool.GnuTls;
+                var client = await Task.Run(() => Connect(c, pool, gnu, ct), ct).ConfigureAwait(false);
                 Interlocked.Increment(ref pool.Open);
-                return new Lease(this, pool, new Session(client));
+                return new Lease(this, pool, new Session(client, gnu));
             }
             finally
             {
@@ -122,22 +155,43 @@ internal sealed class FtpProvider : IRemoteProvider
         try { await s.Client.DisposeAsync().ConfigureAwait(false); } catch { }
     }
 
-    /// <summary>Operacja na wypożyczonej sesji. Zerwane połączenie (nie błąd serwera typu „brak pliku”) zamyka sesję.</summary>
+    /// <summary>
+    /// Operacja na wypożyczonej sesji. Zerwane połączenie (nie błąd serwera typu „brak pliku”) zamyka sesję.
+    /// Serwer wymaga wznowienia sesji TLS na połączeniu danych: przełączenie na GnuTLS i jedno powtórzenie
+    /// (połączenie danych nie powstało, więc nic nie zostało przesłane).
+    /// </summary>
     async Task<T> Run<T>(RemoteConnection c, Func<AsyncFtpClient, Task<T>> op, CancellationToken ct)
     {
-        var lease = await AcquireAsync(c, ct).ConfigureAwait(false);
-        await using (lease.ConfigureAwait(false))
+        for (int attempt = 0; ; attempt++)
         {
-            try
+            var lease = await AcquireAsync(c, ct).ConfigureAwait(false);
+            await using (lease.ConfigureAwait(false))
             {
-                return await op(lease.Client).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not (FtpCommandException or RefusedException or FileNotFoundException))
-            {
-                lease.Broken = true; // przerwany transfer albo zerwana sesja: nie oddawaj jej do puli
-                throw;
+                try
+                {
+                    return await op(lease.Client).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (attempt == 0 && c.Protocol == RemoteProtocol.Ftps && !lease.GnuTls && IsSessionReuseRequired(ex))
+                {
+                    lease.Broken = true;
+                    SwitchToGnuTls(c);
+                }
+                catch (Exception ex) when (ex is not (FtpCommandException or RefusedException or FileNotFoundException))
+                {
+                    lease.Broken = true; // przerwany transfer albo zerwana sesja: nie oddawaj jej do puli
+                    throw;
+                }
             }
         }
+    }
+
+    /// <summary>Serwer (wszystkie połączenia na ten adres i port) od teraz przez GnuTLS; wolne sesje SslStream są zamykane.</summary>
+    void SwitchToGnuTls(RemoteConnection c)
+    {
+        var key = ServerKey(c);
+        NeedsGnuTls[key] = true;
+        foreach (var pool in _pools.Values)
+            if (string.Equals(pool.Server, key, StringComparison.OrdinalIgnoreCase)) pool.GnuTls = true;
     }
 
     Task Run(RemoteConnection c, Func<AsyncFtpClient, Task> op, CancellationToken ct) =>
@@ -174,7 +228,7 @@ internal sealed class FtpProvider : IRemoteProvider
         public bool Trusted;
     }
 
-    AsyncFtpClient Create(RemoteConnection c, string user, string password, CertCheck check, bool probe)
+    AsyncFtpClient Create(RemoteConnection c, string user, string password, CertCheck check, bool probe, bool gnuTls = false)
     {
         var config = new FtpConfig
         {
@@ -193,6 +247,16 @@ internal sealed class FtpProvider : IRemoteProvider
             // Sesje łączy pula (z pytaniami o hasło i certyfikat); FluentFTP po cichu łączy tylko po zerwaniu.
             SelfConnectMode = FtpSelfConnectMode.OnConnectionLost,
         };
+        if (gnuTls && c.Protocol == RemoteProtocol.Ftps)
+        {
+            config.CustomStream = typeof(FluentFTP.GnuTLS.GnuTlsStream);
+            config.CustomStreamConfig = new FluentFTP.GnuTLS.GnuConfig
+            {
+                // Bez ALPN: FileZilla Server 1.13 zrywa uzgadnianie, gdy klient GnuTLS poda „ftp” (sprawdzone 2026-12-17).
+                SetALPNControlConnection = "",
+                SetALPNDataConnection = "",
+            };
+        }
         var client = new AsyncFtpClient(c.Host, new NetworkCredential(user, password), c.Port, config)
         {
             Encoding = Encoding.UTF8, // nazwy plików w UTF-8 (FluentFTP i tak wyśle OPTS UTF8 ON, jeśli serwer to zgłasza)
@@ -201,6 +265,16 @@ internal sealed class FtpProvider : IRemoteProvider
         {
             using var cert = new X509Certificate2(e.Certificate);
             var fp = Fingerprint(cert);
+            // GnuTLS ocenia certyfikat po swojemu (np. samopodpisany zgłasza tylko jako niezgodność nazwy):
+            // zaufanie i opis problemu liczymy wtedy sami, tak jak dla SslStream.
+            var errors = e.PolicyErrors;
+            var chain = e.Chain;
+            using var own = gnuTls ? new X509Chain() : null;
+            if (own != null)
+            {
+                errors = SystemPolicy(cert, c.Host, own);
+                chain = own;
+            }
             if (c.CertificateSha256 != null)
             {
                 bool same = string.Equals(c.CertificateSha256, fp, StringComparison.OrdinalIgnoreCase);
@@ -208,16 +282,27 @@ internal sealed class FtpProvider : IRemoteProvider
                 e.Accept = same && !probe;
                 return;
             }
-            if (e.PolicyErrors == SslPolicyErrors.None)
+            if (errors == SslPolicyErrors.None)
             {
                 check.Trusted = true;
                 e.Accept = !probe;
                 return;
             }
-            check.Unknown = new CertificateQuestion(c, fp, cert.Subject, cert.Issuer, cert.NotBefore, cert.NotAfter, Problem(e.PolicyErrors, e.Chain));
+            check.Unknown = new CertificateQuestion(c, fp, cert.Subject, cert.Issuer, cert.NotBefore, cert.NotAfter, Problem(errors, chain));
             e.Accept = false;
         };
         return client;
+    }
+
+    /// <summary>Ocena certyfikatu przez system (łańcuch do zaufanego wystawcy i nazwa serwera) - dla GnuTLS.</summary>
+    internal static SslPolicyErrors SystemPolicy(X509Certificate2 cert, string host, X509Chain chain)
+    {
+        var errors = SslPolicyErrors.None;
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck; // jak SslStream bez sprawdzania odwołań
+        chain.ChainPolicy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1")); // uwierzytelnianie serwera
+        if (!chain.Build(cert)) errors |= SslPolicyErrors.RemoteCertificateChainErrors;
+        if (!cert.MatchesHostname(host.Trim('[', ']'))) errors |= SslPolicyErrors.RemoteCertificateNameMismatch;
+        return errors;
     }
 
     /// <summary>Odcisk SHA256 jak z openssl: wielkie litery szesnastkowe rozdzielone dwukropkami.</summary>
@@ -227,17 +312,17 @@ internal sealed class FtpProvider : IRemoteProvider
     static string Problem(SslPolicyErrors errors, X509Chain? chain)
     {
         var parts = new List<string>();
-        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add("certyfikat wystawiono na inną nazwę serwera");
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) parts.Add(L.T("certyfikat wystawiono na inną nazwę serwera"));
         if (errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors))
         {
             var status = chain?.ChainStatus ?? [];
-            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))) parts.Add("certyfikat wygasł albo jeszcze nie obowiązuje");
+            if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.NotTimeValid))) parts.Add(L.T("certyfikat wygasł albo jeszcze nie obowiązuje"));
             if (status.Any(s => s.Status.HasFlag(X509ChainStatusFlags.UntrustedRoot) || s.Status.HasFlag(X509ChainStatusFlags.PartialChain)))
-                parts.Add("system nie ufa wystawcy (np. certyfikat samopodpisany)");
+                parts.Add(L.T("system nie ufa wystawcy (np. certyfikat samopodpisany)"));
             if (parts.Count == 0 || errors == SslPolicyErrors.RemoteCertificateChainErrors && parts.All(p => p.StartsWith("certyfikat wystawiono")))
-                parts.Add("system nie ufa certyfikatowi");
+                parts.Add(L.T("system nie ufa certyfikatowi"));
         }
-        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) parts.Add("serwer nie przedstawił certyfikatu");
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable)) parts.Add(L.T("serwer nie przedstawił certyfikatu"));
         return string.Join("; ", parts.Distinct());
     }
 
@@ -261,8 +346,10 @@ internal sealed class FtpProvider : IRemoteProvider
     }
 
     /// <summary>Nowa zalogowana sesja (na wątku tła: pytania czekają na wątek UI).</summary>
-    async Task<AsyncFtpClient> Connect(RemoteConnection c, Pool pool, CancellationToken ct)
+    async Task<AsyncFtpClient> Connect(RemoteConnection c, Pool pool, bool gnuTls, CancellationToken ct)
     {
+        // Na porcie inny protokół (np. SFTP)? Powiedz od razu, zanim program zapyta o certyfikat i hasło.
+        await RemoteProbe.EnsureProtocolAsync(c, ct).ConfigureAwait(false);
         if (c.Protocol == RemoteProtocol.Ftps && c.CertificateSha256 == null && !pool.ChainTrusted)
         {
             var probed = await ProbeCertificate(c, ct).ConfigureAwait(false);
@@ -302,7 +389,7 @@ internal sealed class FtpProvider : IRemoteProvider
             }
 
             var check = new CertCheck();
-            var client = Create(c, user, secret, check, probe: false);
+            var client = Create(c, user, secret, check, probe: false, gnuTls);
             try
             {
                 await client.Connect(ct).ConfigureAwait(false);
@@ -317,12 +404,13 @@ internal sealed class FtpProvider : IRemoteProvider
             catch (FtpAuthenticationException ex)
             {
                 await client.DisposeAsync().ConfigureAwait(false);
-                if (anonymous) throw new InvalidOperationException("Serwer nie pozwala logować się anonimowo: " + ex.Message, ex);
+                if (anonymous) throw new InvalidOperationException(L.T($"Serwer nie pozwala logować się anonimowo: {ex.Message}"), ex);
                 // Zapamiętane hasło przestało pasować: usuwamy je i pytamy.
                 if (pool.Secret == secret) pool.Secret = null;
                 else if (fromStore && secrets?.Get(c.CredentialTarget) != null) secrets.Delete(c.CredentialTarget);
                 fromStore = false;
-                error = "Serwer odrzucił hasło. Spróbuj jeszcze raz.";
+                // Port w komunikacie: pomyłka portu (inny serwer, który nie zna tego konta) widać od razu.
+                error = L.T($"Serwer odrzucił hasło ({c.Host}:{c.Port}). Spróbuj jeszcze raz.");
             }
             catch (Exception) when (check.Changed != null)
             {
@@ -340,8 +428,15 @@ internal sealed class FtpProvider : IRemoteProvider
             catch (Exception ex) when (c.Protocol == RemoteProtocol.Ftps && ex is FtpSecurityNotAvailableException)
             {
                 await client.DisposeAsync().ConfigureAwait(false);
-                throw new InvalidOperationException("Serwer nie obsługuje FTPS (szyfrowania TLS). " +
-                    (c.FtpsImplicit ? "Spróbuj jawnego FTPS na porcie 21." : "Sprawdź ustawienia serwera albo port."), ex);
+                throw new InvalidOperationException(L.T("Serwer nie obsługuje FTPS (szyfrowania TLS). ") +
+                    (c.FtpsImplicit ? L.T("Spróbuj jawnego FTPS na porcie 21.") : L.T("Sprawdź ustawienia serwera albo port.")), ex);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                // Błąd sieci albo protokołu: sprawdź, co naprawdę jest na porcie (zamknięty, inna usługa…).
+                if (await RemoteProbe.ExplainAsync(c, ex, ct).ConfigureAwait(false) is { } better) throw better;
+                throw;
             }
             catch
             {
@@ -349,7 +444,7 @@ internal sealed class FtpProvider : IRemoteProvider
                 throw;
             }
         }
-        throw new InvalidOperationException(error ?? "Nie udało się zalogować.");
+        throw new InvalidOperationException(error ?? L.T("Nie udało się zalogować."));
     }
 
     // =====================================================================
@@ -456,7 +551,7 @@ internal sealed class FtpProvider : IRemoteProvider
         Run(c, async cl =>
         {
             if (!await cl.CreateDirectory(path, false, ct).ConfigureAwait(false))
-                throw new RefusedException("Folder już istnieje: " + path);
+                throw new RefusedException(L.T($"Folder już istnieje: {path}"));
         }, ct);
 
     public Task RenameAsync(RemoteConnection c, string from, string to, CancellationToken ct) =>
@@ -465,7 +560,7 @@ internal sealed class FtpProvider : IRemoteProvider
     public Task DeleteAsync(RemoteConnection c, string path, CancellationToken ct) =>
         Run(c, async cl =>
         {
-            var e = await Stat(cl, path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException("Nie ma na serwerze: " + path);
+            var e = await Stat(cl, path, ct).ConfigureAwait(false) ?? throw new FileNotFoundException(L.T($"Nie ma na serwerze: {path}"));
             await DeleteTree(cl, RemotePath.Normalize(path), e.IsDirectory && !e.IsLink, ct).ConfigureAwait(false);
         }, ct);
 
@@ -488,22 +583,35 @@ internal sealed class FtpProvider : IRemoteProvider
         if (!reply.Success) throw new FtpCommandException(reply);
     }
 
-    public Task DownloadAsync(RemoteConnection c, string path, Stream output, IProgress<ulong>? progress, CancellationToken ct) =>
-        Run(c, async cl =>
+    public Task DownloadAsync(RemoteConnection c, string path, Stream output, IProgress<ulong>? progress, CancellationToken ct)
+    {
+        long start = output.CanSeek ? output.Position : 0;
+        return Run(c, async cl =>
         {
+            Rewind(output, start); // powtórzenie po przełączeniu na GnuTLS
             var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
             if (!await cl.DownloadStream(output, path, 0, p, ct).ConfigureAwait(false))
-                throw new IOException("Nie udało się pobrać " + path);
+                throw new IOException(L.T($"Nie udało się pobrać {path}"));
         }, ct);
+    }
 
-    public Task UploadAsync(RemoteConnection c, Stream input, string path, bool overwrite, IProgress<ulong>? progress, CancellationToken ct) =>
-        Run(c, async cl =>
+    static void Rewind(Stream s, long position)
+    {
+        if (s.CanSeek && s.Position != position) s.Position = position;
+    }
+
+    public Task UploadAsync(RemoteConnection c, Stream input, string path, bool overwrite, IProgress<ulong>? progress, CancellationToken ct)
+    {
+        long start = input.CanSeek ? input.Position : 0;
+        return Run(c, async cl =>
         {
+            Rewind(input, start); // powtórzenie po przełączeniu na GnuTLS
             var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report((ulong)Math.Max(0, x.TransferredBytes)));
             var status = await cl.UploadStream(input, path, overwrite ? FtpRemoteExists.Overwrite : FtpRemoteExists.Skip, false, p, ct).ConfigureAwait(false);
-            if (status == FtpStatus.Skipped) throw new RefusedException("Plik już istnieje: " + path);
-            if (status == FtpStatus.Failed) throw new IOException("Nie udało się wysłać " + path);
+            if (status == FtpStatus.Skipped) throw new RefusedException(L.T($"Plik już istnieje: {path}"));
+            if (status == FtpStatus.Failed) throw new IOException(L.T($"Nie udało się wysłać {path}"));
         }, ct);
+    }
 
     public Task SetModifiedAsync(RemoteConnection c, string path, DateTime modifiedUtc, CancellationToken ct) =>
         Run(c, async cl =>
@@ -512,4 +620,8 @@ internal sealed class FtpProvider : IRemoteProvider
             if (!cl.HasFeature(FtpCapability.MFMT)) return;
             await cl.SetModifiedTime(path, modifiedUtc.ToUniversalTime(), ct).ConfigureAwait(false);
         }, ct);
+
+    // Daty dokładne tylko z MLSD (UTC, sekundy); LIST podaje czas serwera bez strefy, czasem bez roku i godziny.
+    public Task<bool> PreservesTimesAsync(RemoteConnection c, CancellationToken ct) =>
+        Run(c, cl => Task.FromResult(cl.HasFeature(FtpCapability.MLST) && cl.HasFeature(FtpCapability.MFMT)), ct);
 }

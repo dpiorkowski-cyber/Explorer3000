@@ -13,19 +13,19 @@ namespace Explorer3000.Linux.Ui;
 public sealed class TransferProgressSettingsWindow : DialogWindow
 {
     readonly AppConfig _cfg;
-    readonly RadioButton _criteria = new() { Content = "Według kryteriów", GroupName = "tp" };
-    readonly RadioButton _always = new() { Content = "Zawsze", GroupName = "tp" };
-    readonly RadioButton _never = new() { Content = "Nigdy (tylko pasek stanu i powiadomienie)", GroupName = "tp" };
+    readonly RadioButton _criteria = new() { Content = L.T("Według kryteriów"), GroupName = "tp" };
+    readonly RadioButton _always = new() { Content = L.T("Zawsze"), GroupName = "tp" };
+    readonly RadioButton _never = new() { Content = L.T("Nigdy (tylko pasek stanu i powiadomienie)"), GroupName = "tp" };
     readonly TextBox _mb = new() { Width = 90 };
     readonly TextBox _items = new() { Width = 90 };
     readonly StackPanel _criteriaBox = new() { Spacing = 6, Margin = new Thickness(28, 0, 0, 0) };
-    readonly CheckBox _autoClose = new() { Content = "Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)" };
+    readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)") };
     readonly TextBlock _error = Look.Text("", 13);
 
-    public TransferProgressSettingsWindow(AppConfig cfg) : base("Okno postępu kopiowania", 560)
+    public TransferProgressSettingsWindow(AppConfig cfg) : base(L.T("Okno postępu kopiowania"), 560)
     {
         _cfg = cfg;
-        Body.Children.Add(Look.Text("Kiedy pokazywać okno postępu kopiowania i przenoszenia", 14, bold: true));
+        Body.Children.Add(Look.Text(L.T("Kiedy pokazywać okno postępu kopiowania i przenoszenia"), 14, bold: true));
         Body.Children.Add(_criteria);
         StackPanel Row(string before, TextBox box, string after)
         {
@@ -39,9 +39,9 @@ public sealed class TransferProgressSettingsWindow : DialogWindow
         }
         _mb.Text = cfg.TransferProgressMinMb.ToString();
         _items.Text = cfg.TransferProgressMinItems.ToString();
-        _criteriaBox.Children.Add(Row("Od rozmiaru danych", _mb, "MB"));
-        _criteriaBox.Children.Add(Row("albo od liczby plików", _items, "plików"));
-        _criteriaBox.Children.Add(Look.Text($"Okno pokaże się też, gdy kopiowanie trwa dłużej niż {AppConfig.TransferProgressSlowSeconds:0} s (wolny dysk, sieć).", 12, muted: true));
+        _criteriaBox.Children.Add(Row(L.T("Od rozmiaru danych"), _mb, "MB"));
+        _criteriaBox.Children.Add(Row(L.T("albo od liczby plików"), _items, L.T("plików")));
+        _criteriaBox.Children.Add(Look.Text(L.T($"Okno pokaże się też, gdy kopiowanie trwa dłużej niż {AppConfig.TransferProgressSlowSeconds:0} s (wolny dysk, sieć)."), 12, muted: true));
         Body.Children.Add(_criteriaBox);
         Body.Children.Add(_always);
         Body.Children.Add(_never);
@@ -62,15 +62,15 @@ public sealed class TransferProgressSettingsWindow : DialogWindow
         foreach (var rb in new[] { _criteria, _always, _never }) rb.IsCheckedChanged += (_, _) => Update();
         Update();
 
-        AddButton("Zapisz", Save, primary: true);
-        AddButton("Anuluj", () => Close(false));
+        AddButton(L.T("Zapisz"), Save, primary: true);
+        AddButton(L.T("Anuluj"), () => Close(false));
     }
 
     void Save()
     {
         if (!int.TryParse((_mb.Text ?? "").Trim(), out var mb) || mb < 0 || !int.TryParse((_items.Text ?? "").Trim(), out var items) || items < 0)
         {
-            _error.Text = "Podaj liczby całkowite (0 lub więcej).";
+            _error.Text = L.T("Podaj liczby całkowite (0 lub więcej).");
             return;
         }
         _cfg.TransferProgress = _always.IsChecked == true ? TransferProgressMode.Always

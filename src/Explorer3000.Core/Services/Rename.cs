@@ -27,9 +27,9 @@ public static class Renamer
         {
             if (s.From == s.To) continue;
             if (PathUtil.Exists(s.To) && !sources.Contains(s.To) && !PathUtil.SamePath(s.From, s.To))
-                errors.Add($"{Path.GetFileName(s.From)}: „{Path.GetFileName(s.To)}” już istnieje");
+                errors.Add(L.T($"{Path.GetFileName(s.From)}: „{Path.GetFileName(s.To)}” już istnieje"));
             else if (!PathUtil.Exists(s.From))
-                errors.Add($"{Path.GetFileName(s.From)}: już nie istnieje");
+                errors.Add(L.T($"{Path.GetFileName(s.From)}: już nie istnieje"));
             else
                 todo.Add(s);
         }
@@ -58,7 +58,7 @@ public static class Renamer
             catch (Exception ex)
             {
                 errors.Add($"{Path.GetFileName(s.From)}: {ex.Message}");
-                try { PathUtil.Move(tmp, s.From); } catch { errors.Add($"{Path.GetFileName(s.From)}: został pod nazwą {Path.GetFileName(tmp)}"); }
+                try { PathUtil.Move(tmp, s.From); } catch { errors.Add(L.T($"{Path.GetFileName(s.From)}: został pod nazwą {Path.GetFileName(tmp)}")); }
             }
         }
         return new Result(done, errors);
@@ -75,11 +75,11 @@ public static class Renamer
     /// <summary>Komunikat o błędnej nazwie albo null, gdy nazwa jest dobra.</summary>
     public static string? Validate(string name)
     {
-        if (name.Length == 0) return "pusta nazwa";
+        if (name.Length == 0) return L.T("pusta nazwa");
         if (name.IndexOfAny(Invalid) >= 0)
-            return OperatingSystem.IsWindows() ? "niedozwolony znak (\\ / : * ? \" < > |)" : "niedozwolony znak /";
-        if (name is "." or "..") return "niedozwolona nazwa";
-        if (OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' '))) return "nazwa nie może kończyć się kropką ani spacją";
+            return OperatingSystem.IsWindows() ? L.T("niedozwolony znak (\\ / : * ? \" < > |)") : L.T("niedozwolony znak /");
+        if (name is "." or "..") return L.T("niedozwolona nazwa");
+        if (OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' '))) return L.T("nazwa nie może kończyć się kropką ani spacją");
         return null;
     }
 }
@@ -118,7 +118,7 @@ public static class BatchRename
         if (o.Find.Length > 0 && o.Regex)
         {
             try { rx = new Regex(o.Find, o.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200)); }
-            catch (ArgumentException ex) { rxError = "błędne wyrażenie: " + ex.Message; }
+            catch (ArgumentException ex) { rxError = L.T($"błędne wyrażenie: {ex.Message}"); }
         }
 
         var rows = new List<BatchRenameRow>();
@@ -145,7 +145,7 @@ public static class BatchRename
                         ? rx.Replace(name, o.Replace)
                         : ReplaceText(name, o.Find, o.Replace, o.MatchCase);
                 }
-                catch (RegexMatchTimeoutException) { rows.Add(new(path, file, "wyrażenie liczy się za długo")); continue; }
+                catch (RegexMatchTimeoutException) { rows.Add(new(path, file, L.T("wyrażenie liczy się za długo"))); continue; }
             }
 
             name = o.Case switch
@@ -174,8 +174,8 @@ public static class BatchRename
             var r = rows[i];
             if (r.Error != null) continue;
             var target = Path.Combine(Path.GetDirectoryName(r.From)!, r.NewName);
-            if (groups.Contains(r)) rows[i] = r with { Error = "powtórzona nazwa" };
-            else if (!sources.Contains(target) && PathUtil.Exists(target)) rows[i] = r with { Error = "taki element już istnieje" };
+            if (groups.Contains(r)) rows[i] = r with { Error = L.T("powtórzona nazwa") };
+            else if (!sources.Contains(target) && PathUtil.Exists(target)) rows[i] = r with { Error = L.T("taki element już istnieje") };
         }
         return rows;
     }

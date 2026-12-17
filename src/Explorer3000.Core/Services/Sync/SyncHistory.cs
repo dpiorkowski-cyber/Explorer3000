@@ -13,7 +13,7 @@ public sealed class SyncHistoryEntry
     /// <summary>Początek uruchomienia (czas lokalny).</summary>
     public DateTime Started { get; set; }
     public double Seconds { get; set; }
-    /// <summary>„OK”, „błędy” albo „przerwano” (<see cref="SyncReport.StatusWord"/>).</summary>
+    /// <summary>Kod wyniku: „OK”, „błędy” albo „przerwano” (<see cref="SyncReport.StatusWord"/>), zawsze po polsku.</summary>
     public string Status { get; set; } = "";
     public bool Scheduled { get; set; }
     /// <summary>Pliki skopiowane, zaktualizowane i usunięte.</summary>
@@ -33,10 +33,47 @@ public sealed class SyncHistoryEntry
     [JsonIgnore] public string FilesText => Files.ToString("N0");
     [JsonIgnore] public string StatusText => Status switch
     {
-        "OK" => "bez błędów",
-        "przerwano" => "przerwano",
-        _ => Errors > 0 ? $"błędy ({Errors})" : "błędy",
-    } + (Scheduled ? " · harmonogram" : "");
+        "OK" => L.T("bez błędów"),
+        "przerwano" => L.T("przerwano"),
+        _ => Errors > 0 ? L.T($"błędy ({Errors})") : L.T("błędy"),
+    } + (Scheduled ? L.T(" · harmonogram") : "");
+}
+
+/// <summary>Filtr okna historii: okres i wynik uruchomienia (wspólny dla Windows i Linuksa).</summary>
+public static class SyncHistoryFilter
+{
+    /// <summary>Okresy w kolejności listy w oknie: wszystko, dzisiaj, 7 dni, 30 dni.</summary>
+    public static string[] Periods => new[] { L.T("Cały okres"), L.T("Dzisiaj"), L.T("Ostatnie 7 dni"), L.T("Ostatnie 30 dni") };
+    /// <summary>Wyniki w kolejności listy: wszystkie, udane (bez błędów), nieudane (błędy albo przerwane).</summary>
+    public static string[] Outcomes => new[] { L.T("Wszystkie wyniki"), L.T("Udane"), L.T("Nieudane") };
+
+    public static List<SyncHistoryEntry> Apply(IEnumerable<SyncHistoryEntry> entries, int period, int outcome, DateTime now)
+    {
+        DateTime? from = period switch
+        {
+            1 => now.Date,
+            2 => now.AddDays(-7),
+            3 => now.AddDays(-30),
+            _ => null,
+        };
+        return entries.Where(e =>
+            (from == null || e.Started >= from) &&
+            (outcome == 0 || (e.Status == "OK") == (outcome == 1))).ToList();
+    }
+
+    /// <summary>Liczba stron (co najmniej jedna, także dla pustej listy).</summary>
+    public static int Pages(int count) => Math.Max(1, (count + SyncHistory.PageSize - 1) / SyncHistory.PageSize);
+
+    /// <summary>Opis stopki: „Pokazano 101–200 z 1 234 (wszystkich: 5 000)”.</summary>
+    public static string Footer(int page, int filtered, int total)
+    {
+        if (total == 0) return L.T("Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu).");
+        if (filtered == 0) return L.T($"Żadne uruchomienie nie pasuje do filtru (wszystkich: {total:N0}).");
+        int first = page * SyncHistory.PageSize + 1, last = Math.Min(filtered, (page + 1) * SyncHistory.PageSize);
+        var text = L.T($"Pokazano {first:N0}–{last:N0} z {filtered:N0}");
+        if (filtered != total) text += L.T($" (wszystkich: {total:N0})");
+        return text + L.T(" · dwuklik pokazuje podsumowanie");
+    }
 }
 
 /// <summary>
@@ -46,7 +83,10 @@ public sealed class SyncHistoryEntry
 /// </summary>
 public static class SyncHistory
 {
-    public const int MaxEntries = 1000;
+    /// <summary>Wpisy w historii: kilka zadań co 5 minut daje ~1000 na dobę, a filtr okresu sięga 30 dni wstecz.</summary>
+    public const int MaxEntries = 30_000;
+    /// <summary>Wpisów na stronę w oknie historii.</summary>
+    public const int PageSize = 100;
     public const int MaxReports = 300;
     public const long MaxReportBytes = 200L * 1024 * 1024;
     /// <summary>Wpisy dziennika w pliku raportu z jednego uruchomienia.</summary>
@@ -125,6 +165,20 @@ public static class SyncHistory
         return name;
     }
 
+    /// <summary>
+    /// Znacznik pliku historii (czas zapisu i długość): okno historii odświeża się przy każdej aktywacji,
+    /// a przy kilku tysiącach wpisów nie ma sensu czytać pliku, który się nie zmienił.
+    /// </summary>
+    public static (DateTime, long) Stamp()
+    {
+        try
+        {
+            var fi = new FileInfo(HistoryFile);
+            return fi.Exists ? (fi.LastWriteTimeUtc, fi.Length) : default;
+        }
+        catch { return default; }
+    }
+
     /// <summary>Wszystkie wpisy, najnowsze pierwsze. Uszkodzone wiersze są pomijane.</summary>
     public static List<SyncHistoryEntry> Load()
     {
@@ -153,9 +207,13 @@ public static class SyncHistory
     {
         try
         {
-            var lines = File.ReadAllLines(HistoryFile).Where(l => l.Length > 0).ToList();
-            if (lines.Count > MaxEntries + 100)
-                File.WriteAllLines(HistoryFile, lines.Skip(lines.Count - MaxEntries), new UTF8Encoding(false));
+            // Wiersz ma kilkaset bajtów: mniejszego pliku nie ma po co liczyć przy każdym uruchomieniu.
+            if (new FileInfo(HistoryFile).Length >= MaxEntries * 150L)
+            {
+                var lines = File.ReadAllLines(HistoryFile).Where(l => l.Length > 0).ToList();
+                if (lines.Count > MaxEntries + 100)
+                    File.WriteAllLines(HistoryFile, lines.Skip(lines.Count - MaxEntries), new UTF8Encoding(false));
+            }
         }
         catch { }
         PruneReports(ReportsDir, MaxReports, MaxReportBytes);

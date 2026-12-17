@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -21,15 +21,16 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ConfigService.InitLanguage(); // przed pierwszym tekstem, także w trybach bez okna
 
         // Błędy poza wątkiem okna: ślad do bledy.log (proces może się i tak zakończyć, ale zostaje zapis).
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
         {
-            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, "wątek w tle");
+            if (a.ExceptionObject is Exception ex) ErrorLog.Write(ex, L.T("wątek w tle"));
         };
         TaskScheduler.UnobservedTaskException += (_, a) =>
         {
-            ErrorLog.Write(a.Exception, "nieobserwowane zadanie");
+            ErrorLog.Write(a.Exception, L.T("nieobserwowane zadanie"));
             a.SetObserved();
         };
 
@@ -37,12 +38,15 @@ public partial class App : Application
         {
             // Pełny ślad do pliku: sam komunikat (np. „Wartość zero parametru Hwnd…”) nie mówi, skąd błąd.
             var log = LogError(args.Exception);
-            MessageBox.Show("Nieoczekiwany błąd:\n\n" + args.Exception.Message + (log != null ? $"\n\nSzczegóły: {log}" : ""),
+            MessageBox.Show(log != null
+                    ? L.T($"Nieoczekiwany błąd:\n\n{args.Exception.Message}\n\nSzczegóły: {log}")
+                    : L.T($"Nieoczekiwany błąd:\n\n{args.Exception.Message}"),
                 "Explorer3000", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 
         var args = e.Args;
+        args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
         // Tryby bez okna (wywoływane z instalatora).
@@ -105,6 +109,21 @@ public partial class App : Application
 
         // Pliki usunięte tuż przed zamknięciem/awarią poprzedniej sesji trafiają teraz do Kosza.
         DeleteService.Instance.CommitLeftoversFromPreviousRun();
+
+        // Zadania harmonogramu uruchamiające inny plik (wersja testowa, usunięty folder) - na zainstalowany program
+        // albo na ten, jeśli jest nowszy; wpisy bez zadania w configu - usunięte. W tle: Harmonogram przez COM bywa wolny.
+        // Instancja z osobną konfiguracją (EXPLORER3000_CONFIG_DIR) nie zna zadań użytkownika - nic nie rusza.
+        var syncJobs = Config.SyncJobs.ToList();
+        if (syncJobs.Count > 0 && !ConfigService.IsIsolated)
+        {
+            var thread = new Thread(() =>
+            {
+                SyncScheduler.CleanOrphans(syncJobs);
+                SyncScheduler.Retarget(syncJobs);
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA); // COM Schedule.Service
+            thread.Start();
+        }
 
         var window = new MainWindow();
         MainWindow = window;

@@ -32,7 +32,7 @@ public sealed class InfoDialog : FluentWindow
         _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var head = new TextBlock { Text = subtitle, FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 12), TextTrimming = TextTrimming.CharacterEllipsis };
-        var close = new Button { Content = "Zamknij", MinWidth = 90, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         close.Click += (_, _) => Close();
 
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
@@ -78,7 +78,7 @@ public sealed class InfoDialog : FluentWindow
 
         if (copyable)
         {
-            var copy = new Button { Content = "Kopiuj", Margin = new Thickness(6, 3, 0, 3), VerticalAlignment = VerticalAlignment.Top };
+            var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 3, 0, 3), VerticalAlignment = VerticalAlignment.Top };
             copy.Click += (_, _) =>
             {
                 try { Clipboard.SetText(v.Text); } catch { }

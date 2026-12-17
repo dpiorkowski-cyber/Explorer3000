@@ -198,7 +198,7 @@ public static class HostImport
 
             var item = NewSshHost(alias, address, user, port, key, source);
             if (opts.ContainsKey("proxyjump") || opts.ContainsKey("proxycommand"))
-                item.Notes.Add("ProxyJump / ProxyCommand nie są przenoszone - terminal ssh użyje ich z ~/.ssh/config, panel plików nie.");
+                item.Notes.Add(L.T("ProxyJump / ProxyCommand nie są przenoszone - terminal ssh użyje ich z ~/.ssh/config, panel plików nie."));
             items.Add(item);
         }
         return items;
@@ -211,16 +211,16 @@ public static class HostImport
         if (user.Length == 0)
         {
             user = Environment.UserName;
-            notes.Add($"Bez użytkownika - wpisano „{user}” (jak ssh).");
+            notes.Add(L.T($"Bez użytkownika - wpisano „{user}” (jak ssh)."));
         }
         if (key != null && key.EndsWith(".ppk", StringComparison.OrdinalIgnoreCase))
         {
-            notes.Add($"Klucz PuTTY {Path.GetFileName(key)} nie zadziała wprost - wyeksportuj go w PuTTYgen do formatu OpenSSH i wskaż w edycji hosta.");
+            notes.Add(L.T($"Klucz PuTTY {Path.GetFileName(key)} nie zadziała wprost - wyeksportuj go w PuTTYgen do formatu OpenSSH i wskaż w edycji hosta."));
             key = null;
         }
         else if (key != null && !File.Exists(key))
         {
-            notes.Add($"Plik klucza {key} nie istnieje.");
+            notes.Add(L.T($"Plik klucza {key} nie istnieje."));
         }
         var host = new HostEntry { Name = name, Address = address, User = user, KeyPath = key, Group = ImportGroup };
         host.Methods.Add(new HostMethod { Kind = HostMethodKind.Ssh, Port = port == 22 ? null : port });
@@ -281,7 +281,7 @@ public static class HostImport
     public static IEnumerable<string> RemminaFolders(string? home = null)
     {
         home ??= Home;
-        var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); // i18n: bez tłumaczenia
         var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         return new[]
         {
@@ -374,11 +374,11 @@ public static class HostImport
             if (key != null && host.KeyPath == null)
             {
                 if (key.EndsWith(".ppk", StringComparison.OrdinalIgnoreCase))
-                    item.Notes.Add($"Klucz PuTTY {Path.GetFileName(key)} nie zadziała wprost - wyeksportuj go do formatu OpenSSH.");
+                    item.Notes.Add(L.T($"Klucz PuTTY {Path.GetFileName(key)} nie zadziała wprost - wyeksportuj go do formatu OpenSSH."));
                 else
                 {
                     host.KeyPath = key;
-                    if (!File.Exists(key)) item.Notes.Add($"Plik klucza {key} nie istnieje.");
+                    if (!File.Exists(key)) item.Notes.Add(L.T($"Plik klucza {key} nie istnieje."));
                 }
             }
             if (host.Methods.Any(m => m.Kind == kind)) continue;
@@ -390,7 +390,7 @@ public static class HostImport
                 if (u.Length == 0)
                 {
                     u = Environment.UserName;
-                    item.Notes.Add($"Bez użytkownika - wpisano „{u}”.");
+                    item.Notes.Add(L.T($"Bez użytkownika - wpisano „{u}”."));
                     if (host.User.Length == 0) host.User = u;
                 }
                 method.Connection = new RemoteConnection

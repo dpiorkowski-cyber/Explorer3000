@@ -27,8 +27,8 @@ public sealed class SshKeyInstallDialog : DialogBase
     SshKeyPicker _picker;
     readonly Wpf.Ui.Controls.TextBox _search = new()
     {
-        PlaceholderText = "Szukaj hosta…", ClearButtonEnabled = true,
-        ToolTip = "Szukaj w nazwie, adresie, użytkowniku, grupie i notatkach (Esc czyści)",
+        PlaceholderText = L.T("Szukaj hosta…"), ClearButtonEnabled = true,
+        ToolTip = L.T("Szukaj w nazwie, adresie, użytkowniku, grupie i notatkach (Esc czyści)"),
     };
     readonly StackPanel _rows = new();
     readonly List<(CheckBox Box, Func<bool?> State)> _boxes = new();
@@ -56,7 +56,7 @@ public sealed class SshKeyInstallDialog : DialogBase
 
     /// <param name="preselectHostId">Host zaznaczony na starcie (menu hosta, okno hosta).</param>
     /// <param name="editedHostId">Host edytowany w otwartym oknie hosta: jego przełączenie wraca do tego okna zamiast do bazy.</param>
-    public SshKeyInstallDialog(SshKeyInfo key, string? preselectHostId, string? editedHostId) : base("Zainstaluj klucz na serwerach", 780)
+    public SshKeyInstallDialog(SshKeyInfo key, string? preselectHostId, string? editedHostId) : base(L.T("Zainstaluj klucz na serwerach"), 780)
     {
         _key = key;
         _editedHostId = editedHostId;
@@ -66,11 +66,10 @@ public sealed class SshKeyInstallDialog : DialogBase
         ResizeMode = ResizeMode.NoResize;
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
-        var title = Label($"Klucz „{key.Name}” ({key.Type}) · {key.Fingerprint}", size: 13);
+        var title = Label(L.T($"Klucz „{key.Name}” ({key.Type}) · {key.Fingerprint}"), size: 13);
         title.FontWeight = FontWeights.SemiBold;
         body.Children.Add(title);
-        body.Children.Add(Label("Klucz publiczny trafi do ~/.ssh/authorized_keys na zaznaczonych hostach (po kolei, logując się obecnym sposobem). " +
-                                "Hosty z samym terminalem SSH: jednorazowe połączenie SFTP na porcie SSH. O hasło program pyta osobno dla każdego hosta.",
+        body.Children.Add(Label(L.T("Klucz publiczny trafi do ~/.ssh/authorized_keys na zaznaczonych hostach (po kolei, logując się obecnym sposobem). Hosty z samym terminalem SSH: jednorazowe połączenie SFTP na porcie SSH. O hasło program pyta osobno dla każdego hosta."),
             secondary: true, size: 12));
 
         _search.Margin = new Thickness(0, 10, 0, 6);
@@ -88,10 +87,10 @@ public sealed class SshKeyInstallDialog : DialogBase
         body.Children.Add(frame);
 
         var selection = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        selection.Children.Add(Small("Zaznacz widoczne", () => SetVisible(true)));
-        selection.Children.Add(Small("Odznacz widoczne", () => SetVisible(false)));
-        selection.Children.Add(Small("Rozwiń wszystkie", () => ExpandAll(true)));
-        selection.Children.Add(Small("Zwiń wszystkie", () => ExpandAll(false)));
+        selection.Children.Add(Small(L.T("Zaznacz widoczne"), () => SetVisible(true)));
+        selection.Children.Add(Small(L.T("Odznacz widoczne"), () => SetVisible(false)));
+        selection.Children.Add(Small(L.T("Rozwiń wszystkie"), () => ExpandAll(true)));
+        selection.Children.Add(Small(L.T("Zwiń wszystkie"), () => ExpandAll(false)));
         _summary = Label("", secondary: true, size: 12);
         _summary.VerticalAlignment = VerticalAlignment.Center;
         _summary.Margin = new Thickness(6, 0, 0, 6);
@@ -101,27 +100,26 @@ public sealed class SshKeyInstallDialog : DialogBase
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         _install = new Wpf.Ui.Controls.Button
         {
-            Content = "Zainstaluj na zaznaczonych", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary,
+            Content = L.T("Zainstaluj na zaznaczonych"), Appearance = Wpf.Ui.Controls.ControlAppearance.Primary,
             Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(12, 5, 12, 5),
         };
         _install.Click += (_, _) => _ = InstallAsync();
         actions.Children.Add(_install);
-        _stop = Small("Przerwij", Stop);
+        _stop = Small(L.T("Przerwij"), Stop);
         _stop.Visibility = Visibility.Collapsed;
-        _stop.ToolTip = "Bieżący host kończy się normalnie, pozostałe nie są instalowane";
+        _stop.ToolTip = L.T("Bieżący host kończy się normalnie, pozostałe nie są instalowane");
         actions.Children.Add(_stop);
-        _switchDone = Small("Przełącz udane na logowanie tym kluczem", () => _ = SwitchAsync(SucceededTargets(), afterInstall: true));
-        _switchDone.ToolTip = "Aktywne po instalacji w tym oknie. Hosty z wynikiem „zainstalowano” albo „klucz już był”: " +
-                              "klucz w hoście, pliki SFTP logują się kluczem, zapamiętane hasło konta usunięte";
+        _switchDone = Small(L.T("Przełącz udane na logowanie tym kluczem"), () => _ = SwitchAsync(SucceededTargets(), afterInstall: true));
+        _switchDone.ToolTip = L.T("Aktywne po instalacji w tym oknie. Hosty z wynikiem „zainstalowano” albo „klucz już był”: klucz w hoście, pliki SFTP logują się kluczem, zapamiętane hasło konta usunięte");
         ToolTipService.SetShowOnDisabled(_switchDone, true); // wyszarzony też mówi, czemu
         _switchDone.IsEnabled = false;
         actions.Children.Add(_switchDone);
-        _switchOnly = Small("Tylko przełącz zaznaczone na ten klucz", () => _ = SwitchAsync(_picker.SelectedTargets(), afterInstall: false));
-        _switchOnly.ToolTip = "Bez instalacji (klucz publiczny już jest na serwerach)";
+        _switchOnly = Small(L.T("Tylko przełącz zaznaczone na ten klucz"), () => _ = SwitchAsync(_picker.SelectedTargets(), afterInstall: false));
+        _switchOnly.ToolTip = L.T("Bez instalacji (klucz publiczny już jest na serwerach)");
         actions.Children.Add(_switchOnly);
         body.Children.Add(actions);
 
-        _close = new Button { Content = "Zamknij", IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+        _close = new Button { Content = L.T("Zamknij"), IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         body.Children.Add(_close);
         SetBody(body);
         Closing += OnClosing;
@@ -151,7 +149,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         var tree = _picker.Tree(filter);
         if (tree.Total == 0)
         {
-            var hint = Label(_picker.Count == 0 ? "Brak hostów z plikami SFTP albo terminalem SSH." : "Brak hostów pasujących do wyszukiwania.", secondary: true, size: 12);
+            var hint = Label(_picker.Count == 0 ? L.T("Brak hostów z plikami SFTP albo terminalem SSH.") : L.T("Brak hostów pasujących do wyszukiwania."), secondary: true, size: 12);
             hint.Margin = new Thickness(4, 6, 4, 6);
             _rows.Children.Add(hint);
         }
@@ -199,7 +197,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         address.Margin = new Thickness(10, 0, 0, 0);
         address.VerticalAlignment = VerticalAlignment.Center;
         text.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { name, address } });
-        var details = $"logowanie: {t.Login(_key.Path)} · {t.Via}";
+        var details = L.T($"logowanie: {t.Login(_key.Path)} · {t.Via}");
         text.Children.Add(Label(details, secondary: true, size: 12)); // zawsze widoczne - zwijane są tylko grupy
         var result = Label("", size: 12);
         result.Visibility = Visibility.Collapsed;
@@ -229,7 +227,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         {
             Text = expandedNow ? "▾" : "▸", Width = 16, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 2, 0), Background = Brushes.Transparent,
-            ToolTip = expandedNow ? "Zwiń" : "Rozwiń",
+            ToolTip = expandedNow ? L.T("Zwiń") : L.T("Rozwiń"),
         };
         chevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         chevron.MouseLeftButtonUp += (_, e) =>
@@ -267,7 +265,7 @@ public sealed class SshKeyInstallDialog : DialogBase
             box.IsEnabled = !Running;
         }
         int n = _picker.Selected.Count;
-        _summary.Text = $"Zaznaczono {n} z {_picker.Count}";
+        _summary.Text = L.T($"Zaznaczono {n} z {_picker.Count}");
         _install.IsEnabled = !Running && n > 0;
         _switchOnly.IsEnabled = !Running && n > 0;
         _switchDone.IsEnabled = !Running && SucceededTargets().Count > 0;
@@ -301,9 +299,8 @@ public sealed class SshKeyInstallDialog : DialogBase
         if (Running || targets.Count == 0) return;
         _pk ??= SshKeysDialog.ReadPublicKey(this, _key);
         if (_pk == null) return;
-        if (!Ask($"Dopisać klucz publiczny „{_key.Name}” do ~/.ssh/authorized_keys na {Hosts(targets.Count)}?\n\n" +
-                 "Hosty są obsługiwane po kolei. Każdy loguje się obecnym sposobem; o hasło program zapyta osobno dla każdego hosta " +
-                 "(w oknie hasła możesz użyć tego samego hasła dla pozostałych - zostaje tylko w pamięci do końca instalacji).")) return;
+        if (!Ask(L.T($"Dopisać klucz publiczny „{_key.Name}” do ~/.ssh/authorized_keys na {Hosts(targets.Count)}?\n\n") +
+                 L.T("Hosty są obsługiwane po kolei. Każdy loguje się obecnym sposobem; o hasło program zapyta osobno dla każdego hosta (w oknie hasła możesz użyć tego samego hasła dla pozostałych - zostaje tylko w pamięci do końca instalacji)."))) return;
         if (App.Hosts.IsLocked && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
 
         var batch = new SshKeyBatch(targets, _pk);
@@ -315,7 +312,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         var cts = new CancellationTokenSource();
         _cts = cts;
         _stop.IsEnabled = true;
-        _stop.Content = "Przerwij";
+        _stop.Content = L.T("Przerwij");
         _stop.Visibility = Visibility.Visible;
         RefreshChecks();
         var progress = new Progress<SshKeyInstallItem>(item =>
@@ -325,7 +322,7 @@ public sealed class SshKeyInstallDialog : DialogBase
             if (item.HostKeyLearned && _hostKeysStored.Add(item.Target.HostId))
                 HostActions.Save(db => SshKeyBatch.StoreHostKey(db, item.Target));
         });
-        App.Ops.Status($"Instalowanie klucza {_key.Name} na {Hosts(targets.Count)}…");
+        App.Ops.Status(L.T($"Instalowanie klucza {_key.Name} na {Hosts(targets.Count)}…"));
         try
         {
             await Task.Run(() => batch.RunAsync(progress, cts.Token));
@@ -342,7 +339,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         var present = batch.Items.Count(i => i.State == SshKeyInstallState.AlreadyPresent);
         var failed = batch.Items.Count(i => i.State == SshKeyInstallState.Failed);
         var skipped = batch.Items.Count(i => i.State is SshKeyInstallState.Skipped or SshKeyInstallState.Cancelled);
-        App.Ops.Status($"Klucz {_key.Name}: zainstalowano {added}, już był {present}, błędy {failed}, pominięto {skipped}");
+        App.Ops.Status(L.T($"Klucz {_key.Name}: zainstalowano {added}, już był {present}, błędy {failed}, pominięto {skipped}"));
         if (_closeWhenDone) Close();
     }
 
@@ -351,7 +348,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         if (_cts == null) return;
         _cts.Cancel();
         _stop.IsEnabled = false;
-        _stop.Content = "Przerywanie…";
+        _stop.Content = L.T("Przerywanie…");
     }
 
     void OnClosing(object? sender, CancelEventArgs e)
@@ -363,7 +360,7 @@ public sealed class SshKeyInstallDialog : DialogBase
         Stop();
     }
 
-    static string Hosts(int n) => n == 1 ? "1 hoście" : $"{n} hostach";
+    static string Hosts(int n) => n == 1 ? L.T("1 hoście") : L.T($"{n} hostach");
 
     // ---------------------------------------------------------- przełączenie na klucz
 
@@ -371,14 +368,14 @@ public sealed class SshKeyInstallDialog : DialogBase
     {
         if (Running || targets.Count == 0) return;
         var names = targets.Select(t => t.Host.DisplayName).ToList();
-        var list = string.Join("\n", names.Take(15).Select(n => "• " + n)) + (names.Count > 15 ? $"\n… i {names.Count - 15} innych" : "");
+        var list = string.Join("\n", names.Take(15).Select(n => "• " + n)) + (names.Count > 15 ? L.T($"\n… i {names.Count - 15} innych") : "");
         var edited = targets.FirstOrDefault(t => t.HostId == _editedHostId);
-        var text = $"{(targets.Count == 1 ? "Host będzie" : $"Hosty ({targets.Count}) będą")} logować się kluczem „{_key.Name}”:\n{list}\n\n" +
-                   "Klucz trafi do hosta (terminal SSH), a pliki SFTP tego samego użytkownika przejdą na logowanie kluczem. " +
-                   "Zapamiętane hasła kont tych połączeń zostaną usunięte (z Menedżera poświadczeń albo, przy haśle głównym, z bazy hostów)." +
-                   (_key.Encrypted ? "\nO hasło do klucza program zapyta przy połączeniu." : "") +
-                   (edited != null ? $"\n\nHost „{edited.Host.DisplayName}” jest otwarty w oknie hosta: klucz trafi do tego okna - zapisz je, żeby zmiana weszła." : "") +
-                   (afterInstall ? "" : "\n\nKlucz publiczny musi już być na tych serwerach (inaczej użyj „Zainstaluj na zaznaczonych”).");
+        var text = (targets.Count == 1 ? L.T($"Host będzie logować się kluczem „{_key.Name}”:\n{list}\n\n") : L.T($"Hosty ({targets.Count}) będą logować się kluczem „{_key.Name}”:\n{list}\n\n")) +
+                   L.T("Klucz trafi do hosta (terminal SSH), a pliki SFTP tego samego użytkownika przejdą na logowanie kluczem. ") +
+                   L.T("Zapamiętane hasła kont tych połączeń zostaną usunięte (z Menedżera poświadczeń albo, przy haśle głównym, z bazy hostów).") +
+                   (_key.Encrypted ? L.T("\nO hasło do klucza program zapyta przy połączeniu.") : "") +
+                   (edited != null ? L.T($"\n\nHost „{edited.Host.DisplayName}” jest otwarty w oknie hosta: klucz trafi do tego okna - zapisz je, żeby zmiana weszła.") : "") +
+                   (afterInstall ? "" : L.T("\n\nKlucz publiczny musi już być na tych serwerach (inaczej użyj „Zainstaluj na zaznaczonych”)."));
         if (!Ask(text)) return;
         if (App.Hosts.IsLocked && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         var others = targets.Where(t => t.HostId != _editedHostId).ToList();
@@ -391,7 +388,7 @@ public sealed class SshKeyInstallDialog : DialogBase
             {
                 try { Remote.Secrets?.Delete(target); } catch { }
             }
-            App.Ops.Status($"{(r.Hosts == 1 ? "1 host loguje" : $"{r.Hosts} hostów loguje")} się teraz kluczem {_key.Name}");
+            App.Ops.Status((r.Hosts == 1 ? L.T($"1 host loguje się teraz kluczem {_key.Name}") : L.T($"{r.Hosts} hostów loguje się teraz kluczem {_key.Name}")));
         }
         if (edited != null)
         {

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Buduje Explorer3000 na Linuxa: archiwum tar.gz, pakiet .deb i PKGBUILD dla AUR.
-# Użycie: packaging/linux/build-linux.sh 1.2.0   (wersja testowa: 1.2.0-experimental.1)
+# Użycie: packaging/linux/build-linux.sh 1.3.0   (wersja testowa: 1.3.0-experimental.1)
 set -euo pipefail
 
-VERSION="${1:-1.2.1}"
+VERSION="${1:-1.3.0}"
 # dpkg: „-” rozdziela wersję i rewizję Debiana (1.2.0-experimental.1 byłoby NOWSZE od 1.2.0).
 # „~” sortuje przed wszystkim, więc 1.2.0~experimental.1 < 1.2.0 - wydanie pełne zastąpi testowe.
 DEB_VERSION="${VERSION//-/\~}"
@@ -50,13 +50,13 @@ Priority: optional
 Architecture: amd64
 Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
 Installed-Size: $SIZE_KB
-Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
+Depends: libc6, libfontconfig1, libx11-6, libice6, libsm6, libgnutls30, libicu74 | libicu72 | libicu70 | libicu67 | libicu66
 Recommends: xdg-utils, plocate, libxtst6
 Homepage: https://github.com/dpiorkowski-cyber/Explorer3000
-Description: Eksplorator plików z obszarami roboczymi
- Obszary robocze na pasku zakładek, 12 układów paneli, pasek boczny z
- przypiętymi folderami, kosz z cofaniem, wyszukiwanie (także plocate)
- i widok analityka: hashe, entropia, pochodzenie pliku z xattr.
+Description: File explorer with workspaces and multiple panes (English and Polish)
+ Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,
+ trash with undo, search (also plocate), sync jobs, SFTP/FTP/FTPS hosts
+ and an analyst view: hashes, entropy, file origin from xattr.
 CONTROL
 
 cat > "$DEB/DEBIAN/postinst" <<'POSTINST'

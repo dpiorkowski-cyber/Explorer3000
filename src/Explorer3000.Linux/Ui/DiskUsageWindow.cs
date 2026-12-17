@@ -59,7 +59,7 @@ public sealed class DiskUsageWindow : Window
     {
         if (!Directory.Exists(path))
         {
-            App.Ops.Warn($"Folder nie istnieje:\n{path}");
+            App.Ops.Warn(L.T($"Folder nie istnieje:\n{path}"));
             return;
         }
         new DiskUsageWindow(path).Show();
@@ -67,7 +67,7 @@ public sealed class DiskUsageWindow : Window
 
     DiskUsageWindow(string path)
     {
-        Title = "Zajętość: " + PathUtil.DisplayName(path);
+        Title = L.T($"Zajętość: {PathUtil.DisplayName(path)}");
         Width = 1240;
         Height = 800;
         MinWidth = 760;
@@ -78,7 +78,7 @@ public sealed class DiskUsageWindow : Window
         _tree = new DiskUsageTree(_scanner.Root);
 
         // ---------------- góra: ścieżka (korzeń widoku) i stan skanowania
-        _stop = new Button { Content = "Zatrzymaj", MinWidth = 120, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center };
+        _stop = new Button { Content = L.T("Zatrzymaj"), MinWidth = 120, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center };
         _stop.Click += (_, _) =>
         {
             if (_scanner.IsRunning) _scanner.Cancel();
@@ -112,16 +112,16 @@ public sealed class DiskUsageWindow : Window
         };
         _grid.Columns.Add(new DataGridTemplateColumn
         {
-            Header = "Nazwa",
+            Header = L.T("Nazwa"),
             Width = new DataGridLength(1, DataGridLengthUnitType.Star),
             MinWidth = 280,
             CellTemplate = new FuncDataTemplate<DiskRow>((_, _) => NameCell(), supportsRecycling: true),
         });
-        _grid.Columns.Add(RightCol("Rozmiar", nameof(DiskRow.SizeText), 105));
-        _grid.Columns.Add(RightCol(_scanner.AllocatedIsEstimate ? "Zajęte (≈ rozmiar)" : "Zajęte na dysku", nameof(DiskRow.AllocatedText), 150));
-        _grid.Columns.Add(RightCol("Pliki", nameof(DiskRow.FilesText), 85));
-        _grid.Columns.Add(RightCol("Foldery", nameof(DiskRow.FoldersText), 95));
-        _grid.Columns.Add(new DataGridTextColumn { Header = "Ostatnia modyfikacja", Binding = new Binding(nameof(DiskRow.ModifiedText)) { Mode = BindingMode.OneWay }, Width = new DataGridLength(175) });
+        _grid.Columns.Add(RightCol(L.T("Rozmiar"), nameof(DiskRow.SizeText), 105));
+        _grid.Columns.Add(RightCol(_scanner.AllocatedIsEstimate ? L.T("Zajęte (≈ rozmiar)") : L.T("Zajęte na dysku"), nameof(DiskRow.AllocatedText), 150));
+        _grid.Columns.Add(RightCol(L.T("Pliki"), nameof(DiskRow.FilesText), 85));
+        _grid.Columns.Add(RightCol(L.T("Foldery"), nameof(DiskRow.FoldersText), 95));
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Ostatnia modyfikacja"), Binding = new Binding(nameof(DiskRow.ModifiedText)) { Mode = BindingMode.OneWay }, Width = new DataGridLength(175) });
         _grid.ItemsSource = _tree.Rows;
 
         _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
@@ -135,11 +135,11 @@ public sealed class DiskUsageWindow : Window
         // ---------------- zakładki: największe pliki i typy
         _topGrid = ListGrid();
         _topSort = new GridSort(_topGrid, () => _topView);
-        AddCol(_topGrid, _topSort, "Plik", nameof(DiskFile.Name), nameof(DiskFile.Name), new DataGridLength(1, DataGridLengthUnitType.Star));
+        AddCol(_topGrid, _topSort, L.T("Plik"), nameof(DiskFile.Name), nameof(DiskFile.Name), new DataGridLength(1, DataGridLengthUnitType.Star));
         AddCol(_topGrid, _topSort, "Folder", nameof(DiskFile.FolderPath), nameof(DiskFile.FolderPath), new DataGridLength(2, DataGridLengthUnitType.Star));
-        var topSize = AddCol(_topGrid, _topSort, "Rozmiar", nameof(DiskFile.SizeText), nameof(DiskFile.Size), new DataGridLength(95), right: true);
-        AddCol(_topGrid, _topSort, "Zajęte", nameof(DiskFile.AllocatedText), nameof(DiskFile.Allocated), new DataGridLength(95), right: true);
-        AddCol(_topGrid, _topSort, "Zmodyfikowano", nameof(DiskFile.ModifiedText), nameof(DiskFile.Modified), new DataGridLength(150), desc: true);
+        var topSize = AddCol(_topGrid, _topSort, L.T("Rozmiar"), nameof(DiskFile.SizeText), nameof(DiskFile.Size), new DataGridLength(95), right: true);
+        AddCol(_topGrid, _topSort, L.T("Zajęte"), nameof(DiskFile.AllocatedText), nameof(DiskFile.Allocated), new DataGridLength(95), right: true);
+        AddCol(_topGrid, _topSort, L.T("Zmodyfikowano"), nameof(DiskFile.ModifiedText), nameof(DiskFile.Modified), new DataGridLength(150), desc: true);
         _topSort.Set(topSize, descending: true, markOnly: true);
         _topGrid.SelectionChanged += (_, e) =>
         {
@@ -148,21 +148,21 @@ public sealed class DiskUsageWindow : Window
 
         _extGrid = ListGrid();
         _extSort = new GridSort(_extGrid, () => _extView);
-        AddCol(_extGrid, _extSort, "Rozszerzenie", nameof(DiskExtensionStat.Extension), nameof(DiskExtensionStat.Extension), new DataGridLength(1, DataGridLengthUnitType.Star));
-        var extSize = AddCol(_extGrid, _extSort, "Rozmiar", nameof(DiskExtensionStat.SizeText), nameof(DiskExtensionStat.Size), new DataGridLength(110), right: true);
-        AddCol(_extGrid, _extSort, "Zajęte", nameof(DiskExtensionStat.AllocatedText), nameof(DiskExtensionStat.Allocated), new DataGridLength(110), right: true);
-        AddCol(_extGrid, _extSort, "Pliki", nameof(DiskExtensionStat.CountText), nameof(DiskExtensionStat.Count), new DataGridLength(100), right: true);
-        AddCol(_extGrid, _extSort, "Udział", nameof(DiskExtensionStat.ShareText), nameof(DiskExtensionStat.Share), new DataGridLength(100), right: true);
+        AddCol(_extGrid, _extSort, L.T("Rozszerzenie"), nameof(DiskExtensionStat.Extension), nameof(DiskExtensionStat.Extension), new DataGridLength(1, DataGridLengthUnitType.Star));
+        var extSize = AddCol(_extGrid, _extSort, L.T("Rozmiar"), nameof(DiskExtensionStat.SizeText), nameof(DiskExtensionStat.Size), new DataGridLength(110), right: true);
+        AddCol(_extGrid, _extSort, L.T("Zajęte"), nameof(DiskExtensionStat.AllocatedText), nameof(DiskExtensionStat.Allocated), new DataGridLength(110), right: true);
+        AddCol(_extGrid, _extSort, L.T("Pliki"), nameof(DiskExtensionStat.CountText), nameof(DiskExtensionStat.Count), new DataGridLength(100), right: true);
+        AddCol(_extGrid, _extSort, L.T("Udział"), nameof(DiskExtensionStat.ShareText), nameof(DiskExtensionStat.Share), new DataGridLength(100), right: true);
         _extSort.Set(extSize, descending: true, markOnly: true);
 
         var tabs = new TabControl { Margin = new Thickness(20, 0, 20, 0) };
-        tabs.Items.Add(new TabItem { Header = "Największe pliki", Content = _topGrid });
-        tabs.Items.Add(new TabItem { Header = "Typy plików", Content = _extGrid });
+        tabs.Items.Add(new TabItem { Header = L.T("Największe pliki"), Content = _topGrid });
+        tabs.Items.Add(new TabItem { Header = L.T("Typy plików"), Content = _extGrid });
 
         // ---------------- stopka
         _listsNote.TextWrapping = TextWrapping.NoWrap;
         _listsNote.TextTrimming = TextTrimming.CharacterEllipsis;
-        var close = new Button { Content = "Zamknij", MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Close();
         var footer = new DockPanel { Margin = new Thickness(20, 8, 20, 14) };
         DockPanel.SetDock(close, Dock.Right);
@@ -286,7 +286,7 @@ public sealed class DiskUsageWindow : Window
         var pct = new TextBlock { FontSize = 10.5, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         pct.Bind(TextBlock.TextProperty, new Binding(nameof(DiskRow.PercentText)) { Mode = BindingMode.OneWay });
         bar.Children.Add(pct);
-        ToolTip.SetTip(bar, "% zajętości folderu nadrzędnego");
+        ToolTip.SetTip(bar, L.T("% zajętości folderu nadrzędnego"));
         DockPanel.SetDock(bar, Dock.Right);
         dock.Children.Add(bar);
 
@@ -324,7 +324,7 @@ public sealed class DiskUsageWindow : Window
         {
             return;
         }
-        _stop.Content = "Zatrzymaj";
+        _stop.Content = L.T("Zatrzymaj");
         _busy.IsVisible = true;
         _tick = 0;
         _timer.Start();
@@ -344,7 +344,7 @@ public sealed class DiskUsageWindow : Window
     {
         if (_closed || _scanner.IsRunning) return; // w międzyczasie ruszyło ponowne skanowanie
         _timer.Stop();
-        _stop.Content = "Skanuj ponownie";
+        _stop.Content = L.T("Skanuj ponownie");
         _busy.IsVisible = false;
         RefreshTree();
         UpdateStatus();
@@ -368,20 +368,18 @@ public sealed class DiskUsageWindow : Window
         var p = _scanner.Progress;
         var root = _scanner.Root;
         int denied = root.DeniedInside;
-        string extra = (denied > 0 ? $" · brak dostępu: {denied:N0}" : "")
-                       + (p.Skipped > 0 ? $" · pominięte dowiązania i inne systemy plików: {p.Skipped:N0}" : "");
+        string extra = (denied > 0 ? L.T($" · brak dostępu: {denied:N0}") : "")
+                       + (p.Skipped > 0 ? L.T($" · pominięte dowiązania i inne systemy plików: {p.Skipped:N0}") : "");
         if (p.Running)
         {
-            _progress.Text = $"Skanuję… {p.Files:N0} {DiskRow.Pl((int)Math.Min(p.Files, int.MaxValue), "plik", "pliki", "plików")} · "
-                             + $"{p.Folders:N0} {DiskRow.Pl((int)Math.Min(p.Folders, int.MaxValue), "folder", "foldery", "folderów")} · {Fmt.Size(p.Bytes)}{extra} · {p.Elapsed:m\\:ss}";
+            _progress.Text = L.T($"Skanuję… {p.Files:N0} {DiskRow.Pl((int)Math.Min(p.Files, int.MaxValue), "plik", "pliki", "plików")} · {p.Folders:N0} {DiskRow.Pl((int)Math.Min(p.Folders, int.MaxValue), "folder", "foldery", "folderów")} · {Fmt.Size(p.Bytes)}{extra} · {p.Elapsed:m\\:ss}");
             _current.Text = p.CurrentPath;
             return;
         }
-        string head = p.Cancelled ? "Zatrzymano (wyniki niepełne):" : $"Gotowe w {p.Elapsed.TotalSeconds:0.0} s:";
-        _progress.Text = $"{head} {Fmt.Size(root.Size)} w {root.Files:N0} {DiskRow.Pl(root.Files, "pliku", "plikach", "plikach")} i {root.Folders:N0} "
-                         + $"{DiskRow.Pl(root.Folders, "folderze", "folderach", "folderach")}, na dysku {Fmt.Size(root.Allocated)}"
-                         + (_scanner.AllocatedIsEstimate ? " (≈ rozmiar)" : "") + extra;
-        _current.Text = "Dwuklik na folderze pokazuje go jako korzeń · → / ← rozwija i zwija · Backspace wraca wyżej · prawy klik: więcej opcji";
+        string head = p.Cancelled ? L.T("Zatrzymano (wyniki niepełne):") : L.T($"Gotowe w {p.Elapsed.TotalSeconds:0.0} s:");
+        _progress.Text = L.T($"{head} {Fmt.Size(root.Size)} w {root.Files:N0} {DiskRow.Pl(root.Files, "pliku", "plikach", "plikach")} i {root.Folders:N0} {DiskRow.Pl(root.Folders, "folderze", "folderach", "folderach")}, na dysku {Fmt.Size(root.Allocated)}")
+                         + (_scanner.AllocatedIsEstimate ? L.T(" (≈ rozmiar)") : "") + extra;
+        _current.Text = L.T("Dwuklik na folderze pokazuje go jako korzeń · → / ← rozwija i zwija · Backspace wraca wyżej · prawy klik: więcej opcji");
     }
 
     static string? ParentOf(string path)
@@ -428,7 +426,7 @@ public sealed class DiskUsageWindow : Window
                 Cursor = new Cursor(StandardCursorType.Hand),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            ToolTip.SetTip(up, $"Analizuj {p} (nowe skanowanie)");
+            ToolTip.SetTip(up, L.T($"Analizuj {p} (nowe skanowanie)"));
             string target = p;
             up.Click += (_, _) => AnalyzeOther(target);
             _crumbs.Children.Add(up);
@@ -478,7 +476,7 @@ public sealed class DiskUsageWindow : Window
             _extView = new DataGridCollectionView(exts);
             _extGrid.ItemsSource = _extView;
             _extSort.Apply();
-            _listsNote.Text = $"Największe pliki i typy plików w: {root.FullPath}";
+            _listsNote.Text = L.T($"Największe pliki i typy plików w: {root.FullPath}");
         }
         finally
         {
@@ -628,13 +626,13 @@ public sealed class DiskUsageWindow : Window
             cm.Items.Add(mi);
         }
         var path = row.FullPath;
-        Add("Otwórz w panelu", () => RevealInPanel(row));
-        if (row.IsFile) Add("Otwórz", () => OpenFile(path), gesture: "Enter");
-        if (row.IsFolder && !ReferenceEquals(row.Node, _tree.ViewRoot)) Add("Pokaż jako korzeń", () => SetViewRoot(row.Node), gesture: "Enter");
-        Add("Kopiuj ścieżkę", () => _ = CopyPath(path), gesture: "Ctrl+C");
+        Add(L.T("Otwórz w panelu"), () => RevealInPanel(row));
+        if (row.IsFile) Add(L.T("Otwórz"), () => OpenFile(path), gesture: "Enter");
+        if (row.IsFolder && !ReferenceEquals(row.Node, _tree.ViewRoot)) Add(L.T("Pokaż jako korzeń"), () => SetViewRoot(row.Node), gesture: "Enter");
+        Add(L.T("Kopiuj ścieżkę"), () => _ = CopyPath(path), gesture: "Ctrl+C");
         cm.Items.Add(new Separator());
-        if (!row.IsGroup) Add("Przenieś do kosza", () => _ = DeleteAsync(row), CanDelete(row), "Delete");
-        if (!row.IsFile) Add("Przeskanuj ponownie", () => StartScan(row.Node), !_scanner.IsRunning, "F5");
+        if (!row.IsGroup) Add(L.T("Przenieś do kosza"), () => _ = DeleteAsync(row), CanDelete(row), "Delete");
+        if (!row.IsFile) Add(L.T("Przeskanuj ponownie"), () => StartScan(row.Node), !_scanner.IsRunning, "F5");
         cm.Open(_grid);
     }
 
@@ -686,7 +684,7 @@ public sealed class DiskUsageWindow : Window
 
     static void OpenFile(string path)
     {
-        if (!Desktop.Open(path)) App.Ops.Warn("Nie udało się otworzyć pliku (brak xdg-open?).");
+        if (!Desktop.Open(path)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
     }
 
     async Task CopyPath(string path)
@@ -694,6 +692,6 @@ public sealed class DiskUsageWindow : Window
         var clip = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clip == null) return;
         await clip.SetTextAsync(path);
-        App.Ops.Status("Skopiowano ścieżkę");
+        App.Ops.Status(L.T("Skopiowano ścieżkę"));
     }
 }

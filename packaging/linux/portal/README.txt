@@ -15,3 +15,23 @@ Plik .service z tego folderu jest dla pakietów (.deb, AUR): wskazuje /usr/bin/e
 W wersji tar.gz nie jest potrzebny, bo program tworzy własny ze swoją ścieżką.
 
 Wyłączenie: w tym samym oknie albo w terminalu:  explorer3000 --portal-wylacz
+
+----------------------------------------------------------------------
+
+Explorer3000 as the open and save dialog (xdg-desktop-portal)
+
+To turn it on: Explorer3000 → ⚙ → “Open and save dialogs…” → “Use Explorer3000 as the open
+and save dialog”. The program writes its own files in your home folder
+(~/.config/xdg-desktop-portal, ~/.local/share/dbus-1/services) and offers to restart the
+portal service.
+
+tar.gz version: xdg-desktop-portal older than 1.20.1 (e.g. Linux Mint 22, Ubuntu 24.04)
+reads portal files only from /usr/share. The settings window then has a button
+“Install the portal file (pkexec)”, which does the same as:
+
+  sudo install -Dm644 explorer3000.portal /usr/share/xdg-desktop-portal/portals/explorer3000.portal
+
+The .service file in this folder is for packages (.deb, AUR): it points to /usr/bin/explorer3000.
+The tar.gz version does not need it, because the program creates its own with its own path.
+
+To turn it off: in the same window or in a terminal:  explorer3000 --portal-wylacz

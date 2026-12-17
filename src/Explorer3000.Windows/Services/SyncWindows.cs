@@ -27,7 +27,7 @@ public sealed class WindowsSyncTrash : ISyncTrash
         };
         int rc = NativeMethods.SHFileOperation(ref op);
         foreach (var p in existing)
-            if (PathUtil.Exists(p)) errors[p] = rc != 0 ? $"kod błędu 0x{rc:X}" : "plik jest używany albo brak uprawnień";
+            if (PathUtil.Exists(p)) errors[p] = rc != 0 ? L.T($"kod błędu 0x{rc:X}") : L.T("plik jest używany albo brak uprawnień");
         return errors;
     }
 }
@@ -44,8 +44,8 @@ public static class SyncScheduler
     static string TaskName(SyncJob job)
     {
         var safe = new string(job.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '\\' or '/' ? '_' : c).ToArray()).Trim();
-        if (safe.Length == 0) safe = "zadanie";
-        return $"Synchronizacja {safe} ({job.Id})";
+        if (safe.Length == 0) safe = "zadanie"; // i18n: bez tłumaczenia (nazwa wpisu w Harmonogramie zadań)
+        return $"Synchronizacja {safe} ({job.Id})"; // i18n: bez tłumaczenia (nazwa wpisu; Remove/Exists szukają po „(id)”)
     }
 
     /// <summary>Ustawia wpis zgodnie z <see cref="SyncJob.Schedules"/> - jeden wpis z wyzwalaczem na każdy termin (pusta lista = usuwa).</summary>
@@ -54,7 +54,7 @@ public static class SyncScheduler
         Remove(job);
         if (!job.IsScheduled) return;
 
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
+        var exe = TargetExe();
         var user = $"{Environment.UserDomainName}\\{Environment.UserName}";
         string Trigger(SyncSchedule s)
         {
@@ -78,7 +78,7 @@ public static class SyncScheduler
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <RegistrationInfo>
-                <Description>{X($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}): {job.DescribeSchedules()}.")}</Description>
+                <Description>{X(L.T($"Explorer3000: synchronizacja „{job.Name}” ({SyncRunner.ModeName(job.Mode)}): {job.DescribeSchedules()}."))}</Description>
               </RegistrationInfo>
               <Triggers>{trigger}</Triggers>
               <Principals>
@@ -113,8 +113,116 @@ public static class SyncScheduler
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            throw new InvalidOperationException("Harmonogram zadań: " + ex.Message, ex);
+            throw new InvalidOperationException(L.T($"Harmonogram zadań: {ex.Message}"), ex);
         }
+    }
+
+    /// <summary>Identyfikator instalatora Inno Setup (AppId z installer/Explorer3000.iss) - wpis odinstalowania „{AppId}_is1”.</summary>
+    const string InnoAppId = "{54B1CC9C-C5A4-4368-AFC2-55FEA986179B}_is1";
+
+    /// <summary>Zainstalowany Explorer3000.exe (instalator: dla użytkownika albo dla wszystkich) albo null.</summary>
+    static string? InstalledExe()
+    {
+        foreach (var hive in new[] { Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryHive.LocalMachine })
+            foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(hive, view);
+                    using var key = baseKey.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{InnoAppId}");
+                    if (key?.GetValue("InstallLocation") is string dir && dir.Length > 0)
+                    {
+                        var exe = Path.Combine(dir, "Explorer3000.exe");
+                        if (File.Exists(exe)) return exe;
+                    }
+                }
+                catch { }
+            }
+        return null;
+    }
+
+    static Version? FileVersion(string? exe)
+    {
+        if (exe == null) return null;
+        try { return SchedulerTarget.ParseVersion(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion); }
+        catch { return null; }
+    }
+
+    /// <summary>Plik, który uruchamiają zadania: zainstalowany, chyba że ten proces jest nowszy (<see cref="SchedulerTarget"/>).</summary>
+    public static string TargetExe()
+    {
+        var current = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
+        var installed = InstalledExe();
+        return SchedulerTarget.Choose(current, FileVersion(current), installed, FileVersion(installed));
+    }
+
+    /// <summary>
+    /// Przy starcie: zadania z harmonogramu, które uruchamiają inny plik (np. wersję testową z folderu tymczasowego,
+    /// albo plik, którego już nie ma), zapisuje od nowa na <see cref="TargetExe"/>. Nie tworzy brakujących zadań
+    /// (inna konfiguracja, np. testowa, nie ma ich zakładać). Zwraca liczbę przepiętych.
+    /// </summary>
+    public static int Retarget(IEnumerable<SyncJob> jobs)
+    {
+        int changed = 0;
+        try
+        {
+            var target = TargetExe();
+            var folder = GetFolder(create: false);
+            if (folder == null) return 0;
+            foreach (var job in jobs.Where(j => j.IsScheduled).ToList())
+            {
+                try
+                {
+                    var name = Names((object)folder).FirstOrDefault(n => n.EndsWith($"({job.Id})", StringComparison.OrdinalIgnoreCase));
+                    if (name == null) continue;
+                    dynamic task = folder.GetTask(name);
+                    string? exe = null;
+                    foreach (dynamic a in task.Definition.Actions)
+                    {
+                        exe = (string)a.Path;
+                        break;
+                    }
+                    if (!SchedulerTarget.NeedsRetarget(exe, target)) continue;
+                    Apply(job);
+                    changed++;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return changed;
+    }
+
+    /// <summary>
+    /// Usuwa wpisy w \Explorer3000\ bez zadania w configu albo bez terminów (jak <c>CleanOrphans</c> na Linuksie):
+    /// inaczej uruchamiałyby się dalej (kończąc się kodem 2 - „nie ma zadania”), a w programie nie byłoby ich widać.
+    /// Przy pustej liście zadań nic nie rusza (config mógł się nie wczytać).
+    /// </summary>
+    public static int CleanOrphans(IEnumerable<SyncJob> jobs)
+    {
+        var all = jobs.ToList();
+        if (all.Count == 0) return 0;
+        var wanted = all.Where(j => j.IsScheduled).Select(j => $"({j.Id})").ToList();
+        int removed = 0;
+        try
+        {
+            var folder = GetFolder(create: false);
+            if (folder == null) return 0;
+            foreach (var name in Names((object)folder))
+            {
+                // Tylko wpisy programu („… (id)”); cudzych zadań w tym folderze nie ruszamy.
+                if (!name.StartsWith("Synchronizacja ", StringComparison.Ordinal) || !name.EndsWith(')')) continue; // i18n: bez tłumaczenia
+                if (wanted.Any(w => name.EndsWith(w, StringComparison.OrdinalIgnoreCase))) continue;
+                try
+                {
+                    folder.DeleteTask(name, 0);
+                    removed++;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return removed;
     }
 
     /// <summary>Usuwa wpisy zadania (także po zmianie nazwy - szukane po identyfikatorze).</summary>
@@ -144,7 +252,7 @@ public static class SyncScheduler
     // Harmonogram przez COM (Schedule.Service): nazwy w Unicode, w przeciwieństwie do wyjścia schtasks.exe.
     static dynamic? GetFolder(bool create)
     {
-        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("Harmonogram zadań jest niedostępny.");
+        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException(L.T("Harmonogram zadań jest niedostępny."));
         dynamic service = Activator.CreateInstance(type)!;
         service.Connect();
         try
@@ -183,16 +291,17 @@ public static class SyncHeadless
         var cfg = ConfigService.Load();
         var job = cfg.SyncJobs.FirstOrDefault(j => j.Id.Equals(jobId, StringComparison.OrdinalIgnoreCase));
         if (job == null) return 2;
+        if (SyncRemoteUnattended.Needs(job)) SyncRemoteUnattended.Install(cfg, new CredentialStore());
 
         using var icon = new Forms.NotifyIcon
         {
-            Text = Trim($"Explorer3000: synchronizacja „{job.Name}”…"),
+            Text = Trim(L.T($"Explorer3000: synchronizacja „{job.Name}”…")),
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application,
             Visible = true,
         };
         using var cts = new CancellationTokenSource();
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Przerwij synchronizację", null, (_, _) => cts.Cancel());
+        menu.Items.Add(L.T("Przerwij synchronizację"), null, (_, _) => cts.Cancel());
         icon.ContextMenuStrip = menu;
 
         var task = Task.Run(() => SyncRunner.RunUnattended(job, new WindowsSyncTrash(), cts.Token));
@@ -206,8 +315,8 @@ public static class SyncHeadless
 
         if (!result.Ok)
         {
-            icon.ShowBalloonTip(10_000, $"Synchronizacja „{job.Name}”",
-                result.Cancelled ? "Przerwano. " + result.Summary() : $"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log.",
+            icon.ShowBalloonTip(10_000, L.T($"Synchronizacja „{job.Name}”"),
+                result.Cancelled ? L.T($"Przerwano. {result.Summary()}") : L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."),
                 result.Cancelled ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning);
             var until = DateTime.UtcNow.AddSeconds(10);
             while (DateTime.UtcNow < until)

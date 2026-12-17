@@ -42,7 +42,7 @@ public sealed class FolderBarWindow : Window
     public FolderBarWindow(FolderBarWatcher watcher)
     {
         _watcher = watcher;
-        Title = "Explorer3000 - foldery";
+        Title = L.T("Explorer3000 - foldery");
         WindowDecorations = WindowDecorations.None;
         ShowActivated = false;
         ShowInTaskbar = false;
@@ -54,7 +54,7 @@ public sealed class FolderBarWindow : Window
 
         var header = new DockPanel { Margin = new Thickness(10, 6, 4, 6) };
         var close = new Button { Content = Look.Symbol(Look.Sym.Dismiss, 12), Padding = new Thickness(6, 2), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
-        ToolTip.SetTip(close, "Ukryj przy tym oknie");
+        ToolTip.SetTip(close, L.T("Ukryj przy tym oknie"));
         close.Click += (_, _) =>
         {
             _hiddenFor = _dialog?.Xid ?? IntPtr.Zero;
@@ -62,7 +62,7 @@ public sealed class FolderBarWindow : Window
         };
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(Look.Text("Explorer3000: przejdź do folderu", 11, muted: true));
+        header.Children.Add(Look.Text(L.T("Explorer3000: przejdź do folderu"), 11, muted: true));
 
         _hint.Margin = new Thickness(10, 2, 10, 8);
         _hint.MaxWidth = 300;
@@ -171,8 +171,8 @@ public sealed class FolderBarWindow : Window
         if (Places.Open(cfg, Directory.Exists) is { } open) groups.Add(open);
 
         _hint.Text = _dialog?.Kind == DialogKind.GtkFileChooser
-            ? "Klik przełącza folder w oknie."
-            : "Klik kopiuje ścieżkę: wklej ją w polu nazwy (Ctrl+V).";
+            ? L.T("Klik przełącza folder w oknie.")
+            : L.T("Klik kopiuje ścieżkę: wklej ją w polu nazwy (Ctrl+V).");
 
         var sig = string.Join("|", groups.Select(g => g.Title + ":" + string.Join(";", g.Items.Select(i => i.Sub + ">" + i.Path))));
         if (sig == _signature) return; // bez zmian: nie przebudowujemy (nie miga)
@@ -252,26 +252,26 @@ public sealed class FolderBarWindow : Window
         if (dialog == null) return;
         if (dialog.Kind != DialogKind.GtkFileChooser)
         {
-            await CopyPath(path, "Skopiowano. Wklej w polu nazwy okna (Ctrl+V) i naciśnij Enter.");
+            await CopyPath(path, L.T("Skopiowano. Wklej w polu nazwy okna (Ctrl+V) i naciśnij Enter."));
             return;
         }
-        _hint.Text = "Przełączam…";
+        _hint.Text = L.T("Przełączam…");
         var tcs = new TaskCompletionSource<FolderBarWatcher.SwitchResult>();
         _watcher.RequestSwitch(dialog, path, r => tcs.TrySetResult(r));
         var result = await tcs.Task;
         switch (result)
         {
             case FolderBarWatcher.SwitchResult.Done:
-                _hint.Text = "Klik przełącza folder w oknie.";
+                _hint.Text = L.T("Klik przełącza folder w oknie.");
                 break;
             case FolderBarWatcher.SwitchResult.CapsLock:
-                await CopyPath(path, "Włączony Caps Lock - nie wpisuję. Ścieżka jest w schowku (Ctrl+V).");
+                await CopyPath(path, L.T("Włączony Caps Lock - nie wpisuję. Ścieżka jest w schowku (Ctrl+V)."));
                 break;
             case FolderBarWatcher.SwitchResult.DialogGone:
-                _hint.Text = "Tego okna już nie ma.";
+                _hint.Text = L.T("Tego okna już nie ma.");
                 break;
             default:
-                await CopyPath(path, "Nie udało się przełączyć. Ścieżka jest w schowku (Ctrl+V).");
+                await CopyPath(path, L.T("Nie udało się przełączyć. Ścieżka jest w schowku (Ctrl+V)."));
                 break;
         }
     }

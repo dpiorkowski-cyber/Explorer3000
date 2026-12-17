@@ -68,17 +68,17 @@ public sealed class SyncPreviewPanel : StackPanel
                 return t;
             }, supportsRecycling: true),
         });
-        _sort.Add(_actionCol, "Akcja", nameof(SyncPreviewRow.Order));
+        _sort.Add(_actionCol, L.T("Akcja"), nameof(SyncPreviewRow.Order));
         DataGridTextColumn Col(string header, string binding, string sort, DataGridLength width, bool desc = false)
         {
             var col = new DataGridTextColumn { Binding = new Binding(binding), Width = width };
             _sort.Add(col, header, sort, desc);
             return col;
         }
-        _grid.Columns.Add(Col("Nazwa", nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star)));
-        _grid.Columns.Add(Col("Folder", nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star)));
-        _grid.Columns.Add(Col("Rozmiar", nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(95)));
-        _grid.Columns.Add(_modifiedCol = Col("Data modyfikacji", nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(140)));
+        _grid.Columns.Add(Col(L.T("Nazwa"), nameof(SyncPreviewRow.Name), nameof(SyncPreviewRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star)));
+        _grid.Columns.Add(Col(L.T("Folder"), nameof(SyncPreviewRow.Folder), nameof(SyncPreviewRow.Folder), new DataGridLength(1, DataGridLengthUnitType.Star)));
+        _grid.Columns.Add(Col(L.T("Rozmiar"), nameof(SyncPreviewRow.SizeText), nameof(SyncPreviewRow.Bytes), new DataGridLength(95)));
+        _grid.Columns.Add(_modifiedCol = Col(L.T("Data modyfikacji"), nameof(SyncPreviewRow.ModifiedText), nameof(SyncPreviewRow.Modified), new DataGridLength(140)));
         _grid.LoadingRow += (_, e) => ToolTip.SetTip(e.Row, (e.Row.DataContext as SyncPreviewRow)?.Tooltip);
         _grid.DoubleTapped += (_, _) =>
         {
@@ -88,7 +88,7 @@ public sealed class SyncPreviewPanel : StackPanel
         Children.Add(_summary);
         Children.Add(_filters);
         Children.Add(_grid);
-        Children.Add(Look.Text("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000.", 12, muted: true));
+        Children.Add(Look.Text(L.T("Kliknij nagłówek, żeby posortować. Dwuklik pokazuje element w Explorer3000."), 12, muted: true));
     }
 
     public void Show(SyncPlan plan)
@@ -96,8 +96,8 @@ public sealed class SyncPreviewPanel : StackPanel
         _summary.Children.Clear();
         foreach (var line in SyncPreview.Describe(plan))
         {
-            var t = Look.Text("• " + line, 13.5);
-            if (line.StartsWith("Wstrzymano") || line.Contains("konflikt") || line.StartsWith("Nie udało")) t.Foreground = Look.Alert;
+            var t = Look.Text("• " + line.Text, 13.5);
+            if (line.Alert) t.Foreground = Look.Alert;
             _summary.Children.Add(t);
         }
 

@@ -72,15 +72,15 @@ public static class RemoteFiles
                 App.Ops.Warn(noSpace);
                 return;
             }
-            if (total >= RemoteOpenGuard.AskAbove && !await Dialogs.Confirm(App.Ops.Owner, "Otwieranie pliku z serwera",
-                    RemoteOpenGuard.Question(TempRoot, name, total), "Pobierz i otwórz", "Anuluj"))
+            if (total >= RemoteOpenGuard.AskAbove && !await Dialogs.Confirm(App.Ops.Owner, L.T("Otwieranie pliku z serwera"),
+                    RemoteOpenGuard.Question(TempRoot, name, total), L.T("Pobierz i otwórz"), L.T("Anuluj")))
                 return;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
-            using var card = App.Ops.StartProgress($"Pobieranie {name} do folderu tymczasowego", delayMs: 700);
+            using var card = App.Ops.StartProgress(L.T($"Pobieranie {name} do folderu tymczasowego"), delayMs: 700);
             try
             {
                 var dir = Path.GetDirectoryName(local)!;
-                App.Ops.Status($"Pobieranie {name} do {dir}…");
+                App.Ops.Status(L.T($"Pobieranie {name} do {dir}…"));
                 Directory.CreateDirectory(dir);
                 // Kopie z serwera tylko dla właściciela (folder tymczasowy bywa wspólny).
                 try { File.SetUnixFileMode(TempRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
@@ -101,13 +101,13 @@ public static class RemoteFiles
             }
             catch (OperationCanceledException)
             {
-                App.Ops.Status(card.Token.IsCancellationRequested ? $"Przerwano pobieranie {name}" : "");
+                App.Ops.Status(card.Token.IsCancellationRequested ? L.T($"Przerwano pobieranie {name}") : "");
                 return;
             }
             catch (Exception ex)
             {
                 App.Ops.Status("");
-                App.Ops.Warn($"Nie udało się pobrać pliku:\n{ex.Message}");
+                App.Ops.Warn(L.T($"Nie udało się pobrać pliku:\n{ex.Message}"));
                 return;
             }
             finally
@@ -116,7 +116,7 @@ public static class RemoteFiles
                 try { if (File.Exists(part)) File.Delete(part); } catch { }
             }
         }
-        if (!Desktop.Open(local)) App.Ops.Warn("Nie udało się otworzyć pliku (brak xdg-open?).");
+        if (!Desktop.Open(local)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
     }
 
     static FileSystemWatcher Watch(string local)
@@ -152,11 +152,11 @@ public static class RemoteFiles
     /// <summary>Pytanie nad edytorem, w którym zapisano plik (aplikacja jest wtedy w tle).</summary>
     static async Task<bool> AskOnTop(string text)
     {
-        var w = new DialogWindow("Plik z serwera", 480) { Topmost = true, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen };
+        var w = new DialogWindow(L.T("Plik z serwera"), 480) { Topmost = true, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen };
         w.Body.Children.Add(new Avalonia.Controls.TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         bool yes = false;
-        w.AddButton("Wyślij", () => { yes = true; w.Close(true); }, primary: true);
-        w.AddButton("Nie", () => w.Close(false));
+        w.AddButton(L.T("Wyślij"), () => { yes = true; w.Close(true); }, primary: true);
+        w.AddButton(L.T("Nie"), () => w.Close(false));
         w.Opened += (_, _) => w.Activate();
         await w.ShowDialog<bool>(App.Ops.Owner);
         return yes;
@@ -171,21 +171,21 @@ public static class RemoteFiles
         try
         {
             var name = Path.GetFileName(s.Local);
-            if (!await AskOnTop($"Plik {name} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{s.Uri}"))
+            if (!await AskOnTop(L.T($"Plik {name} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{s.Uri}")))
             {
                 s.Declined = state;
                 return;
             }
-            App.Ops.Status($"Wysyłanie {name}…");
+            App.Ops.Status(L.T($"Wysyłanie {name}…"));
             await using (var fs = new FileStream(s.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 await Remote.UploadAsync(fs, s.Uri, overwrite: true, null);
             (s.SyncedWrite, s.SyncedLength) = state;
-            App.Ops.Status($"Wysłano {name} na serwer");
+            App.Ops.Status(L.T($"Wysłano {name} na serwer"));
         }
         catch (Exception ex)
         {
             App.Ops.Status("");
-            App.Ops.Warn($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}");
+            App.Ops.Warn(L.T($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}"));
         }
         finally
         {

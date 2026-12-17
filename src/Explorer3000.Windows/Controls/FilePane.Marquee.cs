@@ -107,8 +107,9 @@ public partial class FilePane
             double anchorView = Math.Clamp(_marqueeAnchorY - ContentY(top) + top, top, bottom);
             double y = Math.Clamp(pos.Y, top, bottom);
             double x = Math.Clamp(pos.X, 0, Files.ActualWidth);
-            Canvas.SetLeft(MarqueeRect, Math.Min(x, _marqueeAnchorX));
-            Canvas.SetTop(MarqueeRect, Math.Min(y, anchorView));
+            var a = Files.TranslatePoint(new Point(Math.Min(x, _marqueeAnchorX), Math.Min(y, anchorView)), MarqueeCanvas);
+            Canvas.SetLeft(MarqueeRect, a.X);
+            Canvas.SetTop(MarqueeRect, a.Y);
             MarqueeRect.Width = Math.Abs(x - _marqueeAnchorX);
             MarqueeRect.Height = Math.Abs(y - anchorView);
         }

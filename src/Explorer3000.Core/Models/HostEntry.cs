@@ -115,19 +115,26 @@ public sealed class HostMethod
         _ => 0,
     };
 
+    /// <summary>
+    /// Nazwa na liście „Rodzaj” w oknie sposobu połączenia: protokół plików wybiera się niżej, więc tu bez
+    /// konkretnego protokołu (wcześniej „Pliki (SFTP)” stało nad wybranym FTPS).
+    /// </summary>
+    public static string KindChoiceName(HostMethodKind kind) =>
+        kind == HostMethodKind.Files ? L.T("Pliki (SFTP, FTP, FTPS)") : KindName(kind);
+
     public static string KindName(HostMethodKind kind, RemoteProtocol protocol = RemoteProtocol.Sftp) => kind switch
     {
-        HostMethodKind.Ssh => "Terminal SSH",
+        HostMethodKind.Ssh => L.T("Terminal SSH"),
         HostMethodKind.Files => protocol switch
         {
-            RemoteProtocol.Ftp => "Pliki (FTP)",
-            RemoteProtocol.Ftps => "Pliki (FTPS)",
-            _ => "Pliki (SFTP)",
+            RemoteProtocol.Ftp => L.T("Pliki (FTP)"),
+            RemoteProtocol.Ftps => L.T("Pliki (FTPS)"),
+            _ => L.T("Pliki (SFTP)"),
         },
-        HostMethodKind.Rdp => "Pulpit zdalny (RDP)",
+        HostMethodKind.Rdp => L.T("Pulpit zdalny (RDP)"),
         HostMethodKind.Vnc => "VNC",
-        HostMethodKind.Web => "Strona WWW",
-        _ => "Własny program",
+        HostMethodKind.Web => L.T("Strona WWW"),
+        _ => L.T("Własny program"),
     };
 
     /// <summary>
@@ -144,7 +151,7 @@ public sealed class HostMethod
             {
                 var launcher = Services.HostLaunchers.Find(Services.HostLaunchers.Current, this)?.Name
                                ?? (string.IsNullOrWhiteSpace(LauncherName) ? null : LauncherName!.Trim());
-                if (Kind == HostMethodKind.Custom) return launcher ?? "Własny rodzaj";
+                if (Kind == HostMethodKind.Custom) return launcher ?? L.T("Własny rodzaj");
                 return launcher != null ? $"{KindName(Kind)} ({launcher})" : KindName(Kind);
             }
             return KindName(Kind, Connection?.Protocol ?? RemoteProtocol.Sftp);

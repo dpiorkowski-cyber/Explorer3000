@@ -48,9 +48,9 @@ public static class PortalSetup
     }
 
     public static string ConfigHome => Env("XDG_CONFIG_HOME", Path.Combine(Home, ".config"));
-    public static string DataHome => Env("XDG_DATA_HOME", Path.Combine(Home, ".local/share"));
+    public static string DataHome => Env("XDG_DATA_HOME", Path.Combine(Home, ".local/share")); // i18n: bez tłumaczenia (zmienna środowiskowa)
     static string[] ConfigDirs => Env("XDG_CONFIG_DIRS", "/etc/xdg").Split(':', StringSplitOptions.RemoveEmptyEntries);
-    static string[] DataDirs => Env("XDG_DATA_DIRS", "/usr/local/share:/usr/share").Split(':', StringSplitOptions.RemoveEmptyEntries);
+    static string[] DataDirs => Env("XDG_DATA_DIRS", "/usr/local/share:/usr/share").Split(':', StringSplitOptions.RemoveEmptyEntries); // i18n: bez tłumaczenia (zmienna środowiskowa)
 
     public static IReadOnlyList<string> Desktops => PortalsConf.Desktops(Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP"));
 
@@ -162,15 +162,15 @@ public static class PortalSetup
     /// <summary>Opis stanu po polsku (okno ustawień, <c>--diag</c>).</summary>
     public static IEnumerable<string> Describe(PortalStatus s)
     {
-        yield return $"xdg-desktop-portal: {(s.Version?.ToString() ?? (s.XdpInstalled ? "wersja nieznana" : "nie znaleziono"))}" +
-                     (s.UsesPortalsConf ? " (wybór przez portals.conf)" : " (bez portals.conf: wybór przez UseIn)");
-        yield return "Okno otwierania i zapisu: " + (s.Ready ? "Explorer3000" : s.Enabled ? "Explorer3000 (czegoś brakuje, niżej)" : "systemowe");
+        yield return $"xdg-desktop-portal: {(s.Version?.ToString() ?? (s.XdpInstalled ? L.T("wersja nieznana") : L.T("nie znaleziono")))}" +
+                     (s.UsesPortalsConf ? L.T(" (wybór przez portals.conf)") : L.T(" (bez portals.conf: wybór przez UseIn)"));
+        yield return L.T("Okno otwierania i zapisu: ") + (s.Ready ? "Explorer3000" : s.Enabled ? L.T("Explorer3000 (czegoś brakuje, niżej)") : L.T("systemowe"));
         if (s.EffectiveConf != null)
-            yield return $"Obowiązujący plik: {s.EffectiveConf}" + (s.ConfValue != null ? $"  ({PortalsConf.Key}={s.ConfValue})" : "");
-        yield return "Plik portalu: " + (s.SystemPortalFile ? SystemPortalFile : s.UserPortalFile ? UserPortalFile + (s.Version?.ReadsUserPortalFiles == true ? "" : " (ta wersja xdp go nie czyta)") : "brak") +
+            yield return L.T($"Obowiązujący plik: {s.EffectiveConf}") + (s.ConfValue != null ? $"  ({PortalsConf.Key}={s.ConfValue})" : "");
+        yield return L.T("Plik portalu: ") + (s.SystemPortalFile ? SystemPortalFile : s.UserPortalFile ? UserPortalFile + (s.Version?.ReadsUserPortalFiles == true ? "" : L.T(" (ta wersja xdp go nie czyta)")) : L.T("brak")) +
                      (s.LegacyPortalFile ? $"; {LegacyPortalFile}" : "");
-        yield return "Usługa D-Bus: " + (s.ServiceFile == null ? "brak" : $"{s.ServiceFile} → {s.ServiceProgram ?? "?"}" + (s.ServiceProgramExists ? "" : " (program nie istnieje)"));
-        if (s.SafeMode) yield return "Tryb bezpieczny: dwie awarie okna w ciągu doby, używane jest okno systemowe.";
+        yield return L.T("Usługa D-Bus: ") + (s.ServiceFile == null ? L.T("brak") : $"{s.ServiceFile} → {s.ServiceProgram ?? "?"}" + (s.ServiceProgramExists ? "" : L.T(" (program nie istnieje)")));
+        if (s.SafeMode) yield return L.T("Tryb bezpieczny: dwie awarie okna w ciągu doby, używane jest okno systemowe.");
     }
 
     // ------------------------------------------------------------------ włączanie / wyłączanie
@@ -183,7 +183,7 @@ public static class PortalSetup
     public static List<string> Enable()
     {
         var done = new List<string>();
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Nie znam ścieżki programu.");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu."));
 
         // 1. Usługa D-Bus: z pakietu, jeśli wskazuje istniejący program; inaczej nasza w ~/.local/share/dbus-1/services.
         var service = EffectiveServiceFile();
@@ -192,7 +192,7 @@ public static class PortalSetup
         if (service == null || program == null || !File.Exists(program) || (userService && program != exe && PortalFiles.IsOurs(Read(service) ?? "")))
         {
             WriteFile(UserServiceFile, PortalFiles.Service(exe));
-            done.Add("Usługa D-Bus: " + UserServiceFile);
+            done.Add(L.T("Usługa D-Bus: ") + UserServiceFile);
         }
 
         if (UsesPortalsConf)
@@ -201,7 +201,7 @@ public static class PortalSetup
             if (!File.Exists(SystemPortalFile) && Version?.ReadsUserPortalFiles == true)
             {
                 WriteFile(UserPortalFile, PortalFiles.Portal());
-                done.Add("Plik portalu: " + UserPortalFile);
+                done.Add(L.T("Plik portalu: ") + UserPortalFile);
             }
 
             // 3. Wpis w portals.conf.
@@ -210,7 +210,7 @@ public static class PortalSetup
             {
                 if (!PortalsConf.IsEnabled(e.Text)) Backup(e.Path);
                 WriteFile(e.Path, PortalsConf.Enable(e.Text));
-                done.Add("Zmieniony plik: " + e.Path + " (kopia: " + e.Path + BackupSuffix + ")");
+                done.Add(L.T($"Zmieniony plik: {e.Path} (kopia: {e.Path + BackupSuffix})"));
             }
             else
             {
@@ -218,7 +218,7 @@ public static class PortalSetup
                 var target = Path.Combine(UserConfDir, name);
                 if (File.Exists(target)) Backup(target);
                 WriteFile(target, PortalsConf.CreateFrom(eff?.Text, eff?.Path));
-                done.Add("Nowy plik: " + target + (eff != null ? " (kopia ustawień z " + eff.Value.Path + ")" : ""));
+                done.Add(eff != null ? L.T($"Nowy plik: {target} (kopia ustawień z {eff.Value.Path})") : L.T($"Nowy plik: {target}"));
             }
         }
 
@@ -245,18 +245,18 @@ public static class PortalSetup
                 if (File.Exists(backup))
                 {
                     File.Move(backup, path, overwrite: true);
-                    done.Add("Przywrócony plik: " + path);
+                    done.Add(L.T("Przywrócony plik: ") + path);
                 }
                 else
                 {
                     File.Delete(path);
-                    done.Add("Usunięty plik: " + path);
+                    done.Add(L.T("Usunięty plik: ") + path);
                 }
             }
             else
             {
                 WriteFile(path, restored);
-                done.Add("Przywrócony wpis w: " + path);
+                done.Add(L.T("Przywrócony wpis w: ") + path);
             }
         }
         foreach (var path in new[] { UserServiceFile, UserPortalFile })
@@ -265,7 +265,7 @@ public static class PortalSetup
             if (text != null && PortalFiles.IsOurs(text))
             {
                 File.Delete(path);
-                done.Add("Usunięty plik: " + path);
+                done.Add(L.T("Usunięty plik: ") + path);
             }
         }
         return done;
@@ -295,7 +295,7 @@ public static class PortalSetup
         // xdp < 1.17 (Mint 21): bez portals.conf, wybór przez UseIn z bieżącym pulpitem.
         var desktops = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "")
             .Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        if (desktops.Count == 0) return Task.FromResult((false, "Nie znam nazwy pulpitu (XDG_CURRENT_DESKTOP)."));
+        if (desktops.Count == 0) return Task.FromResult((false, L.T("Nie znam nazwy pulpitu (XDG_CURRENT_DESKTOP).")));
         return PkexecInstallAsync(PortalFiles.Portal(desktops), LegacyPortalFile);
     }
 
@@ -322,13 +322,13 @@ public static class PortalSetup
             var psi = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
-            if (p == null) return (false, "Nie udało się uruchomić " + program);
+            if (p == null) return (false, L.T($"Nie udało się uruchomić {program}"));
             var err = p.StandardError.ReadToEndAsync();
             await p.StandardOutput.ReadToEndAsync();
             await p.WaitForExitAsync();
             var e = (await err).Trim();
             // pkexec: 126 = odmowa / anulowane okno hasła, 127 = brak uprawnień.
-            return p.ExitCode == 0 ? (true, "") : (false, e.Length > 0 ? e : $"{program}: kod {p.ExitCode}");
+            return p.ExitCode == 0 ? (true, "") : (false, e.Length > 0 ? e : L.T($"{program}: kod {p.ExitCode}"));
         }
         catch (Exception ex)
         {

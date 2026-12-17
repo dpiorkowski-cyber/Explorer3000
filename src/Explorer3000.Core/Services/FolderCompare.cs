@@ -30,10 +30,10 @@ public sealed class CompareRow
 
     public string StateText => State switch
     {
-        CompareState.OnlyLeft => "Tylko po lewej",
-        CompareState.OnlyRight => "Tylko po prawej",
-        CompareState.Different => IsContainer ? "Różnice w środku" : "Różne",
-        _ => "Takie same",
+        CompareState.OnlyLeft => L.T("Tylko po lewej"),
+        CompareState.OnlyRight => L.T("Tylko po prawej"),
+        CompareState.Different => IsContainer ? L.T("Różnice w środku") : L.T("Różne"),
+        _ => L.T("Takie same"),
     };
 
     /// <summary>Kolejność stanów przy sortowaniu po stanie: najpierw różnice.</summary>
@@ -104,11 +104,11 @@ public static class FolderCompare
     /// <summary>Przyciski filtra w oknie porównania (wspólne dla Windows i Linuxa).</summary>
     public static readonly (Filter Filter, string Label)[] Filters =
     {
-        (Filter.Differences, "Tylko różnice"),
-        (Filter.All, "Wszystko"),
-        (Filter.OnlyLeft, "Tylko po lewej"),
-        (Filter.OnlyRight, "Tylko po prawej"),
-        (Filter.Different, "Różne"),
+        (Filter.Differences, L.T("Tylko różnice")),
+        (Filter.All, L.T("Wszystko")),
+        (Filter.OnlyLeft, L.T("Tylko po lewej")),
+        (Filter.OnlyRight, L.T("Tylko po prawej")),
+        (Filter.Different, L.T("Różne")),
     };
 
     public static bool Matches(CompareRow r, Filter f) => f switch
@@ -128,33 +128,30 @@ public static class FolderCompare
         if (r.AreFiles)
         {
             var row = r.Rows[0];
-            return row.State == CompareState.Same ? "Pliki są takie same (ta sama zawartość)." : $"Pliki się różnią: {row.Note?.ToLowerInvariant()}.";
+            return row.State == CompareState.Same ? L.T("Pliki są takie same (ta sama zawartość).") : L.T($"Pliki się różnią: {row.Note?.ToLowerInvariant()}.");
         }
-        string errors = r.Errors.Count == 0 ? "" : $" · nie udało się odczytać {r.Errors.Count} {SyncPreview.Pl(r.Errors.Count, "elementu", "elementów", "elementów")}";
-        string deep = r.DeepChecked == 0 ? "" : $" · porównano zawartość {r.DeepChecked} {SyncPreview.Pl(r.DeepChecked, "pliku", "plików", "plików")}";
-        if (r.Identical) return "Foldery są takie same." + deep;
+        string errors = r.Errors.Count == 0 ? "" : L.T($" · nie udało się odczytać {r.Errors.Count} {SyncPreview.Pl(r.Errors.Count, "elementu", "elementów", "elementów")}");
+        string deep = r.DeepChecked == 0 ? "" : L.T($" · porównano zawartość {r.DeepChecked} {SyncPreview.Pl(r.DeepChecked, "pliku", "plików", "plików")}");
+        if (r.Identical) return L.T("Foldery są takie same.") + deep;
         int same = r.Count(CompareState.Same);
         var parts = new List<string>();
-        void Part(CompareState s, string one, string few, string many)
-        {
-            var rows = r.Rows.Where(x => !x.IsContainer && x.State == s).ToList();
-            if (rows.Count == 0) return;
-            var size = s == CompareState.OnlyLeft ? rows.Sum(x => x.LeftSize ?? 0) : s == CompareState.OnlyRight ? rows.Sum(x => x.RightSize ?? 0) : -1;
-            parts.Add($"{rows.Count:N0} {SyncPreview.Pl(rows.Count, one, few, many)}" + (size >= 0 ? $" ({Fmt.Size(size)})" : ""));
-        }
-        Part(CompareState.OnlyLeft, "tylko po lewej", "tylko po lewej", "tylko po lewej");
-        Part(CompareState.OnlyRight, "tylko po prawej", "tylko po prawej", "tylko po prawej");
-        Part(CompareState.Different, "różny", "różne", "różnych");
+        List<CompareRow> Rows(CompareState s) => r.Rows.Where(x => !x.IsContainer && x.State == s).ToList();
+        var onlyLeft = Rows(CompareState.OnlyLeft);
+        if (onlyLeft.Count > 0) parts.Add(L.T($"{onlyLeft.Count:N0} tylko po lewej ({Fmt.Size(onlyLeft.Sum(x => x.LeftSize ?? 0))})"));
+        var onlyRight = Rows(CompareState.OnlyRight);
+        if (onlyRight.Count > 0) parts.Add(L.T($"{onlyRight.Count:N0} tylko po prawej ({Fmt.Size(onlyRight.Sum(x => x.RightSize ?? 0))})"));
+        var different = Rows(CompareState.Different).Count;
+        if (different > 0) parts.Add($"{different:N0} {SyncPreview.Pl(different, "różny", "różne", "różnych")}");
         if (same > 0) parts.Add($"{same:N0} {SyncPreview.Pl(same, "taki sam", "takie same", "takich samych")}");
-        return (parts.Count == 0 ? "Nie znaleziono różnic" : string.Join(" · ", parts)) + deep + errors;
+        return (parts.Count == 0 ? L.T("Nie znaleziono różnic") : string.Join(" · ", parts)) + deep + errors;
     }
 
     public static CompareResult Compare(string left, string right, bool deep = false,
         IProgress<CompareProgress>? progress = null, CancellationToken ct = default)
     {
         if (File.Exists(left) && File.Exists(right)) return CompareFiles(left, right, progress, ct);
-        if (!Directory.Exists(left)) throw new DirectoryNotFoundException($"Folder nie istnieje: {left}");
-        if (!Directory.Exists(right)) throw new DirectoryNotFoundException($"Folder nie istnieje: {right}");
+        if (!Directory.Exists(left)) throw new DirectoryNotFoundException(L.T($"Folder nie istnieje: {left}"));
+        if (!Directory.Exists(right)) throw new DirectoryNotFoundException(L.T($"Folder nie istnieje: {right}"));
 
         var result = new CompareResult { Left = left, Right = right, Deep = deep };
         var ctx = new Ctx(result, deep, progress, ct);
@@ -188,7 +185,7 @@ public static class FolderCompare
         if (l.Length != r.Length)
         {
             row.State = CompareState.Different;
-            row.Note = "Inny rozmiar";
+            row.Note = L.T("Inny rozmiar");
         }
         else
         {
@@ -196,7 +193,7 @@ public static class FolderCompare
             bool same = SameContent(ctx, left, right, l.Length);
             result.DeepChecked = 1;
             row.State = same ? CompareState.Same : CompareState.Different;
-            row.Note = same ? "Ta sama zawartość" : "Inna zawartość (ten sam rozmiar)";
+            row.Note = same ? L.T("Ta sama zawartość") : L.T("Inna zawartość (ten sam rozmiar)");
         }
         result.Rows.Add(row);
         return result;
@@ -364,7 +361,7 @@ public static class FolderCompare
                 RightSize = ri is FileInfo rfi ? rfi.Length : SizeOf(ctx, (DirectoryInfo)ri),
                 LeftModified = li is FileInfo ? li.LastWriteTimeUtc : null,
                 RightModified = ri is FileInfo ? ri.LastWriteTimeUtc : null,
-                Note = leftDir ? "Po lewej folder, po prawej plik" : "Po lewej plik, po prawej folder",
+                Note = leftDir ? L.T("Po lewej folder, po prawej plik") : L.T("Po lewej plik, po prawej folder"),
                 LeftPath = lp,
                 RightPath = rp,
             });
@@ -377,7 +374,7 @@ public static class FolderCompare
         if (l.Length != r.Length)
         {
             row.State = CompareState.Different;
-            row.Note = "Inny rozmiar";
+            row.Note = L.T("Inny rozmiar");
             return;
         }
         if ((l.LastWriteTimeUtc - r.LastWriteTimeUtc).Duration() <= SyncEngine.TimeTolerance)
@@ -388,7 +385,7 @@ public static class FolderCompare
         if (!ctx.Deep)
         {
             row.State = CompareState.Different;
-            row.Note = "Inna data modyfikacji";
+            row.Note = L.T("Inna data modyfikacji");
             return;
         }
         try
@@ -396,12 +393,12 @@ public static class FolderCompare
             bool same = SameContent(ctx, l.FullName, r.FullName, l.Length, row.Relative);
             ctx.Result.DeepChecked++;
             row.State = same ? CompareState.Same : CompareState.Different;
-            row.Note = same ? "Ta sama zawartość, inna data modyfikacji" : "Inna zawartość (ten sam rozmiar)";
+            row.Note = same ? L.T("Ta sama zawartość, inna data modyfikacji") : L.T("Inna zawartość (ten sam rozmiar)");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             row.State = CompareState.Different;
-            row.Note = "Inna data modyfikacji; nie udało się porównać zawartości: " + ex.Message;
+            row.Note = L.T($"Inna data modyfikacji; nie udało się porównać zawartości: {ex.Message}");
             ctx.Result.Errors.Add($"{row.Relative}: {ex.Message}");
         }
     }

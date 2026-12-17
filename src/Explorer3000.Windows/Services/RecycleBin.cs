@@ -35,7 +35,7 @@ public static class RecycleBin
             }
             catch (Exception ex)
             {
-                foreach (var i in group) errors.Add($"{Path.GetFileName(i.Original)}: nie można odczytać Kosza ({ex.Message})");
+                foreach (var i in group) errors.Add(L.T($"{Path.GetFileName(i.Original)}: nie można odczytać Kosza ({ex.Message})"));
                 continue;
             }
             foreach (var item in group)
@@ -48,7 +48,7 @@ public static class RecycleBin
                     .FirstOrDefault();
                 if (entry == null)
                 {
-                    errors.Add($"{name}: nie ma go w Koszu (mógł zostać opróżniony)");
+                    errors.Add(L.T($"{name}: nie ma go w Koszu (mógł zostać opróżniony)"));
                     continue;
                 }
                 try

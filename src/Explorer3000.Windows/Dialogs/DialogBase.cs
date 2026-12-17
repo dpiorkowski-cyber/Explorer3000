@@ -48,6 +48,29 @@ public abstract class DialogBase : FluentWindow
         Content = root;
     }
 
+    /// <summary>
+    /// Karta jak panele głównego okna (tło CardBackground, ramka, zaokrąglenie 8): lista w oknie odcina się od tła.
+    /// Lista w środku powinna mieć przezroczyste tło i bez własnej ramki.
+    /// </summary>
+    internal static System.Windows.Controls.Border Card(UIElement child, Thickness? padding = null)
+    {
+        if (child is Control c)
+        {
+            c.Background = System.Windows.Media.Brushes.Transparent;
+            c.BorderThickness = new Thickness(0);
+        }
+        var b = new System.Windows.Controls.Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            Padding = padding ?? new Thickness(4),
+            Child = child,
+        };
+        b.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        b.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        return b;
+    }
+
     protected static TextBlock Label(string text, bool secondary = false, double size = 14)
     {
         var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = size };

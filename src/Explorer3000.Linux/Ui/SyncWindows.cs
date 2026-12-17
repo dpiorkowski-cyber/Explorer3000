@@ -29,7 +29,7 @@ public sealed class SyncJobWindow : DialogWindow
     readonly CheckBox _hourShift = new();
     readonly StackPanel _schedules = new() { Spacing = 6 };
     readonly List<ScheduleRow> _scheduleRows = new();
-    readonly TextBlock _noSchedule = Look.Text("Tylko ręcznie (▶ w panelu).", 13, muted: true);
+    readonly TextBlock _noSchedule = Look.Text(L.T("Tylko ręcznie (▶ w panelu)."), 13, muted: true);
     readonly TextBlock _scheduleWarn = Look.Text("", 13);
     readonly TextBlock _error = Look.Text("", 13);
     readonly IReadOnlyList<string> _targets;
@@ -40,18 +40,18 @@ public sealed class SyncJobWindow : DialogWindow
     // Kolejność pozycji w liście rodzajów (nie wartości enuma).
     static readonly SyncScheduleKind[] Kinds = { SyncScheduleKind.Daily, SyncScheduleKind.Weekly, SyncScheduleKind.Interval, SyncScheduleKind.AtLogon };
 
-    public SyncJobWindow(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? "Nowe zadanie synchronizacji" : "Zadanie synchronizacji", 800)
+    public SyncJobWindow(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 800)
     {
         var src = job ?? new SyncJob { Excludes = SyncJob.DefaultExcludes() };
         Result = src;
         _targets = targets;
         MaxHeight = 900;
 
-        Body.Children.Add(Header("Nazwa"));
+        Body.Children.Add(Header(L.T("Nazwa")));
         _name.Text = src.Name;
         Body.Children.Add(_name);
 
-        Body.Children.Add(Header("Rodzaj synchronizacji"));
+        Body.Children.Add(Header(L.T("Rodzaj synchronizacji")));
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
         _modes = SyncRunner.Modes.Select(m =>
         {
@@ -69,37 +69,37 @@ public sealed class SyncJobWindow : DialogWindow
         Body.Children.Add(modeRow);
         Body.Children.Add(_modeHelp);
 
-        Body.Children.Add(Header("Foldery (lewy → prawy)"));
+        Body.Children.Add(Header(L.T("Foldery (lewy → prawy)")));
         Body.Children.Add(_pairs);
         foreach (var p in src.Pairs) AddPair(p.Left, p.Right);
         if (_pairBoxes.Count == 0) AddPair("", "");
-        Body.Children.Add(Look.Button("+ Dodaj parę folderów", () => AddPair("", "")));
+        Body.Children.Add(Look.Button(L.T("+ Dodaj parę folderów"), () => AddPair("", "")));
 
-        Body.Children.Add(Header("Wykluczenia (jedno w wierszu, składnia FreeFileSync)"));
-        Body.Children.Add(Look.Text(@"/Folder/ - folder w korzeniu pary,  */.cache/ - folder w każdym miejscu,  *.tmp - po rozszerzeniu", 12, muted: true));
+        Body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
+        Body.Children.Add(Look.Text(L.T(@"/Folder/ - folder w korzeniu pary,  */.cache/ - folder w każdym miejscu,  *.tmp - po rozszerzeniu"), 12, muted: true));
         _excludes.Text = string.Join("\n", src.Excludes);
         Body.Children.Add(_excludes);
 
         _hourShift.IsChecked = src.IgnoreHourShift;
-        _hourShift.Content = "Różnica dokładnie o godzinę to ten sam plik";
-        ToolTip.SetTip(_hourShift, "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
+        _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
+        ToolTip.SetTip(_hourShift, L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze."));
         Body.Children.Add(_hourShift);
 
         // Nagłówek mówi, czego program faktycznie użyje na tym komputerze (cron tylko bez systemd użytkownika).
-        Body.Children.Add(Header(SyncScheduler.SystemdAvailable() ? "Harmonogram (timery systemd)" : "Harmonogram (crontab)"));
+        Body.Children.Add(Header(SyncScheduler.SystemdAvailable() ? L.T("Harmonogram (timery systemd)") : L.T("Harmonogram (crontab)")));
         var how = Look.Text(SyncScheduler.SystemdAvailable()
-            ? "Termin przegapiony, bo komputer był wyłączony, wykona się raz po włączeniu. „Przy logowaniu”: autostart pulpitu. Po wylogowaniu - opcja w ⚙ Ustawieniach synchronizacji."
-            : "Brak systemd użytkownika: terminy przez crontab (przegapione, gdy komputer był wyłączony, nie są nadrabiane). „Przy logowaniu”: autostart pulpitu.", 12, muted: true);
+            ? L.T("Termin przegapiony, bo komputer był wyłączony, wykona się raz po włączeniu. „Przy logowaniu”: autostart pulpitu. Po wylogowaniu - opcja w ⚙ Ustawieniach synchronizacji.")
+            : L.T("Brak systemd użytkownika: terminy przez crontab (przegapione, gdy komputer był wyłączony, nie są nadrabiane). „Przy logowaniu”: autostart pulpitu."), 12, muted: true);
         how.TextWrapping = TextWrapping.Wrap;
         Body.Children.Add(how);
         Body.Children.Add(_noSchedule);
         Body.Children.Add(_schedules);
         foreach (var s in src.Schedules) AddSchedule(s);
-        var addSchedule = Look.Button("+ Dodaj termin", () =>
+        var addSchedule = Look.Button(L.T("+ Dodaj termin"), () =>
         {
             AddSchedule(new SyncSchedule());
             UpdateHelp();
-        }, "Np. codziennie o 12:00 i dodatkowo co 15 minut");
+        }, L.T("Np. codziennie o 12:00 i dodatkowo co 15 minut"));
         addSchedule.HorizontalAlignment = HorizontalAlignment.Left;
         Body.Children.Add(addSchedule);
         _scheduleWarn.Foreground = Look.Alert;
@@ -108,8 +108,8 @@ public sealed class SyncJobWindow : DialogWindow
         _error.Foreground = Brushes.IndianRed;
         Body.Children.Add(_error);
 
-        AddButton(isNew ? "Utwórz" : "Zapisz", Save, primary: true);
-        AddButton("Anuluj", () => Close(false));
+        AddButton(isNew ? L.T("Utwórz") : L.T("Zapisz"), Save, primary: true);
+        AddButton(L.T("Anuluj"), () => Close(false));
         UpdateHelp();
         Opened += (_, _) =>
         {
@@ -132,7 +132,7 @@ public sealed class SyncJobWindow : DialogWindow
     void UpdateHelp()
     {
         if (_modes == null) return;
-        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + " Usunięte i nadpisane pliki trafiają do kosza.";
+        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + L.T(" Usunięte i nadpisane pliki trafiają do kosza.");
         foreach (var r in _scheduleRows)
         {
             var kind = KindOf(r);
@@ -143,7 +143,7 @@ public sealed class SyncJobWindow : DialogWindow
         bool on = _scheduleRows.Count > 0;
         _noSchedule.IsVisible = !on;
         _scheduleWarn.Text = on && Mode is SyncMode.Mirror or SyncMode.TwoWay
-            ? "Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta."
+            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
             : "";
         _scheduleWarn.IsVisible = _scheduleWarn.Text.Length > 0;
     }
@@ -156,15 +156,15 @@ public sealed class SyncJobWindow : DialogWindow
             MinWidth = 190,
             ItemsSource = Kinds.Select(k => k switch
             {
-                SyncScheduleKind.Daily => "codziennie",
-                SyncScheduleKind.Weekly => "co tydzień",
-                SyncScheduleKind.Interval => "co X godzin / minut",
-                _ => "przy logowaniu",
+                SyncScheduleKind.Daily => L.T("codziennie"),
+                SyncScheduleKind.Weekly => L.T("co tydzień"),
+                SyncScheduleKind.Interval => L.T("co X godzin / minut"),
+                _ => L.T("przy logowaniu"),
             }).ToList(),
             SelectedIndex = Array.IndexOf(Kinds, s.Kind),
         };
         var day = new ComboBox { MinWidth = 130, ItemsSource = Days.Select(SyncSchedule.DayName).ToList(), SelectedIndex = Array.IndexOf(Days, s.Day) };
-        var at = Look.Text("o");
+        var at = Look.Text(L.T("o")); // „o 21:00”
         at.VerticalAlignment = VerticalAlignment.Center;
         var (h, m) = s.ParsedTime();
         var time = new TextBox { Width = 70, Text = $"{h:00}:{m:00}" };
@@ -180,7 +180,7 @@ public sealed class SyncJobWindow : DialogWindow
             _scheduleRows.Remove(row!);
             _schedules.Children.Remove(panel);
             UpdateHelp();
-        }, "Usuń termin");
+        }, L.T("Usuń termin"));
 
         panel.Children.Add(kind);
         panel.Children.Add(day);
@@ -199,21 +199,22 @@ public sealed class SyncJobWindow : DialogWindow
         var outer = new StackPanel { Spacing = 4 };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,*,Auto,Auto") };
         outer.Children.Add(grid);
-        var l = new TextBox { Text = left, PlaceholderText = "lewy folder" };
-        var r = new TextBox { Text = right, PlaceholderText = "prawy folder" };
+        var l = new TextBox { Text = left, PlaceholderText = L.T("lewy folder") };
+        var r = new TextBox { Text = right, PlaceholderText = L.T("prawy folder") };
+        void Picked(TextBox target, string folder)
+        {
+            target.Text = folder;
+            if (string.IsNullOrWhiteSpace(_name.Text) && target == l) _name.Text = SyncRunner.FolderName(folder);
+        }
+        // Własne okno wyboru: dyski, znane foldery, przypięte i serwery z Hostów.
         Button Browse(TextBox target) => Look.Button("…", async () =>
         {
-            var storage = GetTopLevel(this)?.StorageProvider;
-            if (storage == null) return;
-            var opts = new FolderPickerOpenOptions { Title = "Wybierz folder", AllowMultiple = false };
-            if (Directory.Exists(target.Text)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(target.Text!);
-            var picked = await storage.OpenFolderPickerAsync(opts);
-            var path = picked.FirstOrDefault()?.TryGetLocalPath();
-            if (path == null) return;
-            target.Text = path;
-            if (string.IsNullOrWhiteSpace(_name.Text) && target == l) _name.Text = SyncRunner.FolderName(path);
-        }, "Wybierz folder");
-        var arrow = Look.Text("→", 16, muted: true);
+            if (await FolderPickerWindow.PickAsync(this, L.T("Wybierz folder"), target.Text, allowRemote: true) is { } folder)
+                Picked(target, folder);
+        }, L.T("Wybierz folder na dysku albo na serwerze"));
+        // Między folderami: zamiana stron (kierunek kopii czyta się z kolejności: lewy → prawy).
+        var arrow = Look.Button("⇄", () => (l.Text, r.Text) = (r.Text, l.Text), L.T("Zamień lewy i prawy folder miejscami"));
+        arrow.VerticalAlignment = VerticalAlignment.Center;
         var entry = (l, r);
         var remove = Look.Button("✕", () =>
         {
@@ -224,7 +225,7 @@ public sealed class SyncJobWindow : DialogWindow
             }
             _pairBoxes.Remove(entry);
             _pairs.Children.Remove(outer);
-        }, "Usuń parę");
+        }, L.T("Usuń parę"));
         void Put(Control c, int col, double leftMargin = 0, double rightMargin = 0)
         {
             Grid.SetColumn(c, col);
@@ -242,7 +243,7 @@ public sealed class SyncJobWindow : DialogWindow
         if (_targets.Count > 0)
         {
             var quick = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
-            var lbl = Look.Text("Kopia do:", 12, muted: true);
+            var lbl = Look.Text(L.T("Kopia do:"), 12, muted: true);
             lbl.VerticalAlignment = VerticalAlignment.Center;
             quick.Children.Add(lbl);
             foreach (var t in _targets)
@@ -252,13 +253,13 @@ public sealed class SyncJobWindow : DialogWindow
                     var leftPath = (l.Text ?? "").Trim().Trim('"', '\'');
                     if (leftPath.Length == 0)
                     {
-                        _error.Text = "Najpierw wybierz lewy folder.";
+                        _error.Text = L.T("Najpierw wybierz lewy folder.");
                         return;
                     }
                     if (leftPath.StartsWith('~')) leftPath = KnownPaths.Profile + leftPath[1..];
                     r.Text = SyncRunner.TargetFor(leftPath, t);
                     _error.Text = "";
-                }, $"Prawy folder = {t}/<nazwa lewego folderu>");
+                }, L.T($"Prawy folder = {t}/<nazwa lewego folderu>"));
                 b.FontSize = 12;
                 quick.Children.Add(b);
             }
@@ -279,12 +280,8 @@ public sealed class SyncJobWindow : DialogWindow
             if (p.Left.StartsWith('~')) p.Left = KnownPaths.Profile + p.Left[1..];
             if (p.Right.StartsWith('~')) p.Right = KnownPaths.Profile + p.Right[1..];
         }
-        string? error = null;
-        if (pairs.Count == 0) error = "Podaj co najmniej jedną parę folderów.";
-        else if (pairs.Any(p => p.Left.Length == 0 || p.Right.Length == 0)) error = "Każda para potrzebuje lewego i prawego folderu.";
-        else if (pairs.Any(p => !Path.IsPathFullyQualified(p.Left) || !Path.IsPathFullyQualified(p.Right))) error = "Podaj pełne ścieżki (np. /home/ja/Dokumenty).";
-        else if (pairs.Any(p => PathUtil.IsSameOrInside(p.Left, p.Right) || PathUtil.IsSameOrInside(p.Right, p.Left))) error = "Foldery w parze nie mogą leżeć jeden w drugim.";
-        else if (pairs.Any(p => !Directory.Exists(p.Left))) error = "Lewy folder nie istnieje: " + pairs.First(p => !Directory.Exists(p.Left)).Left;
+        string? error = SyncRunner.PairsError(pairs,
+            L.T("Podaj pełne ścieżki (np. /home/ja/Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie)."));
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)
@@ -301,7 +298,7 @@ public sealed class SyncJobWindow : DialogWindow
                 var t = Regex.Match((r.Time.Text ?? "").Trim(), @"^(\d{1,2})[:.](\d{2})$");
                 if (!t.Success || int.Parse(t.Groups[1].Value) > 23 || int.Parse(t.Groups[2].Value) > 59)
                 {
-                    error = "Godzina w formacie GG:MM, np. 21:00.";
+                    error = L.T("Godzina w formacie GG:MM, np. 21:00.");
                     r.Time.Focus();
                     break;
                 }
@@ -340,27 +337,22 @@ public sealed class SyncSettingsWindow : DialogWindow
     readonly TextBox[] _boxes = new TextBox[2];
     readonly TextBlock _error = Look.Text("", 13);
 
-    public SyncSettingsWindow(IReadOnlyList<string> targets) : base("Ustawienia synchronizacji", 640)
+    public SyncSettingsWindow(IReadOnlyList<string> targets) : base(L.T("Ustawienia synchronizacji"), 640)
     {
-        Body.Children.Add(Look.Text("Domyślne katalogi kopii", 14, bold: true));
-        var help = Look.Text("Prawy klik na folderze → „Dodaj do synchronizacji” proponuje kopię do pierwszego katalogu, np. /media/backup/Dokumenty. W kreatorze zadania oba są pod ręką jako przyciski „Kopia do:”.", 13, muted: true);
+        Body.Children.Add(Look.Text(L.T("Domyślne katalogi kopii"), 14, bold: true));
+        var help = Look.Text(L.T("Prawy klik na folderze → „Dodaj do synchronizacji” proponuje kopię do pierwszego katalogu, np. /media/backup/Dokumenty. W kreatorze zadania oba są pod ręką jako przyciski „Kopia do:”."), 13, muted: true);
         help.TextWrapping = TextWrapping.Wrap;
         Body.Children.Add(help);
         for (int i = 0; i < 2; i++)
         {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("80,*,Auto") };
-            var lbl = Look.Text(i == 0 ? "Pierwszy" : "Drugi", 13);
+            var lbl = Look.Text(i == 0 ? L.T("Pierwszy") : L.T("Drugi"), 13);
             lbl.VerticalAlignment = VerticalAlignment.Center;
-            var box = new TextBox { Text = i < targets.Count ? targets[i] : "", PlaceholderText = "folder" };
+            var box = new TextBox { Text = i < targets.Count ? targets[i] : "", PlaceholderText = L.T("folder") };
             var browse = Look.Button("…", async () =>
             {
-                var storage = GetTopLevel(this)?.StorageProvider;
-                if (storage == null) return;
-                var opts = new FolderPickerOpenOptions { Title = "Domyślny katalog kopii", AllowMultiple = false };
-                if (Directory.Exists(box.Text)) opts.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(box.Text!);
-                var path = (await storage.OpenFolderPickerAsync(opts)).FirstOrDefault()?.TryGetLocalPath();
-                if (path != null) box.Text = path;
-            }, "Wybierz folder");
+                if (await FolderPickerWindow.PickAsync(this, L.T("Domyślny katalog kopii"), box.Text) is { } path) box.Text = path;
+            }, L.T("Wybierz folder"));
             browse.Margin = new Thickness(4, 0, 0, 0);
             Grid.SetColumn(box, 1);
             Grid.SetColumn(browse, 2);
@@ -374,23 +366,21 @@ public sealed class SyncSettingsWindow : DialogWindow
         _linger = SyncScheduler.LingerEnabled();
         if (_linger is bool linger)
         {
-            var title = Look.Text("Harmonogram", 14, bold: true);
+            var title = Look.Text(L.T("Harmonogram"), 14, bold: true);
             title.Margin = new Thickness(0, 12, 0, 0);
             Body.Children.Add(title);
             _lingerBox.IsChecked = linger;
-            _lingerBox.Content = "Synchronizuj z harmonogramu także po wylogowaniu";
+            _lingerBox.Content = L.T("Synchronizuj z harmonogramu także po wylogowaniu");
             Body.Children.Add(_lingerBox);
-            var lingerHelp = Look.Text("Zaplanowane synchronizacje działają jako timery systemd użytkownika, czyli tylko wtedy, gdy jesteś zalogowany. " +
-                "Ta opcja (loginctl enable-linger) uruchamia je od startu komputera, także bez logowania. Ustawienie systemu, nie programu. " +
-                "Po wylogowaniu nie ma pulpitu: brak powiadomień, a pliki z dysków podłączanych przy logowaniu (np. pendrive, gvfs) mogą być niedostępne.", 12, muted: true);
+            var lingerHelp = Look.Text(L.T("Zaplanowane synchronizacje działają jako timery systemd użytkownika, czyli tylko wtedy, gdy jesteś zalogowany. Ta opcja (loginctl enable-linger) uruchamia je od startu komputera, także bez logowania. Ustawienie systemu, nie programu. Po wylogowaniu nie ma pulpitu: brak powiadomień, a pliki z dysków podłączanych przy logowaniu (np. pendrive, gvfs) mogą być niedostępne."), 12, muted: true);
             lingerHelp.TextWrapping = TextWrapping.Wrap;
             Body.Children.Add(lingerHelp);
         }
 
         _error.Foreground = Brushes.IndianRed;
         Body.Children.Add(_error);
-        AddButton("Zapisz", Save, primary: true);
-        AddButton("Anuluj", () => Close(false));
+        AddButton(L.T("Zapisz"), Save, primary: true);
+        AddButton(L.T("Anuluj"), () => Close(false));
     }
 
     readonly CheckBox _lingerBox = new();
@@ -402,7 +392,7 @@ public sealed class SyncSettingsWindow : DialogWindow
             .Select(t => t.StartsWith('~') ? KnownPaths.Profile + t[1..] : t).ToList();
         if (list.FirstOrDefault(t => !Path.IsPathFullyQualified(t)) is { } bad)
         {
-            _error.Text = "Podaj pełną ścieżkę: " + bad;
+            _error.Text = L.T("Podaj pełną ścieżkę: ") + bad;
             return;
         }
         if (_linger is bool before && _lingerBox.IsChecked == true != before)
@@ -413,7 +403,7 @@ public sealed class SyncSettingsWindow : DialogWindow
             }
             catch (Exception ex)
             {
-                _error.Text = "Nie udało się zmienić ustawienia „po wylogowaniu”: " + ex.Message;
+                _error.Text = L.T("Nie udało się zmienić ustawienia „po wylogowaniu”: ") + ex.Message;
                 return;
             }
         }
@@ -427,7 +417,7 @@ public sealed class SyncRunWindow : DialogWindow
 {
     readonly SyncJob _job;
     readonly bool _skipPreview;
-    readonly TextBlock _title = Look.Text("Analiza folderów…", 15, bold: true);
+    readonly TextBlock _title = Look.Text(L.T("Analiza folderów…"), 15, bold: true);
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, IsIndeterminate = true, Minimum = 0, Maximum = 1000 };
     readonly ListBox _list = new() { MaxHeight = 320, FontFamily = new FontFamily("monospace"), FontSize = 12, IsVisible = false };
@@ -469,7 +459,7 @@ public sealed class SyncRunWindow : DialogWindow
             }, TimeSpan.FromSeconds(2));
     }
 
-    public SyncRunWindow(SyncJob job, bool skipPreview) : base($"Synchronizacja: {job.Name}", 1000)
+    public SyncRunWindow(SyncJob job, bool skipPreview) : base(L.T($"Synchronizacja: {job.Name}"), 1000)
     {
         _job = job;
         _skipPreview = skipPreview;
@@ -483,19 +473,19 @@ public sealed class SyncRunWindow : DialogWindow
         Body.Children.Add(_progress);
         Body.Children.Add(_preview);
         Body.Children.Add(_list);
-        _override = AddButton("Synchronizuj mimo to", Override);
-        ToolTip.SetTip(_override, "Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia");
+        _override = AddButton(L.T("Synchronizuj mimo to"), Override);
+        ToolTip.SetTip(_override, L.T("Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia"));
         _override.IsVisible = false;
-        _report = AddButton("Pokaż raport", () =>
+        _report = AddButton(L.T("Pokaż raport"), () =>
         {
             if (Result != null)
-                new ReportWindow($"Raport: {_job.Name}", SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
+                new ReportWindow(L.T($"Raport: {_job.Name}"), SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
         });
-        ToolTip.SetTip(_report, "Podsumowanie i dziennik: co po kolei zrobiono");
+        ToolTip.SetTip(_report, L.T("Podsumowanie i dziennik: co po kolei zrobiono"));
         _report.IsVisible = false;
-        _primary = AddButton("Synchronizuj", Primary, primary: true);
+        _primary = AddButton(L.T("Synchronizuj"), Primary, primary: true);
         _primary.IsVisible = false;
-        _cancel = AddButton("Przerwij", () =>
+        _cancel = AddButton(L.T("Przerwij"), () =>
         {
             if (_running) _cts.Cancel();
             else Close();
@@ -519,13 +509,13 @@ public sealed class SyncRunWindow : DialogWindow
 
     async void Override()
     {
-        if (!await Dialogs.Confirm(this, "Synchronizuj mimo to",
-                "Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian.",
-                "Kontynuuj", "Anuluj"))
+        if (!await Dialogs.Confirm(this, L.T("Synchronizuj mimo to"),
+                L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian."),
+                L.T("Kontynuuj"), L.T("Anuluj")))
             return;
         _override.IsVisible = false;
         _title.Foreground = null;
-        _title.Text = "Analiza folderów…";
+        _title.Text = L.T("Analiza folderów…");
         _info.Foreground = Look.Muted;
         _list.IsVisible = false;
         _preview.IsVisible = false;
@@ -541,28 +531,28 @@ public sealed class SyncRunWindow : DialogWindow
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
         {
-            Done("To zadanie już trwa (np. uruchomione z harmonogramu).", null);
+            Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), null);
             return;
         }
         try
         {
             _running = true;
-            _cancel.Content = "Przerwij";
+            _cancel.Content = L.T("Przerwij");
             var started = System.Diagnostics.Stopwatch.StartNew();
             var last = SyncRunner.LoadScanStats(_job);
             var scan = new Progress<SyncScanProgress>(p =>
             {
                 if (!_running) return;
                 var est = SyncRunner.ScanEstimate(last, p.TotalFiles, started.Elapsed);
-                _title.Text = $"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}"
-                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? $" · zostało ok. {SyncSpeedMeter.Clock(r)}" : "") : "")
-                    + (p.Pairs > 1 ? $" (para {p.Pair} z {p.Pairs})" : "");
+                _title.Text = L.T($"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}")
+                    + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? L.T($" · zostało ok. {SyncSpeedMeter.Clock(r)}") : "") : "")
+                    + (p.Pairs > 1 ? L.T($" (para {p.Pair} z {p.Pairs})") : "");
                 if (est is { } e2)
                 {
                     _bar.IsIndeterminate = false;
                     _bar.Value = e2.Fraction * 1000;
                 }
-                _info.Text = $"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}";
+                _info.Text = L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}");
             });
             _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
             SyncRunner.SaveScanStats(_job, _plan);
@@ -577,7 +567,7 @@ public sealed class SyncRunWindow : DialogWindow
         catch (Exception ex)
         {
             _running = false;
-            Done("Analiza się nie udała", new[] { ex.Message });
+            Done(L.T("Analiza się nie udała"), new[] { ex.Message });
             return;
         }
         _running = false;
@@ -617,17 +607,17 @@ public sealed class SyncRunWindow : DialogWindow
         var plan = _plan!;
         _bar.IsVisible = false;
         var parts = new List<string>();
-        if (plan.Copies > 0) parts.Add($"skopiuje {plan.Copies}");
-        if (plan.Overwrites > 0) parts.Add($"zaktualizuje {plan.Overwrites}");
-        if (plan.Deletes > 0) parts.Add($"usunie {plan.Deletes} (do kosza)");
-        if (plan.CreatedDirs > 0) parts.Add($"utworzy folderów {plan.CreatedDirs}");
+        if (plan.Copies > 0) parts.Add(L.T($"skopiuje {plan.Copies}"));
+        if (plan.Overwrites > 0) parts.Add(L.T($"zaktualizuje {plan.Overwrites}"));
+        if (plan.Deletes > 0) parts.Add(L.T($"usunie {plan.Deletes} (do kosza)"));
+        if (plan.CreatedDirs > 0) parts.Add(L.T($"utworzy folderów {plan.CreatedDirs}"));
         if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
         // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.
         int skipped = plan.Pairs.Count(p => p.Fatal != null);
         _title.Text = skipped > 0
-            ? (skipped == plan.Pairs.Count ? "Wstrzymano - nic nie zostanie zrobione" : $"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów")
-              + (plan.HasChanges ? ". Pozostałe: " + string.Join(", ", parts) : "")
-            : plan.HasChanges ? "Zmiany: " + string.Join(", ", parts) : "Foldery są zsynchronizowane - nie ma nic do zrobienia";
+            ? (skipped == plan.Pairs.Count ? L.T("Wstrzymano - nic nie zostanie zrobione") : L.T($"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów"))
+              + (plan.HasChanges ? L.T($". Pozostałe: {string.Join(", ", parts)}") : "")
+            : plan.HasChanges ? L.T($"Zmiany: {string.Join(", ", parts)}") : L.T("Foldery są zsynchronizowane - nie ma nic do zrobienia");
         _title.Foreground = skipped > 0 ? Look.Alert : null;
         _override.IsVisible = plan.CanOverride;
 
@@ -637,7 +627,7 @@ public sealed class SyncRunWindow : DialogWindow
         _preview.IsVisible = true;
 
         _primary.IsVisible = plan.HasChanges;
-        _cancel.Content = plan.HasChanges ? "Anuluj" : "Zamknij";
+        _cancel.Content = plan.HasChanges ? L.T("Anuluj") : L.T("Zamknij");
         if (plan.HasChanges) _primary.Focus();
     }
 
@@ -647,7 +637,7 @@ public sealed class SyncRunWindow : DialogWindow
         _running = true;
         _primary.IsVisible = false;
         _override.IsVisible = false;
-        _cancel.Content = "Przerwij";
+        _cancel.Content = L.T("Przerwij");
         _list.IsVisible = false;
         _preview.IsVisible = false;
         _bar.IsVisible = false;
@@ -655,13 +645,13 @@ public sealed class SyncRunWindow : DialogWindow
         _progress.Start();
         _info.Foreground = Look.Muted;
         _title.Foreground = null;
-        _title.Text = "Synchronizacja…";
+        _title.Text = L.T("Synchronizacja…");
 
         var progress = new Progress<SyncProgress>(p =>
         {
             if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
-            _title.Text = $"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}";
+            _title.Text = L.T($"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}");
             _progress.Report(p);
             _info.Text = p.Describe(); // skąd i dokąd
         });
@@ -681,9 +671,9 @@ public sealed class SyncRunWindow : DialogWindow
         Result = result;
         _progress.Finish(result);
         _entry = SyncRunner.Record(_job, result, scheduled: false);
-        Done(result.Cancelled ? "Przerwano: " + result.Summary()
-            : result.Ok ? "Gotowe: " + result.Summary()
-            : "Zakończono z błędami: " + result.Summary(), result.Errors);
+        Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
+            : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
     }
 
     void Done(string title, IEnumerable<string>? errors)
@@ -698,7 +688,7 @@ public sealed class SyncRunWindow : DialogWindow
         _primary.IsVisible = false;
         _override.IsVisible = false;
         _report.IsVisible = Result != null;
-        _cancel.Content = "Zamknij";
+        _cancel.Content = L.T("Zamknij");
         _cancel.IsDefault = true;
         Dispatcher.UIThread.Post(() => _cancel.Focus());
         Finish(success: Result is { Ok: true, Cancelled: false } && items.Count == 0);

@@ -18,21 +18,20 @@ namespace Explorer3000.Dialogs;
 public sealed class RdpPasswordDialog : DialogBase
 {
     readonly PasswordBox _box = new() { IsEnabled = false, Margin = new Thickness(0, 8, 0, 0) };
-    readonly CheckBox _remember = new() { Content = "Zapamiętaj hasło w Menedżerze poświadczeń Windows", Margin = new Thickness(0, 12, 0, 0) };
+    readonly CheckBox _remember = new() { Content = L.T("Zapamiętaj hasło w Menedżerze poświadczeń Windows"), Margin = new Thickness(0, 12, 0, 0) };
 
     public bool Remember => _remember.IsChecked == true;
     public string Password => _box.Password;
 
-    public RdpPasswordDialog(HostTarget t) : base("Pulpit zdalny", 480)
+    public RdpPasswordDialog(HostTarget t) : base(L.T("Pulpit zdalny"), 480)
     {
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
-        body.Children.Add(Label($"Połączenie z {t.HostPort} jako {t.User}."));
+        body.Children.Add(Label(L.T($"Połączenie z {t.HostPort} jako {t.User}.")));
         body.Children.Add(_remember);
         body.Children.Add(_box);
-        var hint = Label("Bez zapamiętania Pulpit zdalny sam zapyta o hasło. Zapamiętane hasło możesz usunąć w Menedżerze poświadczeń " +
-                         "(wpis „Explorer3000/rdp/…”).", secondary: true, size: 12);
+        var hint = Label(L.T("Bez zapamiętania Pulpit zdalny sam zapyta o hasło. Zapamiętane hasło możesz usunąć w Menedżerze poświadczeń (wpis „Explorer3000/rdp/…”)."), secondary: true, size: 12);
         hint.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(hint);
         _remember.Checked += (_, _) =>
@@ -45,11 +44,11 @@ public sealed class RdpPasswordDialog : DialogBase
             _box.IsEnabled = false;
             _box.Clear();
         };
-        body.Children.Add(RemoteUi.Footer("Połącz", () =>
+        body.Children.Add(RemoteUi.Footer(L.T("Połącz"), () =>
         {
             if (Remember && _box.Password.Length == 0)
             {
-                MessageBox.Show(this, "Wpisz hasło albo odznacz „Zapamiętaj”.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, L.T("Wpisz hasło albo odznacz „Zapamiętaj”."), Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             DialogResult = true;
@@ -65,38 +64,35 @@ public sealed class RdpPasswordDialog : DialogBase
 public sealed class CommandApprovalDialog : DialogBase
 {
     /// <param name="launcherName">Własny rodzaj połączenia (ustawienia tego komputera); null = program zapisany w bazie hostów.</param>
-    public CommandApprovalDialog(HostEntry host, HostMethod method, LaunchCommand cmd, string template, string? launcherName = null) : base("Uruchomić program?", 640)
+    public CommandApprovalDialog(HostEntry host, HostMethod method, LaunchCommand cmd, string template, string? launcherName = null) : base(L.T("Uruchomić program?"), 640)
     {
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var mono = new FontFamily("Cascadia Mono, Consolas");
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(Label(launcherName != null
-            ? $"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program rodzaju połączenia „{launcherName}” (Programy połączeń na tym komputerze). " +
-              "Sprawdź go przed pierwszym uruchomieniem."
-            : $"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program z bazy hostów. Sprawdź go przed pierwszym uruchomieniem."));
+            ? L.T($"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program rodzaju połączenia „{launcherName}” (Programy połączeń na tym komputerze). Sprawdź go przed pierwszym uruchomieniem.")
+            : L.T($"„{host.DisplayName}” → „{method.DisplayName}” uruchomi program z bazy hostów. Sprawdź go przed pierwszym uruchomieniem.")));
 
         var grid = RemoteUi.Form(out var row);
-        row("Program", new TextBox { Text = cmd.Program, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap }, null);
-        var args = cmd.Arguments.Count == 0 ? "(brak)" : string.Join("\n", cmd.Arguments.Select((a, i) => $"{i + 1}: {a}"));
-        row("Argumenty", new TextBox { Text = args, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, null);
-        row("Szablon", new TextBox { Text = template, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap }, null);
+        row(L.T("Program"), new TextBox { Text = cmd.Program, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap }, null);
+        var args = cmd.Arguments.Count == 0 ? L.T("(brak)") : string.Join("\n", cmd.Arguments.Select((a, i) => $"{i + 1}: {a}"));
+        row(L.T("Argumenty"), new TextBox { Text = args, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, null);
+        row(L.T("Szablon"), new TextBox { Text = template, IsReadOnly = true, FontFamily = mono, TextWrapping = TextWrapping.Wrap }, null);
         grid.Margin = new Thickness(0, 12, 0, 0);
         body.Children.Add(grid);
 
         var warn = Label(launcherName != null
-            ? "Uruchom tylko, jeśli znasz ten program i jego argumenty. Adres, port i użytkownik pochodzą z hosta. " +
-              "Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów rodzaju program zapyta ponownie."
-            : "Uruchom tylko, jeśli znasz ten program i jego argumenty. Baza hostów zaimportowana od kogoś innego może zawierać szkodliwe polecenie. " +
-              "Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów program zapyta ponownie.", size: 12);
+            ? L.T("Uruchom tylko, jeśli znasz ten program i jego argumenty. Adres, port i użytkownik pochodzą z hosta. Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów rodzaju program zapyta ponownie.")
+            : L.T("Uruchom tylko, jeśli znasz ten program i jego argumenty. Baza hostów zaimportowana od kogoś innego może zawierać szkodliwe polecenie. Każdy argument trafia do programu osobno (bez powłoki). Po zmianie programu albo argumentów program zapyta ponownie."), size: 12);
         warn.Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x2E));
         warn.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(warn);
 
         // Enter nie uruchamia: domyślny jest „Anuluj”.
-        var run = new Button { Content = "Uruchom", MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
+        var run = new Button { Content = L.T("Uruchom"), MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
         run.Click += (_, _) => DialogResult = true;
-        var cancel = new Wpf.Ui.Controls.Button { Content = "Anuluj", IsCancel = true, IsDefault = true, MinWidth = 90, Appearance = Wpf.Ui.Controls.ControlAppearance.Primary };
+        var cancel = new Wpf.Ui.Controls.Button { Content = L.T("Anuluj"), IsCancel = true, IsDefault = true, MinWidth = 90, Appearance = Wpf.Ui.Controls.ControlAppearance.Primary };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         footer.Children.Add(run);
         footer.Children.Add(cancel);
@@ -121,51 +117,49 @@ public sealed class HostViewersDialog : DialogBase
 
     public HostViewerSettings Result => _s;
 
-    public HostViewersDialog(HostViewerSettings settings) : base("Programy połączeń", 660)
+    public HostViewersDialog(HostViewerSettings settings) : base(L.T("Programy połączeń"), 660)
     {
         _s = settings.Clone();
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
 
-        body.Children.Add(Header("Pulpit zdalny (RDP)"));
+        body.Children.Add(Header(L.T("Pulpit zdalny (RDP)")));
         var mstsc = HostLaunch.MstscPath;
-        body.Children.Add(Status(File.Exists(mstsc) ? $"mstsc.exe: wbudowany w Windows ({mstsc})" : "mstsc.exe: nie znaleziono w folderze systemowym", File.Exists(mstsc)));
+        body.Children.Add(Status(File.Exists(mstsc) ? L.T($"mstsc.exe: wbudowany w Windows ({mstsc})") : L.T("mstsc.exe: nie znaleziono w folderze systemowym"), File.Exists(mstsc)));
 
         body.Children.Add(Header("VNC", top: 16));
         var vncGrid = RemoteUi.Form(out var vrow);
-        vrow("Domyślny program", _vnc, null);
+        vrow(L.T("Domyślny program"), _vnc, null);
         body.Children.Add(vncGrid);
         body.Children.Add(_tightStatus);
         var tightButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        var pickTight = new Button { Content = "Wskaż tvnviewer.exe…" };
-        var download = new Button { Content = "Strona pobierania", Margin = new Thickness(6, 0, 0, 0) };
+        var pickTight = new Button { Content = L.T("Wskaż tvnviewer.exe…") };
+        var download = new Button { Content = L.T("Strona pobierania"), Margin = new Thickness(6, 0, 0, 0) };
         tightButtons.Children.Add(pickTight);
         tightButtons.Children.Add(download);
         body.Children.Add(tightButtons);
-        _vnc.ToolTip = "Program dla sposobów VNC z „Program: domyślny z ustawień”. Inny program dla jednego hosta wybierzesz w oknie sposobu.";
+        _vnc.ToolTip = L.T("Program dla sposobów VNC z „Program: domyślny z ustawień”. Inny program dla jednego hosta wybierzesz w oknie sposobu.");
 
-        body.Children.Add(Header("Własne rodzaje połączeń", top: 16));
-        body.Children.Add(Label("Rodzaj to program z argumentami, np. TightVNC dla jednych hostów, RealVNC dla innych, PuTTY albo WinSCP. " +
-                                "W oknie hosta: „Dodaj ▾” pokazuje rodzaje pod wbudowanymi, a sposób VNC / RDP może wybrać rodzaj jako program.",
+        body.Children.Add(Header(L.T("Własne rodzaje połączeń"), top: 16));
+        body.Children.Add(Label(L.T("Rodzaj to program z argumentami, np. TightVNC dla jednych hostów, RealVNC dla innych, PuTTY albo WinSCP. W oknie hosta: „Dodaj ▾” pokazuje rodzaje pod wbudowanymi, a sposób VNC / RDP może wybrać rodzaj jako program."),
                                 secondary: true, size: 12));
         _launchers.Margin = new Thickness(0, 6, 0, 0);
         _launchers.MouseDoubleClick += (_, _) => EditLauncher();
         body.Children.Add(_launchers);
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        var add = Small("Dodaj ▾", () => { });
+        var add = Small(L.T("Dodaj ▾"), () => { });
         add.Click += (_, _) => ShowAddMenu(add);
         buttons.Children.Add(add);
-        buttons.Children.Add(Small("Edytuj…", EditLauncher));
-        buttons.Children.Add(Small("Usuń", RemoveLauncher));
-        buttons.Children.Add(Small("W górę", () => MoveLauncher(-1)));
-        buttons.Children.Add(Small("W dół", () => MoveLauncher(1)));
+        buttons.Children.Add(Small(L.T("Edytuj…"), EditLauncher));
+        buttons.Children.Add(Small(L.T("Usuń"), RemoveLauncher));
+        buttons.Children.Add(Small(L.T("W górę"), () => MoveLauncher(-1)));
+        buttons.Children.Add(Small(L.T("W dół"), () => MoveLauncher(1)));
         body.Children.Add(buttons);
 
-        body.Children.Add(Header("Zgody", top: 12));
-        body.Children.Add(Label("Własny rodzaj i program zapisany w hoście (sposób „Własny program” albo inny program RDP/VNC) przy pierwszym uruchomieniu " +
-                                "i po każdej zmianie programu albo argumentów pokazują dokładne polecenie i czekają na zgodę.", secondary: true, size: 12));
-        var reset = new Button { Content = "Cofnij wszystkie zgody…", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        body.Children.Add(Header(L.T("Zgody"), top: 12));
+        body.Children.Add(Label(L.T("Własny rodzaj i program zapisany w hoście (sposób „Własny program” albo inny program RDP/VNC) przy pierwszym uruchomieniu i po każdej zmianie programu albo argumentów pokazują dokładne polecenie i czekają na zgodę."), secondary: true, size: 12));
+        var reset = new Button { Content = L.T("Cofnij wszystkie zgody…"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         body.Children.Add(reset);
 
         _vncChoice = _s.VncMode == HostViewerSettings.Launcher ? _s.VncLauncherId : null;
@@ -178,7 +172,7 @@ public sealed class HostViewersDialog : DialogBase
         RefreshLaunchers(0);
         pickTight.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Title = "Wskaż TightVNC Viewer", Filter = "tvnviewer.exe|tvnviewer.exe|Programy|*.exe" };
+            var dlg = new OpenFileDialog { Title = L.T("Wskaż TightVNC Viewer"), Filter = "tvnviewer.exe|tvnviewer.exe|" + L.T("Programy|*.exe") };
             if (dlg.ShowDialog(this) != true) return;
             _s.TightVncPath = dlg.FileName;
             _vnc.SelectedIndex = 0;
@@ -191,12 +185,12 @@ public sealed class HostViewersDialog : DialogBase
         };
         reset.Click += (_, _) =>
         {
-            if (MessageBox.Show(this, "Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?", Title,
+            if (MessageBox.Show(this, L.T("Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?"), Title,
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             HostLaunch.ResetApprovals();
         };
 
-        body.Children.Add(RemoteUi.Footer("Zapisz", Save));
+        body.Children.Add(RemoteUi.Footer(L.T("Zapisz"), Save));
         SetBody(body);
     }
 
@@ -225,7 +219,7 @@ public sealed class HostViewersDialog : DialogBase
             var line = new StackPanel { Orientation = Orientation.Horizontal, Tag = l, Margin = new Thickness(2), ToolTip = $"{l.Program}\n{l.Arguments}" };
             line.Children.Add(name);
             line.Children.Add(info);
-            if (!found) line.Children.Add(new TextBlock { Text = "nie znaleziono programu", FontSize = 12, Foreground = StatusMissing, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            if (!found) line.Children.Add(new TextBlock { Text = L.T("nie znaleziono programu"), FontSize = 12, Foreground = StatusMissing, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             _launchers.Items.Add(line);
         }
         if (_s.Launchers.Count > 0) _launchers.SelectedIndex = Math.Clamp(select, 0, _s.Launchers.Count - 1);
@@ -234,7 +228,7 @@ public sealed class HostViewersDialog : DialogBase
         var current = _vncChoice;
         _filling = true;
         _vnc.Items.Clear();
-        _vnc.Items.Add(new ComboBoxItem { Content = "TightVNC Viewer (wykrywany automatycznie)" });
+        _vnc.Items.Add(new ComboBoxItem { Content = L.T("TightVNC Viewer (wykrywany automatycznie)") });
         foreach (var l in HostLaunchers.ForKind(_s, HostMethodKind.Vnc))
             _vnc.Items.Add(new ComboBoxItem { Content = $"{l.Name}  ({HostLauncher.BaseKindName(l.BaseKind)})", Tag = l.Id });
         int index = 0;
@@ -254,12 +248,12 @@ public sealed class HostViewersDialog : DialogBase
         var templates = HostLaunch.DetectTemplates();
         foreach (var t in templates)
         {
-            var mi = new MenuItem { Header = $"{t.Name} (znaleziono)", ToolTip = t.Program };
+            var mi = new MenuItem { Header = L.T($"{t.Name} (znaleziono)"), ToolTip = t.Program };
             mi.Click += (_, _) => AddLauncher(t.Create());
             cm.Items.Add(mi);
         }
         if (templates.Count > 0) cm.Items.Add(new Separator());
-        var empty = new MenuItem { Header = "Inny program…" };
+        var empty = new MenuItem { Header = L.T("Inny program…") };
         empty.Click += (_, _) => AddLauncher(new HostLauncher { BaseKind = HostMethodKind.Vnc, Arguments = HostViewerSettings.DefaultVncArguments });
         cm.Items.Add(empty);
         cm.IsOpen = true;
@@ -296,8 +290,8 @@ public sealed class HostViewersDialog : DialogBase
         }
         catch { }
         var text = used > 0
-            ? $"Usunąć rodzaj „{l.Name}”?\n\nUżywa go {used} {(used == 1 ? "sposób" : "sposobów")} w hostach - po usunięciu pokażą „brak programu”, dopóki nie dodasz rodzaju o tej nazwie albo nie wybierzesz innego."
-            : $"Usunąć rodzaj „{l.Name}”?";
+            ? L.T($"Usunąć rodzaj „{l.Name}”?\n\nUżywa go {used} {L.Pl(used, "sposób", "sposoby", "sposobów")} w hostach - po usunięciu pokażą „brak programu”, dopóki nie dodasz rodzaju o tej nazwie albo nie wybierzesz innego.")
+            : L.T($"Usunąć rodzaj „{l.Name}”?");
         if (MessageBox.Show(this, text, Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         int i = _s.Launchers.IndexOf(l);
         _s.Launchers.RemoveAt(i);
@@ -319,15 +313,15 @@ public sealed class HostViewersDialog : DialogBase
         {
             var l = _s.FindLauncher(_vncChoice);
             bool ok = l != null && HostLaunch.ResolveProgram(l.Program) != null;
-            _tightStatus.Text = l == null ? "" : ok ? $"{l.Name}: {l.Program} {l.Arguments}" : $"{l.Name}: nie znaleziono programu „{l.Program}”.";
+            _tightStatus.Text = l == null ? "" : ok ? $"{l.Name}: {l.Program} {l.Arguments}" : L.T($"{l.Name}: nie znaleziono programu „{l.Program}”.");
             _tightStatus.Foreground = ok ? StatusOk : StatusMissing;
             return;
         }
         var path = _s.TightVncPath is { } own && File.Exists(own) ? own
             : HostTools.FirstExisting(HostTools.TightVncCandidates(Environment.GetEnvironmentVariable), File.Exists);
         _tightStatus.Text = path != null
-            ? $"TightVNC: znaleziono w {path}"
-            : "TightVNC: nie znaleziono. Pobierz ze strony tightvnc.com (wystarczy „TightVNC Viewer”, bez serwera), wskaż tvnviewer.exe albo wybierz własny rodzaj.";
+            ? L.T($"TightVNC: znaleziono w {path}")
+            : L.T("TightVNC: nie znaleziono. Pobierz ze strony tightvnc.com (wystarczy „TightVNC Viewer”, bez serwera), wskaż tvnviewer.exe albo wybierz własny rodzaj.");
         _tightStatus.Foreground = path != null ? StatusOk : StatusMissing;
     }
 
@@ -378,7 +372,7 @@ public sealed class HostLauncherDialog : DialogBase
 
     HostMethodKind Kind => HostLauncher.BaseKinds[Math.Max(0, _kind.SelectedIndex)];
 
-    public HostLauncherDialog(HostLauncher launcher, List<HostLauncher> all, bool isNew) : base(isNew ? "Nowy rodzaj połączenia" : "Rodzaj połączenia", 600)
+    public HostLauncherDialog(HostLauncher launcher, List<HostLauncher> all, bool isNew) : base(isNew ? L.T("Nowy rodzaj połączenia") : L.T("Rodzaj połączenia"), 600)
     {
         _l = launcher.Clone();
         _all = all;
@@ -390,7 +384,7 @@ public sealed class HostLauncherDialog : DialogBase
         if (templates.Count > 0)
         {
             var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            wrap.Children.Add(new TextBlock { Text = "Gotowe szablony:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), FontSize = 12 });
+            wrap.Children.Add(new TextBlock { Text = L.T("Gotowe szablony:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), FontSize = 12 });
             foreach (var t in templates)
             {
                 var b = new Button { Content = t.Name, Margin = new Thickness(0, 0, 6, 4), ToolTip = $"{t.Program}\n{t.Arguments}" };
@@ -406,23 +400,21 @@ public sealed class HostLauncherDialog : DialogBase
         _program.Text = _l.Program;
         _args.Text = _l.Arguments;
         _port.Text = _l.Port?.ToString() ?? (HostMethod.DefaultPort(_l.BaseKind) is int dp and > 0 ? dp.ToString() : "");
-        _name.ToolTip = "Nazwa w menu „Dodaj ▾” w oknie hosta i w menu hosta. Po tej nazwie baza z innego komputera znajduje rodzaj.";
+        _name.ToolTip = L.T("Nazwa w menu „Dodaj ▾” w oknie hosta i w menu hosta. Po tej nazwie baza z innego komputera znajduje rodzaj.");
 
         var grid = RemoteUi.Form(out var row);
-        row("Nazwa", _name, null);
-        row("Rodzaj bazowy", _kind, null);
-        var browse = new Button { Content = "Przeglądaj…" };
-        row("Program", _program, browse);
-        row("Argumenty", _args, null);
+        row(L.T("Nazwa"), _name, null);
+        row(L.T("Rodzaj bazowy"), _kind, null);
+        var browse = new Button { Content = L.T("Przeglądaj…") };
+        row(L.T("Program"), _program, browse);
+        row(L.T("Argumenty"), _args, null);
         var portLine = new StackPanel { Orientation = Orientation.Horizontal };
         portLine.Children.Add(_port);
         _portHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         portLine.Children.Add(_portHint);
-        row("Domyślny port", portLine, null);
+        row(L.T("Domyślny port"), portLine, null);
         body.Children.Add(grid);
-        body.Children.Add(Label("Zmienne: {host} i {address} (adres), {name} (nazwa hosta), {port}, {user}, {key} (plik klucza). Argumenty dzielą spacje, \"…\" grupuje; " +
-                                "wartości zawsze zostają w jednym argumencie (bez powłoki). Hasła nigdy nie trafiają do argumentów. " +
-                                "Rodzaj bazowy ustala domyślny port i domyślne argumenty (VNC: {host}::{port}, RDP: /v:{host}:{port}).",
+        body.Children.Add(Label(L.T("Zmienne: {host} i {address} (adres), {name} (nazwa hosta), {port}, {user}, {key} (plik klucza). Argumenty dzielą spacje, \"…\" grupuje; wartości zawsze zostają w jednym argumencie (bez powłoki). Hasła nigdy nie trafiają do argumentów. Rodzaj bazowy ustala domyślny port i domyślne argumenty (VNC: {host}::{port}, RDP: /v:{host}:{port})."),
                                 secondary: true, size: 12));
 
         var shown = _l.BaseKind;
@@ -438,18 +430,18 @@ public sealed class HostLauncherDialog : DialogBase
         };
         browse.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Title = "Wybierz program", Filter = "Programy|*.exe;*.cmd;*.bat|Wszystkie pliki|*.*" };
+            var dlg = new OpenFileDialog { Title = L.T("Wybierz program"), Filter = L.T("Programy|*.exe;*.cmd;*.bat|Wszystkie pliki|*.*") };
             if (dlg.ShowDialog(this) != true) return;
             _program.Text = dlg.FileName;
             if (_name.Text.Trim().Length == 0) _name.Text = HostLauncher.ProgramName(dlg.FileName);
         };
         UpdateHint();
-        body.Children.Add(RemoteUi.Footer(isNew ? "Dodaj" : "Zapisz", Save));
+        body.Children.Add(RemoteUi.Footer(isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
         SetBody(body);
         Loaded += (_, _) => (_name.Text.Length == 0 ? _name : _program).Focus();
     }
 
-    void UpdateHint() => _portHint.Text = HostMethod.DefaultPort(Kind) is int p and > 0 ? $"domyślnie {p}" : "puste = bez portu";
+    void UpdateHint() => _portHint.Text = HostMethod.DefaultPort(Kind) is int p and > 0 ? L.T($"domyślnie {p}") : L.T("puste = bez portu");
 
     void Apply(LauncherTemplate t)
     {
@@ -470,7 +462,7 @@ public sealed class HostLauncherDialog : DialogBase
         {
             if (!int.TryParse(pt, out int p) || p is < 1 or > 65535)
             {
-                MessageBox.Show(this, "Port musi być liczbą od 1 do 65535 (albo pusty).", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, L.T("Port musi być liczbą od 1 do 65535 (albo pusty)."), Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             port = p;
@@ -482,7 +474,7 @@ public sealed class HostLauncherDialog : DialogBase
         candidate.Arguments = _args.Text.Trim();
         candidate.Port = port == HostMethod.DefaultPort(Kind) ? null : port;
         var problem = HostLaunchers.Problem(candidate, _all);
-        if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = $"Nie znaleziono programu „{candidate.Program}”.";
+        if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = L.T($"Nie znaleziono programu „{candidate.Program}”.");
         if (problem != null)
         {
             MessageBox.Show(this, problem, Title, MessageBoxButton.OK, MessageBoxImage.Information);

@@ -17,7 +17,7 @@ public static class HostActions
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zapisać bazy hostów:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zapisać bazy hostów:\n{ex.Message}"));
             return false;
         }
     }
@@ -74,17 +74,17 @@ public static class HostActions
         }
         if (!string.IsNullOrEmpty(key) && !File.Exists(key))
         {
-            App.Ops.Warn("Plik klucza nie istnieje:\n" + key);
+            App.Ops.Warn(L.T($"Plik klucza nie istnieje:\n{key}"));
             return;
         }
         if (Desktop.Which("ssh") == null)
         {
-            App.Ops.Warn("Nie znaleziono programu ssh. Zainstaluj pakiet openssh-client.");
+            App.Ops.Warn(L.T("Nie znaleziono programu ssh. Zainstaluj pakiet openssh-client."));
             return;
         }
         if (Terminal() is not { } term)
         {
-            App.Ops.Warn("Nie znaleziono emulatora terminala (gnome-terminal, konsole, xfce4-terminal, xterm…).");
+            App.Ops.Warn(L.T("Nie znaleziono emulatora terminala (gnome-terminal, konsole, xfce4-terminal, xterm…)."));
             return;
         }
         var sshArgs = SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath), passwordLogin);
@@ -97,7 +97,7 @@ public static class HostActions
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się uruchomić terminala:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się uruchomić terminala:\n{ex.Message}"));
         }
     }
 }

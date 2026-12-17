@@ -19,9 +19,7 @@ public static class Fmt
     /// <summary>1 element, 2 elementy, 5 elementów, 22 elementy...</summary>
     public static string Items(int n)
     {
-        if (n == 1) return "element";
-        int last = n % 10, lastTwo = n % 100;
-        return last is >= 2 and <= 4 && lastTwo is < 12 or > 14 ? "elementy" : "elementów";
+        return L.Pl(n, "element", "elementy", "elementów");
     }
 
     public static string Count(int n) => $"{n} {Items(n)}";
@@ -138,12 +136,12 @@ public static class AnalysisText
 {
     public static string ZoneName(int zone) => zone switch
     {
-        0 => "Komputer lokalny",
-        1 => "Intranet",
-        2 => "Zaufane",
-        3 => "Internet",
-        4 => "Niezaufane",
-        _ => $"Strefa {zone}",
+        0 => L.T("Komputer lokalny"),
+        1 => L.T("Intranet"),
+        2 => L.T("Zaufane"),
+        3 => L.T("Internet"),
+        4 => L.T("Niezaufane"),
+        _ => L.T($"Strefa {zone}"),
     };
 
     public static string? HostOf(string? url)

@@ -74,7 +74,7 @@ public static class FileCopy
     /// </summary>
     public static void CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct)
     {
-        if (!overwrite && PathUtil.Exists(dst)) throw new IOException($"Plik „{Path.GetFileName(dst)}” już istnieje.");
+        if (!overwrite && PathUtil.Exists(dst)) throw new IOException(L.T($"Plik „{Path.GetFileName(dst)}” już istnieje."));
         var part = dst + PartSuffix;
         try
         {

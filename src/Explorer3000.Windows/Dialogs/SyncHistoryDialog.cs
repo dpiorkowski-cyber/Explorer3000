@@ -26,7 +26,14 @@ public sealed class SyncHistoryDialog : DialogBase
 
     readonly DataGrid _grid;
     readonly TextBlock _count;
+    readonly ComboBox _period, _outcome;
+    readonly Button _prev, _next;
+    readonly TextBlock _pageText;
+    /// <summary>Wiersze bieżącej strony (źródło widoku z sortowaniem).</summary>
     readonly List<SyncHistoryEntry> _entries = new();
+    List<SyncHistoryEntry> _all = new();
+    (DateTime, long)? _stamp;
+    int _page;
     ListCollectionView? _view;
     DataGridColumn _started = null!;
 
@@ -44,7 +51,7 @@ public sealed class SyncHistoryDialog : DialogBase
         _open.Show();
     }
 
-    SyncHistoryDialog() : base("Historia synchronizacji", 1040)
+    SyncHistoryDialog() : base(L.T("Historia synchronizacji"), 1040)
     {
         Height = 600;
         MinHeight = 300;
@@ -91,15 +98,15 @@ public sealed class SyncHistoryDialog : DialogBase
             Width = width,
             ElementStyle = style,
         };
-        var started = Col("Czas wykonania", nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
-        _grid.Columns.Add(Col("Zadanie", nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
-        _grid.Columns.Add(Col("Status", nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
+        var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
+        _grid.Columns.Add(Col(L.T("Zadanie"), nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
+        _grid.Columns.Add(Col(L.T("Status"), nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
         _grid.Columns.Add(started);
-        _grid.Columns.Add(Col("Trwało", nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
-        _grid.Columns.Add(Col("Pliki", nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));
-        _grid.Columns.Add(Col("Rozmiar", nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(95), right));
-        _grid.Columns.Add(LinkColumn("Podsumowanie", "Pokaż", "summary", 110));
-        _grid.Columns.Add(LinkColumn("Raport", "Markdown", "report", 95));
+        _grid.Columns.Add(Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
+        _grid.Columns.Add(Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));
+        _grid.Columns.Add(Col(L.T("Rozmiar"), nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(95), right));
+        _grid.Columns.Add(LinkColumn(L.T("Podsumowanie"), L.T("Pokaż"), "summary", 110));
+        _grid.Columns.Add(LinkColumn(L.T("Raport"), "Markdown", "report", 95));
 
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns) col.HeaderTemplate = headerTemplate;
@@ -121,25 +128,50 @@ public sealed class SyncHistoryDialog : DialogBase
 
         _count = Label("", secondary: true, size: 12);
         _count.VerticalAlignment = VerticalAlignment.Center;
-        var folder = new Button { Content = "Folder raportów", MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), ToolTip = SyncHistory.ReportsDir };
+        var folder = new Button { Content = L.T("Folder raportów"), MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), ToolTip = SyncHistory.ReportsDir };
         folder.Click += (_, _) =>
         {
             Directory.CreateDirectory(SyncHistory.ReportsDir);
             MainWindow.Reveal(SyncHistory.ReportsDir);
         };
-        var close = new Button { Content = "Zamknij", MinWidth = 100, IsCancel = true };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true };
         close.Click += (_, _) => Close();
+
+        _prev = new Button { Content = "‹", MinWidth = 36, ToolTip = L.T("Poprzednia strona (nowsze)") };
+        _next = new Button { Content = "›", MinWidth = 36, ToolTip = L.T("Następna strona (starsze)") };
+        _pageText = Label("", secondary: true, size: 12);
+        _pageText.VerticalAlignment = VerticalAlignment.Center;
+        _pageText.Margin = new Thickness(10, 0, 10, 0);
+        _prev.Click += (_, _) => { _page--; Apply(); };
+        _next.Click += (_, _) => { _page++; Apply(); };
+        var pager = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0) };
+        pager.Children.Add(_prev);
+        pager.Children.Add(_pageText);
+        pager.Children.Add(_next);
 
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(folder, Dock.Right);
+        DockPanel.SetDock(pager, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(folder);
+        footer.Children.Add(pager);
         footer.Children.Add(_count);
+
+        _period = new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) };
+        _outcome = new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 };
+        SelectionChangedEventHandler filter = (_, _) => { _page = 0; Apply(); };
+        _period.SelectionChanged += filter;
+        _outcome.SelectionChanged += filter;
+        var filters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 8, 20, 6) };
+        filters.Children.Add(_period);
+        filters.Children.Add(_outcome);
 
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
+        DockPanel.SetDock(filters, Dock.Top);
         root.Children.Add(footer);
+        root.Children.Add(filters);
         root.Children.Add(_grid);
         SetBody(root);
 
@@ -179,16 +211,30 @@ public sealed class SyncHistoryDialog : DialogBase
         };
     }
 
-    /// <summary>
-    /// Wczytuje historię do tej samej listy i odświeża widok - zmiana ItemsSource skasowałaby sortowanie
-    /// wybrane w nagłówku.
-    /// </summary>
+    /// <summary>Wczytuje historię, gdy plik się zmienił, i pokazuje bieżącą stronę.</summary>
     void Reload()
     {
-        var entries = SyncHistory.Load();
+        var stamp = SyncHistory.Stamp();
+        if (_stamp == stamp) return;
+        _stamp = stamp;
+        _all = SyncHistory.Load();
+        Apply();
+    }
+
+    /// <summary>
+    /// Filtruje, wybiera stronę (od najnowszych) i podmienia wiersze w tej samej liście - zmiana ItemsSource
+    /// skasowałaby sortowanie wybrane w nagłówku. Sortowanie kolumną działa w obrębie strony.
+    /// </summary>
+    void Apply()
+    {
+        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now);
+        int pages = SyncHistoryFilter.Pages(filtered.Count);
+        _page = Math.Clamp(_page, 0, pages - 1);
+        var rows = filtered.Skip(_page * SyncHistory.PageSize).Take(SyncHistory.PageSize).ToList();
+
         if (_view == null)
         {
-            _entries.AddRange(entries);
+            _entries.AddRange(rows);
             _view = new ListCollectionView(_entries);
             _grid.ItemsSource = _view;
             // Domyślnie od najnowszych (po podpięciu - DataGrid czyści sortowanie przy zmianie źródła).
@@ -197,34 +243,33 @@ public sealed class SyncHistoryDialog : DialogBase
         }
         else
         {
-            if (entries.Count == _entries.Count && entries.Select(e => e.Report).SequenceEqual(_entries.OrderByDescending(e => e.Started).Select(e => e.Report)))
-                return;
             var selected = (_grid.SelectedItem as SyncHistoryEntry)?.Report;
             _entries.Clear();
-            _entries.AddRange(entries);
+            _entries.AddRange(rows);
             _view.Refresh();
             if (selected != null) _grid.SelectedItem = _entries.FirstOrDefault(e => e.Report == selected);
         }
-        _count.Text = entries.Count == 0
-            ? "Brak uruchomień. Historia zbiera synchronizacje od wersji 1.1 (z panelu i z harmonogramu)."
-            : $"{entries.Count:N0} {SyncPreview.Pl(entries.Count, "uruchomienie", "uruchomienia", "uruchomień")} · dwuklik pokazuje podsumowanie";
+        _count.Text = SyncHistoryFilter.Footer(_page, filtered.Count, _all.Count);
+        _pageText.Text = L.T($"Strona {_page + 1} z {pages}");
+        _prev.IsEnabled = _page > 0;
+        _next.IsEnabled = _page < pages - 1;
     }
 
     static void ShowSummary(SyncHistoryEntry entry)
     {
         if (entry.ReportPath is not { } path || !File.Exists(path))
         {
-            MessageBox.Show("Raport tego uruchomienia został już usunięty (program trzyma najnowsze raporty).", "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(L.T("Raport tego uruchomienia został już usunięty (program trzyma najnowsze raporty)."), L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         string text;
         try { text = File.ReadAllText(path); }
         catch (Exception ex)
         {
-            MessageBox.Show("Nie udało się odczytać raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T("Nie udało się odczytać raportu:\n") + ex.Message, L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        new ReportDialog($"Raport: {entry.JobName} ({entry.StartedText})", text, path).Show();
+        new ReportDialog(L.T($"Raport: {entry.JobName} ({entry.StartedText})"), text, path).Show();
     }
 
     static void OpenReport(SyncHistoryEntry entry)
@@ -233,7 +278,7 @@ public sealed class SyncHistoryDialog : DialogBase
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
         catch (Exception ex)
         {
-            MessageBox.Show("Nie udało się otworzyć raportu:\n" + ex.Message, "Historia synchronizacji", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T("Nie udało się otworzyć raportu:\n") + ex.Message, L.T("Historia synchronizacji"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

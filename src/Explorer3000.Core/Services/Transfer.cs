@@ -61,7 +61,6 @@ public static class Transfer
     {
         targetDir = PathUtil.Normalize(targetDir);
         var plan = new TransferPlan { IsMove = isMove, TargetDir = targetDir };
-        string verb = isMove ? "przenieść" : "skopiować";
 
         foreach (var raw in sources)
         {
@@ -71,7 +70,9 @@ public static class Transfer
 
             var name = Path.GetFileName(src);
             if (string.IsNullOrEmpty(name))
-                throw new InvalidOperationException($"Nie można {verb} całego dysku ({src}).");
+                throw new InvalidOperationException(isMove
+                    ? L.T($"Nie można przenieść całego dysku ({src}).")
+                    : L.T($"Nie można skopiować całego dysku ({src})."));
 
             bool isDir = Directory.Exists(src);
             var dest = Path.Combine(targetDir, name);
@@ -87,7 +88,9 @@ public static class Transfer
             if (isDir)
             {
                 if (PathUtil.IsSameOrInside(targetDir, src))
-                    throw new InvalidOperationException($"Nie można {verb} folderu „{name}” do jego własnego podfolderu.");
+                    throw new InvalidOperationException(isMove
+                        ? L.T($"Nie można przenieść folderu „{name}” do jego własnego podfolderu.")
+                        : L.T($"Nie można skopiować folderu „{name}” do jego własnego podfolderu."));
 
                 if (File.Exists(dest))
                 {
@@ -113,7 +116,7 @@ public static class Transfer
 
     static void Expand(TransferPlan plan, string srcDir, string destDir, CancellationToken ct, int depth)
     {
-        if (depth > 64) throw new IOException("Zbyt głęboka struktura folderów.");
+        if (depth > 64) throw new IOException(L.T("Zbyt głęboka struktura folderów."));
         plan.DirsToCreate.Add(destDir);
         if (plan.IsMove) plan.SourceDirsToRemove.Add(srcDir);
 
@@ -311,7 +314,7 @@ public static class Transfer
             {
                 cancelled = true;
                 if (s.IsDirectory && Directory.Exists(dest))
-                    errors.Add($"{Path.GetFileName(s.Source)}: przerwano w trakcie - folder „{Path.GetFileName(dest)}” jest skopiowany częściowo");
+                    errors.Add(L.T($"{Path.GetFileName(s.Source)}: przerwano w trakcie - folder „{Path.GetFileName(dest)}” jest skopiowany częściowo"));
                 break;
             }
             catch (Exception ex)
@@ -373,14 +376,14 @@ public static class Transfer
             {
                 if (!PathUtil.Exists(s.Dest))
                 {
-                    errors.Add($"{name}: już go nie ma w miejscu docelowym");
+                    errors.Add(L.T($"{name}: już go nie ma w miejscu docelowym"));
                     continue;
                 }
                 if (wasMove)
                 {
                     if (PathUtil.Exists(s.Source))
                     {
-                        errors.Add($"{name}: w pierwotnym miejscu jest już element o tej nazwie");
+                        errors.Add(L.T($"{name}: w pierwotnym miejscu jest już element o tej nazwie"));
                         continue;
                     }
                     if (Path.GetDirectoryName(s.Source) is { } parent) Directory.CreateDirectory(parent);
@@ -425,7 +428,7 @@ public static class Transfer
             {
                 if (!PathUtil.Exists(s.Source))
                 {
-                    errors.Add($"{name}: już go nie ma w pierwotnym miejscu");
+                    errors.Add(L.T($"{name}: już go nie ma w pierwotnym miejscu"));
                     continue;
                 }
                 if (PathUtil.Exists(s.Dest))
@@ -478,7 +481,7 @@ public static class Transfer
 
     static void CopyDirectory(string src, string dest, CancellationToken ct, int depth, CopyFileStep? copy = null)
     {
-        if (depth > 64) throw new IOException("Zbyt głęboka struktura folderów.");
+        if (depth > 64) throw new IOException(L.T("Zbyt głęboka struktura folderów."));
         Directory.CreateDirectory(dest);
         var opts = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
         foreach (var f in Directory.EnumerateFiles(src, "*", opts))

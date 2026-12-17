@@ -30,12 +30,12 @@ public static class PortalHost
     public static int Run(string[] args)
     {
         Active = true;
-        Log($"Start (pid {Environment.ProcessId})");
+        Log(L.T($"Start (pid {Environment.ProcessId})"));
         _state = PortalState.Load();
         _state.NoteStartup(DateTime.UtcNow);
         _state.Save();
         bool safeMode = _state.SafeMode(DateTime.UtcNow);
-        if (safeMode) Log("Tryb bezpieczny: dwie awarie w ciągu doby, wywołania idą do okna systemowego.");
+        if (safeMode) Log(L.T("Tryb bezpieczny: dwie awarie w ciągu doby, wywołania idą do okna systemowego."));
 
         PortalService? service;
         try
@@ -44,7 +44,7 @@ public static class PortalHost
         }
         catch (Exception ex)
         {
-            Log("Brak połączenia z szyną sesji: " + ex.Message);
+            Log(L.T($"Brak połączenia z szyną sesji: {ex.Message}"));
             return 1;
         }
         if (service == null) return 0; // działa już inny proces
@@ -59,7 +59,7 @@ public static class PortalHost
         }
         catch (Exception ex)
         {
-            Log("Interfejs nie wystartował, zostaje tylko okno systemowe: " + ex.Message);
+            Log(L.T($"Interfejs nie wystartował, zostaje tylko okno systemowe: {ex.Message}"));
             UiReady.TrySetResult(false);
             while (!(service.ActiveRequests == 0 && DateTime.UtcNow - service.LastActivityUtc > IdleExit)) Thread.Sleep(1000);
             service.StopAsync().GetAwaiter().GetResult();
@@ -72,7 +72,7 @@ public static class PortalHost
     {
         _mime = LoadMime();
         UiReady.TrySetResult(true);
-        Log("Interfejs gotowy");
+        Log(L.T("Interfejs gotowy"));
     }
 
     static void WatchIdle(PortalService service)
@@ -81,7 +81,7 @@ public static class PortalHost
         {
             Thread.Sleep(TimeSpan.FromSeconds(15));
             if (service.ActiveRequests > 0 || DateTime.UtcNow - service.LastActivityUtc < IdleExit) continue;
-            Log("Koniec po bezczynności");
+            Log(L.T("Koniec po bezczynności"));
             try { service.StopAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
             Dispatcher.UIThread.Post(() =>
             {
@@ -136,14 +136,14 @@ public static class PortalHost
         public async Task<ChooserOutcome> ShowAsync(FileChooserRequest request, CancellationToken closeRequested)
         {
             var ready = await Task.WhenAny(UiReady.Task, Task.Delay(TimeSpan.FromSeconds(20)));
-            if (ready != UiReady.Task || !UiReady.Task.Result) throw new InvalidOperationException("Interfejs niedostępny.");
+            if (ready != UiReady.Task || !UiReady.Task.Result) throw new InvalidOperationException(L.T("Interfejs niedostępny."));
 
             lock (StateLock)
             {
                 _state.NoteWindowOpened();
                 _state.Save();
             }
-            Log($"{request.Mode}: '{request.Title}' od '{request.AppId}'");
+            Log(L.T($"{request.Mode}: '{request.Title}' od '{request.AppId}'"));
 
             FileChooserWindow window;
             try

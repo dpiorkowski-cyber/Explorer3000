@@ -14,11 +14,11 @@ public static class SshCommand
     public static string? Problem(string? host, string? user)
     {
         host = StripBrackets(host?.Trim() ?? "");
-        if (host.Length == 0) return "Brak adresu hosta.";
+        if (host.Length == 0) return L.T("Brak adresu hosta.");
         if (!SafeToken(host) || !host.All(ch => char.IsLetterOrDigit(ch) || ".-_:%".Contains(ch)))
-            return $"Nieprawidłowy adres hosta: „{host}”. Dozwolone są litery, cyfry i znaki . - _ :";
+            return L.T($"Nieprawidłowy adres hosta: „{host}”. Dozwolone są litery, cyfry i znaki . - _ :");
         if (!string.IsNullOrEmpty(user) && !SafeToken(user))
-            return $"Nieprawidłowa nazwa użytkownika: „{user}”. Nie może zaczynać się od „-” ani zawierać spacji i znaków sterujących.";
+            return L.T($"Nieprawidłowa nazwa użytkownika: „{user}”. Nie może zaczynać się od „-” ani zawierać spacji i znaków sterujących.");
         return null;
     }
 
@@ -98,7 +98,7 @@ public static class SshCommand
         try
         {
             var (code, output) = RunKeygen(keygen, KnownHostsRemoveArgs(host, port));
-            return code == 0 ? null : output.Trim() is { Length: > 0 } o ? o : $"ssh-keygen zakończył się kodem {code}.";
+            return code == 0 ? null : output.Trim() is { Length: > 0 } o ? o : L.T($"ssh-keygen zakończył się kodem {code}.");
         }
         catch (Exception ex)
         {
@@ -113,14 +113,14 @@ public static class SshCommand
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić ssh-keygen.");
+        using var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić ssh-keygen."));
         p.StandardInput.Close();
         var err = p.StandardError.ReadToEndAsync();
         var output = p.StandardOutput.ReadToEnd();
         if (!p.WaitForExit(10000))
         {
             try { p.Kill(); } catch { }
-            throw new TimeoutException("ssh-keygen nie odpowiada.");
+            throw new TimeoutException(L.T("ssh-keygen nie odpowiada."));
         }
         return (p.ExitCode, output + err.Result);
     }
@@ -226,7 +226,9 @@ public static class SshCommand
         var a = new List<string>
         {
             "sh", "-c",
-            "\"$0\" \"$@\"; s=$?; if [ $s -eq 255 ]; then printf '\\n%s ' 'Połączenie nieudane. Enter zamyka okno.'; read _; fi; exit $s",
+            // Komunikat jest tłumaczony, więc idzie przez ShellQuote (apostrof w tłumaczeniu nie złamie skryptu).
+            "\"$0\" \"$@\"; s=$?; if [ $s -eq 255 ]; then printf '\\n%s ' " + ShellQuote(L.T("Połączenie nieudane. Enter zamyka okno.")) +
+            "; read _; fi; exit $s",
             sshProgram,
         };
         a.AddRange(sshArgs);

@@ -35,7 +35,7 @@ public sealed class SyncJobDialog : DialogBase
 
     sealed record ScheduleRow(Grid Row, ComboBox Kind, ComboBox Day, TextBlock At, TextBox Time, ComboBox Interval);
 
-    public SyncJobDialog(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? "Nowe zadanie synchronizacji" : "Zadanie synchronizacji", 760)
+    public SyncJobDialog(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 760)
     {
         SizeToContent = SizeToContent.Height;
         MaxHeight = SystemParameters.WorkArea.Height - 40;
@@ -46,12 +46,12 @@ public sealed class SyncJobDialog : DialogBase
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
 
         // --- nazwa
-        body.Children.Add(Header("Nazwa"));
+        body.Children.Add(Header(L.T("Nazwa")));
         _name.Text = src.Name;
         body.Children.Add(_name);
 
         // --- rodzaj
-        body.Children.Add(Header("Rodzaj synchronizacji"));
+        body.Children.Add(Header(L.T("Rodzaj synchronizacji")));
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
         _modes = SyncRunner.Modes.Select(m =>
         {
@@ -73,17 +73,17 @@ public sealed class SyncJobDialog : DialogBase
         body.Children.Add(_modeHelp);
 
         // --- pary
-        body.Children.Add(Header("Foldery (lewy → prawy)"));
+        body.Children.Add(Header(L.T("Foldery (lewy → prawy)")));
         body.Children.Add(_pairs);
         foreach (var p in src.Pairs) AddPair(p.Left, p.Right);
         if (_pairBoxes.Count == 0) AddPair("", "");
-        var addPair = new Button { Content = "+ Dodaj parę folderów", Margin = new Thickness(0, 4, 0, 0) };
+        var addPair = new Button { Content = L.T("+ Dodaj parę folderów"), Margin = new Thickness(0, 4, 0, 0) };
         addPair.Click += (_, _) => AddPair("", "");
         body.Children.Add(addPair);
 
         // --- wykluczenia
-        body.Children.Add(Header("Wykluczenia (jedno w wierszu, składnia FreeFileSync)"));
-        var exHelp = Label(@"\Folder\ - folder w korzeniu pary,  *\thumbs.db - plik w każdym miejscu,  *.tmp - po rozszerzeniu", secondary: true, size: 12);
+        body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
+        var exHelp = Label(L.T(@"\Folder\ - folder w korzeniu pary,  *\thumbs.db - plik w każdym miejscu,  *.tmp - po rozszerzeniu"), secondary: true, size: 12);
         exHelp.Margin = new Thickness(0, 0, 0, 4);
         body.Children.Add(exHelp);
         _excludes.Text = string.Join(Environment.NewLine, src.Excludes);
@@ -91,18 +91,18 @@ public sealed class SyncJobDialog : DialogBase
 
         // --- porównanie czasu
         _hourShift.IsChecked = src.IgnoreHourShift;
-        _hourShift.Content = "Różnica dokładnie o godzinę to ten sam plik";
-        _hourShift.ToolTip = "Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.";
+        _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
+        _hourShift.ToolTip = L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
         _hourShift.Margin = new Thickness(0, 10, 0, 0);
         body.Children.Add(_hourShift);
 
         // --- harmonogram
-        body.Children.Add(Header("Harmonogram (Harmonogram zadań Windows)"));
-        _noSchedule = Label("Tylko ręcznie (▶ w panelu).", secondary: true, size: 13);
+        body.Children.Add(Header(L.T("Harmonogram (Harmonogram zadań Windows)")));
+        _noSchedule = Label(L.T("Tylko ręcznie (▶ w panelu)."), secondary: true, size: 13);
         body.Children.Add(_noSchedule);
         body.Children.Add(_schedules);
         foreach (var s in src.Schedules) AddSchedule(s);
-        var addSchedule = new Button { Content = "+ Dodaj termin", Margin = new Thickness(0, 6, 0, 0), ToolTip = "Np. codziennie o 12:00 i dodatkowo co 15 minut" };
+        var addSchedule = new Button { Content = L.T("+ Dodaj termin"), Margin = new Thickness(0, 6, 0, 0), ToolTip = L.T("Np. codziennie o 12:00 i dodatkowo co 15 minut") };
         addSchedule.Click += (_, _) =>
         {
             AddSchedule(new SyncSchedule());
@@ -120,10 +120,10 @@ public sealed class SyncJobDialog : DialogBase
         _error.Margin = new Thickness(0, 12, 0, 0);
         body.Children.Add(_error);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        var save = new Button { Content = isNew ? "Utwórz" : "Zapisz", MinWidth = 100, IsDefault = true };
+        var save = new Button { Content = isNew ? L.T("Utwórz") : L.T("Zapisz"), MinWidth = 100, IsDefault = true };
         save.SetResourceReference(BackgroundProperty, "E3AccentBrush");
         save.Foreground = Brushes.White;
-        var cancel = new Button { Content = "Anuluj", MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         save.Click += (_, _) => Save();
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
@@ -151,7 +151,7 @@ public sealed class SyncJobDialog : DialogBase
     void UpdateHelp()
     {
         if (_modes == null || _modeHelp == null || _scheduleWarn == null) return;
-        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + " Usunięte i nadpisane pliki trafiają do Kosza.";
+        _modeHelp.Text = SyncRunner.ModeDescription(Mode) + L.T(" Usunięte i nadpisane pliki trafiają do Kosza.");
         foreach (var r in _scheduleRows)
         {
             var kind = KindOf(r);
@@ -162,7 +162,7 @@ public sealed class SyncJobDialog : DialogBase
         bool on = _scheduleRows.Count > 0;
         _noSchedule.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         _scheduleWarn.Text = on && Mode is SyncMode.Mirror or SyncMode.TwoWay
-            ? "Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta."
+            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
             : "";
         _scheduleWarn.Visibility = _scheduleWarn.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -179,7 +179,7 @@ public sealed class SyncJobDialog : DialogBase
 
         var kind = new ComboBox { MinWidth = 160 };
         foreach (var k in Kinds)
-            kind.Items.Add(k switch { SyncScheduleKind.Daily => "codziennie", SyncScheduleKind.Weekly => "co tydzień", SyncScheduleKind.Interval => "co X godzin / minut", _ => "przy logowaniu" });
+            kind.Items.Add(k switch { SyncScheduleKind.Daily => L.T("codziennie"), SyncScheduleKind.Weekly => L.T("co tydzień"), SyncScheduleKind.Interval => L.T("co X godzin / minut"), _ => L.T("przy logowaniu") });
         kind.SelectedIndex = Array.IndexOf(Kinds, s.Kind);
 
         var day = new ComboBox { MinWidth = 130, Margin = new Thickness(10, 0, 0, 0) };
@@ -187,7 +187,7 @@ public sealed class SyncJobDialog : DialogBase
             day.Items.Add(new ComboBoxItem { Content = SyncSchedule.DayName(d), Tag = d });
         day.SelectedItem = day.Items.Cast<ComboBoxItem>().First(i => (DayOfWeek)i.Tag == s.Day);
 
-        var at = Label("o", size: 14);
+        var at = Label(L.T("o"), size: 14); // „o 21:00”
         at.VerticalAlignment = VerticalAlignment.Center;
         at.Margin = new Thickness(10, 0, 6, 0);
         var (h, m) = s.ParsedTime();
@@ -199,7 +199,7 @@ public sealed class SyncJobDialog : DialogBase
         int valid = s.ValidInterval();
         interval.SelectedItem = interval.Items.Cast<ComboBoxItem>().First(i => (int)i.Tag == valid);
 
-        var remove = new Button { Content = "✕", Margin = new Thickness(10, 0, 0, 0), ToolTip = "Usuń termin" };
+        var remove = new Button { Content = "✕", Margin = new Thickness(10, 0, 0, 0), ToolTip = L.T("Usuń termin") };
 
         panel.Children.Add(kind);
         panel.Children.Add(day);
@@ -232,26 +232,28 @@ public sealed class SyncJobDialog : DialogBase
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         outer.Children.Add(grid);
 
-        var l = new TextBox { Text = left, ToolTip = "Lewy folder" };
-        var r = new TextBox { Text = right, ToolTip = "Prawy folder" };
+        var l = new TextBox { Text = left, ToolTip = L.T("Lewy folder") };
+        var r = new TextBox { Text = right, ToolTip = L.T("Prawy folder") };
+        void Picked(TextBox target, string folder)
+        {
+            target.Text = folder;
+            if (_name.Text.Trim().Length == 0 && target == l) _name.Text = SyncRunner.FolderName(folder);
+        }
+        // Własne okno wyboru: dyski, przypięte i serwery z Hostów w jednym miejscu.
         Button Browse(TextBox target)
         {
-            var b = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = "Wybierz folder" };
+            var b = new Button { Content = "…", Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Wybierz folder na dysku albo na serwerze") };
             b.Click += (_, _) =>
             {
-                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Wybierz folder" };
-                if (Directory.Exists(target.Text)) dlg.InitialDirectory = target.Text;
-                if (dlg.ShowDialog(this) == true)
-                {
-                    target.Text = dlg.FolderName;
-                    if (_name.Text.Trim().Length == 0 && target == l) _name.Text = SyncRunner.FolderName(dlg.FolderName);
-                }
+                if (FolderPickerDialog.Pick(this, L.T("Wybierz folder"), target.Text, allowRemote: true) is { } folder)
+                    Picked(target, folder);
             };
             return b;
         }
-        var arrow = new TextBlock { Text = "→", Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 16 };
-        arrow.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var remove = new Button { Content = "✕", Margin = new Thickness(6, 0, 0, 0), ToolTip = "Usuń parę" };
+        // Między folderami: zamiana stron (kierunek kopii czyta się z kolejności: lewy → prawy).
+        var arrow = new Button { Content = "⇄", Margin = new Thickness(8, 0, 8, 0), MinWidth = 36, FontSize = 15, ToolTip = L.T("Zamień lewy i prawy folder miejscami") };
+        arrow.Click += (_, _) => (l.Text, r.Text) = (r.Text, l.Text);
+        var remove = new Button { Content = "✕", Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Usuń parę") };
         var entry = (l, r);
         remove.Click += (_, _) =>
         {
@@ -280,18 +282,18 @@ public sealed class SyncJobDialog : DialogBase
         if (_targets.Count > 0)
         {
             var quick = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
-            var lbl = Label("Kopia do:", secondary: true, size: 12);
+            var lbl = Label(L.T("Kopia do:"), secondary: true, size: 12);
             lbl.VerticalAlignment = VerticalAlignment.Center;
             quick.Children.Add(lbl);
             foreach (var t in _targets)
             {
-                var b = new Button { Content = t, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(8, 2, 8, 3), FontSize = 12, ToolTip = $"Prawy folder = {t}\\<nazwa lewego folderu>" };
+                var b = new Button { Content = t, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(8, 2, 8, 3), FontSize = 12, ToolTip = L.T($"Prawy folder = {t}\\<nazwa lewego folderu>") };
                 b.Click += (_, _) =>
                 {
                     var leftPath = l.Text.Trim().Trim('"');
                     if (leftPath.Length == 0)
                     {
-                        _error.Text = "Najpierw wybierz lewy folder.";
+                        _error.Text = L.T("Najpierw wybierz lewy folder.");
                         return;
                     }
                     r.Text = SyncRunner.TargetFor(leftPath, t);
@@ -312,12 +314,8 @@ public sealed class SyncJobDialog : DialogBase
             .Select(p => new SyncPair { Left = p.Left.Text.Trim().Trim('"'), Right = p.Right.Text.Trim().Trim('"') })
             .Where(p => p.Left.Length > 0 || p.Right.Length > 0)
             .ToList();
-        string? error = null;
-        if (pairs.Count == 0) error = "Podaj co najmniej jedną parę folderów.";
-        else if (pairs.Any(p => p.Left.Length == 0 || p.Right.Length == 0)) error = "Każda para potrzebuje lewego i prawego folderu.";
-        else if (pairs.Any(p => !Path.IsPathFullyQualified(p.Left) || !Path.IsPathFullyQualified(p.Right))) error = "Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty).";
-        else if (pairs.Any(p => PathUtil.IsSameOrInside(p.Left, p.Right) || PathUtil.IsSameOrInside(p.Right, p.Left))) error = "Foldery w parze nie mogą leżeć jeden w drugim.";
-        else if (pairs.Any(p => !Directory.Exists(p.Left))) error = "Lewy folder nie istnieje: " + pairs.First(p => !Directory.Exists(p.Left)).Left;
+        string? error = SyncRunner.PairsError(pairs,
+            L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie)."));
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)
@@ -334,7 +332,7 @@ public sealed class SyncJobDialog : DialogBase
                 var t = System.Text.RegularExpressions.Regex.Match(r.Time.Text.Trim(), @"^(\d{1,2})[:.](\d{2})$");
                 if (!t.Success || int.Parse(t.Groups[1].Value) > 23 || int.Parse(t.Groups[2].Value) > 59)
                 {
-                    error = "Godzina w formacie GG:MM, np. 21:00.";
+                    error = L.T("Godzina w formacie GG:MM, np. 21:00.");
                     r.Time.Focus();
                     break;
                 }

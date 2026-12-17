@@ -112,12 +112,12 @@ public static class Gvfs
             var err = await p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
             if (p.ExitCode == 0 || err.Contains("already mounted", StringComparison.OrdinalIgnoreCase)) return null;
-            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? $"gio zakończył się kodem {p.ExitCode}";
+            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
             return msg.Replace("gio: ", "");
         }
         catch (Exception ex)
         {
-            return "Nie udało się uruchomić gio (pakiet gvfs): " + ex.Message;
+            return L.T($"Nie udało się uruchomić gio (pakiet gvfs): {ex.Message}");
         }
     }
 
@@ -226,7 +226,7 @@ public static class Mounts
                 bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
                 bool network = !cloud && (d.DriveType == DriveType.Network ||
                                d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
-                string type = root == "/" ? "System" : cloud ? "Chmura" : removable ? "Dysk wymienny" : network ? "Udział sieciowy" : "Dysk lokalny";
+                string type = root == "/" ? "System" : cloud ? L.T("Chmura") : removable ? L.T("Dysk wymienny") : network ? L.T("Udział sieciowy") : L.T("Dysk lokalny");
                 string folder = Path.GetFileName(root.TrimEnd('/'));
                 string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
                 long free = 0, total = 0;
@@ -376,11 +376,34 @@ public static class Desktop
 
     public static string? TerminalName => Terminals.FirstOrDefault(t => Which(t) != null);
 
-    public static bool OpenTerminal(string dir)
+    /// <summary>Otwiera terminal w folderze. Zwraca null albo powód, dla którego się nie udało (do pokazania).</summary>
+    public static string? OpenTerminal(string dir)
     {
         var t = TerminalName;
-        return t != null && Run(t, Array.Empty<string>(), dir);
+        if (t == null) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
+        // Terminal startuje w tym folderze: bez prawa wejścia (x) proces w ogóle by nie ruszył.
+        if (!CanEnter(dir)) return L.T($"Brak uprawnień do folderu:\n{dir}");
+        try
+        {
+            var psi = new ProcessStartInfo(t) { UseShellExecute = false, WorkingDirectory = dir };
+            Process.Start(psi);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return L.T($"Nie udało się uruchomić terminala ({t}):\n{ex.Message}");
+        }
     }
+
+    /// <summary>Czy bieżący użytkownik może wejść do folderu (prawo x, jak <c>cd</c>).</summary>
+    public static bool CanEnter(string dir)
+    {
+        try { return access(dir, 1 /* X_OK */) == 0; }
+        catch { return Directory.Exists(dir); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    static extern int access(string path, int mode);
 
     /// <summary>Uruchamia polecenie powłoki w terminalu; każdy emulator ma trochę inną składnię.</summary>
     public static bool RunInTerminal(string command, string dir)
@@ -461,14 +484,14 @@ public static class Locate
 
     public static async Task<List<string>> SearchAsync(string text, int limit, CancellationToken ct)
     {
-        var tool = Tool ?? throw new InvalidOperationException("Brak plocate/locate. Zainstaluj: sudo apt install plocate");
+        var tool = Tool ?? throw new InvalidOperationException(L.T("Brak plocate/locate. Zainstaluj: sudo apt install plocate"));
         var psi = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add("-l");
         psi.ArgumentList.Add(limit.ToString());
         psi.ArgumentList.Add("--");
         psi.ArgumentList.Add(text);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Nie udało się uruchomić " + tool);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T($"Nie udało się uruchomić {tool}"));
         await using var reg = ct.Register(() =>
         {
             try { p.Kill(); } catch { }
@@ -501,7 +524,15 @@ public static class DefaultFileManager
             cfg.PreviousFileManager = current;
         EnsureDesktopEntry();
         if (Desktop.Capture("xdg-mime", "default", DesktopFile, Mime) == null)
-            throw new InvalidOperationException("Nie udało się uruchomić xdg-mime.");
+            throw new InvalidOperationException(L.T("Nie udało się uruchomić xdg-mime."));
+        TryActivationFile(FileManagerBus.EnsureActivationFile);
+    }
+
+    /// <summary>Plik aktywacji „Pokaż w folderze” (D-Bus): błąd zapisu nie blokuje ustawienia domyślnego menedżera.</summary>
+    static void TryActivationFile(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { ErrorLog.Write(ex, "FileManager1.service"); }
     }
 
     public static void Disable(AppConfig cfg)
@@ -511,6 +542,7 @@ public static class DefaultFileManager
             target = new[] { "nemo.desktop", "org.gnome.Nautilus.desktop", "org.kde.dolphin.desktop", "thunar.desktop", "caja-folder-handler.desktop", "pcmanfm.desktop" }
                 .FirstOrDefault(DesktopEntryExists) ?? "nemo.desktop";
         Desktop.Capture("xdg-mime", "default", target, Mime);
+        TryActivationFile(FileManagerBus.RemoveActivationFile);
     }
 
     static bool DesktopEntryExists(string name)
@@ -531,11 +563,13 @@ public static class DefaultFileManager
         var dir = Path.Combine(KnownPaths.Profile, ".local/share/applications");
         Directory.CreateDirectory(dir);
         var icon = Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
+        var comment = L.T("Eksplorator plików z obszarami roboczymi");
+        // i18n: bez tłumaczenia - plik .desktop (klucze techniczne), tłumaczony jest tylko Comment
         File.WriteAllText(Path.Combine(dir, DesktopFile), $"""
             [Desktop Entry]
             Type=Application
             Name=Explorer3000
-            Comment=Eksplorator plików z obszarami roboczymi
+            Comment={comment}
             Exec="{exe}" %U
             Icon={icon}
             Terminal=false

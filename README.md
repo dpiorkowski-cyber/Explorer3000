@@ -2,126 +2,132 @@
 
 # Explorer3000
 
-Eksplorator plików dla Windows i Linuxa zbudowany wokół **obszarów roboczych**. Każdy obszar to zakładka na górnym pasku z własnym układem paneli, np. „Pobrane | Do wrzucenia | Backup” obok siebie. Jedno kliknięcie przełącza cały zestaw folderów. Nie ma drzewa po lewej, nie ma okienek otwierających się raz w karcie, a raz w nowym oknie.
+[Polski](README.pl.md) | **English**
 
-Do tego panel ulubionych plików i skryptów oraz wbudowana synchronizacja folderów (lustrzana, obustronna, scalanie, uaktualnij) z harmonogramem, czyli prosty zamiennik FreeFileSync z importem jego zadań.
+A file explorer for Windows and Linux built around **workspaces**. Each workspace is a tab in the top bar with its own pane layout, e.g. “Downloads | To upload | Backup” side by side. One click switches the whole set of folders. No tree on the left, no windows that open in a tab one time and in a new window the next.
 
-![Explorer3000: układ 3x3 z otwartym wyborem układów](docs/images/screenshot.png)
+On top of that: a favorites panel for files and scripts, and built-in folder sync (mirror, two-way, merge, update) with a schedule – a simple replacement for FreeFileSync that can import its jobs.
 
-## Funkcje
+![Explorer3000: 3x3 layout with the layout picker open](docs/images/screenshot.png)
 
-- **Obszary robocze na pasku zakładek.** Każdy obszar pamięta, gdzie byłeś w każdym panelu, także po zamknięciu aplikacji. Przycisk ⌂ wraca do folderu domowego panelu.
-- **12 szablonów układu** (1 panel, 2/3/4/6 kolumn, 2 rzędy, 2x2, 3x2, 2x3, 3x3, 1 duży + 2, 2 + 1 duży) wybieranych z miniaturek albo skrótem Ctrl+Shift+← / →. Granice paneli przesuwasz myszką. Przy zmianie na mniejszy układ odłożone panele wracają ze swoimi folderami, gdy układ znów się powiększy.
-- **Pasek boczny:** zwijane sekcje Ten komputer (z dyskami, także pendrive'ami po podłączeniu), folder użytkownika (AppData, Pobrane, Pulpit, Dokumenty, Obrazy, Muzyka, Wideo), **Chmura** (OneDrive, Google Drive, iCloud, Proton Drive), **Sieć** (zmapowane dyski i udziały `\\serwer\udział`, „+” mapuje dysk), **Hosty** i **Przypięte**. Kliknięcie otwiera folder w aktywnym panelu. Pliki można upuszczać prosto na foldery z paska. Folder przypinasz prawym klikiem albo przeciągając go na sekcję „Przypięte”, a kolejność zmieniasz przeciąganiem. Przypięte, ulubione i zadania synchronizacji układasz w **grupy i podgrupy** (przeciąganie, „Przenieś do grupy ▸”, zwiń / rozwiń wszystkie).
-- **Hosty:** zapisane serwery z kilkoma sposobami połączenia: pliki przez **SFTP, FTPS i FTP** (przeglądanie jak zwykły folder, kopiowanie w obie strony z postępem i przerywaniem, edycja plików z odesłaniem na serwer), **terminal SSH** (Windows Terminal / terminal pulpitu), pulpit zdalny **RDP**, **VNC**, strona **WWW** i własne programy (np. PuTTY, WinSCP, Remmina). Import z `~/.ssh/config`, PuTTY i Remminy. Klucz serwera i certyfikat FTPS trzeba potwierdzić przy pierwszym połączeniu, zmieniony blokuje połączenie. Okno **Klucze SSH**: nowy klucz ed25519, import, instalacja klucza na wielu serwerach naraz. Hasła tylko w Menedżerze poświadczeń Windows / pęku kluczy (Secret Service), a opcjonalnie w bazie hostów zaszyfrowanej **hasłem głównym** (z blokadą po bezczynności, eksportem i szyfrowanymi kopiami).
-- **Ulubione pliki** (gwiazdka przy prawej krawędzi górnego paska, Ctrl+Shift+B): zwijany panel po prawej ze skryptami i dokumentami otwieranymi jednym kliknięciem. Plik dodajesz prawym klikiem (Dodaj do ulubionych), skrótem Ctrl+D albo przeciągając go na panel. Domyślnie to tylko link do oryginału. Z opcją „Zachowaj kopię” aplikacja trzyma kopię w `Ulubione` w folderze konfiguracji, odświeża ją po zmianie pliku i otwiera ją, gdy oryginał zniknie (znaczek „kopia”). Skrypty (`.bat`, `.cmd`, `.ps1`, a na Linuxie pliki wykonywalne z `#!`) uruchamiają się w oknie konsoli, które zostaje otwarte. Programy uruchamiają się bez niego. Można to zmienić dla każdego pliku.
-- **Synchronizacja folderów** (dolna, zwijana część panelu ulubionych, oddzielona przesuwaną belką): uproszczony FreeFileSync. Zadanie to jedna lub więcej par folderów i rodzaj: **lustrzana** (prawy folder staje się kopią lewego), **obustronna** (zmiany i usunięcia z obu stron, przy zmianie po obu stronach wygrywa nowszy), **scalanie** (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) albo **uaktualnij** (tylko nowe i nowsze pliki, nic nie jest usuwane). Kliknięcie w zadanie otwiera edycję, a ▶ pokazuje podgląd (ile skopiuje, nadpisze i usunie) i synchronizuje z postępem. Kolejność zmieniasz przeciąganiem. Usunięte i nadpisane pliki trafiają do Kosza. Wykluczenia w składni FreeFileSync. Prawy klik na folderze → **Dodaj do synchronizacji** tworzy kopię do domyślnego katalogu (dwa takie katalogi ustawiasz przez ⚙ w nagłówku sekcji). „+” → **Importuj z FreeFileSync** przenosi istniejące zadania (`.ffs_gui`, `.ffs_batch`). Opcjonalny **harmonogram** z dowolną liczbą terminów (codziennie, co tydzień, co X godzin / minut, przy logowaniu) dopisuje zadanie do Harmonogramu zadań Windows (folder `\Explorer3000\`) albo do timerów systemd użytkownika / autostartu na Linuksie; termin przegapiony przy wyłączonym komputerze wykona się raz po włączeniu. Wtedy uruchamia się bez okna (`Explorer3000 --sync <id>`), a o błędach informuje powiadomieniem. Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo jedna strona jest nagle pusta (np. odłączony dysk). Jeśli pusta strona jest zamierzona, okno podglądu ma przycisk „Synchronizuj mimo to”, a harmonogram zawsze taką parę pomija. Folder z wykluczoną zawartością nie jest usuwany w całości. Gdy kosz systemu odmówi (np. dysk bez prawa zapisu w katalogu głównym), usunięte i nadpisane pliki trafiają do `.explorer3000-kosz/<data>/` w folderze pary (czyszczony po 30 dniach). Na pendrive'ach FAT/exFAT różnica czasu o pełną godzinę (zmiana czasu, inna strefa) nie jest zmianą. **Panel synchronizacji** (ikona kalendarza) pokazuje zadania z harmonogramem, ostatni wynik i najbliższe uruchomienie, z „Synchronizuj zaznaczone”.
-- **Podgląd, postęp i historia synchronizacji:** podgląd zmian to lista jak w eksploratorze, z podsumowaniem zwykłymi zdaniami, filtrem (kopiowanie, aktualizacja, usuwanie, konflikty) i sortowaniem. Postęp pokazuje dane i elementy osobno, z wykresami prędkości, czasem do końca oraz ścieżkami „Z:” i „Do:”. Duże pliki kopiują się z pominięciem pamięci podręcznej systemu, więc kopia na wolny dysk USB idzie równo i nie przycina komputera. Okno synchronizacji nie blokuje programu. Po zakończeniu „Pokaż raport” daje podsumowanie, a pełny raport z dziennikiem zdarzeń otwiera się w Markdownie. Ikona historii w nagłówku sekcji otwiera **historię synchronizacji**: wszystkie uruchomienia (także z harmonogramu) ze statusem, czasem, liczbą plików i rozmiarem, z sortowaniem i odnośnikami do podsumowania i raportu.
-- **Pomoc** (⚙ → Pomoc): opis najważniejszych funkcji i skróty klawiszowe.
-- **Ten komputer:** widok dysków z wolnym miejscem i paskiem zajętości. „W górę” z `C:\` prowadzi właśnie tutaj.
-- **Lista ze szczegółami:** foldery na górze, domyślnie najnowsze pliki pierwsze. Kliknięcie w nagłówek zmienia sortowanie i zapamiętuje je dla tego folderu we wszystkich panelach. Domyślne sortowanie pozostałych folderów wybierasz przyciskiem ⇅ na górnym pasku.
-- **Przeciąganie między panelami:** zawsze przenosi, **Ctrl = kopiuj**. Przy kursorze widać etykietę „Przenieś do: …” / „Kopiuj do: …”. Upuszczenie na folder z listy wrzuca do tego folderu. Działa też z Explorerem i innymi programami.
-- **Konflikty nazw w jednym oknie** dla całej operacji: Zastąp / Pomiń / Zachowaj oba / **Zastąp tylko starsze**. Przy przeciąganiu folderu do istniejącego folderu zawartość jest scalana.
-- **Okno postępu kopiowania i przenoszenia** jak przy synchronizacji: dane i elementy z prędkością, czasem do końca, plikiem „Z / Do” i „Przerwij” (przerwany plik nie zostaje ucięty, zastępowany zostaje nietknięty). Kiedy się pokazuje (od X MB albo N plików, zawsze, nigdy) i czy zamyka się samo - ⚙ → Okno postępu kopiowania.
-- **Cofanie i ponawianie (Ctrl+Z / Ctrl+Y):** przeniesienie, kopiowanie, usunięcie i zmiana nazwy, do 20 operacji wstecz. Po każdej operacji jest dymek „Cofnij”. Na Windows Ctrl+Z przywraca usunięte także z Kosza. Wycięte pliki (Ctrl+X) są wyszarzone do wklejenia.
-- **Zmiana nazwy wielu plików** (F2 na kilku zaznaczonych): wzorzec z numeracją, znajdź / zamień, podgląd przed zmianą.
-- **Okienko podglądu** (Alt+P): obraz, tekst, zawartość folderu, miniatura i informacje o pliku.
-- **Porównanie folderów** (⇄ na górnym pasku albo dwa zaznaczone foldery): rozmiar i data, na życzenie zawartość, z filtrami.
-- **Analiza zajętości** (ikona wykresu na górnym pasku): drzewo od największego, największe pliki i typy, skanowanie wielowątkowe; pomija dowiązania, inne systemy plików i foldery chmury. **Rozmiary folderów** w liście: Widok → Rozmiary folderów.
-- **Widok** (oko na górnym pasku): pliki ukryte (Ctrl+H), rozszerzenia nazw, okienko podglądu. Obok przycisk **Zawsze na wierzchu**.
-- **Okna otwierania i zapisu innych programów:** na Windows obok systemowego okna „Otwórz / Zapisz” pojawia się pasek z folderami z paska bocznego, przypiętymi i otwartymi w Explorer3000 - klik przenosi okno do folderu. Na Linuksie Explorer3000 może zastąpić okno wyboru pliku (portal XDG: Chrome, Vivaldi, Firefox, Flatpak) albo dodać taki sam pasek do okien GTK i Qt (X11).
-- **Okno pierwszego uruchomienia:** motyw, okna otwierania i zapisu, domyślny eksplorator, praca w tle, aktualizacje i okno postępu w jednym miejscu (później: ⚙ → Kreator pierwszego uruchomienia).
-- **Usuwanie:** Delete idzie do Kosza bez pytania, z paskiem „Cofnij” (na Windows Ctrl+Z działa przez 60 s). Shift+Delete usuwa trwale z potwierdzeniem. Na dyskach bez Kosza (sieciowe, pendrive'y) aplikacja zawsze pyta.
-- **Konfigurowalne menu kontekstowe:** nasze akcje, wybrane pozycje z natywnego menu Windows (7-Zip, VS Code, „Otwórz za pomocą”…), własne akcje (dowolny program z parametrami `{path}`, `{paths}`, `{dir}`…) i podmenu „Akcje analityka”. Reszta menu Windows jest zawsze w „Wszystkie opcje Windows ▸”, a często używane pozycje aplikacja sama proponuje przenieść wyżej. Edytor menu z importem i eksportem (⚙ → Edytuj menu kontekstowe albo „Dostosuj to menu…”).
-- **Widok analityka** (Ctrl+Shift+A): SHA-256/SHA-1/MD5, podpis cyfrowy (także katalogowy plików systemowych), Mark-of-the-Web ze strefą i domeną, ADS, firma, wersja, **oryginalna nazwa z podświetleniem niezgodności**, entropia, atrybuty, data utworzenia. Kolumny wybierasz prawym klikiem na nagłówku. Liczone w tle tylko dla widocznych plików, z niskim priorytetem i bez zapytań do internetu.
-- **Wyszukiwanie** (Ctrl+F albo zacznij pisać): filtr w folderze, szukanie w podfolderach, a z uruchomionym [Everything](https://www.voidtools.com) natychmiastowe szukanie na całym komputerze.
-- **Polecane programy** (⚙): Everything, 7-Zip, Notepad++, Sysinternals, HxD, PowerToys, Obsidian, VS Code - z wykrywaniem i instalacją przez winget.
-- **Domyślny eksplorator** (⚙ albo checkbox w instalatorze): foldery z pulpitu i innych programów oraz Win+E otwierają się w Explorer3000, w tymczasowej zakładce „Otwarte”, która nie rusza Twoich obszarów. Skrót „Przywróć Eksplorator Windows” w menu Start działa nawet wtedy, gdy aplikacja by się nie uruchamiała, a deinstalacja przywraca Explorera automatycznie.
-- **Motyw** ciemny (domyślnie), jasny albo jak w systemie, akcent #007063. Wersja na Linuxa wygląda tak samo jak na Windows (te same ikony Fluent i kolory).
+## Features
 
-## Skróty
+- **Workspaces in a tab bar.** Each workspace remembers where you were in every pane, also after you close the app. The ⌂ button takes a pane back to its home folder.
+- **12 layout templates** (1 pane, 2/3/4/6 columns, 2 rows, 2x2, 3x2, 2x3, 3x3, 1 large + 2, 2 + 1 large), picked from thumbnails or with Ctrl+Shift+← / →. Drag pane borders with the mouse. When you switch to a smaller layout, the panes set aside come back with their folders once the layout grows again.
+- **Sidebar:** collapsible sections This PC (with drives, including USB sticks as soon as they are plugged in), the user folder (AppData, Downloads, Desktop, Documents, Pictures, Music, Videos), **Cloud** (OneDrive, Google Drive, iCloud, Proton Drive), **Network** (mapped drives and `\\server\share` shares, “+” maps a drive), **Hosts** and **Pinned**. A click opens the folder in the active pane. You can drop files straight onto sidebar folders. Pin a folder with a right-click or by dragging it onto “Pinned”; reorder by dragging. Pinned folders, favorites and sync jobs can be arranged into **groups and subgroups** (drag and drop, “Move to group ▸”, collapse / expand all).
+- **Hosts:** saved servers with several connection methods: files over **SFTP, FTPS and FTP** (browse like a normal folder, copy both ways with progress and cancel, edit files and send them back), **SSH terminal** (Windows Terminal / the desktop terminal), **RDP** remote desktop, **VNC**, a **web** page and your own programs (e.g. PuTTY, WinSCP, Remmina). Import from `~/.ssh/config`, PuTTY and Remmina. The server key and the FTPS certificate must be confirmed on first connection; a changed one blocks the connection. **SSH keys** window: new ed25519 key, import, install a key on many servers at once. Passwords are kept only in Windows Credential Manager / the keyring (Secret Service), or optionally in a host database encrypted with a **master password** (with lock on idle, export and encrypted backups). A connection set to the wrong protocol for its port (e.g. FTPS on an SFTP port) is recognized before any password is sent, with a “Switch to SFTP and connect” fix; “Detect” in the connection method window sets the protocol for you. FTPS servers that require TLS session reuse on data connections (e.g. FileZilla Server) work too: the program switches to GnuTLS for them automatically. The status bar shows which account you are logged in as, and server panes refresh by themselves (every 30 s while the window is active, and after every sync).
+- **Favorite files** (star at the right edge of the top bar, Ctrl+Shift+B): a collapsible panel on the right with scripts and documents opened with one click. Add a file with a right-click (Add to favorites), Ctrl+D or by dragging it onto the panel. By default it is just a link to the original. With “Keep a copy” the app keeps a copy in `Ulubione` in the config folder, refreshes it when the file changes and opens it when the original is gone (a “copy” badge). Scripts (`.bat`, `.cmd`, `.ps1`, and on Linux executable files with `#!`) run in a console window that stays open; programs run without it. This can be changed per file.
+- **Folder sync** (the lower, collapsible part of the favorites panel, separated by a movable bar): a simplified FreeFileSync. A job is one or more folder pairs and a mode: **mirror** (the right folder becomes a copy of the left one), **two-way** (changes and deletions from both sides; if a file changed on both sides, the newer one wins), **merge** (missing files both ways, the newer one wins, nothing is deleted) or **update** (only new and newer files, nothing is deleted). Either side of a pair can be a **folder on a server** (SFTP, FTPS, FTP from Hosts), in every mode: files deleted or overwritten on the server go to `.explorer3000-kosz/<date>/` in the pair's folder there (cleaned after 30 days), so nothing on the server is deleted for good. Folders are picked in Explorer3000's own folder window (the same sidebar, servers, search, new folder), and ⇄ swaps the left and right folder. Clicking a job opens it for editing, ▶ shows a preview (how much will be copied, overwritten and deleted) and syncs with progress. Reorder by dragging. Deleted and overwritten files go to the Recycle Bin. Exclusions use FreeFileSync syntax. Right-click a folder → **Add to sync** creates a backup to a default target (you set two such targets with ⚙ in the section header). “+” → **Import from FreeFileSync** brings over existing jobs (`.ffs_gui`, `.ffs_batch`). An optional **schedule** with any number of times (daily, weekly, every X hours / minutes, at logon) adds the job to Windows Task Scheduler (folder `\Explorer3000\`) or to user systemd timers / autostart on Linux; a time missed while the computer was off runs once after it starts. The job then runs without a window (`Explorer3000 --sync <id>`) and reports errors with a notification; a server pair uses the saved password, and without one it is paused with an explanation. Scheduled jobs always start the installed program (a newer test version takes them over while it is newer). Safeguards: a pair is skipped when the source folder does not exist or one side is suddenly empty (e.g. a disconnected drive). If the empty side is intended, the preview window has a “Sync anyway” button; the schedule always skips such a pair. A folder with excluded content is never deleted as a whole. When the system trash refuses (e.g. a drive without write access to its root), deleted and overwritten files go to `.explorer3000-kosz/<date>/` in the pair's folder (cleaned after 30 days). On FAT/exFAT USB sticks a time difference of exactly one hour (DST, another time zone) does not count as a change. The **Sync dashboard** (calendar icon) shows scheduled jobs, the last result and the next run, with “Sync selected”.
+- **Sync preview, progress and history:** the preview is a list like in a file explorer, with a plain-language summary, a filter (copy, update, delete, conflicts) and sorting. Progress shows data and items separately, with speed graphs, time remaining and “From:” / “To:” paths. Large files are copied bypassing the system cache, so a copy to a slow USB drive runs steadily and does not slow the computer down. The sync window does not block the program. When it finishes, “Show report” gives a summary, and the full report with the event log opens as Markdown. The history icon in the section header opens the **sync history**: all runs (also scheduled ones) with status, time, number of files and size, with sorting and links to the summary and the report, filters by period (today, 7 days, 30 days) and result (successful, failed), and pages of 100 rows.
+- **Help** (⚙ → Help - how to use…): the most important features and keyboard shortcuts.
+- **This PC:** a drive view with free space and a usage bar. “Up” from `C:\` leads here.
+- **Details list:** folders on top, newest files first by default. Clicking a column header changes the sort order and remembers it for that folder in all panes. The default sort order for other folders is set with the ⇅ button in the top bar.
+- **Drag and drop between panes:** always moves, **Ctrl = copy**. A label next to the cursor says “Move to: …” / “Copy to: …”. Dropping onto a folder in the list puts the files in that folder. Works with File Explorer and other programs too.
+- **Name conflicts in one window** for the whole operation: Replace / Skip / Keep both / **Replace older only**. When you drag a folder onto an existing folder, the contents are merged.
+- **Copy and move progress window** like in sync: data and items with speed, time remaining, the “From / To” file and “Cancel” (a cancelled file is not left truncated; a file being replaced stays untouched). When it appears (from X MB or N files, always, never) and whether it closes by itself: ⚙ → Copy progress window.
+- **Undo and redo (Ctrl+Z / Ctrl+Y):** move, copy, delete and rename, up to 20 operations back. Every operation shows an “Undo” toast. On Windows, Ctrl+Z also restores deleted files from the Recycle Bin. Cut files (Ctrl+X) are greyed out until pasted.
+- **Batch rename** (F2 on several selected files): a pattern with numbering, find / replace, preview before renaming.
+- **Preview pane** (Alt+P): image, text, folder contents, thumbnail and file information.
+- **Folder comparison** (⇄ in the top bar or two selected folders): size and date, contents on request, with filters.
+- **Disk usage analysis** (chart icon in the top bar, or right-click → Analyze disk usage…): a tree from the largest, largest files and types, multi-threaded scanning; skips links, other file systems and cloud folders. **Folder sizes** in the list: View → Folder sizes.
+- **View** (eye in the top bar): hidden files (Ctrl+H), file name extensions, preview pane. Next to it the **Always on top** button.
+- **Open and save dialogs of other programs:** on Windows a bar with the sidebar folders, pinned folders and folders open in Explorer3000 appears next to the system “Open / Save” dialog – a click takes the dialog to that folder. On Linux Explorer3000 can replace the file chooser (XDG portal: Chrome, Vivaldi, Firefox, Flatpak) or add the same bar to GTK and Qt dialogs (X11).
+- **First-run wizard:** language, theme, open and save dialogs, default file explorer, running in the background, updates and the progress window in one place (later: ⚙ → First-run wizard).
+- **Language:** English or Polish, by default the system language (⚙ → Język / Language or in the first-run wizard; takes effect after a restart).
+- **Deleting:** Delete sends to the Recycle Bin without asking, with an “Undo” bar (on Windows Ctrl+Z works for 60 s). Shift+Delete deletes permanently after confirmation. On drives without a Recycle Bin (network drives, USB sticks) the app always asks.
+- **Customizable context menu:** our actions, selected items from the native Windows menu (7-Zip, VS Code, “Open with”…), custom actions (any program with `{path}`, `{paths}`, `{dir}`… parameters) and an “Analyst actions” submenu. The rest of the Windows menu is always under “All Windows options ▸”, and the app suggests moving frequently used items up. A menu editor with import and export (⚙ → Edit context menu or “Customize this menu…”).
+- **Analyst view** (Ctrl+Shift+A): SHA-256/SHA-1/MD5, digital signature (also catalog signatures of system files), Mark-of-the-Web with zone and domain, ADS, company, version, **original name with mismatches highlighted**, entropy, attributes, creation date. Choose columns with a right-click on the header. Computed in the background only for visible files, at low priority and without any internet queries.
+- **Search** (Ctrl+F or just start typing): a filter in the folder, search in subfolders, and with [Everything](https://www.voidtools.com) running, instant search across the whole computer.
+- **Recommended programs** (⚙): Everything, 7-Zip, Notepad++, Sysinternals, HxD, PowerToys, Obsidian, VS Code – detected and installed with winget.
+- **Default file explorer** (⚙ or a checkbox in the installer): folders from the desktop and other programs, and Win+E, open in Explorer3000 in a temporary “Opened” tab that leaves your workspaces alone. The “Restore Windows File Explorer” shortcut in the Start menu works even if the app would not start, and uninstalling restores File Explorer automatically. **Show in folder** from Chrome, Edge, Firefox or Vivaldi then opens the folder in Explorer3000 with the downloaded file selected (on Linux too, through `org.freedesktop.FileManager1`).
+- **No permission:** a folder you cannot open shows “You don't have permission to open this folder.” instead of an empty list.
+- **Theme:** dark (default), light or same as system, accent #007063. The Linux version looks the same as the Windows one (the same Fluent icons and colors).
 
-| Skrót | Akcja |
+## Shortcuts
+
+| Shortcut | Action |
 |---|---|
-| Enter / dwuklik | Otwórz |
-| Backspace, Alt+↑ | W górę |
-| Alt+←, boczny przycisk myszy | Wstecz |
-| Ctrl+C / Ctrl+X / Ctrl+V | Kopiuj / wytnij / wklej (zgodne z Explorerem) |
-| Ctrl+Shift+C | Kopiuj ścieżkę jako tekst |
-| Delete / Shift+Delete | Do Kosza / trwale |
-| Ctrl+Z | Cofnij ostatnią operację (przeniesienie, kopiowanie, usunięcie, zmiana nazwy) |
-| Ctrl+Y, Ctrl+Shift+Z | Ponów cofniętą operację |
-| F2 | Zmień nazwę (na kilku zaznaczonych: zmiana nazwy wielu plików) |
-| Ctrl+H | Pokaż / ukryj pliki ukryte |
-| Alt+P | Okienko podglądu |
-| Ctrl+Shift+N | Nowy folder |
-| F5 | Odśwież |
-| Ctrl+1…9, Ctrl+Tab | Przełącz obszar roboczy |
-| Ctrl+Shift+← / → | Poprzedni / następny układ paneli |
-| Ctrl+B | Pokaż / ukryj pasek boczny |
-| Ctrl+Shift+B | Pokaż / ukryj ulubione pliki |
-| Ctrl+D | Dodaj zaznaczone pliki do ulubionych |
-| Ctrl+F lub zacznij pisać | Szukaj (Esc zamyka) |
-| Ctrl+Shift+A | Widok analityka |
-| F9 | Oblicz hashe i podpis dla zaznaczonych (także dużych plików) |
-| Shift+prawy klik | Menu z rozszerzonymi opcjami Windows |
+| Enter / double-click | Open |
+| Backspace, Alt+↑ | Up |
+| Alt+←, mouse back button | Back |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (compatible with File Explorer) |
+| Ctrl+Shift+C | Copy path as text |
+| Delete / Shift+Delete | To Recycle Bin / permanently |
+| Ctrl+Z | Undo the last operation (move, copy, delete, rename) |
+| Ctrl+Y, Ctrl+Shift+Z | Redo an undone operation |
+| F2 | Rename (on several selected files: batch rename) |
+| Ctrl+H | Show / hide hidden files |
+| Alt+P | Preview pane |
+| Ctrl+Shift+N | New folder |
+| F5 | Refresh |
+| Ctrl+1…9, Ctrl+Tab | Switch workspace |
+| Ctrl+Shift+← / → | Previous / next pane layout |
+| Ctrl+B | Show / hide the sidebar |
+| Ctrl+Shift+B | Show / hide favorite files |
+| Ctrl+D | Add selected files to favorites |
+| Ctrl+F or start typing | Search (Esc closes) |
+| Ctrl+Shift+A | Analyst view |
+| F9 | Compute hashes and signature for the selection (also large files) |
+| Shift+right-click | Menu with extended Windows options |
 
-Zakładki obszarów: **dwuklik** zmienia nazwę, **prawy klik** otwiera opcje (edycja układu i folderów domowych, duplikowanie, usuwanie), **przeciąganie** zmienia kolejność. Gdy przytrzymasz przeciągany plik nad zakładką, obszar się przełączy.
+Workspace tabs: **double-click** renames, **right-click** opens options (edit layout and home folders, duplicate, delete), **drag** reorders. Hold a dragged file over a tab and the workspace switches.
 
-## Instalacja
+## Installation
 
-Pobierz `Explorer3000-Setup-<wersja>.exe` z zakładki [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i uruchom. Nie trzeba nic doinstalowywać ani mieć uprawnień administratora. Jest też wersja przenośna (zip) do uruchamiania bez instalacji.
+Download `Explorer3000-Setup-<version>.exe` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and run it. Nothing else to install and no administrator rights needed. There is also a portable version (zip) that runs without installation.
 
-Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij **Więcej informacji → Uruchom mimo to**.
+The installer is not signed with a certificate, so Windows SmartScreen may show “Windows protected your PC”. Click **More info → Run anyway**.
 
-Ustawienia i obszary robocze zostają po odinstalowaniu, więc po ponownej instalacji wszystko jest na miejscu.
+Settings and workspaces stay after uninstalling, so after reinstalling everything is in place.
 
-### Aktualizacje
+### Updates
 
-Explorer3000 raz na dobę, przy uruchomieniu, sprawdza najnowsze wydanie w Releases. Gdy jest nowsza wersja, pokazuje pasek z przyciskami **Zainstaluj**, **Co nowego**, **Pomiń tę wersję** i **Później**. **Zainstaluj** pobiera instalator, sprawdza jego sumę SHA-256 z danymi GitHuba, instaluje go po cichu i uruchamia nową wersję. Wersja przenośna tylko otwiera stronę wydania.
+Once a day, at startup, Explorer3000 checks the latest release. When there is a newer version, it shows a bar with **Install**, **What's new**, **Skip this version** and **Later**. **Install** downloads the installer, checks its SHA-256 against GitHub's data, installs it silently and starts the new version. The portable version only opens the release page.
 
-Ręczne sprawdzenie i wyłączenie automatycznego: ⚙ → **Aktualizacje**. Tam też **Pobierz wersję testową…** (wydania `vX.Y.Z-experimental.N`, potem kolejne testowe przychodzą same) i **Wróć na oficjalne wydanie…** (z kopią konfiguracji przed obniżeniem wersji).
+Manual check and turning off the automatic one: ⚙ → **Updates**. There you also find **Get test version…** (`vX.Y.Z-experimental.N` releases; later test versions then arrive by themselves) and **Return to official release…** (with a copy of the configuration before downgrading).
 
-Nieoczekiwane błędy trafiają z pełnym opisem do `bledy.log` w folderze konfiguracji (Windows) - przydaje się do zgłoszeń.
+Unexpected errors are written with full details to `bledy.log` in the configuration folder – useful for bug reports.
 
 ## Linux
 
-Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek boczny z przypiętymi i hostami, panel ulubionych plików, synchronizację folderów (harmonogram przez timery systemd użytkownika, a bez systemd przez `crontab`; opcjonalnie także po wylogowaniu), przeciąganie z Ctrl = kopiuj, konflikty nazw, Kosz z cofaniem, podgląd, porównanie, analizę zajętości i widok analityka. Różnice względem Windows:
+The Linux version (Avalonia) has the same workspaces, 12 layouts, sidebar with pinned folders and hosts, favorite files panel, folder sync (scheduled with user systemd timers, or `crontab` without systemd; optionally also after logout), drag and drop with Ctrl = copy, name conflicts, Trash with undo, preview, comparison, disk usage analysis and the analyst view. Differences from Windows:
 
-- **Kosz** zgodny ze standardem freedesktop (ten sam co w Nemo/Nautilusie/Dolphinie), więc pliki da się przywrócić także z systemowego Kosza.
-- **Pochodzenie pliku** zamiast Mark-of-the-Web: atrybuty `user.xdg.origin.url` / `user.xdg.referrer.url`, które zapisują Chrome i Firefox. Prawy klik → Akcje analityka → Atrybuty rozszerzone pokazuje wszystkie xattr.
-- **Szukanie na całym komputerze** przez `plocate` (zamiast Everything), gdy jest zainstalowany.
-- **Domyślny menedżer plików** (⚙) ustawia `inode/directory` przez `xdg-mime` i pamięta poprzedni (np. `nemo.desktop`). Przywrócisz go z ⚙, z akcji „Przywróć poprzedni menedżer plików” na ikonie w menu albo poleceniem `explorer3000 --przywroc-menedzer`.
-- **Super+E** (⚙, Cinnamon i GNOME) otwiera Explorer3000. Włącza się razem z domyślnym menedżerem plików. Skrót „Folder domowy” oddaje Super+E i dostaje je z powrotem po wyłączeniu.
-- **Praca w tle** (⚙): start razem z pulpitem (`~/.config/autostart`), ikona w zasobniku, zamknięcie okna je chowa, a „Zakończ” w menu ikony zamyka program. W GNOME ikona wymaga rozszerzenia AppIndicator.
-- **Aktualizacje** (⚙ → Aktualizacje): wersja z `.deb` pobiera nowy pakiet, sprawdza SHA-256 i instaluje go przez `pkexec apt`. Wersja z tar.gz pobiera nowe archiwum, sprawdza SHA-256 i podmienia folder programu na miejscu (bez hasła, jeśli folder jest zapisywalny). Wersja z AUR dostaje powiadomienie z podpowiedzią `yay -Syu` / `paru -Syu`.
-- **Chmura na pasku:** dyski zamontowane przez rclone (Google Drive, Proton Drive, iCloud Drive, OneDrive…) i konta z „Kont online” (gvfs) pokazują się w sekcji Chmura. Jak je podłączyć, krok po kroku: [docs/linux-chmura.md](docs/linux-chmura.md) (to samo w programie: Chmura → „Jak podłączyć chmurę…”).
-- **Sieć:** udziały SMB przez gvfs („+” → Połącz z serwerem, np. `smb://truenas/dane`).
-- **Okna otwierania i zapisu** (⚙ → Okna otwierania i zapisu): Explorer3000 jako okno wyboru pliku przez `xdg-desktop-portal` (programy korzystające z portalu XDG) i pasek folderów przy oknach GTK / Qt innych programów (X11).
-- **Właściwości** pliku i folderu z uprawnieniami (właściciel / grupa / pozostali, zapis ósemkowy).
-- Własne akcje mogą działać w terminalu albo z `pkexec` (jako root).
-- **Schowek plików wspólny z innymi programami:** Ctrl+C / Ctrl+X / Ctrl+V działa w obie strony z Nemo, Nautilusem, Caja, Thunarem i Dolphinem (formaty `x-special/gnome-copied-files` i `text/uri-list`). Do terminala i edytora trafiają ścieżki jako tekst.
-- **Przeciąganie między programami** (X11): pliki przeciągasz z Explorer3000 do Nemo, przeglądarki (np. jako załącznik) czy edytora, a z Nemo do Explorer3000.
-- **Polecane programy** (⚙): plocate, 7-Zip, attr, ExifTool, GHex, Meld, VS Code, Obsidian, z wykrywaniem i instalacją z repozytorium dystrybucji (`pkexec apt`) albo z Flathuba.
-- Na razie bez natywnego menu kontekstowego systemu (Nemo, Nautilus i Dolphin mają każdy własne akcje).
+- **Trash** follows the freedesktop standard (the same as Nemo/Nautilus/Dolphin), so files can also be restored from the system Trash.
+- **File origin** instead of Mark-of-the-Web: the `user.xdg.origin.url` / `user.xdg.referrer.url` attributes written by Chrome and Firefox. Right-click → Analyst actions → Extended attributes shows all xattrs.
+- **Search across the whole computer** with `plocate` (instead of Everything), when installed.
+- **Default file manager** (⚙) sets `inode/directory` with `xdg-mime` and remembers the previous one (e.g. `nemo.desktop`). Restore it from ⚙, from the “Restore the previous file manager” action on the menu icon or with `explorer3000 --przywroc-menedzer`.
+- **Super+E** (⚙, Cinnamon and GNOME) opens Explorer3000. It is turned on together with the default file manager. The “Home folder” shortcut gives up Super+E and gets it back when you turn it off.
+- **Run in background** (⚙): starts with the desktop (`~/.config/autostart`), tray icon, closing the window hides it, and “Exit” in the icon menu closes the program. In GNOME the icon needs the AppIndicator extension.
+- **Updates** (⚙ → Updates): the `.deb` version downloads the new package, checks SHA-256 and installs it with `pkexec apt`. The tar.gz version downloads the new archive, checks SHA-256 and replaces the program folder in place (no password if the folder is writable). The AUR version gets a notification suggesting `yay -Syu` / `paru -Syu`.
+- **Cloud in the sidebar:** drives mounted with rclone (Google Drive, Proton Drive, iCloud Drive, OneDrive…) and accounts from “Online Accounts” (gvfs) appear in the Cloud section. How to connect them, step by step: [docs/linux-cloud.en.md](docs/linux-cloud.en.md) (the same in the program: Cloud → “How to connect cloud storage…”).
+- **Network:** SMB shares via gvfs (“+” → Connect to server, e.g. `smb://truenas/data`).
+- **Open and save dialogs** (⚙ → Open and save dialogs): Explorer3000 as the file chooser via `xdg-desktop-portal` (programs using the XDG portal) and a folder bar next to other programs' GTK / Qt dialogs (X11).
+- **Properties** of files and folders with permissions (owner / group / others, octal notation).
+- **Open as administrator** (folder menu, or the button under “You don't have permission…”): a new window running as root via `pkexec`, as in Nemo, marked with a red bar.
+- Custom actions can run in a terminal or with `pkexec` (as root).
+- **File clipboard shared with other programs:** Ctrl+C / Ctrl+X / Ctrl+V works both ways with Nemo, Nautilus, Caja, Thunar and Dolphin (`x-special/gnome-copied-files` and `text/uri-list` formats). Terminals and editors get paths as text.
+- **Drag and drop between programs** (X11): drag files from Explorer3000 to Nemo, a browser (e.g. as an attachment) or an editor, and from Nemo to Explorer3000.
+- **Recommended programs** (⚙): plocate, 7-Zip, attr, ExifTool, GHex, Meld, VS Code, Obsidian – detected and installed from the distribution repository (`pkexec apt`) or from Flathub.
+- No native system context menu yet (Nemo, Nautilus and Dolphin each have their own actions).
 
-### Instalacja na Linuxie
+### Installing on Linux
 
-- **Linux Mint / Ubuntu / Debian:** pobierz `explorer3000_<wersja>_amd64.deb` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj dwuklikiem albo `sudo apt install ./explorer3000_<wersja>_amd64.deb`.
-- **Arch:** paczka `explorer3000-bin` (PKGBUILD jest w Releases w `explorer3000-bin-aur-<wersja>.tar.gz`, do wrzucenia na AUR albo `makepkg -si` lokalnie).
-- **Inne dystrybucje:** `Explorer3000-<wersja>-linux-x64.tar.gz`, rozpakuj i uruchom `explorer3000/explorer3000`.
+- **Linux Mint / Ubuntu / Debian:** download `explorer3000_<version>_amd64.deb` from [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) and install it with a double-click or `sudo apt install ./explorer3000_<version>_amd64.deb`.
+- **Arch:** the `explorer3000-bin` package (the PKGBUILD is in Releases in `explorer3000-bin-aur-<version>.tar.gz`, for the AUR or `makepkg -si` locally).
+- **Other distributions:** `Explorer3000-<version>-linux-x64.tar.gz`, unpack and run `explorer3000/explorer3000`.
 
-Konfiguracja: `~/.config/Explorer3000/config.json`. `explorer3000 --diag` wypisuje ścieżki i dyski, które widzi aplikacja.
+Configuration: `~/.config/Explorer3000/config.json`. `explorer3000 --diag` prints the paths and drives the app sees.
 
-## Budowanie
+## Building
 
-Wymagany [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```
-src/Explorer3000.Core/     wspólny rdzeń: modele, konfiguracja, operacje na plikach, analiza
-src/Explorer3000.Windows/  aplikacja WPF (Windows 10/11)
-src/Explorer3000.Linux/    aplikacja Avalonia (Linux)
-packaging/                 skrypty .deb, tar.gz i PKGBUILD
+src/Explorer3000.Core/     shared core: models, configuration, file operations, analysis, translations
+src/Explorer3000.Windows/  WPF app (Windows 10/11)
+src/Explorer3000.Linux/    Avalonia app (Linux)
+packaging/                 .deb, tar.gz and PKGBUILD scripts
+tools/I18n/                translation tool (wraps strings, checks dictionaries)
 ```
 
 ```powershell
@@ -130,36 +136,40 @@ dotnet run --project src/Explorer3000.Windows      # Windows
 
 ```bash
 dotnet run --project src/Explorer3000.Linux        # Linux
-packaging/linux/build-linux.sh 1.2.0               # .deb + tar.gz + PKGBUILD do dist/
+packaging/linux/build-linux.sh 1.3.0               # .deb + tar.gz + PKGBUILD into dist/
 ```
 
-Instalator lokalnie (wymaga też [Inno Setup 6](https://jrsoftware.org/isdl.php)):
+Local installer (also requires [Inno Setup 6](https://jrsoftware.org/isdl.php)):
 
 ```powershell
-.\build-installer.ps1 -Version 1.2.0
+.\build-installer.ps1 -Version 1.3.0
 ```
 
-Wynik trafia do `dist\`.
+The output goes to `dist\`.
 
-## Wydawanie wersji
+### Translations
 
-Wypchnij tag z numerem wersji:
+User-facing text is written in Polish in the code and wrapped in `L.T("…")`; English lives in `src/Explorer3000.Core/Localization/en/*.json` (key = the Polish text). Rules and glossary: [GLOSSARY.md](src/Explorer3000.Core/Localization/GLOSSARY.md). `dotnet run --project tools/I18n/I18n.csproj -- check` lists missing translations and unwrapped strings.
+
+## Releasing
+
+Push a version tag:
 
 ```powershell
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
-GitHub Actions zbuduje instalator i wersję przenośną dla Windows oraz .deb, tar.gz i PKGBUILD dla Linuxa i opublikuje je w Releases. Workflow **Build** sprawdza też przy każdym pushu, czy projekt się kompiluje.
+GitHub Actions builds the installer and the portable version for Windows plus .deb, tar.gz and PKGBUILD for Linux and publishes them in Releases. The **Build** workflow also checks on every push that the project compiles.
 
-## Konfiguracja
+## Configuration
 
-`%APPDATA%\Explorer3000\config.json` to czytelny JSON z obszarami, układami i folderami. Łatwo go zbackupować albo przenieść na inny komputer. Folder otworzysz z menu ⚙. W podfolderze `Sync` są stan synchronizacji obustronnej, wynik ostatniego uruchomienia i log każdego zadania (`<id>.md`, Markdown, najnowsze uruchomienie na górze). Historia wszystkich uruchomień jest w `Sync/history.jsonl`, a pełne raporty w `Sync/Reports` (najnowsze 300).
+`%APPDATA%\Explorer3000\config.json` is readable JSON with workspaces, layouts and folders – easy to back up or move to another computer. Open the folder from the ⚙ menu. The `Sync` subfolder holds the two-way sync state, the last run result and the log of every job (`<id>.md`, Markdown, newest run on top). The history of all runs is in `Sync/history.jsonl`, full reports in `Sync/Reports` (newest 300).
 
 ## Stack
 
 C# / .NET 8. Windows: WPF + [WPF-UI](https://github.com/lepoco/wpfui) (MIT). Linux: [Avalonia](https://avaloniaui.net) 12 (MIT).
 
-## Licencja
+## License
 
-MIT, zobacz [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

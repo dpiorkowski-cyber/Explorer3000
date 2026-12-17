@@ -228,7 +228,7 @@ public sealed class DiskUsageScanner
     {
         lock (_runLock)
         {
-            if (_running) throw new InvalidOperationException("Skanowanie już trwa.");
+            if (_running) throw new InvalidOperationException(L.T("Skanowanie już trwa."));
             Subtract(node, includeSelfCount: false);
             node.Reset();
         }
@@ -245,7 +245,7 @@ public sealed class DiskUsageScanner
     {
         lock (_runLock)
         {
-            if (_running) throw new InvalidOperationException("Skanowanie już trwa.");
+            if (_running) throw new InvalidOperationException(L.T("Skanowanie już trwa."));
             _running = true;
             _cancelled = false;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -274,7 +274,7 @@ public sealed class DiskUsageScanner
                         if (Interlocked.Decrement(ref alive) == 0) Finish(token, done);
                     }
                 })
-                { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Explorer3000 zajętość" };
+                { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Explorer3000 zajętość" }; // i18n: bez tłumaczenia (nazwa wątku)
                 t.Start();
             }
             return _task = done.Task;
@@ -574,7 +574,7 @@ public sealed class DiskUsageScanner
         return list;
     }
 
-    public const string NoExtension = "(bez rozszerzenia)";
+    public static string NoExtension => L.T("(bez rozszerzenia)");
 
     /// <summary>Rozszerzenia plików poddrzewa z sumami, od największej sumy.</summary>
     public static List<DiskExtensionStat> Extensions(DiskNode root)

@@ -16,7 +16,7 @@ public sealed class ProgressCard : Border, IDisposable
     readonly TextBlock _title = new() { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _detail = new() { FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 6) };
     readonly ProgressBar _bar = new() { Height = 4, MinHeight = 4, Minimum = 0, Maximum = 1000, IsIndeterminate = true };
-    readonly Button _cancel = new() { Content = "Przerwij", Padding = new Thickness(12, 3), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _cancel = new() { Content = L.T("Przerwij"), Padding = new Thickness(12, 3), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Panel _host;
     readonly DispatcherTimer? _delay;
     bool _closed;
@@ -68,7 +68,7 @@ public sealed class ProgressCard : Border, IDisposable
         if (_cts.IsCancellationRequested) return;
         _cts.Cancel();
         _cancel.IsEnabled = false;
-        _detail.Text = "Przerywanie…";
+        _detail.Text = L.T("Przerywanie…");
     }
 
     /// <param name="fraction">0…1 albo null (postęp nieznany).</param>

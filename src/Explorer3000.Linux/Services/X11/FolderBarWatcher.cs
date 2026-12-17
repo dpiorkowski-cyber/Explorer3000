@@ -28,7 +28,7 @@ public sealed class FolderBarWatcher : IDisposable
 
     FolderBarWatcher()
     {
-        _thread = new Thread(Run) { IsBackground = true, Name = "Explorer3000 pasek folderów" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "Explorer3000 pasek folderów" }; // i18n: bez tłumaczenia (nazwa wątku)
     }
 
     /// <summary>Start obserwatora; null poza X11 albo bez libX11/libXtst.</summary>

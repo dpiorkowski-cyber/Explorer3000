@@ -63,8 +63,8 @@ public sealed class RemoteConnection
     [JsonIgnore]
     public string? KeyExchangeSummary => Protocol != RemoteProtocol.Sftp || string.IsNullOrEmpty(KeyExchange) ? null
         : IsPostQuantum(KeyExchange)
-            ? $"Ostatnie połączenie: postkwantowe ({KeyExchange})"
-            : $"Ostatnie połączenie: klasyczne ({KeyExchange}) - serwer nie ma wymiany postkwantowej (OpenSSH 9.0+)";
+            ? L.T($"Ostatnie połączenie: postkwantowe ({KeyExchange})")
+            : L.T($"Ostatnie połączenie: klasyczne ({KeyExchange}) - serwer nie ma wymiany postkwantowej (OpenSSH 9.0+)");
 
     /// <summary>FTPS niejawne (TLS od razu, zwykle port 990) zamiast jawnego (AUTH TLS na porcie 21).</summary>
     public bool FtpsImplicit { get; set; }
@@ -89,9 +89,9 @@ public sealed class RemoteConnection
     public string Describe() =>
         RemotePath.Format(this, string.IsNullOrEmpty(StartPath) ? "/" : StartPath) + "\n" + Protocol switch
         {
-            RemoteProtocol.Ftps => FtpsImplicit ? "Połączenie FTPS (szyfrowane, TLS niejawne)" : "Połączenie FTPS (szyfrowane TLS)",
-            RemoteProtocol.Ftp => "Połączenie FTP - bez szyfrowania",
-            _ => "Połączenie SFTP (SSH)",
+            RemoteProtocol.Ftps => FtpsImplicit ? L.T("Połączenie FTPS (szyfrowane, TLS niejawne)") : L.T("Połączenie FTPS (szyfrowane TLS)"),
+            RemoteProtocol.Ftp => L.T("Połączenie FTP - bez szyfrowania"),
+            _ => L.T("Połączenie SFTP (SSH)"),
         } + (Auth == RemoteAuth.Anonymous ? ", anonimowo" : "")
         + (KeyExchangeSummary is { } kex ? "\n" + kex : "");
 

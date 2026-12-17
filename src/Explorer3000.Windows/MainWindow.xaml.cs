@@ -45,6 +45,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     int _tabPressIndex = -1;
 
     readonly Sidebar _sidebar;
+    readonly System.Windows.Threading.DispatcherTimer _remoteTimer = new() { Interval = RemoteAutoRefresh.Interval };
+    IDisposable? _syncHistoryWatch;
+
+    /// <summary>Odświeża w tle panele z folderem serwera (tylko połączone - bez pytania o hasło).</summary>
+    void RefreshRemotePanes()
+    {
+        foreach (var v in _views.Values)
+            foreach (var p in v.Panes)
+                p.RefreshIfRemote();
+    }
     readonly FavoritesPanel _favorites;
     readonly DispatcherTimer _deviceTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
     readonly DispatcherTimer _readinessTimer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -89,6 +99,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (Cfg.FavoritesVisible) _favorites.Refresh();
             App.Ops.CheckClipboard();
+            RefreshRemotePanes();
+        };
+        // Panele serwera: co 30 s przy aktywnym oknie i po każdej synchronizacji (też z harmonogramu, inny proces).
+        _remoteTimer.Tick += (_, _) =>
+        {
+            if (IsActive) RefreshRemotePanes();
+        };
+        _remoteTimer.Start();
+        _syncHistoryWatch = RemoteAutoRefresh.WatchSyncHistory(() => Dispatcher.InvokeAsync(RefreshRemotePanes));
+        Closed += (_, _) =>
+        {
+            _remoteTimer.Stop();
+            _syncHistoryWatch?.Dispose();
         };
         FilePane.SortPrefsChanged += OnSortPrefsChanged;
         BuildSortButton();
@@ -713,7 +736,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
-                ToolTip = "Zamknij zakładkę",
+                ToolTip = L.T("Zamknij zakładkę"),
                 Foreground = text.Foreground,
             };
             if (!active) close.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
@@ -739,7 +762,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
             AllowDrop = true,
-            ToolTip = $"{ws.Name}  (Ctrl+{index + 1})\nDwuklik: zmień nazwę · Prawy klik: opcje · Przeciągnij: zmień kolejność",
+            ToolTip = L.T($"{ws.Name}  (Ctrl+{index + 1})\nDwuklik: zmień nazwę · Prawy klik: opcje · Przeciągnij: zmień kolejność"),
         };
 
         if (active)
@@ -829,30 +852,30 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         if (ws.IsTemporary)
         {
-            Add("Zachowaj jako obszar", () => KeepTemporary(index));
-            Add("Zamknij zakładkę", () => CloseWorkspace(index));
+            Add(L.T("Zachowaj jako obszar"), () => KeepTemporary(index));
+            Add(L.T("Zamknij zakładkę"), () => CloseWorkspace(index));
             cm.IsOpen = true;
             return;
         }
-        Add("Zmień nazwę", () => RenameWorkspace(index));
-        Add("Edytuj układ i foldery domowe…", () => EditWorkspace(index));
-        Add("Ustaw obecne foldery jako domowe", () =>
+        Add(L.T("Zmień nazwę"), () => RenameWorkspace(index));
+        Add(L.T("Edytuj układ i foldery domowe…"), () => EditWorkspace(index));
+        Add(L.T("Ustaw obecne foldery jako domowe"), () =>
         {
             foreach (var p in ws.Panes) p.HomePath = p.CurrentPath;
             ScheduleSave();
-            SetStatus($"„{ws.Name}”: obecne foldery są teraz domowe");
+            SetStatus(L.T($"„{ws.Name}”: obecne foldery są teraz domowe"));
         });
-        Add("Duplikuj obszar", () => DuplicateWorkspace(index));
+        Add(L.T("Duplikuj obszar"), () => DuplicateWorkspace(index));
         cm.Items.Add(new Separator());
-        Add("Usuń obszar", () => DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1);
+        Add(L.T("Usuń obszar"), () => DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1);
         cm.IsOpen = true;
     }
 
     void AddWorkspace_Click(object sender, RoutedEventArgs e)
     {
-        var name = $"Obszar Roboczy {Cfg.Workspaces.Count + 1}";
+        var name = L.T($"Obszar Roboczy {Cfg.Workspaces.Count + 1}");
         var homes = Enumerable.Range(0, 3).Select(KnownPaths.DefaultFor);
-        var dlg = new WorkspaceDialog("Nowy obszar roboczy", name, "3col", homes) { Owner = this };
+        var dlg = new WorkspaceDialog(L.T("Nowy obszar roboczy"), name, "3col", homes) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
         var ws = new Workspace
@@ -869,7 +892,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void RenameWorkspace(int index)
     {
         var ws = Cfg.Workspaces[index];
-        var dlg = new InputDialog("Zmień nazwę obszaru", "Nazwa:", ws.Name) { Owner = this };
+        var dlg = new InputDialog(L.T("Zmień nazwę obszaru"), L.T("Nazwa:"), ws.Name) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
         ws.Name = dlg.Value.Trim();
         RebuildTabs();
@@ -879,7 +902,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void EditWorkspace(int index)
     {
         var ws = Cfg.Workspaces[index];
-        var dlg = new WorkspaceDialog("Edytuj obszar roboczy", ws.Name, ws.Template, ws.Panes.Select(p => p.HomePath))
+        var dlg = new WorkspaceDialog(L.T("Edytuj obszar roboczy"), ws.Name, ws.Template, ws.Panes.Select(p => p.HomePath))
         {
             Owner = this,
         };
@@ -926,7 +949,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var src = Cfg.Workspaces[index];
         var copy = new Workspace
         {
-            Name = src.Name + " (kopia)",
+            Name = L.T($"{src.Name} (kopia)"),
             Template = src.Template,
             ColumnSizes = src.ColumnSizes.ToList(),
             RowSizes = src.RowSizes.Select(r => r.ToList()).ToList(),
@@ -946,8 +969,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (Cfg.Workspaces.Count(w => !w.IsTemporary) <= 1) return;
         var ws = Cfg.Workspaces[index];
-        if (MessageBox.Show(this, $"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka.",
-                "Usuń obszar", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (MessageBox.Show(this, L.T($"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka."),
+                L.T("Usuń obszar"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
         var active = Cfg.Workspaces[Cfg.ActiveWorkspace];
@@ -984,8 +1007,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         var ws = Cfg.Workspaces[index];
         var current = ws.Panes.FirstOrDefault()?.CurrentPath;
-        var dlg = new InputDialog("Zachowaj jako obszar", "Nazwa obszaru:",
-            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : "Nowy obszar") { Owner = this };
+        var dlg = new InputDialog(L.T("Zachowaj jako obszar"), L.T("Nazwa obszaru:"),
+            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : L.T("Nowy obszar")) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
         ws.Name = dlg.Value.Trim();
         ws.IsTemporary = false;
@@ -997,6 +1020,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>Folder (albo plik) otwarty spoza aplikacji: dwuklik na pulpicie, Win+E, drugi start programu.</summary>
     public void OpenExternal(string message)
     {
+        ShellTrace("open-external " + message);
         BringToFront();
         if (string.IsNullOrWhiteSpace(message)) return;
 
@@ -1014,7 +1038,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             var ws = new Workspace
             {
-                Name = "Otwarte",
+                Name = L.T("Otwarte"),
                 Template = "1",
                 IsTemporary = true,
                 Panes = new List<PaneState> { PaneState.At(folder) },
@@ -1028,6 +1052,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         if (index != Cfg.ActiveWorkspace) SwitchWorkspace(index);
         var pane = CurrentView?.Panes.FirstOrDefault();
+        if (CurrentView is { } view && pane != null) SetActivePane(view, pane); // ten panel = folder okna dla „Pokaż w folderze”
         pane?.NavigateTo(folder, selectName: select);
         pane?.FocusList();
     }
@@ -1078,7 +1103,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (pane == null) return;
         if (!pane.NavigateTo(path))
         {
-            App.Ops.Warn($"Nie można otworzyć:\n{path}");
+            App.Ops.Warn(L.T($"Nie można otworzyć:\n{path}"));
             return;
         }
         pane.FocusList();
@@ -1102,23 +1127,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     public void PinFolder(string path)
     {
         _sidebar.Pin(path);
-        SetStatus($"Przypięto: {PathUtil.DisplayName(path)}");
+        SetStatus(L.T($"Przypięto: {PathUtil.DisplayName(path)}"));
     }
 
     public void UnpinFolder(string path)
     {
         _sidebar.Unpin(path);
-        SetStatus($"Odpięto: {PathUtil.DisplayName(path)}");
+        SetStatus(L.T($"Odpięto: {PathUtil.DisplayName(path)}"));
     }
 
     void ToggleDefaultExplorer(MenuItem item)
     {
         if (!DefaultExplorer.IsEnabled)
         {
-            var msg = "Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\n" +
-                      "Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\n" +
-                      "Wyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?";
-            if (MessageBox.Show(this, msg, "Domyślny eksplorator", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            var msg = L.T("Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\nOkna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\nWyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?");
+            if (MessageBox.Show(this, msg, L.T("Domyślny eksplorator"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
                 item.IsChecked = false;
                 return;
@@ -1136,19 +1159,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!enable)
             {
                 DefaultExplorer.Disable();
-                SetStatus("Przywrócono Eksplorator Windows jako domyślny");
+                SetStatus(L.T("Przywrócono Eksplorator Windows jako domyślny"));
             }
             else
             {
                 DefaultExplorer.Enable(Environment.ProcessPath ?? "");
                 SetStatus(Cfg.RunInBackground
-                    ? "Explorer3000 jest teraz domyślnym eksploratorem"
-                    : "Explorer3000 jest domyślnym eksploratorem. Żeby Win+E działało zawsze, włącz „Działaj w tle” w ustawieniach.");
+                    ? L.T("Explorer3000 jest teraz domyślnym eksploratorem")
+                    : L.T("Explorer3000 jest domyślnym eksploratorem. Żeby Win+E działało zawsze, włącz „Działaj w tle” w ustawieniach."));
             }
         }
         catch (Exception ex)
         {
-            App.Ops.Warn("Nie udało się zmienić ustawienia:\n" + ex.Message);
+            App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
         }
         UpdateWinEHook();
     }
@@ -1225,7 +1248,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void SortButton_Click(object sender, RoutedEventArgs e)
     {
         var cm = new ContextMenu { PlacementTarget = SortButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        cm.Items.Add(new MenuItem { Header = "Domyślne sortowanie folderów", IsEnabled = false });
+        cm.Items.Add(new MenuItem { Header = L.T("Domyślne sortowanie folderów"), IsEnabled = false });
         foreach (var p in SortPrefs.Presets)
         {
             var mi = new MenuItem
@@ -1238,7 +1261,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 SortPrefs.SetDefault(Cfg, p.By, p.Descending);
                 OnSortPrefsChanged(null);
-                SetStatus($"Domyślne sortowanie: {p.Label}");
+                SetStatus(L.T($"Domyślne sortowanie: {p.Label}"));
             };
             cm.Items.Add(mi);
         }
@@ -1246,15 +1269,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         int own = Cfg.FolderSorts.Count;
         var forget = new MenuItem
         {
-            Header = own == 0 ? "Żaden folder nie ma własnego sortowania" : $"Zapomnij własne sortowanie folderów ({own})",
+            Header = own == 0 ? L.T("Żaden folder nie ma własnego sortowania") : L.T($"Zapomnij własne sortowanie folderów ({own})"),
             IsEnabled = own > 0,
-            ToolTip = "Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania",
+            ToolTip = L.T("Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania"),
         };
         forget.Click += (_, _) =>
         {
             Cfg.FolderSorts.Clear();
             OnSortPrefsChanged(null);
-            SetStatus("Wszystkie foldery sortują się domyślnie");
+            SetStatus(L.T("Wszystkie foldery sortują się domyślnie"));
         };
         cm.Items.Add(forget);
         cm.IsOpen = true;
@@ -1281,16 +1304,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (added.Count > 0 && !Cfg.FavoritesVisible) ToggleFavorites();
         SetStatus(added.Count switch
         {
-            0 => paths.Any(File.Exists) ? "Te pliki już są w ulubionych" : "Do ulubionych można dodać tylko pliki",
-            1 => $"Dodano do ulubionych: {Path.GetFileName(added[0])}",
-            _ => $"Dodano do ulubionych: {Fmt.Count(added.Count)}",
+            0 => paths.Any(File.Exists) ? L.T("Te pliki już są w ulubionych") : L.T("Do ulubionych można dodać tylko pliki"),
+            1 => L.T($"Dodano do ulubionych: {Path.GetFileName(added[0])}"),
+            _ => L.T($"Dodano do ulubionych: {Fmt.Count(added.Count)}"),
         });
     }
 
     public void RemoveFavorite(string path)
     {
         _favorites.Remove(path);
-        SetStatus($"Usunięto z ulubionych: {Path.GetFileName(path)}");
+        SetStatus(L.T($"Usunięto z ulubionych: {Path.GetFileName(path)}"));
     }
 
     /// <summary>Otwiera folder pliku w aktywnym panelu i zaznacza plik.</summary>
@@ -1308,10 +1331,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             cm.Items.Add(mi);
             return mi;
         }
-        Toggle("Pokaż ukryte pliki i foldery", "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
-        Toggle("Pokaż rozszerzenia nazw plików", "", Cfg.ShowExtensions, ToggleExtensions);
-        Toggle("Okienko podglądu", "Alt+P", Cfg.PreviewVisible, TogglePreview);
-        Toggle("Rozmiary folderów", "", Cfg.ShowFolderSizes, ToggleFolderSizes);
+        Toggle(L.T("Pokaż ukryte pliki i foldery"), "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle(L.T("Pokaż rozszerzenia nazw plików"), "", Cfg.ShowExtensions, ToggleExtensions);
+        Toggle(L.T("Okienko podglądu"), "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle(L.T("Rozmiary folderów"), "", Cfg.ShowFolderSizes, ToggleFolderSizes);
         cm.IsOpen = true;
     }
 
@@ -1320,7 +1343,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Cfg.ShowFolderSizes = !Cfg.ShowFolderSizes;
         ScheduleSave();
         foreach (var pane in EveryPane) pane.StartFolderSizes();
-        SetStatus(Cfg.ShowFolderSizes ? "Rozmiary folderów są liczone w tle (F5 liczy od nowa)" : "Rozmiary folderów wyłączone");
+        SetStatus(Cfg.ShowFolderSizes ? L.T("Rozmiary folderów są liczone w tle (F5 liczy od nowa)") : L.T("Rozmiary folderów wyłączone"));
     }
 
     public void ToggleHidden()
@@ -1329,7 +1352,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         UpdateViewButton();
         ScheduleSave();
         foreach (var pane in EveryPane) pane.Refresh();
-        SetStatus(Cfg.ShowHidden ? "Pliki ukryte są widoczne (wyszarzone)" : "Pliki ukryte są schowane");
+        SetStatus(Cfg.ShowHidden ? L.T("Pliki ukryte są widoczne (wyszarzone)") : L.T("Pliki ukryte są schowane"));
     }
 
     public void ToggleExtensions()
@@ -1338,7 +1361,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         FileItem.ShowExtensions = Cfg.ShowExtensions;
         ScheduleSave();
         foreach (var pane in EveryPane) pane.Refresh();
-        SetStatus(Cfg.ShowExtensions ? "Rozszerzenia nazw są widoczne" : "Rozszerzenia nazw są schowane");
+        SetStatus(Cfg.ShowExtensions ? L.T("Rozszerzenia nazw są widoczne") : L.T("Rozszerzenia nazw są schowane"));
     }
 
     /// <summary>Przycisk „Widok” w kolorze zaznaczenia, gdy pliki ukryte są widoczne (od razu widać, skąd dodatkowe pliki).</summary>
@@ -1366,7 +1389,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         TopmostIcon.Filled = Cfg.AlwaysOnTop;
         if (Cfg.AlwaysOnTop) TopmostButton.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "E3SelectionBrush");
         else TopmostButton.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
-        TopmostButton.ToolTip = Cfg.AlwaysOnTop ? "Zawsze na wierzchu: włączone (kliknij, żeby wyłączyć)" : "Zawsze na wierzchu";
+        TopmostButton.ToolTip = Cfg.AlwaysOnTop ? L.T("Zawsze na wierzchu: włączone (kliknij, żeby wyłączyć)") : L.T("Zawsze na wierzchu");
     }
 
     /// <summary>
@@ -1468,9 +1491,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ev.Handled = true;
             var p = box.Text.Trim().Trim('"');
             if (Directory.Exists(p)) Analyze(p);
-            else SetStatus("Nie ma takiego folderu: " + p);
+            else SetStatus(L.T($"Nie ma takiego folderu: {p}"));
         };
-        body.Children.Add(Header("Ścieżka (Enter analizuje)"));
+        body.Children.Add(Header(L.T("Ścieżka (Enter analizuje)")));
         body.Children.Add(box);
         body.Children.Add(hintsList);
 
@@ -1483,19 +1506,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var open = panes.Where(p => !p.IsThisPc && Directory.Exists(p.State.CurrentPath) && seen.Add(p.State.CurrentPath)).ToList();
         if (open.Count > 0)
         {
-            body.Children.Add(Header("Otwarte w panelach"));
+            body.Children.Add(Header(L.T("Otwarte w panelach")));
             foreach (var p in open.Take(9))
                 body.Children.Add(Row(ShellPathIcons.Get(p.State.CurrentPath), PathUtil.DisplayName(p.State.CurrentPath),
-                    p == view?.Active ? "aktywny panel" : null, p.State.CurrentPath));
+                    p == view?.Active ? L.T("aktywny panel") : null, p.State.CurrentPath));
         }
 
         // Dyski z zajętością.
         var drives = DriveList.Get().Where(d => !d.Locked && d.Total > 0).ToList();
         if (drives.Count > 0)
         {
-            body.Children.Add(Header("Dyski"));
+            body.Children.Add(Header(L.T("Dyski")));
             foreach (var d in drives)
-                body.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, $"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}", d.Root, 1.0 - (double)d.Free / d.Total));
+                body.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, L.T($"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}"), d.Root, 1.0 - (double)d.Free / d.Total));
         }
 
         var border = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
@@ -1521,7 +1544,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var panes = view?.Panes.Where(Comparable).ToList() ?? new();
         if (panes.Count < 2)
         {
-            SetStatus("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)");
+            SetStatus(L.T("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 panele)"));
             return;
         }
         if (panes.Count == 2)
@@ -1566,7 +1589,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         void Paint()
         {
-            hint.Text = first == null ? "Wybierz pierwszy panel" : $"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)";
+            hint.Text = first == null ? L.T("Wybierz pierwszy panel") : L.T($"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)");
             foreach (var (p, t) in tiles)
             {
                 if (p == first) t.SetResourceReference(Border.BackgroundProperty, "SystemAccentColorPrimaryBrush");
@@ -1587,10 +1610,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 Padding = new Thickness(4),
                 Cursor = ok ? Cursors.Hand : Cursors.Arrow,
                 Opacity = ok ? 1 : 0.4,
-                ToolTip = p.IsThisPc ? "Ten komputer" : p.State.CurrentPath,
+                ToolTip = p.IsThisPc ? L.T("Ten komputer") : p.State.CurrentPath,
                 Child = new TextBlock
                 {
-                    Text = p.IsThisPc ? "Ten komputer" : PathUtil.DisplayName(p.State.CurrentPath),
+                    Text = p.IsThisPc ? L.T("Ten komputer") : PathUtil.DisplayName(p.State.CurrentPath),
                     TextWrapping = TextWrapping.Wrap,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     FontSize = 11,
@@ -1636,12 +1659,26 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void ShowFileInActivePane(string file)
     {
-        var dir = Path.GetDirectoryName(file);
-        if (dir == null || !Directory.Exists(dir)) return;
+        string? dir, name;
+        if (RemotePath.IsRemote(file))
+        {
+            // Folder na serwerze (z panelu synchronizacji): ukośnik na końcu = sam folder, bez zaznaczania.
+            bool folder = file.EndsWith('/');
+            var trimmed = folder ? file.TrimEnd('/') : file;
+            dir = folder ? trimmed : RemotePath.Parent(trimmed);
+            name = folder ? null : RemotePath.Name(trimmed);
+        }
+        else
+        {
+            dir = Path.GetDirectoryName(file);
+            name = Path.GetFileName(file);
+            if (dir == null || !Directory.Exists(dir)) return;
+        }
+        if (dir == null) return;
         var view = CurrentView;
         var pane = view?.Active ?? view?.Panes.FirstOrDefault();
         if (pane == null) return;
-        pane.NavigateTo(dir, selectName: Path.GetFileName(file));
+        pane.NavigateTo(dir, selectName: name);
         pane.FocusList();
     }
 
@@ -1680,7 +1717,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         var t = LayoutTemplates.Get(CurrentWorkspace.Template);
         LayoutButton.Content = BuildThumb(t, 24, 16, true);
-        LayoutButton.ToolTip = $"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)";
+        LayoutButton.ToolTip = L.T($"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)");
     }
 
     void LayoutButton_Click(object sender, RoutedEventArgs e)
@@ -1722,7 +1759,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         var hint = new TextBlock
         {
-            Text = "Ctrl+Shift+← / → przełącza układy po kolei",
+            Text = L.T("Ctrl+Shift+← / → przełącza układy po kolei"),
             FontSize = 11,
             Margin = new Thickness(4, 8, 4, 0),
         };
@@ -1730,8 +1767,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         var reset = new Button
         {
-            Content = "Przywróć domyślne rozmiary paneli",
-            ToolTip = "Równe kolumny i wiersze w bieżącym układzie",
+            Content = L.T("Przywróć domyślne rozmiary paneli"),
+            ToolTip = L.T("Równe kolumny i wiersze w bieżącym układzie"),
             Margin = new Thickness(3, 6, 3, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -1777,7 +1814,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (CurrentView is { } view && view.Panes.Count > 0)
             SetActivePane(view, view.Panes[Math.Min(activeIndex, view.Panes.Count - 1)]);
         ScheduleSave();
-        SetStatus("Przywrócono domyślne rozmiary paneli");
+        SetStatus(L.T("Przywrócono domyślne rozmiary paneli"));
     }
 
     void ApplyTemplate(string templateId)
@@ -1800,7 +1837,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Dispatcher.InvokeAsync(() => pane.FocusList(), DispatcherPriority.Input);
         }
         ScheduleSave();
-        SetStatus($"Układ: {LayoutTemplates.Get(templateId).DisplayName}");
+        SetStatus(L.T($"Układ: {LayoutTemplates.Get(templateId).DisplayName}"));
     }
 
     // =====================================================================
@@ -1815,9 +1852,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         vault.Click += (_, _) => HostsVaultUi.Show(this);
         cm.Items.Add(vault);
         cm.Items.Add(new Separator());
-        cm.Items.Add(new MenuItem { Header = "Motyw", IsEnabled = false });
+        cm.Items.Add(new MenuItem { Header = L.T("Motyw"), IsEnabled = false });
 
-        foreach (var (mode, label) in new[] { ("System", "Jak w systemie"), ("Light", "Jasny"), ("Dark", "Ciemny") })
+        foreach (var (mode, label) in new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) })
         {
             var mi = new MenuItem { Header = label, IsCheckable = true, IsChecked = Cfg.ThemeMode == mode };
             mi.Click += (_, _) =>
@@ -1829,17 +1866,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             };
             cm.Items.Add(mi);
         }
+        cm.Items.Add(BuildLanguageMenuItem());
 
         cm.Items.Add(new Separator());
-        var asDefault = new MenuItem { Header = "Ustaw jako domyślny eksplorator", IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
+        var asDefault = new MenuItem { Header = L.T("Ustaw jako domyślny eksplorator"), IsCheckable = true, IsChecked = DefaultExplorer.IsEnabled };
         asDefault.Click += (_, _) => ToggleDefaultExplorer(asDefault);
         cm.Items.Add(asDefault);
         cm.Items.Add(BuildBackgroundMenuItem());
         cm.Items.Add(BuildFileDialogBarMenuItem());
         var transferProgress = new MenuItem
         {
-            Header = "Okno postępu kopiowania…",
-            ToolTip = "Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo",
+            Header = L.T("Okno postępu kopiowania…"),
+            ToolTip = L.T("Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo"),
         };
         transferProgress.Click += (_, _) =>
         {
@@ -1847,28 +1885,28 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         cm.Items.Add(transferProgress);
 
-        var menuEditor = new MenuItem { Header = "Edytuj menu kontekstowe…" };
+        var menuEditor = new MenuItem { Header = L.T("Edytuj menu kontekstowe…") };
         menuEditor.Click += (_, _) => MenuActions.OpenMenuEditor(this);
         cm.Items.Add(menuEditor);
 
-        var analysis = new MenuItem { Header = "Analiza plików" };
-        var limit = new MenuItem { Header = $"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…" };
+        var analysis = new MenuItem { Header = L.T("Analiza plików") };
+        var limit = new MenuItem { Header = L.T($"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…") };
         limit.Click += (_, _) =>
         {
-            var dlg = new InputDialog("Limit analizy", "Pliki większe niż (MB) są liczone tylko na żądanie (F9):", Cfg.AnalystMaxFileSizeMb.ToString()) { Owner = this };
+            var dlg = new InputDialog(L.T("Limit analizy"), L.T("Pliki większe niż (MB) są liczone tylko na żądanie (F9):"), Cfg.AnalystMaxFileSizeMb.ToString()) { Owner = this };
             if (dlg.ShowDialog() == true && int.TryParse(dlg.Value.Trim(), out var mb) && mb > 0)
             {
                 Cfg.AnalystMaxFileSizeMb = mb;
                 ScheduleSave();
             }
         };
-        var net = new MenuItem { Header = "Automatycznie na dyskach sieciowych", IsCheckable = true, IsChecked = Cfg.AnalystAutoOnNetwork };
+        var net = new MenuItem { Header = L.T("Automatycznie na dyskach sieciowych"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnNetwork };
         net.Click += (_, _) =>
         {
             Cfg.AnalystAutoOnNetwork = net.IsChecked;
             ScheduleSave();
         };
-        var removable = new MenuItem { Header = "Automatycznie na dyskach wymiennych", IsCheckable = true, IsChecked = Cfg.AnalystAutoOnRemovable };
+        var removable = new MenuItem { Header = L.T("Automatycznie na dyskach wymiennych"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnRemovable };
         removable.Click += (_, _) =>
         {
             Cfg.AnalystAutoOnRemovable = removable.IsChecked;
@@ -1879,23 +1917,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         analysis.Items.Add(removable);
         cm.Items.Add(analysis);
 
-        var firstRun = new MenuItem { Header = "Kreator pierwszego uruchomienia…" };
+        var firstRun = new MenuItem { Header = L.T("Kreator pierwszego uruchomienia…") };
         firstRun.Click += (_, _) => ShowFirstRun(firstRun: false);
         cm.Items.Add(firstRun);
-        var recommended = new MenuItem { Header = "Polecane programy…" };
+        var recommended = new MenuItem { Header = L.T("Polecane programy…") };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);
         cm.Items.Add(BuildUpdatesMenu());
 
         cm.Items.Add(new Separator());
-        var open = new MenuItem { Header = "Otwórz folder konfiguracji" };
+        var open = new MenuItem { Header = L.T("Otwórz folder konfiguracji") };
         open.Click += (_, _) =>
         {
             Directory.CreateDirectory(ConfigService.Dir);
             Process.Start(new ProcessStartInfo(ConfigService.Dir) { UseShellExecute = true });
         };
         cm.Items.Add(open);
-        var help = new MenuItem { Header = "Pomoc - jak korzystać…" };
+        var help = new MenuItem { Header = L.T("Pomoc - jak korzystać…") };
         help.Click += (_, _) => new HelpDialog { Owner = this }.Show();
         cm.Items.Add(help);
         cm.IsOpen = true;
