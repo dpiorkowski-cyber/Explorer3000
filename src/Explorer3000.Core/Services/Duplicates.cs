@@ -85,7 +85,10 @@ public sealed class DuplicateOptions
     /// <summary>Pomija pliki mniejsze niż 1 KB (puste pomijane zawsze).</summary>
     public bool SkipSmall { get; init; } = true;
     public const long SmallLimit = 1024;
-    /// <summary>Pomija ukryte pliki i foldery (jak lista plików bez „Pokaż ukryte”).</summary>
+    /// <summary>
+    /// Pomija ukryte pliki i foldery (Windows: atrybut ukryty albo systemowy, Linux: nazwa od kropki). W oknie duplikatów
+    /// to pole „Uwzględnij pliki ukryte” (D17), niezależne od „Pokaż ukryte” listy plików.
+    /// </summary>
     public bool SkipHidden { get; init; } = true;
     /// <summary>Ile plików czytać naraz przy liczeniu skrótów.</summary>
     public int Threads { get; init; } = Math.Clamp(Environment.ProcessorCount, 2, 4);
@@ -177,9 +180,11 @@ public sealed class DuplicateFinder
         }
         if (ct.IsCancellationRequested) return new();
 
-        // 2. Ten sam rozmiar.
+        // 2. Ten sam rozmiar, bez kolejnych nazw tego samego pliku (twarde dowiązania - D18).
         var bySize = all.Values.GroupBy(f => f.Size).Where(g => g.Count() > 1).Select(g => g.ToList()).ToList();
-        var candidates = bySize.SelectMany(g => g).ToList();
+        var candidates = WithoutHardLinks(bySize.SelectMany(g => g).ToList(), ct);
+        if (ct.IsCancellationRequested) return new();
+        candidates = candidates.GroupBy(f => f.Size).Where(g => g.Count() > 1).SelectMany(g => g).ToList();
         Interlocked.Exchange(ref _candidates, candidates.Count);
         Interlocked.Exchange(ref _bytesToHash, candidates.Sum(f => Math.Min(f.Size, PrefixBytes)));
 
@@ -211,6 +216,36 @@ public sealed class DuplicateFinder
 
         Volatile.Write(ref _groups, groups.Count);
         return groups.OrderByDescending(g => g.Wasted).ThenBy(g => g.Files[0].Path, PathUtil.Comparer).ToList();
+    }
+
+    /// <summary>Ile nazw pominięto jako kolejne twarde dowiązanie do pliku, który już jest na liście (D18).</summary>
+    public long HardLinks => Interlocked.Read(ref _hardLinks);
+    long _hardLinks;
+
+    /// <summary>
+    /// Twarde dowiązania (D18): kilka nazw tego samego pliku to jeden plik, nie duplikat - zostaje jedna nazwa
+    /// (pierwsza według ścieżki). Sprawdzane tylko pliki z więcej niż jednym dowiązaniem. Skaner zajętości na Linuxie
+    /// odrzuca je już w obrębie jednego folderu startowego; tu - także między kilkoma folderami i na Windows.
+    /// </summary>
+    List<DuplicateFile> WithoutHardLinks(List<DuplicateFile> files, CancellationToken ct)
+    {
+        var ids = new ConcurrentDictionary<DuplicateFile, FileIdentity.Id>();
+        try
+        {
+            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, _opt.Threads), CancellationToken = ct }, f =>
+            {
+                if (FileIdentity.Get(f.Path) is { Links: > 1 } id) ids[f] = id;
+            });
+        }
+        catch (OperationCanceledException) { return files; }
+        if (ids.IsEmpty) return files;
+
+        var drop = new HashSet<DuplicateFile>();
+        foreach (var g in ids.GroupBy(kv => kv.Value.Key).Where(g => g.Count() > 1))
+            foreach (var kv in g.OrderBy(kv => kv.Key.Path, PathUtil.Comparer).Skip(1))
+                drop.Add(kv.Key);
+        Interlocked.Add(ref _hardLinks, drop.Count);
+        return drop.Count == 0 ? files : files.Where(f => !drop.Contains(f)).ToList();
     }
 
     /// <summary>SHA-256 plików (pierwszych <paramref name="limit"/> bajtów albo całych); pliki z błędem odczytu odpadają.</summary>
@@ -339,6 +374,74 @@ public sealed class DuplicateFinder
             list.Add(ng);
         }
         return list;
+    }
+}
+
+/// <summary>
+/// Tożsamość pliku niezależna od nazwy: Windows - numer seryjny woluminu i identyfikator pliku NTFS
+/// (GetFileInformationByHandle), Linux - urządzenie i i-węzeł (<c>lstat</c>). Do rozpoznawania twardych dowiązań.
+/// </summary>
+public static class FileIdentity
+{
+    /// <summary>Tożsamość i liczba dowiązań (nazw) pliku.</summary>
+    public readonly record struct Id(ulong Volume, ulong IndexHigh, ulong IndexLow, ulong Links)
+    {
+        public (ulong, ulong, ulong) Key => (Volume, IndexHigh, IndexLow);
+    }
+
+    /// <summary>Null, gdy system nie odpowie (brak dostępu, plik zniknął, nieobsługiwany system plików).</summary>
+    public static Id? Get(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows()) return WinFileId.Get(path);
+            if (UnixNative.Stat(path, follow: false, out var st) && st.IsRegular)
+                return new Id(st.Dev, 0, st.Ino, st.Links);
+        }
+        catch { }
+        return null;
+    }
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static class WinFileId
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint FileAttributes;
+        public uint CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh, FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh, FileIndexLow;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out BY_HANDLE_FILE_INFORMATION info);
+
+    const uint FileReadAttributes = 0x80;
+    const uint ShareAll = 0x1 | 0x2 | 0x4;
+    const uint OpenExisting = 3;
+    const uint FlagBackupSemantics = 0x02000000, FlagOpenReparsePoint = 0x00200000;
+
+    public static FileIdentity.Id? Get(string path)
+    {
+        // Same atrybuty (bez prawa odczytu treści) - działa też na plikach otwartych przez inne programy.
+        using var h = CreateFileW(LongPath(path), FileReadAttributes, ShareAll, IntPtr.Zero, OpenExisting,
+            FlagBackupSemantics | FlagOpenReparsePoint, IntPtr.Zero);
+        if (h.IsInvalid) return null;
+        if (!GetFileInformationByHandle(h, out var i)) return null;
+        return new FileIdentity.Id(i.VolumeSerialNumber, i.FileIndexHigh, i.FileIndexLow, i.NumberOfLinks);
+    }
+
+    static string LongPath(string path)
+    {
+        if (path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
+        return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
     }
 }
 

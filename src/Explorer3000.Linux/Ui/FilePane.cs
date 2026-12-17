@@ -84,7 +84,7 @@ public sealed partial class FilePane : UserControl
     FileSystemWatcher? _watcher;
     CancellationTokenSource? _loadCts, _analysisCts, _deepCts, _searchCts;
     readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
-    readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(NameSearchDelayMs) };
     readonly DispatcherTimer _resortTimer = new() { Interval = TimeSpan.FromMilliseconds(900) };
 
     // --- przeciąganie
@@ -203,6 +203,8 @@ public sealed partial class FilePane : UserControl
         {
             if (_suppressSearch) return;
             _searchTimer.Stop();
+            // D19: szukanie w treści czyta pliki z dysku - dłuższa pauza niż przy filtrze nazw.
+            _searchTimer.Interval = TimeSpan.FromMilliseconds(_searchScope?.SelectedIndex == ContentScope ? ContentSearchDelayMs : NameSearchDelayMs);
             _searchTimer.Start();
         };
         _searchBox.KeyDown += SearchBox_KeyDown;
@@ -2388,7 +2390,7 @@ public sealed partial class FilePane : UserControl
         else if (e.Key == Key.Enter)
         {
             _searchTimer.Stop();
-            RunSearch();
+            RunSearch(immediate: true);
             _grid.Focus();
             e.Handled = true;
         }
@@ -2399,7 +2401,8 @@ public sealed partial class FilePane : UserControl
         }
     }
 
-    async void RunSearch()
+    /// <param name="immediate">Enter w polu szukania: „W treści plików” startuje także przy krótszym tekście niż 3 znaki (D19).</param>
+    async void RunSearch(bool immediate = false)
     {
         _searchCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -2439,6 +2442,16 @@ public sealed partial class FilePane : UserControl
 
         if (scope == ContentScope)
         {
+            if (!immediate && text.Length < ContentSearchMinChars)
+            {
+                // D19: na żywo dopiero od 3 znaków; wcześniejsze wyniki nie pasują już do tekstu.
+                _filter = "";
+                _resultsMode = true;
+                _items = new List<FileItem>();
+                ApplySort();
+                _searchStatus.Text = L.T("Wpisz co najmniej 3 znaki albo naciśnij Enter");
+                return;
+            }
             await RunContentSearch(text, cts);
             return;
         }
@@ -2500,6 +2513,9 @@ public sealed partial class FilePane : UserControl
 
     /// <summary>Pozycja „W treści plików” na liście zasięgu szukania.</summary>
     const int ContentScope = 3;
+    /// <summary>D19: „W treści plików” na żywo od tylu znaków, po dłuższej pauzie; Enter startuje od razu.</summary>
+    const int ContentSearchMinChars = 3;
+    const int ContentSearchDelayMs = 800, NameSearchDelayMs = 220;
 
     /// <summary>Szukanie tekstu w zawartości plików folderu i podfolderów (Core ContentSearch); wyniki dochodzą w trakcie.</summary>
     async Task RunContentSearch(string text, CancellationTokenSource cts)

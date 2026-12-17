@@ -34,6 +34,7 @@ public sealed class DuplicatesWindow : Window
     readonly Button _start;
     readonly Button _removeFolder;
     readonly CheckBox _skipSmall;
+    readonly CheckBox _includeHidden;
     readonly TextBlock _progress = Look.Text("", 13);
     readonly TextBlock _current = Look.Text("", 12, muted: true);
     readonly ProgressBar _bar = new() { Height = 3, MinHeight = 3, Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
@@ -95,6 +96,8 @@ public sealed class DuplicatesWindow : Window
         folderButtons.Children.Add(_removeFolder);
 
         _skipSmall = new CheckBox { Content = L.T("Pomijaj małe pliki (poniżej 1 KB)"), IsChecked = true, Margin = new Thickness(0, 0, 0, 8) };
+        // D17: niezależne od „Pokaż ukryte” listy plików; jak „Pomijaj małe pliki” - działa przy następnym szukaniu.
+        _includeHidden = new CheckBox { Content = L.T("Uwzględnij pliki ukryte"), IsChecked = false, Margin = new Thickness(0, 0, 0, 8) };
         _start = new Button { Content = L.T("Szukaj"), MinWidth = 130, HorizontalContentAlignment = HorizontalAlignment.Center };
         _start.Click += (_, _) =>
         {
@@ -103,6 +106,7 @@ public sealed class DuplicatesWindow : Window
         };
         var options = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         options.Children.Add(_skipSmall);
+        options.Children.Add(_includeHidden);
         options.Children.Add(_start);
 
         var top = new DockPanel { Margin = new Thickness(20, 12, 20, 6) };
@@ -267,6 +271,7 @@ public sealed class DuplicatesWindow : Window
         _start.Content = running ? L.T("Zatrzymaj") : _groups.Count > 0 || _finder != null ? L.T("Szukaj ponownie") : L.T("Szukaj");
         _start.IsEnabled = running || _folders.Count > 0;
         _skipSmall.IsEnabled = !running;
+        _includeHidden.IsEnabled = !running;
         _delete.IsEnabled = !running && _groups.Any(g => g.MarkedCount > 0);
     }
 
@@ -283,7 +288,7 @@ public sealed class DuplicatesWindow : Window
         _finder = new DuplicateFinder(_folders.ToList(), new DuplicateOptions
         {
             SkipSmall = _skipSmall.IsChecked == true,
-            SkipHidden = !App.Config.ShowHidden,
+            SkipHidden = _includeHidden.IsChecked != true,
         });
         Title = L.T($"Duplikaty: {string.Join(", ", _folders.Select(PathUtil.DisplayName))}");
         var task = _finder.RunAsync(_cts.Token);
