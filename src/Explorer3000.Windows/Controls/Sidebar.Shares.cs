@@ -115,7 +115,7 @@ public sealed partial class Sidebar
             e.Handled = true;
             ShowShareMenu(row, s);
         };
-        AttachFileDrop(row, s.Path, s.Name);
+        AttachFileDrop(row, s.Path, s.Name, copyOnly: true);
         return row;
     }
 

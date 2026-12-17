@@ -10,6 +10,9 @@ namespace Explorer3000.Linux.Services;
 /// <c>samba</c> i członkostwa w grupie <c>sambashare</c>; brak = komunikat z gotową komendą. Opis udziału
 /// „Explorer3000 &lt;id&gt;” odróżnia nasze udziały od cudzych.
 /// </summary>
+/// <summary>Brak w konfiguracji Samby, który program umie naprawić (<see cref="SambaShares.FixAsync"/>).</summary>
+public sealed class SambaSetupException(string message) : ShareException(message);
+
 public sealed class SambaShares : ISystemShares
 {
     public string? Validate(SharedFolder share) => null;
@@ -18,11 +21,23 @@ public sealed class SambaShares : ISystemShares
         ? L.T("Gość bez hasła - tylko odczyt.")
         : L.T($"Logowanie kontem Samby tego komputera: użytkownik {Environment.UserName} i hasło Samby (osobne od hasła systemu - ustaw je raz komendą: sudo smbpasswd -a {Environment.UserName}).");
 
+    const string Group = "sambashare";
+    const string UsershareDir = "/var/lib/samba/usershares";
+
     static (int Code, string Out, string Err) Net(params string[] args)
+    {
+        // Konto dopisane do grupy sambashare w tej sesji (np. naprawą z programu) - bez ponownego logowania:
+        // sg uruchamia polecenie z tą grupą, bo konto jest jej członkiem w /etc/group.
+        if (InGroupFile() && !InSessionGroup() && File.Exists("/usr/bin/sg"))
+            return Run("/usr/bin/sg", Group, "-c", "net " + string.Join(' ', args.Select(Quote)));
+        return Run("net", args);
+    }
+
+    static (int Code, string Out, string Err) Run(string program, params string[] args)
     {
         try
         {
-            var psi = new ProcessStartInfo("net") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
             if (p == null) return (-1, "", "");
@@ -33,7 +48,10 @@ public sealed class SambaShares : ISystemShares
                 try { p.Kill(); } catch { }
                 return (-1, "", L.T("Samba nie odpowiedziała w ciągu 15 s."));
             }
-            return (p.ExitCode, outTask.Result.Trim(), errTask.Result.Trim());
+            var err = errTask.Result.Trim();
+            // sg bez programu net zwraca 127 z „net: not found”
+            if (program != "net" && p.ExitCode == 127 && err.Contains("not found", StringComparison.OrdinalIgnoreCase)) return (-2, "", "");
+            return (p.ExitCode, outTask.Result.Trim(), err);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -41,18 +59,117 @@ public sealed class SambaShares : ISystemShares
         }
     }
 
+    /// <summary>Argument dla powłoki w apostrofach (nazwa, ścieżka i opis udziału mogą mieć spacje i znaki specjalne).</summary>
+    internal static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+
+    /// <summary>Konto dopisane do grupy, ale ta sesja jej nie ma, a systemu bez sg nie da się obejść - trzeba się zalogować od nowa.</summary>
+    public static bool NeedsRelogin => InGroupFile() && !InSessionGroup() && !File.Exists("/usr/bin/sg");
+
+    /// <summary>Konto jest w grupie sambashare według /etc/group (może jeszcze nie w tej sesji).</summary>
+    static bool InGroupFile()
+    {
+        try
+        {
+            var line = File.ReadLines("/etc/group").FirstOrDefault(l => l.StartsWith(Group + ":", StringComparison.Ordinal));
+            return line != null && line.Split(':').Last().Split(',').Contains(Environment.UserName);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Grupa sambashare jest w uprawnieniach tego procesu (sesja po zalogowaniu albo po newgrp).</summary>
+    static bool InSessionGroup()
+    {
+        var (code, output, _) = Run("id", "-nG");
+        return code == 0 && output.Split(' ').Contains(Group);
+    }
+
     static ShareException Explain(int code, string output)
     {
         if (code == -2)
-            return new ShareException(L.T("Brak Samby (polecenie net). Zainstaluj ją: sudo apt install samba - potem uruchom udostępnienie jeszcze raz."));
+            return new SambaSetupException(L.T("Brak Samby (polecenie net) - pakiet samba nie jest zainstalowany."));
         var lower = output.ToLowerInvariant();
-        if (lower.Contains("permission denied") || lower.Contains("not allowed") || lower.Contains("sambashare"))
-            return new ShareException(L.T($"Twoje konto nie może tworzyć udziałów Samby. Dodaj je do grupy sambashare: sudo usermod -aG sambashare {Environment.UserName} - potem wyloguj się i zaloguj ponownie.\n\n{output}"));
+        // i18n: bez tłumaczenia
+        if (lower.Contains("permission denied") || lower.Contains("not allowed") || lower.Contains("do not have permission") || lower.Contains(Group))
+            return NeedsRelogin
+                ? new ShareException(L.T($"Twoje konto jest już w grupie {Group}, ale ta zmiana działa dopiero w nowej sesji. Wyloguj się i zaloguj ponownie (albo uruchom komputer od nowa), potem uruchom udostępnienie."))
+                : new SambaSetupException(L.T($"Twoje konto nie może tworzyć udziałów Samby - nie jest w grupie {Group}.\n\n{output}"));
+        if (lower.Contains("cannot open usershare directory") || lower.Contains("enable user sharing"))
+            return new SambaSetupException(L.T($"Samba nie ma katalogu udziałów użytkowników ({UsershareDir}) - udostępnianie przez użytkowników nie jest jeszcze włączone w tym systemie.\n\n{output}"));
         if (lower.Contains("currently disabled") || lower.Contains("max shares"))
-            return new ShareException(L.T($"Samba ma wyłączone udziały użytkownika (usershare). Włącz je raz: w /etc/samba/smb.conf, w sekcji [global], usuń # przed „usershare max shares = 100” (albo dopisz tę linię) - np. sudo nano /etc/samba/smb.conf.\n\n{output}"));
+            return new SambaSetupException(L.T($"Samba ma wyłączone udziały użytkowników (usershare max shares = 0).\n\n{output}"));
         return new ShareException(output.Length > 0 ? output : L.T($"Samba zakończyła się kodem {code}."));
     }
 
+    /// <summary>
+    /// Komendy, które włączają udziały użytkowników (to samo robi <see cref="FixAsync"/> z oknem hasła): Samba,
+    /// grupa i katalog udziałów, konto w grupie, <c>usershare max shares</c> w smb.conf.
+    /// </summary>
+    public static string FixCommands() =>
+        string.Join("\n",
+            "sudo apt install samba",
+            $"sudo groupadd -f {Group}",
+            $"sudo mkdir -p {UsershareDir}",
+            $"sudo chown root:{Group} {UsershareDir}",
+            $"sudo chmod 1770 {UsershareDir}",
+            $"sudo usermod -aG {Group} {Environment.UserName}",
+            "sudo sed -i '/^\\[global\\]/a \\   usershare max shares = 100' /etc/samba/smb.conf", // i18n: bez tłumaczenia
+            "sudo systemctl restart smbd");
+
+    // Skrypt dla roota: stałe ścieżki programów, użytkownik jako argument ($1), nic z wejścia użytkownika w treści.
+    const string FixScript = """
+        set -e
+        U="$1"
+        if ! command -v net >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y samba; fi
+        getent group sambashare >/dev/null || /usr/sbin/groupadd --system sambashare
+        mkdir -p /var/lib/samba/usershares
+        chown root:sambashare /var/lib/samba/usershares
+        chmod 1770 /var/lib/samba/usershares
+        id -nG "$U" | tr ' ' '\n' | grep -qx sambashare || /usr/sbin/usermod -aG sambashare "$U"
+        C=/etc/samba/smb.conf
+        if [ -f "$C" ]; then
+          if grep -Eq '^[[:space:]]*usershare max shares[[:space:]]*=[[:space:]]*0[[:space:]]*$' "$C"; then
+            sed -i -E 's/^([[:space:]]*usershare max shares[[:space:]]*=[[:space:]]*)0[[:space:]]*$/\1100/' "$C"
+          elif ! grep -Eq '^[[:space:]]*usershare max shares' "$C"; then
+            sed -i '/^\[global\]/a \   usershare max shares = 100' "$C"
+          fi
+        fi
+        systemctl restart smbd 2>/dev/null || true
+        """; // i18n: bez tłumaczenia
+
+    /// <summary>
+    /// Włącza udziały użytkowników jako root (pkexec - systemowe okno hasła). Null = gotowe, inaczej komunikat.
+    /// Po naprawie udział zwykle działa od razu (<see cref="Net"/> użyje sg); system bez sg wymaga ponownego logowania.
+    /// </summary>
+    public static async Task<string?> FixAsync()
+    {
+        var user = Environment.UserName;
+        if (user.Length == 0 || user.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+            return L.T($"Nietypowa nazwa konta ({user}) - użyj komend z instrukcji.");
+        if (!File.Exists("/usr/bin/pkexec")) return L.T("Brak programu pkexec - użyj komend z instrukcji w terminalu.");
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/bin/pkexec") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "/bin/sh", "-c", FixScript, "sh", user }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p == null) return L.T("Nie udało się uruchomić pkexec.");
+            var outTask = p.StandardOutput.ReadToEndAsync();
+            var errTask = p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync().ConfigureAwait(false);
+            await outTask.ConfigureAwait(false);
+            var err = (await errTask.ConfigureAwait(false)).Trim();
+            return p.ExitCode switch
+            {
+                0 => null,
+                126 => L.T("Anulowano podawanie hasła."),
+                127 => L.T("Brak uprawnień administratora."),
+                _ => L.T($"Naprawa nie powiodła się (kod {p.ExitCode}): {err.Split('\n').LastOrDefault()}"),
+            };
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
     /// <summary>Nazwa udziału (spacje dozwolone - sprawdzone z net usershare).</summary>
     static string ShareName(SharedFolder s) => s.Name.Trim();
 

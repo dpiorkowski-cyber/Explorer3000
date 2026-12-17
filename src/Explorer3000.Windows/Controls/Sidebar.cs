@@ -999,7 +999,8 @@ public sealed partial class Sidebar : UserControl
     // Upuszczanie plików na foldery z paska
     // =====================================================================
 
-    void AttachFileDrop(Border row, string folder, string name)
+    /// <param name="copyOnly">Zawsze kopiuj (np. udostępniony folder - oryginał zostaje na miejscu).</param>
+    void AttachFileDrop(Border row, string folder, string name, bool copyOnly = false)
     {
         row.AllowDrop = true;
 
@@ -1022,6 +1023,7 @@ public sealed partial class Sidebar : UserControl
                 return;
             }
             var effect = ComputeEffect(e, paths, folder);
+            if (copyOnly && effect != DragDropEffects.None) effect = DragDropEffects.Copy;
             e.Effects = effect;
             if (effect == DragDropEffects.None)
             {
@@ -1056,7 +1058,7 @@ public sealed partial class Sidebar : UserControl
                 e.Effects = DragDropEffects.None;
                 return;
             }
-            bool move = effect == DragDropEffects.Move;
+            bool move = effect == DragDropEffects.Move && !copyOnly;
             e.Effects = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             var list = paths.ToList();
             Dispatcher.InvokeAsync(() => App.Ops.TransferAsync(list, folder, move));

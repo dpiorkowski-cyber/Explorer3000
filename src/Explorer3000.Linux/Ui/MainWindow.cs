@@ -266,6 +266,7 @@ public sealed partial class MainWindow : Window
         // ---------------- środek: pasek boczny | panele
         _sidebar = new Sidebar(Cfg);
         _sidebar.NavigateRequested += NavigateActivePane;
+        FilePane.MountSmb = _sidebar.MountTypedAsync;
         _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
         _sidebar.ConfigChanged += ScheduleSave;
         _sidebar.MountsChanged += () =>

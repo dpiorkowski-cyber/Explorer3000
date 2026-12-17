@@ -121,6 +121,52 @@ public static class Gvfs
         }
     }
 
+    /// <summary>
+    /// Podłączenie bez pytań: hasło zapamiętane w pęku kluczy (np. przez Nemo) albo udział dostępny dla gościa.
+    /// Gdy gio zapyta o użytkownika, wejście jest zamknięte i podłączenie się nie udaje - wtedy okno logowania.
+    /// </summary>
+    public static async Task<bool> TryMountQuietAsync(string uri)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio")
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("mount");
+            psi.ArgumentList.Add(ForGio(uri));
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            p.StandardInput.Close();
+            var err = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(20_000))
+            {
+                try { p.Kill(); } catch { }
+                return false;
+            }
+            await Task.WhenAll(err, output);
+            return p.ExitCode == 0 || err.Result.Contains("already mounted", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Adres dla gio: nazwy ze spacjami i polskimi znakami zakodowane (już zakodowany adres bez zmian).</summary>
+    public static string ForGio(string uri)
+    {
+        int s = uri.IndexOf("://", StringComparison.Ordinal);
+        if (s < 0 || uri.Contains('%')) return uri;
+        var rest = uri[(s + 3)..];
+        var parts = rest.Split('/');
+        for (int i = 1; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
+        return uri[..(s + 3)] + string.Join('/', parts);
+    }
+
     /// <summary>Odłącza udział gvfs (<c>gio mount -u</c>). Null = gotowe.</summary>
     public static async Task<string?> UnmountAsync(string path)
     {

@@ -59,7 +59,9 @@ static class SharePage
         {
             b.Append("<form method=\"post\" enctype=\"multipart/form-data\" class=\"upload\">"); // i18n: bez tłumaczenia
             b.Append("<label>").Append(E(L.T("Wyślij pliki do tego folderu"))).Append("<input type=\"file\" name=\"files\" multiple required></label>");
-            b.Append("<button type=\"submit\">").Append(E(L.T("Wyślij"))).Append("</button></form>");
+            b.Append("<button type=\"submit\">").Append(E(L.T("Wyślij"))).Append("</button>");
+            // Wbudowane przeglądarki aplikacji (skaner kodów QR, komunikatory) często nie otwierają wyboru plików.
+            b.Append("<p class=\"muted small\">").Append(E(L.T("Wybór plików nie reaguje? Otwórz ten adres w zwykłej przeglądarce (Chrome, Firefox, Safari), a nie w aplikacji do skanowania kodów."))).Append("</p></form>");
         }
 
         if (entries.Count == 0)
@@ -71,14 +73,16 @@ static class SharePage
             {
                 bool dir = e is DirectoryInfo;
                 var link = Uri.EscapeDataString(e.Name) + (dir ? "/" : "");
-                b.Append("<li><a class=\"name\" href=\"").Append(E(link)).Append("\"><span class=\"icon\">")
+                // Plik, który i tak się pobierze: atrybut download zostawia przeglądarkę na liście zamiast pustej karty.
+                bool download = !dir && !HttpsShareServer.ContentType(e.Name).Inline;
+                b.Append("<li><a class=\"name\" href=\"").Append(E(link)).Append(download ? "\" download>" : "\">").Append("<span class=\"icon\">")
                  .Append(dir ? "📁" : Icon(e.Name)).Append("</span><span class=\"text\">").Append(E(e.Name)).Append("</span></a>");
                 b.Append("<span class=\"meta\">");
                 if (e is FileInfo f)
                 {
                     b.Append(E(Fmt.Size(f.Length))).Append(" · ");
                     b.Append(E(f.LastWriteTime.ToString("yyyy-MM-dd HH:mm")));
-                    b.Append(" <a class=\"dl\" href=\"").Append(E(link)).Append("?dl\" title=\"").Append(E(L.T("Pobierz"))).Append("\">⬇</a>");
+                    b.Append(" <a class=\"dl\" href=\"").Append(E(link)).Append("?dl\" download title=\"").Append(E(L.T("Pobierz"))).Append("\">⬇</a>");
                 }
                 else
                     b.Append(E(e.LastWriteTime.ToString("yyyy-MM-dd HH:mm")));
@@ -144,7 +148,7 @@ static class SharePage
         button.link { background: none; color: var(--accent); padding: 4px; }
         .tools { margin: 8px 0 12px; }
         .upload { margin: 0 0 16px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; }
-        .upload label { margin-top: 0; }
+        .upload label { margin-top: 0; } .upload p { margin: 10px 0 0; }
         .list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
         .list li { display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--line); min-height: 56px; }
         .list li:first-child { border-top: 0; }

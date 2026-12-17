@@ -96,7 +96,7 @@ public sealed partial class Sidebar
             else if (st != ShareState.Starting) ShareUi.Start(s, details: true);
         });
         OnRight(row, () => ShowShareMenu(row, s));
-        AttachFileDrop(row, s.Path, s.Name);
+        AttachFileDrop(row, s.Path, s.Name, copyOnly: true);
         return row;
     }
 

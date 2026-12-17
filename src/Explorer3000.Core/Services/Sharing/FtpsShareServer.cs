@@ -136,7 +136,7 @@ public sealed class FtpsShareServer : IAsyncDisposable
     }
 }
 
-public sealed class ShareException(string message) : Exception(message);
+public class ShareException(string message) : Exception(message);
 
 /// <summary>
 /// Katalog tłumaczeń biblioteki bez kultur: domyślny tworzy <c>CultureInfo("en")</c> w konstruktorze statycznym,

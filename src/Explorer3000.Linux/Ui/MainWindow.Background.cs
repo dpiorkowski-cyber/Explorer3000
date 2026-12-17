@@ -78,15 +78,8 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Powiadomienie pulpitu (notify-send); bez niego nic się nie dzieje.</summary>
-    static void Notify(string text)
-    {
-        if (Desktop.Which("notify-send") == null) return;
-        var icon = File.Exists("/usr/share/icons/hicolor/512x512/apps/explorer3000.png")
-            ? "explorer3000"
-            : Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
-        Desktop.Run("notify-send", new[] { "-a", "Explorer3000", "-i", icon, "Explorer3000", text });
-    }
+    /// <summary>Powiadomienie pulpitu (w tle - czeka na notify-send / gdbus, nie na wątku okna).</summary>
+    static void Notify(string text) => _ = Task.Run(() => DesktopNotify.Send("Explorer3000", text));
 
     void ExitApplication()
     {

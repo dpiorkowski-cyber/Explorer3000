@@ -157,11 +157,71 @@ public static class ShareUi
             App.Ops.Status(L.T($"Udostępniono: {share.Name}"));
             return true;
         }
+        catch (Explorer3000.Linux.Services.SambaSetupException ex) when (Owner is { } owner)
+        {
+            return await FixSambaAsync(owner, share, ex.Message);
+        }
         catch (Exception ex)
         {
             await Warn(L.T($"Nie udało się uruchomić udostępnienia „{share.Name}”:\n{ex.Message}"));
             return false;
         }
+    }
+
+    /// <summary>
+    /// Samba nie jest gotowa na udziały użytkowników (brak pakietu, katalogu, grupy albo usershare wyłączone):
+    /// naprawa jednym oknem hasła administratora albo komendy do terminala; po naprawie start od nowa.
+    /// </summary>
+    static async Task<bool> FixSambaAsync(Window owner, SharedFolder share, string problem)
+    {
+        while (true)
+        {
+            int choice = await Dialogs.Choose(owner, L.T("Udostępnianie SMB"),
+                L.T($"Nie udało się utworzyć udziału „{share.Name}”:\n{problem}\n\nExplorer3000 może to ustawić za Ciebie (zapyta o hasło administratora): zainstaluje Sambę, jeśli jej brak, utworzy katalog udziałów, doda Twoje konto do grupy sambashare i włączy udziały użytkowników. Zwykle udział zadziała od razu; jeśli system tego nie pozwala, wystarczy wylogować się i zalogować ponownie."),
+                L.T("Napraw (hasło administratora)"), L.T("Pokaż komendy"), L.T("Anuluj"));
+            if (choice == 1)
+            {
+                await ShowCommandsAsync(owner);
+                continue;
+            }
+            if (choice != 0) return false;
+            App.Ops.Status(L.T("Ustawianie Samby…"));
+            var error = await Explorer3000.Linux.Services.SambaShares.FixAsync();
+            if (error != null)
+            {
+                problem = error;
+                continue;
+            }
+            try
+            {
+                await ShareManager.StartAsync(share);
+                App.Ops.Status(L.T($"Udostępniono: {share.Name}"));
+                return true;
+            }
+            catch (Explorer3000.Linux.Services.SambaSetupException again)
+            {
+                problem = again.Message;
+            }
+            catch (Exception ex)
+            {
+                await Warn(L.T($"Nie udało się uruchomić udostępnienia „{share.Name}”:\n{ex.Message}"));
+                return false;
+            }
+        }
+    }
+
+    static async Task ShowCommandsAsync(Window owner)
+    {
+        var cmd = Explorer3000.Linux.Services.SambaShares.FixCommands();
+        var w = new DialogWindow(L.T("Włączenie udziałów Samby"), 640);
+        w.Body.Children.Add(Look.Text(L.T("Wpisz w terminalu (po zmianie grupy wyloguj się i zaloguj ponownie albo uruchom udostępnienie z Explorer3000 - zadziała bez tego):"), 13));
+        w.Body.Children.Add(new TextBox { Text = cmd, IsReadOnly = true, FontFamily = new FontFamily("monospace"), TextWrapping = TextWrapping.Wrap });
+        w.AddButton(L.T("Kopiuj"), async () =>
+        {
+            if (w.Clipboard is { } clip) await clip.SetTextAsync(cmd);
+        });
+        w.AddButton(L.T("Zamknij"), () => w.Close(true), primary: true);
+        await w.ShowDialog<bool>(owner);
     }
 
     static readonly Dictionary<string, ShareDetailsWindow> Open = new();

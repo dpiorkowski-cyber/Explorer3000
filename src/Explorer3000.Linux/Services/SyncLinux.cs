@@ -452,9 +452,9 @@ public static class SyncHeadless
         }
         Console.WriteLine($"{job.Name}: {result.Summary()}");
         foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine("  ! " + e);
-        if (!result.Ok && Desktop.Which("notify-send") is { } notify)
-            Desktop.Run(notify, new[] { "-a", "Explorer3000", "-i", "dialog-warning", L.T($"Synchronizacja „{job.Name}”"),
-                L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log.") });
+        if (!result.Ok)
+            DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”"),
+                L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");
         return result.Ok ? 0 : 1;
     }
 }

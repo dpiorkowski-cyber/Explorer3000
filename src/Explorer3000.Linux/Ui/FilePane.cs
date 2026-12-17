@@ -790,13 +790,29 @@ public sealed partial class FilePane : UserControl
         if (!NavigateTo(State.HomePath)) App.Ops.Warn(L.T($"Folder domowy panelu nie istnieje:\n{State.HomePath}"));
     }
 
+    /// <summary>Podłączenie udziału SMB wpisanego w pasek (ustawia okno główne): adres udziału → katalog gvfs albo null.</summary>
+    public static Func<string, Task<string?>>? MountSmb { get; set; }
+
     void PathBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            if (NavigateTo(ExpandHome(_pathBox.Text ?? ""))) _grid.Focus();
-            else App.Ops.Warn(L.T($"Folder nie istnieje:\n{_pathBox.Text}"));
             e.Handled = true;
+            var text = _pathBox.Text ?? "";
+            // smb://serwer/udział i \\serwer\udział (adres z Windows): podłączenie przez gvfs, jak w Nemo.
+            if (TypedAddress.TryParseSmb(text, out var share, out var sub))
+            {
+                _ = OpenSmbAsync(share, sub);
+                return;
+            }
+            text = TypedAddress.Resolve(text, out var unknown);
+            if (unknown != null)
+            {
+                App.Ops.Warn(unknown);
+                return;
+            }
+            if (NavigateTo(ExpandHome(text))) _grid.Focus();
+            else App.Ops.Warn(L.T($"Folder nie istnieje:\n{_pathBox.Text}"));
         }
         else if (e.Key == Key.Escape)
         {
@@ -804,6 +820,19 @@ public sealed partial class FilePane : UserControl
             _grid.Focus();
             e.Handled = true;
         }
+    }
+
+    async Task OpenSmbAsync(string share, string sub)
+    {
+        var root = Gvfs.PathFor(share) ?? (MountSmb != null ? await MountSmb(share) : null);
+        if (root == null)
+        {
+            ShowPath();
+            return;
+        }
+        var target = sub.Length > 0 ? Path.Combine(root, sub) : root;
+        if (NavigateTo(target)) _grid.Focus();
+        else App.Ops.Warn(L.T($"Folder nie istnieje:\n{share + "/" + sub}"));
     }
 
     // =====================================================================

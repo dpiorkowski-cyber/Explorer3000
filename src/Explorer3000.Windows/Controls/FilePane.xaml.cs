@@ -414,7 +414,17 @@ public partial class FilePane : UserControl
     {
         if (e.Key == Key.Enter)
         {
-            if (NavigateTo(PathBox.Text)) Files.Focus();
+            // smb://serwer/udział (adres z Linuksa) → \\serwer\udział; file:// → ścieżka; ftps://host:port bez
+            // użytkownika → zapisany host (np. adres skopiowany z udostępnienia na innym komputerze).
+            string? unknown = null;
+            var text = TypedAddress.SmbToUnc(PathBox.Text) ?? TypedAddress.Resolve(PathBox.Text, out unknown);
+            if (unknown != null)
+            {
+                App.Ops.Warn(unknown);
+                e.Handled = true;
+                return;
+            }
+            if (NavigateTo(text)) Files.Focus();
             else App.Ops.Warn(L.T($"Folder nie istnieje:\n{PathBox.Text}"));
             e.Handled = true;
         }

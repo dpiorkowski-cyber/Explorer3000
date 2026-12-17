@@ -523,7 +523,14 @@ public sealed partial class Sidebar : UserControl
     /// </summary>
     async void ConnectToServer(string? preset)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (await ConnectToServerAsync(preset) is { } path) NavigateRequested?.Invoke(path);
+    }
+
+    /// <summary>Okno „Połącz z serwerem”; zwraca katalog podłączonego udziału albo null (anulowano).</summary>
+    public async Task<string?> ConnectToServerAsync(string? preset)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
+        string? mounted = null;
         var w = new DialogWindow(L.T("Połącz z serwerem"), 460);
         var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://truenas/dane" };
         var user = new TextBox { PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
@@ -563,11 +570,29 @@ public sealed partial class Sidebar : UserControl
             ConfigChanged?.Invoke();
             _mountsSignature = "";
             RefreshMounts();
+            mounted = path;
             w.Close(true);
-            if (path != null) NavigateRequested?.Invoke(path);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
+        return mounted;
+    }
+
+    /// <summary>
+    /// Udział wpisany w pasek adresu: najpierw bez pytań (pęk kluczy, gość), potem okno logowania z tym adresem.
+    /// Zwraca katalog udziału albo null.
+    /// </summary>
+    public async Task<string?> MountTypedAsync(string shareUri)
+    {
+        if (Gvfs.PathFor(shareUri) is { } already) return already;
+        App.Ops.Status(L.T($"Łączenie z {shareUri}…"));
+        if (await Gvfs.TryMountQuietAsync(shareUri) && Gvfs.PathFor(shareUri) is { } quiet)
+        {
+            _mountsSignature = "";
+            RefreshMounts();
+            return quiet;
+        }
+        return await ConnectToServerAsync(shareUri);
     }
 
     static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0xB2, 0x73));
@@ -736,7 +761,8 @@ public sealed partial class Sidebar : UserControl
 
     // ---------------------------------------------------------- upuszczanie
 
-    void AttachFileDrop(Border row, string folder, string name)
+    /// <param name="copyOnly">Zawsze kopiuj (np. udostępniony folder - oryginał zostaje na miejscu).</param>
+    void AttachFileDrop(Border row, string folder, string name, bool copyOnly = false)
     {
         DragDrop.SetAllowDrop(row, true);
         void Over(object? sender, DragEventArgs e)
@@ -744,6 +770,7 @@ public sealed partial class Sidebar : UserControl
             var allowed = e.DragEffects;
             var paths = FilePane.PathsFrom(e.DataTransfer);
             var effect = paths.Length == 0 ? DragDropEffects.None : FilePane.ComputeEffect(e, allowed, paths, folder);
+            if (copyOnly && effect != DragDropEffects.None) effect = DragDropEffects.Copy;
             e.DragEffects = effect;
             e.Handled = true;
             row.Background = effect == DragDropEffects.None ? Brushes.Transparent : Look.AccentSoft;
@@ -762,7 +789,7 @@ public sealed partial class Sidebar : UserControl
             var effect = FilePane.ComputeEffect(e, allowed, paths, folder);
             e.Handled = true;
             if (effect == DragDropEffects.None) return;
-            bool move = effect == DragDropEffects.Move;
+            bool move = effect == DragDropEffects.Move && !copyOnly;
             e.DragEffects = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
             var list = paths.ToList();
             Dispatcher.UIThread.Post(async () => await App.Ops.TransferAsync(list, folder, move));
