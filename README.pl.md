@@ -113,7 +113,7 @@ Wersja na Linuxa (Avalonia) ma te same obszary robocze, 12 układów, pasek bocz
 ### Instalacja na Linuxie
 
 - **Linux Mint / Ubuntu / Debian:** pobierz `explorer3000_<wersja>_amd64.deb` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj dwuklikiem albo `sudo apt install ./explorer3000_<wersja>_amd64.deb`.
-- **Arch:** `explorer3000-bin` z AUR, np. `yay -S explorer3000-bin` (PKGBUILD jest też w Releases w `explorer3000-bin-aur-<wersja>.tar.gz` do `makepkg -si`).
+- **Arch:** paczka `explorer3000-bin` (PKGBUILD jest w Releases w `explorer3000-bin-aur-<wersja>.tar.gz`, zbuduj ją przez `makepkg -si`).
 - **Fedora:** pobierz `explorer3000-<wersja>-1.x86_64.rpm` z [Releases](https://github.com/dpiorkowski-cyber/Explorer3000/releases) i zainstaluj przez `sudo dnf install ./explorer3000-<wersja>-1.x86_64.rpm`.
 - **Inne dystrybucje:** `Explorer3000-<wersja>-linux-x64.tar.gz`, rozpakuj i uruchom `explorer3000/explorer3000`.
 
