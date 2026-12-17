@@ -591,15 +591,14 @@ public partial class FilePane : UserControl
     void PathBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
         PathBox.Text = DisplayPath;
 
-    const double MinPathWidth = 110;
     static string DrivesFull => L.T("Dyski ▾");
     const string DrivesShort = "▾";
     readonly Dictionary<FrameworkElement, double> _buttonWidths = new();
 
     /// <summary>
-    /// Gdy przyciski i ścieżka nie mieszczą się w jednym wierszu, ścieżka idzie do własnego wiersza nad przyciskami.
-    /// Gdyby i same przyciski się nie mieściły: „Dyski ▾” skraca się do „▾”, potem znikają przyciski, które mają też
-    /// inną drogę: odśwież (F5), dom (menu dysków) i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
+    /// Ścieżka ma własny wiersz, więc przyciski pod nią zwykle się mieszczą. W bardzo wąskim panelu: „Dyski ▾”
+    /// skraca się do „▾”, potem znikają przyciski, które mają też inną drogę: odśwież (F5), dom (menu dysków)
+    /// i szukaj (wystarczy zacząć pisać). Wstecz, w górę i tarcza zostają.
     /// </summary>
     void FitHeader()
     {
@@ -609,29 +608,16 @@ public partial class FilePane : UserControl
             if (b.IsVisible && full && b.ActualWidth > 0) _buttonWidths[b] = b.ActualWidth + b.Margin.Left + b.Margin.Right;
             return _buttonWidths.TryGetValue(b, out var w) ? w : 40;
         }
-        var buttons = HeaderBar.Children.OfType<FrameworkElement>().Where(c => !ReferenceEquals(c, PathBox)).ToList();
-        double free = HeaderBar.ActualWidth - buttons.Sum(FullWidth);
-
-        bool twoRows = free < MinPathWidth;
-        if (twoRows != ReferenceEquals(PathRow.Child, PathBox))
-        {
-            bool focused = PathBox.IsKeyboardFocusWithin;
-            if (twoRows) { HeaderBar.Children.Remove(PathBox); PathRow.Child = PathBox; }
-            else { PathRow.Child = null; HeaderBar.Children.Add(PathBox); }
-            PathRow.Visibility = twoRows ? Visibility.Visible : Visibility.Collapsed;
-            HeaderBar.LastChildFill = !twoRows;
-            if (focused) PathBox.Focus();
-        }
-        double minPath = twoRows ? 0 : MinPathWidth;
+        double free = HeaderBar.ActualWidth - HeaderBar.Children.OfType<FrameworkElement>().Sum(FullWidth);
 
         const double drivesShortWidth = 34;
-        bool shortDrives = free < minPath;
+        bool shortDrives = free < 0;
         if (shortDrives) free += FullWidth(DrivesButton) - drivesShortWidth;
         DrivesButton.Content = shortDrives ? DrivesShort : DrivesFull;
 
         foreach (var b in new FrameworkElement[] { RefreshButton, HomeButton, SearchButton })
         {
-            bool hide = free < minPath;
+            bool hide = free < 0;
             if (hide) free += FullWidth(b);
             b.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         }

@@ -158,10 +158,10 @@ public sealed partial class FilePane : UserControl
             return b;
         }
 
-        var header = new DockPanel();
-        // Wąski panel (FitHeader): ścieżka w osobnym wierszu nad przyciskami.
-        var pathRow = new Border { Margin = new Thickness(0, 0, 0, 6), IsVisible = false };
-        var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { pathRow, header } };
+        // Dwa wiersze: ścieżka na całą szerokość, pod nią przyciski.
+        var header = new DockPanel { LastChildFill = false };
+        _pathBox.Margin = new Thickness(0, 0, 0, 6);
+        var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { _pathBox, header } };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
         left.Children.Add(IconButton(Look.Sym.ArrowLeft, L.T("Wstecz (Alt+←)"), GoBack));
         left.Children.Add(IconButton(Look.Sym.ArrowUp, L.T("W górę (Backspace)"), GoUp));
@@ -182,14 +182,13 @@ public sealed partial class FilePane : UserControl
         _pathBox.VerticalContentAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
-        header.Children.Add(_pathBox);
-        // Wąski panel (np. 3x3 z otwartymi ulubionymi): ścieżka do osobnego wiersza, a gdy i przyciski się nie mieszczą,
-        // chowaj te, które mają też inną drogę (F5, folder domowy z menu, szukanie przez pisanie).
+        // Bardzo wąski panel (np. 3x3 z otwartymi ulubionymi): gdy przyciski się nie mieszczą, chowaj te, które mają
+        // też inną drogę (F5, folder domowy z menu, szukanie przez pisanie).
         var optional = new[] { refreshButton, homeButton, searchButton };
         header.SizeChanged += (_, e) =>
         {
             if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 1) return;
-            Dispatcher.UIThread.Post(() => FitHeader(header, pathRow, left, right, optional), DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() => FitHeader(header, left, right, optional), DispatcherPriority.Render);
         };
 
         // ---------------- wyszukiwanie
@@ -519,10 +518,9 @@ public sealed partial class FilePane : UserControl
         }
     }
 
-    const double MinPathWidth = 110;
     readonly Dictionary<Control, double> _buttonWidths = new();
 
-    void FitHeader(DockPanel header, Border pathRow, Panel left, Panel right, Control[] optional)
+    void FitHeader(DockPanel header, Panel left, Panel right, Control[] optional)
     {
         double FullWidth(Control c)
         {
@@ -532,22 +530,9 @@ public sealed partial class FilePane : UserControl
         // Szerokość wszystkich przycisków (także schowanych) i marginesów obu grup.
         double all = left.Children.Concat(right.Children).Sum(FullWidth) + left.Margin.Left + left.Margin.Right + right.Margin.Left + right.Margin.Right;
         double free = header.Bounds.Width - all;
-
-        // Ścieżka i przyciski nie mieszczą się w jednym wierszu: ścieżka nad przyciskami, na całą szerokość.
-        bool twoRows = free < MinPathWidth;
-        if (twoRows != ReferenceEquals(pathRow.Child, _pathBox))
-        {
-            bool focused = _pathBox.IsFocused;
-            if (twoRows) { header.Children.Remove(_pathBox); pathRow.Child = _pathBox; }
-            else { pathRow.Child = null; header.Children.Add(_pathBox); }
-            pathRow.IsVisible = twoRows;
-            header.LastChildFill = !twoRows;
-            if (focused) _pathBox.Focus();
-        }
-        double minPath = twoRows ? 0 : MinPathWidth;
         foreach (var c in optional)
         {
-            bool hide = free < minPath;
+            bool hide = free < 0;
             if (hide) free += FullWidth(c);
             c.IsVisible = !hide;
         }

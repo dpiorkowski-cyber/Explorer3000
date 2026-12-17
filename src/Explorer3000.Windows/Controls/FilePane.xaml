@@ -46,11 +46,12 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Pasek panelu: wstecz, w górę, dom, dyski, ścieżka, odśwież. Wąski panel (FitHeader): ścieżka w osobnym
-                 wierszu nad przyciskami (PathRow). -->
+            <!-- Pasek panelu w dwóch wierszach: ścieżka na całą szerokość, pod nią wstecz, w górę, dom, dyski, szukaj, tarcza, odśwież -->
             <StackPanel Grid.Row="0" Margin="6,6,6,4">
-            <Border x:Name="PathRow" Margin="0,0,0,4" Visibility="Collapsed" />
-            <DockPanel x:Name="HeaderBar" LastChildFill="True">
+            <TextBox x:Name="PathBox" Margin="0,0,0,4" VerticalContentAlignment="Center"
+                     ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
+                     KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
+            <DockPanel x:Name="HeaderBar" LastChildFill="False">
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
@@ -71,9 +72,6 @@
                 <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="{l:T 'Szukaj (Ctrl+F albo zacznij pisać)'}" Click="Search_Click">
                     <ui:SymbolIcon Symbol="Search24" />
                 </Button>
-                <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
-                         ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
-                         KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
             </DockPanel>
             </StackPanel>
 
