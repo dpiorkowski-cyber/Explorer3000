@@ -43,9 +43,43 @@ Z poziomu Explorer3000 udostępnić folder innym urządzeniom w sieci lokalnej: 
 
 ## Kroki
 
-0. **Próba (konsola, bez UI):** serwer FTPS na .NET 8 ([FubarDev.FtpServer](https://www.nuget.org/packages/FubarDev.FtpServer) 3.1.2 z 2021 – licencja, TLS, tryb pasywny, polskie znaki, wyjście poza folder); klienci: nasz, FileZilla, Mint. Serwer HTTPS: własny na `TcpListener` + `SslStream` (bez `HttpListener` – na Windows wymaga rezerwacji adresu przez administratora) albo Kestrel (rozmiar programu) – decyzja po próbie. Kod QR: biblioteka MIT albo własny generator. Wynik: wybór bibliotek.
-1. **Core:** model `SharedFolder` w configu (bez haseł), menedżer serwerów (start / stop / stan / dziennik), filtr sieci lokalnej, certyfikat, adresy IP komputera, wspólna logika okna.
+0. **Próba (konsola, bez UI) – zrobione, wyniki niżej, kod w `docs/krok0-ftps/`:** serwer FTPS na .NET 8 ([FubarDev.FtpServer](https://www.nuget.org/packages/FubarDev.FtpServer) 3.1.2 z 2021 – licencja, TLS, tryb pasywny, polskie znaki, wyjście poza folder); klienci: nasz, FileZilla, Mint. Serwer HTTPS: własny na `TcpListener` + `SslStream` (bez `HttpListener` – na Windows wymaga rezerwacji adresu przez administratora) albo Kestrel (rozmiar programu) – decyzja po próbie. Kod QR: biblioteka MIT albo własny generator. Wynik: wybór bibliotek.
+1. **Core:** wyniki kroku 0 przenieść do Core (`JailFs`, `TlsGuard` z testami), model `SharedFolder` w configu (bez haseł), menedżer serwerów (start / stop / stan / dziennik), filtr sieci lokalnej, certyfikat, adresy IP komputera, wspólna logika okna.
 2. **FTPS:** UI na obu systemach (okno, sekcja w pasku, menu folderu, zapora). Testy właściciela.
 3. **SMB:** Windows `New-SmbShare` / `Remove-SmbShare` przez UAC, uprawnienia udziału, profil sieci, „Udostępnianie plików i drukarek”; Linux `net usershare`, wykrycie braków (samba, grupa) z instrukcją. Testy właściciela.
 4. **HTTPS:** strona (lista, pobieranie, pobieranie folderu jako zip, opcjonalnie wysyłanie przy zapisie), logowanie, kod QR, wygląd na telefonie. Testy właściciela (telefon, telewizor).
 5. Pomoc, README, tłumaczenia, wydanie 1.4.0.
+
+## Wyniki kroku 0 (2026-12-17, Windows, próba w konsoli poza repo)
+
+Kod próby: [docs/krok0-ftps/](krok0-ftps/) (`dotnet run -- speed` – trzy przebiegi: bez nakładek, z nakładkami, tylko odczyt; `dotnet run -- serve` – sam serwer na 40 s dla innych klientów). Nie jest częścią rozwiązania (.sln) ani CI.
+
+### FTPS: FubarDev.FtpServer 3.1.2 – bierzemy, z dwiema własnymi nakładkami
+
+- Licencja **MIT** (nuspec). Ostatnie wydanie 2021, ale działa na .NET 8 bez zmian. Pakiety: `FubarDev.FtpServer`, `FubarDev.FtpServer.FileSystem.DotNet` (+ `Microsoft.Extensions.DependencyInjection`, `Logging`).
+- Ma: jawne FTPS (`AUTH TLS`, `PROT P`), niejawne FTPS (`AuthTlsOptions.ImplicitFtps`), zakres portów pasywnych (`SimplePasvOptions`), własne logowanie (`IMembershipProvider`), UTF-8.
+- **Dziury w samej bibliotece, potwierdzone próbą:**
+  1. Bez TLS wpuszcza logowanie i przesyłanie danych bez szyfrowania (nie ma opcji „TLS obowiązkowy”).
+  2. **Wyjście poza folder:** ścieżki `C:`, `C:\`, `/C:\` pokazują katalog roboczy programu (składanie ścieżki z nazwą zawierającą dysk). `..`, `%2e%2e`, ścieżki bezwzględne, `\\host\c$` są blokowane poprawnie.
+- **Nasze nakładki (gotowe w próbie):**
+  - `TlsGuard` (`IFtpCommandMiddleware`): bez `AUTH TLS` odpowiada 530 na USER/PASS, bez `PROT P` 521 na LIST/NLST/MLSD/RETR/STOR/STOU/APPE.
+  - `JailFs` (`IUnixFileSystem` nad `DotNetFileSystem`, przez własną `IFileSystemClassFactory`): odrzuca nazwy z `/ \ : \0`, `.` i `..`, sprawdza, czy pełna ścieżka zostaje w folderze, ukrywa dowiązania i junction, w trybie tylko do odczytu blokuje wszystkie zapisy (wysyłanie, usuwanie, tworzenie folderu, zmiana nazwy, zmiana daty).
+- Wynik z nakładkami: **0 błędów** w 30 sprawdzeniach na przebieg (złe hasło, bez TLS, dane bez szyfrowania, polskie nazwy w liście / pobieraniu / wysyłaniu / zmianie nazwy, 13 prób ucieczki po plikach, 8 po listach, tylko odczyt). Bez nakładek: 5 błędów.
+- Klienci: FluentFTP (nasz) i `curl` z Windows (`--ssl-reqd`): lista, polskie nazwy, wysyłanie OK, bez TLS 530. **FileZilla i Mint – przy testach właściciela w kroku 2.**
+- Szybkość lokalnie przez TLS: ok. 200–350 MB/s wysyłanie, ok. 300 MB/s pobieranie (sieć będzie wąskim gardłem).
+- Uwaga do kroku 2: certyfikat na Windows musi być załadowany z PFX (`X509KeyStorageFlags.Exportable`), inaczej `SslStream` nie ma klucza.
+
+### HTTPS: Kestrel
+
+- Kestrel (`FrameworkReference Microsoft.AspNetCore.App`, `WebApplication.CreateSlimBuilder`): **+27,5 MB** do pojedynczego pliku (64,4 → 91,9 MB w pustym programie; Explorer3000 dziś 153 MB, czyli ok. +18%). WPF nie pozwala przycinać, więc tego nie zmniejszymy.
+- Działa bez administratora (w przeciwieństwie do `HttpListener`), HTTPS z naszym certyfikatem, UTF-8, **zakresy (206 Partial Content)** – przewijanie filmów na telewizorze za darmo (`Results.File(..., enableRangeProcessing: true)`).
+- Własny serwer na `TcpListener` + `SslStream` nie dokłada nic (64,4 MB), ale parser HTTP, zakresy, keep-alive i wysyłanie plików (multipart) pisane ręcznie to większe ryzyko błędów bezpieczeństwa niż 27 MB. **Rekomendacja: Kestrel.**
+
+### Kod QR: QRCoder 1.9.0
+
+- Licencja **MIT**, **+0,7 MB**. `PngByteQRCode` i `SvgQRCode` nie używają System.Drawing, więc działa też na Linuksie. Adres z kluczem (`https://192.168.1.23:8443/?k=…`) to kod 37×37, czytelny.
+
+### Do decyzji właściciela
+
+1. Kestrel (+27,5 MB, ok. +18% rozmiaru) czy własny mały serwer HTTPS (0 MB, więcej ryzyka i pracy)? Rekomendacja: Kestrel.
+2. Zapora Windows: regułę „tylko profil Prywatna” dodaje instalator (i tak działa jako administrator) czy program przy pierwszym udostępnieniu (okno UAC)? Wersja przenośna i tak potrzebuje drugiej drogi. Rekomendacja: instalator + program jako zapas.
