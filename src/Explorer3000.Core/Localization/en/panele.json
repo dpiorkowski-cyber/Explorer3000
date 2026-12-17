@@ -276,5 +276,12 @@
   "Dysk zablokowany": "Locked drive",
   "Zablokowany (BitLocker)": "Locked (BitLocker)",
   "Połączenie z {0}@{1} wymaga hasła.\n{2}": "Connecting to {0}@{1} requires a password.\n{2}",
-  "Archiwum": "Archive"
+  "Archiwum": "Archive",
+  "Lista szczegółów (zapamiętane dla tego folderu)": "Details list (remembered for this folder)",
+  "Miniatury (zapamiętane dla tego folderu)": "Thumbnails (remembered for this folder)",
+  "Miniatury na serwerze: ikony typów. Obrazy pobierzesz na miniatury z menu prawego przycisku („Pobieraj miniatury obrazów”).": "Thumbnails on a server: type icons. To download images as thumbnails, use the right-click menu (\"Download image thumbnails\").",
+  "Nowa nazwa:": "New name:",
+  "Rozmiar miniatur (Ctrl+kółko myszy)": "Thumbnail size (Ctrl+mouse wheel)",
+  "Pobieraj miniatury obrazów w tym folderze": "Download image thumbnails in this folder",
+  "Każdy obraz do {0} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa.": "Every image up to {0} is downloaded for its thumbnail - slow on a slow link with large photos."
 }

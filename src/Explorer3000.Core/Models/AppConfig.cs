@@ -129,6 +129,12 @@ public sealed class AppConfig
     /// </summary>
     public Dictionary<string, FolderSort> FolderSorts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Widok zapamiętany dla folderu (miniatury, miniatury z serwera) - <see cref="ViewPrefs"/>. Klucz jak w FolderSorts.</summary>
+    public Dictionary<string, FolderView> FolderViews { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Rozmiar miniatur w pikselach (suwak w nagłówku panelu, Ctrl+kółko).</summary>
+    public int ThumbSize { get; set; } = ViewPrefs.DefaultSize;
+
     public MenuConfig Menu { get; set; } = MenuConfig.CreateDefault();
 
     /// <summary>Pliki większe niż limit nie są hashowane automatycznie (tylko F9 / "Oblicz").</summary>
@@ -287,6 +293,11 @@ public sealed class AppConfig
             (FolderSorts ?? new()).Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null && SortPrefs.IsValidKey(kv.Value.By))
                 .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()),
             StringComparer.OrdinalIgnoreCase);
+        FolderViews = new Dictionary<string, FolderView>(
+            (FolderViews ?? new()).Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value is { } v && (v.Thumbs || v.RemoteThumbs))
+                .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()),
+            StringComparer.OrdinalIgnoreCase);
+        ThumbSize = ViewPrefs.ClampSize(ThumbSize == 0 ? ViewPrefs.DefaultSize : ThumbSize);
         Menu ??= MenuConfig.CreateDefault();
         Menu.Normalize();
         AnalystMaxFileSizeMb = Math.Clamp(AnalystMaxFileSizeMb, 1, 100_000);

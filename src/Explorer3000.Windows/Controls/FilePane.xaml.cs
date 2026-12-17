@@ -121,6 +121,18 @@ public partial class FilePane : UserControl
         };
 
         Files.PreviewTextInput += Files_PreviewTextInput;
+        InitThumbs();
+        SizeChangedElsewhere += OnThumbSizeChangedElsewhere;
+        Unloaded += (_, _) => SizeChangedElsewhere -= OnThumbSizeChangedElsewhere;
+        Loaded += (_, _) =>
+        {
+            SizeChangedElsewhere -= OnThumbSizeChangedElsewhere;
+            SizeChangedElsewhere += OnThumbSizeChangedElsewhere;
+        };
+        SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) UpdateViewButton();
+        };
         Files.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
         {
             if (!NeedsAnalysis) return;
@@ -172,7 +184,11 @@ public partial class FilePane : UserControl
         if (!_isActive) Activated?.Invoke(this);
     }
 
-    public void FocusList() => Files.Focus();
+    public void FocusList()
+    {
+        if (_thumbMode) Thumbs.Focus();
+        else Files.Focus();
+    }
 
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
 
@@ -348,6 +364,7 @@ public partial class FilePane : UserControl
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(App.Config, full);
         PathBox.Text = DisplayPath;
+        ApplyViewMode();
         if (IsThisPc || IsUnc(full) || IsRemote || IsArchive)
         {
             // Sieć (i wnętrze archiwum): obserwator powstaje dopiero po udanym wczytaniu (jego konstruktor sprawdza folder).
@@ -807,6 +824,7 @@ public partial class FilePane : UserControl
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
         ErrorBox.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
+        UpdateViewHosts();
         _folderItems = items;
         if (_resultsMode) return; // wyniki wyszukiwania zostają na ekranie
         _items = items;
@@ -1013,6 +1031,7 @@ public partial class FilePane : UserControl
         _shownSet = shown.ToHashSet();
         Files.ItemsSource = null;
         Files.ItemsSource = _shown;
+        if (_thumbMode) Thumbs.ItemsSource = _shown;
 
         foreach (var col in Files.Columns)
             col.SortDirection = !IsThisPc && col.SortMemberPath == key
@@ -1034,6 +1053,7 @@ public partial class FilePane : UserControl
         if (scrollToSelection && first != null)
         {
             Files.ScrollIntoView(first);
+            if (_thumbMode) Thumbs.ScrollIntoView(first);
         }
         else
         {
@@ -1127,6 +1147,8 @@ public partial class FilePane : UserControl
         _shownSet = new HashSet<FileItem>();
         Files.ItemsSource = null;
         Files.Visibility = Visibility.Hidden;
+        Thumbs.ItemsSource = null;
+        UpdateViewHosts();
         ErrorText.Text = text;
         SaveHostBar.Visibility = Visibility.Collapsed;
         _errorAction = action;
@@ -1452,6 +1474,12 @@ public partial class FilePane : UserControl
         _pendingSelectOnly = null;
         _pendingDeselect = null;
 
+        StartDrag(Files);
+    }
+
+    /// <summary>Przeciąganie zaznaczonych (z listy albo z siatki miniatur).</summary>
+    void StartDrag(DependencyObject source)
+    {
         var paths = SelectedPaths;
         if (paths.Count == 0 || IsThisPc) return;
 
@@ -1459,7 +1487,7 @@ public partial class FilePane : UserControl
         var data = IsRemote || IsArchive ? new DataObject(RemoteDragFormat, paths.ToArray()) : new DataObject(DataFormats.FileDrop, paths.ToArray());
         try
         {
-            DragDrop.DoDragDrop(Files, data, DragDropEffects.Copy | DragDropEffects.Move);
+            DragDrop.DoDragDrop(source, data, DragDropEffects.Copy | DragDropEffects.Move);
         }
         finally
         {
@@ -1480,8 +1508,9 @@ public partial class FilePane : UserControl
     (string Target, string Name) ResolveDropTarget(DragEventArgs e, string[] paths)
     {
         // Upuszczenie na folder z listy = do tego folderu.
-        var row = Visuals.FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject);
-        if (row?.Item is FileItem { IsDirectory: true } dir &&
+        var src = e.OriginalSource as DependencyObject;
+        var under = Visuals.FindAncestor<DataGridRow>(src)?.Item ?? Visuals.FindAncestor<ListBoxItem>(src)?.DataContext;
+        if (under is FileItem { IsDirectory: true } dir &&
             !paths.Any(p => PathUtil.SamePath(p, dir.FullPath)))
             return (dir.FullPath, dir.Name);
 
@@ -1837,6 +1866,11 @@ public partial class FilePane : UserControl
     /// <summary>Pole edycji nad nazwą elementu. Enter zatwierdza, Esc zostawia starą nazwę, kliknięcie obok zatwierdza.</summary>
     void BeginInlineRename(string name)
     {
+        if (_thumbMode)
+        {
+            RenameWithDialog(name);
+            return;
+        }
         if (_inlineItem != null) EndInlineRename(commit: true, refocus: false);
         var item = _shown.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
         if (item == null) return;
@@ -1894,6 +1928,11 @@ public partial class FilePane : UserControl
     /// <summary>Fokus na zaznaczonym wierszu (strzałki działają dalej od niego), a bez zaznaczenia na liście.</summary>
     void FocusSelection()
     {
+        if (_thumbMode)
+        {
+            Thumbs.Focus();
+            return;
+        }
         if (Files.SelectedItem != null && Files.ItemContainerGenerator.ContainerFromItem(Files.SelectedItem) is DataGridRow row)
             row.Focus();
         else
@@ -1975,6 +2014,18 @@ public partial class FilePane : UserControl
         var syncFolder = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath : State.CurrentPath;
         if (Services.Sync.SyncRunner.CanShowFolder(syncFolder))
             Add(L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(syncFolder));
+        if (_thumbMode)
+        {
+            var thumbsItem = new MenuItem
+            {
+                Header = L.T("Pobieraj miniatury obrazów w tym folderze"),
+                IsCheckable = true,
+                IsChecked = RemoteThumbsOn,
+                ToolTip = L.T($"Każdy obraz do {Fmt.Size(ViewPrefs.MaxRemoteImageBytes)} jest pobierany na miniaturę - przy wolnym łączu i dużych zdjęciach to trwa."),
+            };
+            thumbsItem.Click += (_, _) => ToggleRemoteThumbs();
+            cm.Items.Add(thumbsItem);
+        }
         Add(L.T("Odśwież"), HardRefresh, gesture: "F5");
         cm.IsOpen = true;
     }
@@ -2046,7 +2097,7 @@ public partial class FilePane : UserControl
     // Widok analityka
     // =====================================================================
 
-    bool NeedsAnalysis => !IsThisPc && !IsRemote && !IsArchive && Files.Visibility == Visibility.Visible &&
+    bool NeedsAnalysis => !IsThisPc && !IsRemote && !IsArchive && !_thumbMode && Files.Visibility == Visibility.Visible &&
                           State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     static void ApplyCachedAnalysis(IEnumerable<FileItem> items)
