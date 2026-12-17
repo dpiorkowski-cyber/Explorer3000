@@ -453,5 +453,9 @@
   "Kliknięcie hosta otwiera ten sposób (domyślny)": "Clicking the host opens this method (default)",
   "Odznaczone: kliknięcie hosta wybiera sposób automatycznie (pliki, potem terminal SSH).": "Unchecked: clicking the host picks the method automatically (files, then SSH terminal).",
   "Usuń połączenie": "Remove connection",
-  "Usunąć sposób połączenia „{0}” z hosta {1}?": "Remove connection method \"{0}\" from host {1}?"
+  "Usunąć sposób połączenia „{0}” z hosta {1}?": "Remove connection method \"{0}\" from host {1}?",
+  "Dodaj do hosta {0}: {1}": "Add to host {0}: {1}",
+  "Dodaj do hosta {0}…": "Add to host {0}…",
+  "{0} nie jest zapisany w hoście {1} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego.": "{0} is not saved in host {1} - once added, you can open it with one click from the sidebar.",
+  "smb://{0} nie jest zapisany w hoście {1} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego.": "smb://{0} is not saved in host {1} - once added, you can open it with one click from the sidebar."
 }

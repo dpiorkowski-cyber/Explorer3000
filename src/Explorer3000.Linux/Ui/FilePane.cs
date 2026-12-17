@@ -938,9 +938,12 @@ public sealed partial class FilePane : UserControl
                 L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
                 L.T("Przełącz na FTPS"),
                 () => { NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)); });
-        else if (!AdminMode.Active && ShareKey() is { } key && UnsavedShare() != null)
-            bar = (key, L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
-                L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts);
+        else if (!AdminMode.Active && ShareKey() is { } key && UnsavedShare() is { } unsaved)
+            bar = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
+                ? (key, L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts)
+                : (key, L.T($"smb://{key} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T($"Dodaj do hosta {host.DisplayName}…"), SaveShareToHosts);
         if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
         {
             _saveHostBar.IsVisible = false;

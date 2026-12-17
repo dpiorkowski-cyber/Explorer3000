@@ -57,7 +57,8 @@ public static class HostActions
     {
         if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
         var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
-        var method = new Dialogs.HostMethodDialog(found.Methods[0], preview, isNew: true, L.T($"Zapisz połączenie: {found.Address}"));
+        HostEdit.UserIntoMethod(found, existing ? preview : null);
+        var method = new Dialogs.HostMethodDialog(found.Methods[0], preview, isNew: true, HostEdit.SaveTitle(found, preview, existing));
         if (owner != null) method.Owner = owner;
         if (method.ShowDialog() != true) return null;
         found.Methods[0] = method.Result;

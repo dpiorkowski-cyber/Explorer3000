@@ -61,7 +61,8 @@ public static class HostActions
     {
         if (!await HostsVaultUi.EnsureUnlockedAsync(owner) || found.Methods.Count == 0) return null;
         var preview = HostEdit.ForSaving(App.Hosts.Database, found.Clone(), out bool existing);
-        if (await Ui.HostDialogs.EditMethod(owner, found.Methods[0], preview, isNew: true, L.T($"Zapisz połączenie: {found.Address}")) is not { } edited) return null;
+        HostEdit.UserIntoMethod(found, existing ? preview : null);
+        if (await Ui.HostDialogs.EditMethod(owner, found.Methods[0], preview, isNew: true, HostEdit.SaveTitle(found, preview, existing)) is not { } edited) return null;
         found.Methods[0] = edited;
         // Nowy host bez użytkownika: wpisany w sposobie staje się użytkownikiem hosta (terminal SSH weźmie go stąd).
         if (!existing && found.User.Length == 0 && edited.User is { } u)

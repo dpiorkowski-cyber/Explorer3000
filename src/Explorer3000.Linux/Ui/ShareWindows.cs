@@ -335,9 +335,19 @@ public static class ShareUi
 
         w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13, muted: true));
         w.Body.Children.Add(new TextBox { Text = user, IsReadOnly = true, FontFamily = new FontFamily("monospace") });
-        w.Body.Children.Add(Look.Text(saved != null
-            ? L.T("Hasło (zapamiętane przy poprzedniej konfiguracji - możesz je zostawić albo zmienić)")
-            : L.T("Hasło (co najmniej 8 znaków; losowe można skopiować i wysłać)"), 13, muted: true));
+        if (saved != null)
+        {
+            // Hasło już ustawione wcześniej: zielony znak zamiast długiego opisu; pole zostaje do zmiany.
+            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            label.Children.Add(Look.Text(L.T("Hasło"), 13, muted: true));
+            label.Children.Add(new TextBlock
+            {
+                Text = "✓ " + L.T("Już ustawione"), FontSize = 13, FontWeight = FontWeight.SemiBold,
+                Foreground = new SolidColorBrush(Color.Parse("#3FB950")), VerticalAlignment = VerticalAlignment.Center,
+            });
+            w.Body.Children.Add(label);
+        }
+        else w.Body.Children.Add(Look.Text(L.T("Hasło (co najmniej 8 znaków; losowe można skopiować i wysłać)"), 13, muted: true));
         var password = new TextBox { Text = saved ?? SharePasswords.Generate(), FontFamily = new FontFamily("monospace") };
         var gen = new Button { Content = L.T("Losuj nowe"), Margin = new Thickness(6, 0, 0, 0) };
         gen.Click += (_, _) => password.Text = SharePasswords.Generate();

@@ -439,6 +439,19 @@ public static class HostEdit
         return "smb://" + (withUser && user.Length > 0 ? user + "@" : "") + h.Address.Trim() + (share.Length > 0 ? "/" + share : "");
     }
 
+    /// <summary>
+    /// Przed oknem „Zapisz połączenie”: użytkownik z adresu (host) do pola sposobu, które to okno pokazuje -
+    /// inaczej pole jest puste. Nowy host i tak dostaje go z powrotem jako użytkownika hosta po zapisie.
+    /// <paramref name="saved"/>: zapisany już host pod tym adresem (ten sam użytkownik = sposób go dziedziczy).
+    /// </summary>
+    public static void UserIntoMethod(HostEntry found, HostEntry? saved)
+    {
+        if (found.Methods.Count == 0 || found.User.Length == 0 || !string.IsNullOrEmpty(found.Methods[0].User)) return;
+        if (saved != null && string.Equals(saved.User.Trim(), found.User.Trim(), StringComparison.Ordinal)) return;
+        found.Methods[0].User = found.User;
+        found.User = "";
+    }
+
     /// <summary>Host z udziałem SMB pod tym adresem (pierwsza część udziału bez wielkości liter); null = nie zapisano.</summary>
     public static HostEntry? FindSmb(HostsDatabase db, string server, string share)
     {
@@ -491,6 +504,15 @@ public static class HostEdit
         if (proto == RemoteProtocol.Sftp) h.Methods.Add(new HostMethod { Kind = HostMethodKind.Ssh });
         return h;
     }
+
+    /// <summary>Zapisany host, do którego <see cref="ForSaving"/> dopisze <paramref name="found"/> (do tekstów „dodaj do hosta …”); null = nowy host.</summary>
+    public static HostEntry? SaveTarget(HostsDatabase db, HostEntry found) =>
+        ForSaving(db, found.Clone(), out bool existing) is var h && existing ? h : null;
+
+    /// <summary>Tytuł okna „Zapisz połączenie”: przy istniejącym hoście mówi, do którego trafi sposób.</summary>
+    public static string SaveTitle(HostEntry found, HostEntry preview, bool existing) => existing
+        ? L.T($"Dodaj do hosta {preview.DisplayName}: {found.Address}")
+        : L.T($"Zapisz połączenie: {found.Address}");
 
     /// <summary>
     /// Host do okna „zapisz połączenie”: jest już host o tym adresie - jego kopia z dopisanymi sposobami z

@@ -124,6 +124,9 @@ public static class Network
         int len = sb.Capacity;
         if (WNetGetUser(root, sb, ref len) != 0) return null;
         var user = sb.ToString();
+        // Konto Microsoft: Windows dokleja „MicrosoftAccount\” także do konta podanego dla serwera Samby.
+        const string msa = @"MicrosoftAccount\";
+        if (user.StartsWith(msa, StringComparison.OrdinalIgnoreCase)) user = user[msa.Length..];
         var self = Environment.UserName;
         return user.Length == 0 || user.EndsWith(@"\" + self, StringComparison.OrdinalIgnoreCase)
             || string.Equals(user, self, StringComparison.OrdinalIgnoreCase) ? null : user;

@@ -250,7 +250,6 @@
   "Logowanie do udziałów SMB": "Sign-in to SMB shares",
   "Inne komputery (Windows, Mac, Linux) i telefony połączą się z udziałami tego komputera jako użytkownik {0} z hasłem poniżej. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu.": "Other computers (Windows, Mac, Linux) and phones will connect to this computer's shares as user {0} with the password below. It is a separate password, only for shares - it does not change your system sign-in password.",
   "Explorer3000 przy okazji przygotuje Sambę: zainstaluje ją, jeśli jej brak, i włączy udziały użytkowników. Wszystko jednym oknem hasła administratora.": "Explorer3000 will also prepare Samba: install it if it is missing and enable user shares. All with a single administrator password prompt.",
-  "Hasło (zapamiętane przy poprzedniej konfiguracji - możesz je zostawić albo zmienić)": "Password (remembered from the previous setup - you can keep it or change it)",
   "Hasło (co najmniej 8 znaków; losowe można skopiować i wysłać)": "Password (at least 8 characters; a random one can be copied and sent)",
   "Zapamiętaj hasło w Explorer3000 (szczegóły udziału pokażą je i skopiują)": "Remember the password in Explorer3000 (share details will show and copy it)",
   "Skonfiguruj (hasło administratora)": "Set up (administrator password)",
@@ -265,5 +264,6 @@
   "Kopiuj dane logowania": "Copy sign-in details",
   "Skonfiguruj logowanie…": "Set up sign-in…",
   "Hasło, którym inne komputery logują się do udziałów tego komputera, i przygotowanie Samby (wymaga hasła administratora)": "The password other computers use to sign in to this computer's shares, plus Samba setup (requires the administrator password)",
-  "nieznane - ustaw je w „Skonfiguruj logowanie…”": "unknown - set it in “Set up sign-in…”"
+  "nieznane - ustaw je w „Skonfiguruj logowanie…”": "unknown - set it in “Set up sign-in…”",
+  "Już ustawione": "Already set"
 }

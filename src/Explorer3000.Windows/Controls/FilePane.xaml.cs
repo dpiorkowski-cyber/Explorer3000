@@ -477,7 +477,16 @@ public partial class FilePane : UserControl
     HostEntry? UnsavedShare()
     {
         var path = State.CurrentPath;
-        if (!IsUnc(path) || Network.IsServerRoot(path)) return null;
+        if (!IsUnc(path)) return null;
+        if (Network.IsServerRoot(path))
+        {
+            // Sam serwer (lista udziałów): sposób bez udziału otwiera tę listę. Zapisany, gdy host pod tym
+            // adresem ma jakikolwiek sposób SMB.
+            if (HostEdit.FromAddress(path.TrimEnd('\\')) is not { } server) return null;
+            return App.Hosts.IsLocked || !App.Hosts.Database.Hosts.Any(x =>
+                string.Equals(x.Address.Trim(), server.Address, StringComparison.OrdinalIgnoreCase)
+                && x.Methods.Any(y => y.Kind == HostMethodKind.Smb)) ? server : null;
+        }
         if (HostEdit.FromAddress(path) is not { } h || h.Methods.FirstOrDefault() is not { Share: { } share } m) return null;
         m.Share = share.Split('/')[0]; // sam udział, bez podfolderu, w którym akurat jest panel
         // Zablokowana baza: nie wiadomo, czy jest zapisany - pozycja zostaje, zapis najpierw poprosi o hasło główne.
@@ -503,9 +512,12 @@ public partial class FilePane : UserControl
                 L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
                 L.T("Przełącz na FTPS"), SymbolRegular.ShieldError24,
                 () => NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)));
-        else if (IsUnc(path) && Network.ShareRoot(path) is { } root && UnsavedShare() != null)
-            bar = (root, L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
-                L.T("Zapisz połączenie w Hostach…"), SymbolRegular.Server24, SaveShareToHosts);
+        else if (IsUnc(path) && (Network.ShareRoot(path) ?? Network.ServerOf(path)) is { } root && UnsavedShare() is { } unsaved)
+            bar = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
+                ? (root, L.T($"{root} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T("Zapisz połączenie w Hostach…"), SymbolRegular.Server24, SaveShareToHosts)
+                : (root, L.T($"{root} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
+                    L.T($"Dodaj do hosta {host.DisplayName}…"), SymbolRegular.Server24, SaveShareToHosts);
         if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
         {
             SaveHostBar.Visibility = Visibility.Collapsed;
@@ -532,6 +544,7 @@ public partial class FilePane : UserControl
         bool narrow = e.NewSize.Width < 560;
         Grid.SetRow(SaveHostButton, narrow ? 1 : 0);
         Grid.SetColumn(SaveHostButton, narrow ? 1 : 2);
+        Grid.SetColumnSpan(SaveHostButton, narrow ? 3 : 1); // pod tekstem także pod krzyżykiem - tekst przycisku cały
         SaveHostButton.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         SaveHostButton.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(0);
     }
@@ -562,7 +575,15 @@ public partial class FilePane : UserControl
     {
         if (UnsavedShare() is not { } h) return;
         // Konto, którym Windows połączył się z udziałem (np. po „Połącz jako użytkownik…”), od razu w oknie.
-        if (h.User.Length == 0 && Network.ConnectedUser(State.CurrentPath) is { } user) h.User = user;
+        // Do pola sposobu (to pokazuje okno); przy zapisie nowego hosta staje się użytkownikiem hosta.
+        // Na liście udziałów serwera: konto pierwszego udziału z tej listy, z którym Windows jest już połączony.
+        var path = State.CurrentPath;
+        var probe = Network.IsServerRoot(path)
+            ? _items.Where(i => i.IsDirectory).Select(i => Path.Combine(path.TrimEnd('\\'), i.Name))
+            : new[] { path };
+        if (h.User.Length == 0 && h.Methods[0].User is null or ""
+            && probe.Select(Network.ConnectedUser).FirstOrDefault(u => u != null) is { } user)
+            h.Methods[0].User = user;
         await HostActions.SaveFoundAsync(Window.GetWindow(this), h);
         UpdateSaveHostBar();
     }
