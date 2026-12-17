@@ -224,11 +224,11 @@ public sealed partial class Sidebar
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), HostActions.CanForgetPassword(h, m));
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj połączenie…"), () => EditMethod(h, m));
-        Add(L.T("Edytuj host…"), () => EditHost(h));
+        Add(L.T("Edytuj host…"), () => EditHost(h, m));
         cm.IsOpen = true;
     }
 
-    /// <summary>Okno samego sposobu połączenia (nie całego hosta); zapis od razu do bazy.</summary>
+    /// <summary>Okno samego sposobu połączenia (nie całego hosta) z usuwaniem, „Zapomnij hasło” i „domyślny”; zapis od razu do bazy.</summary>
     async void EditMethod(HostEntry h, HostMethod m)
     {
         if (!await Unlocked()) return;
@@ -236,9 +236,15 @@ public sealed partial class Sidebar
         var copy = h.Clone();
         int i = copy.Methods.FindIndex(x => x.Id == m.Id);
         if (i < 0) return;
-        var dlg = new HostMethodDialog(copy.Methods[i], copy, isNew: false) { Owner = OwnerWindow };
+        var dlg = new HostMethodDialog(copy.Methods[i], copy, isNew: false, hostActions: true) { Owner = OwnerWindow };
         if (dlg.ShowDialog() != true) return;
-        copy.Methods[i] = dlg.Result;
+        if (dlg.Removed) copy.Methods.RemoveAt(i);
+        else
+        {
+            var r = copy.Methods[i] = dlg.Result;
+            if (dlg.MakeDefault == true) foreach (var x in copy.Methods) x.IsDefault = ReferenceEquals(x, r);
+            else if (dlg.MakeDefault == false) r.IsDefault = false;
+        }
         HostEdit.Prepare(copy, before);
         if (HostEdit.Problem(copy) is { } problem)
         {
@@ -775,10 +781,10 @@ public sealed partial class Sidebar
         if (HostEdit.FileMethods(result).Select(x => x.Connection).FirstOrDefault() is { } c) _ = OpenRemote(c, newWorkspace: false);
     }
 
-    async void EditHost(HostEntry h)
+    async void EditHost(HostEntry h, HostMethod? select = null)
     {
         if (!await Unlocked()) return;
-        var dlg = new HostDialog(h, isNew: false, HostsTree.AllGroups(App.Hosts.Database)) { Owner = OwnerWindow };
+        var dlg = new HostDialog(h, isNew: false, HostsTree.AllGroups(App.Hosts.Database), select?.Id) { Owner = OwnerWindow };
         if (dlg.ShowDialog() != true) return;
         var result = dlg.Result;
         foreach (var (_, c) in HostEdit.FileMethods(h)) Remote.Disconnect(c); // nowe ustawienia = nowe sesje

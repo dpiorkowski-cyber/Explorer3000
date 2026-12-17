@@ -34,7 +34,8 @@ public sealed class HostDialog : DialogBase
 
     public HostEntry Result => _h;
 
-    public HostDialog(HostEntry host, bool isNew, IEnumerable<string> groups) : base(isNew ? L.T("Nowy host") : "Host", 600)
+    /// <param name="selectMethodId">Sposób zaznaczony na liście (menu sposobu w pasku → „Edytuj host…”); null = pierwszy.</param>
+    public HostDialog(HostEntry host, bool isNew, IEnumerable<string> groups, string? selectMethodId = null) : base(isNew ? L.T("Nowy host") : "Host", 600)
     {
         _h = host.Clone();
         _before = isNew ? null : host.Clone();
@@ -135,8 +136,16 @@ public sealed class HostDialog : DialogBase
         body.Children.Add(help);
         body.Children.Add(RemoteUi.Footer(L.T("Zapisz"), Save));
         SetBody(body);
-        RefreshMethods(0);
-        Loaded += (_, _) => (string.IsNullOrEmpty(_address.Text) ? _address : _name).Focus();
+        RefreshMethods(Math.Max(0, _h.Methods.FindIndex(x => x.Id == selectMethodId)));
+        Loaded += (_, _) =>
+        {
+            if (selectMethodId != null && _methods.SelectedItem != null)
+            {
+                _methods.ScrollIntoView(_methods.SelectedItem);
+                _methods.Focus();
+            }
+            else (string.IsNullOrEmpty(_address.Text) ? _address : _name).Focus();
+        };
     }
 
     static Button Small(string text, Action action)
@@ -476,6 +485,11 @@ public sealed class HostMethodDialog : DialogBase
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     public HostMethod Result => _m;
+    /// <summary>„Usuń połączenie” (tylko z <c>hostActions</c>): wywołujący usuwa sposób z hosta zamiast go zapisać.</summary>
+    public bool Removed { get; private set; }
+    /// <summary>Stan pola „domyślny” (tylko z <c>hostActions</c> i przy kilku sposobach); null = pola nie było.</summary>
+    public bool? MakeDefault => _default?.IsChecked;
+    CheckBox? _default;
 
     HostMethodKind Kind => Kinds[Math.Max(0, _kind.SelectedIndex)];
     RemoteProtocol Protocol => Protocols[Math.Max(0, _protocol.SelectedIndex)];
@@ -488,7 +502,7 @@ public sealed class HostMethodDialog : DialogBase
     HostLauncher? SelectedLauncher => LaunchTag as HostLauncher;
     bool ShowsLaunch => Kind is HostMethodKind.Custom or HostMethodKind.Rdp or HostMethodKind.Vnc;
 
-    public HostMethodDialog(HostMethod method, HostEntry host, bool isNew, string? title = null)
+    public HostMethodDialog(HostMethod method, HostEntry host, bool isNew, string? title = null, bool hostActions = false)
         : base(title ?? (isNew ? L.T("Nowy sposób połączenia") : L.T("Sposób połączenia")), 560)
     {
         _original = method.Clone();
@@ -690,7 +704,44 @@ public sealed class HostMethodDialog : DialogBase
         body.Children.Add(smbBox);
         body.Children.Add(web);
         body.Children.Add(customBox);
-        body.Children.Add(RemoteUi.Footer(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
+        FrameworkElement? left = null;
+        if (hostActions && !isNew)
+        {
+            // Z menu sposobu w pasku: to samo co przyciski okna hosta dla tego jednego sposobu.
+            if (host.Methods.Count > 1)
+            {
+                _default = new CheckBox
+                {
+                    Content = L.T("Kliknięcie hosta otwiera ten sposób (domyślny)"), IsChecked = _m.IsDefault, Margin = new Thickness(0, 12, 0, 0),
+                    ToolTip = L.T("Odznaczone: kliknięcie hosta wybiera sposób automatycznie (pliki, potem terminal SSH)."),
+                };
+                body.Children.Add(_default);
+            }
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            var remove = new Button { Content = L.T("Usuń połączenie"), MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+            remove.Click += (_, _) =>
+            {
+                if (MessageBox.Show(this, L.T($"Usunąć sposób połączenia „{_original.DisplayName}” z hosta {_host.DisplayName}?"), Title,
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                Removed = true;
+                DialogResult = true;
+            };
+            actions.Children.Add(remove);
+            if (_original.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
+            {
+                var forget = new Button { Content = L.T("Zapomnij hasło"), MinWidth = 90, IsEnabled = HostActions.CanForgetPassword(_host, _original) };
+                forget.ToolTip = L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)");
+                forget.Click += (_, _) =>
+                {
+                    HostActions.ForgetPassword(_host, _original);
+                    forget.IsEnabled = false;
+                    MessageBox.Show(this, L.T($"Zapomniano hasło: {_original.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."), L.T("Zapomnij hasło"), MessageBoxButton.OK, MessageBoxImage.Information);
+                };
+                actions.Children.Add(forget);
+            }
+            left = actions;
+        }
+        body.Children.Add(RemoteUi.Footer(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), Save, left: left));
         SetBody(body);
         _shownDefault = DefaultPort;
         UpdateKind(filesBox, web, customBox);

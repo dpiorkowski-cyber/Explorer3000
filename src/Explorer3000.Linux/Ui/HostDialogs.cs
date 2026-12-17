@@ -185,7 +185,7 @@ public static class HostDialogs
         await w.ShowDialog<bool>(owner);
     }
 
-    public static async Task<HostEntry?> EditHost(Window owner, HostEntry host, bool isNew, IEnumerable<string> groups)
+    public static async Task<HostEntry?> EditHost(Window owner, HostEntry host, bool isNew, IEnumerable<string> groups, string? selectMethodId = null)
     {
         var h = host.Clone();
         var before = isNew ? null : host.Clone();
@@ -382,7 +382,7 @@ public static class HostDialogs
         w.Body.Children.Add(Look.Text(L.T("Kliknięcie hosta w pasku otwiera sposób oznaczony ★. Bez wybranego („automatycznie”) to pliki, a bez nich terminal SSH; inne sposoby są w menu hosta (prawy klik). Hasła podasz przy połączeniu (zapamiętane trafiają do pęku kluczy systemu, nigdy do pliku hostów)."), 12, muted: true));
         var error = Error();
         w.Body.Children.Add(error);
-        Refresh(0);
+        Refresh(Math.Max(0, h.Methods.FindIndex(x => x.Id == selectMethodId))); // menu sposobu → „Edytuj host…”: ten sposób zaznaczony
         bool saved = false;
         w.AddButton(L.T("Zapisz"), () =>
         {
@@ -402,7 +402,15 @@ public static class HostDialogs
             w.Close(true);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
-        w.Opened += (_, _) => (string.IsNullOrEmpty(address.Text) ? address : name).Focus();
+        w.Opened += (_, _) =>
+        {
+            if (selectMethodId != null && list.SelectedItem != null)
+            {
+                list.ScrollIntoView(list.SelectedIndex);
+                list.Focus();
+            }
+            else (string.IsNullOrEmpty(address.Text) ? address : name).Focus();
+        };
         await w.ShowDialog<bool>(owner);
         return saved ? h : null;
     }
@@ -415,7 +423,8 @@ public static class HostDialogs
     static readonly RemoteProtocol[] Protocols = [RemoteProtocol.Sftp, RemoteProtocol.Ftps, RemoteProtocol.Ftp];
 
     /// <summary>Jeden sposób połączenia; null = anulowano. Pola zależne od rodzaju; port i logowanie jak w oknie połączenia.</summary>
-    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew, string? title = null)
+    /// <param name="extras">Z menu sposobu w pasku: pokazuje „Usuń połączenie”, „Zapomnij hasło” i „domyślny”; wynik trafia do tego obiektu.</param>
+    public static async Task<HostMethod?> EditMethod(Window owner, HostMethod method, HostEntry host, bool isNew, string? title = null, MethodExtras? extras = null)
     {
         var m = method.Clone();
         var c = m.Connection ?? new RemoteConnection();
@@ -712,6 +721,43 @@ public static class HostDialogs
         w.Body.Children.Add(smbBox);
         w.Body.Children.Add(webGrid);
         w.Body.Children.Add(customBox);
+        CheckBox? makeDefault = null;
+        if (extras != null && !isNew)
+        {
+            // Z menu sposobu w pasku: to samo co przyciski okna hosta dla tego jednego sposobu.
+            if (host.Methods.Count > 1)
+            {
+                makeDefault = new CheckBox { Content = L.T("Kliknięcie hosta otwiera ten sposób (domyślny)"), IsChecked = m.IsDefault };
+                ToolTip.SetTip(makeDefault, L.T("Odznaczone: kliknięcie hosta wybiera sposób automatycznie (pliki, potem terminal SSH)."));
+                w.Body.Children.Add(makeDefault);
+            }
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            actions.Children.Add(Look.Button(L.T("Usuń połączenie"), async () =>
+            {
+                if (!await Dialogs.Confirm(w, L.T("Usuń połączenie"), L.T($"Usunąć sposób połączenia „{method.DisplayName}” z hosta {host.DisplayName}?"))) return;
+                extras.Removed = true;
+                w.Close(true);
+            }));
+            if (method.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
+            {
+                Button? forget = null;
+                forget = Look.Button(L.T("Zapomnij hasło"), async () =>
+                {
+                    Linux.Services.HostActions.ForgetPassword(host, method);
+                    forget!.IsEnabled = false;
+                    await Dialogs.Info(w, L.T("Zapomnij hasło"), L.T($"Zapomniano hasło: {method.DisplayName}. Przy następnym połączeniu program zapyta o nie od nowa."));
+                });
+                ToolTip.SetTip(forget, L.T("Usuwa zapamiętane hasło zaznaczonego sposobu połączenia (pliki: hasło albo hasło klucza, pulpit zdalny: hasło RDP)"));
+                forget.IsEnabled = false;
+                _ = Task.Run(async () =>
+                {
+                    bool can = await Linux.Services.HostActions.CanForgetPasswordAsync(host, method);
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => forget.IsEnabled = can);
+                });
+                actions.Children.Add(forget);
+            }
+            w.Body.Children.Add(actions);
+        }
         var error = Error();
         w.Body.Children.Add(error);
         bool saved = false;
@@ -788,11 +834,19 @@ public static class HostDialogs
                 m.Port = portValue == null || portValue == DefaultFor(k) ? null : portValue;
             }
             saved = true;
+            if (extras != null) extras.MakeDefault = makeDefault?.IsChecked;
             w.Close(true);
         }, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         return saved ? m : null;
+    }
+
+    /// <summary>Wynik dodatkowych opcji okna sposobu (menu sposobu w pasku): usunięcie i pole „domyślny” (null = pola nie było).</summary>
+    public sealed class MethodExtras
+    {
+        public bool Removed;
+        public bool? MakeDefault;
     }
 
     // =====================================================================

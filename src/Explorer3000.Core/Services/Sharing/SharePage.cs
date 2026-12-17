@@ -113,7 +113,17 @@ static class SharePage
         var self = E(Uri.EscapeDataString(name));
         b.Append("<div class=\"viewer\"><header class=\"vbar\"><a class=\"vback\" href=\"").Append(E(folderUrl)).Append("\">‹ ")
          .Append(E(L.T("Folder"))).Append("</a><span class=\"vname\">").Append(E(name)).Append("</span>");
-        if (count > 1) b.Append("<span class=\"muted small\">").Append(index + 1).Append(" / ").Append(count).Append("</span>");
+        if (count > 1)
+        {
+            // ‹ › na górnym pasku (nad zdjęciem nic nie zasłania; przy pierwszym / ostatnim przycisk wygaszony).
+            b.Append(prev != null
+                ? "<a id=\"prev\" class=\"nav\" href=\"" + Href(prev) + "\" title=\"" + E(L.T("Poprzedni")) + "\">‹</a>"
+                : "<span class=\"nav off\">‹</span>");
+            b.Append("<span class=\"muted small\">").Append(index + 1).Append(" / ").Append(count).Append("</span>");
+            b.Append(next != null
+                ? "<a id=\"next\" class=\"nav\" href=\"" + Href(next) + "\" title=\"" + E(L.T("Następny")) + "\">›</a>"
+                : "<span class=\"nav off\">›</span>");
+        }
         b.Append("<a class=\"dl\" href=\"").Append(self).Append("?dl\" download title=\"").Append(E(L.T("Pobierz"))).Append("\">⬇</a></header>");
         b.Append("<main class=\"stage\">");
         b.Append(kind switch
@@ -122,13 +132,13 @@ static class SharePage
             "audio" => $"<audio src=\"{self}\" controls autoplay preload=\"metadata\"></audio>",
             _ => $"<img src=\"{self}\" alt=\"{E(name)}\">",
         });
-        if (prev != null) b.Append("<a id=\"prev\" class=\"nav prev\" href=\"").Append(Href(prev)).Append("\" title=\"").Append(E(L.T("Poprzedni"))).Append("\">‹</a>");
-        if (next != null) b.Append("<a id=\"next\" class=\"nav next\" href=\"").Append(Href(next)).Append("\" title=\"").Append(E(L.T("Następny"))).Append("\">›</a>");
         b.Append("</main></div>");
-        // Przesunięcie palcem w poziomie (co najmniej 50 px, wyraźnie bardziej w bok niż w pionie) i strzałki ← →.
-        b.Append("<script nonce=\"").Append(nonce).Append("\">(function(){var x=0,y=0;function go(id){var a=document.getElementById(id);if(a)location.href=a.href;}")
-         .Append("document.addEventListener('touchstart',function(e){x=e.changedTouches[0].clientX;y=e.changedTouches[0].clientY;},{passive:true});")
-         .Append("document.addEventListener('touchend',function(e){var dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)go(dx<0?'next':'prev');},{passive:true});")
+        // Przesunięcie jednym palcem w poziomie (co najmniej 50 px, wyraźnie bardziej w bok niż w pionie) i strzałki ← →.
+        // Zbliżanie dwoma palcami albo przesuwanie powiększonego zdjęcia (visualViewport.scale > 1) nie zmienia pliku.
+        b.Append("<script nonce=\"").Append(nonce).Append("\">(function(){var x=0,y=0,multi=false;function go(id){var a=document.getElementById(id);if(a)location.href=a.href;}")
+         .Append("function zoomed(){return window.visualViewport&&visualViewport.scale>1.05;}")
+         .Append("document.addEventListener('touchstart',function(e){if(e.touches.length>1){multi=true;return;}multi=false;x=e.changedTouches[0].clientX;y=e.changedTouches[0].clientY;},{passive:true});")
+         .Append("document.addEventListener('touchend',function(e){if(multi||e.touches.length>0||zoomed())return;var dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)go(dx<0?'next':'prev');},{passive:true});")
          .Append("document.addEventListener('keydown',function(e){if(e.key==='ArrowRight')go('next');if(e.key==='ArrowLeft')go('prev');});})();</script>");
         return End(b);
     }
@@ -213,11 +223,11 @@ static class SharePage
         .vback { font-weight: 600; padding: 6px 4px; white-space: nowrap; }
         .vname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .stage { position: relative; flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
-        .stage img, .stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .stage img, .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
         .stage audio { width: min(90%, 520px); }
-        .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-               font-size: 2.2em; line-height: 1; color: #fff; background: rgba(0,0,0,.45); }
-        .nav.prev { left: 8px; } .nav.next { right: 8px; }
+        .nav { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%;
+               font-size: 1.8em; line-height: 1; color: #fff; background: rgba(255,255,255,.15); flex: none; }
+        .nav.off { opacity: .3; pointer-events: none; }
         @media (max-width: 560px) { .list li { flex-wrap: wrap; gap: 0 12px; } .meta { width: 100%; text-align: left; padding: 0 0 10px calc(1.5em * 1.4 + 12px); margin-top: -8px; } }
         """;
 }

@@ -229,7 +229,7 @@ public sealed partial class Sidebar
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), await HostActions.CanForgetPasswordAsync(h, m));
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj połączenie…"), () => EditMethod(h, m));
-        Add(L.T("Edytuj host…"), () => EditHost(h));
+        Add(L.T("Edytuj host…"), () => EditHost(h, m));
         cm.Open(row);
     }
 
@@ -241,8 +241,16 @@ public sealed partial class Sidebar
         var copy = h.Clone();
         int i = copy.Methods.FindIndex(x => x.Id == m.Id);
         if (i < 0) return;
-        if (await HostDialogs.EditMethod(owner, copy.Methods[i], copy, isNew: false) is not { } result) return;
-        copy.Methods[i] = result;
+        var extras = new HostDialogs.MethodExtras();
+        var result = await HostDialogs.EditMethod(owner, copy.Methods[i], copy, isNew: false, extras: extras);
+        if (extras.Removed) copy.Methods.RemoveAt(i);
+        else if (result == null) return;
+        else
+        {
+            copy.Methods[i] = result;
+            if (extras.MakeDefault == true) foreach (var x in copy.Methods) x.IsDefault = ReferenceEquals(x, result);
+            else if (extras.MakeDefault == false) result.IsDefault = false;
+        }
         HostEdit.Prepare(copy, before);
         if (HostEdit.Problem(copy) is { } problem)
         {
@@ -771,10 +779,10 @@ public sealed partial class Sidebar
         if (HostEdit.FileMethods(result).Select(x => x.Connection).FirstOrDefault() is { } c) await OpenRemote(c, newWorkspace: false);
     }
 
-    async void EditHost(HostEntry h)
+    async void EditHost(HostEntry h, HostMethod? select = null)
     {
         if (!await Unlocked() || OwnerWindow is not { } owner) return;
-        if (await HostDialogs.EditHost(owner, h, isNew: false, HostsTree.AllGroups(App.Hosts.Database)) is not { } result) return;
+        if (await HostDialogs.EditHost(owner, h, isNew: false, HostsTree.AllGroups(App.Hosts.Database), select?.Id) is not { } result) return;
         foreach (var (_, c) in HostEdit.FileMethods(h)) Remote.Disconnect(c); // nowe ustawienia = nowe sesje
         HostActions.Save(db =>
         {

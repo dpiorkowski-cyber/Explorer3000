@@ -449,5 +449,9 @@
   "{0} w nowym obszarze": "{0} in a new workspace",
   "Edytuj połączenie…": "Edit connection…",
   " (do hosta {0})": " (to host {0})",
-  "Do hosta {0}": "To host {0}"
+  "Do hosta {0}": "To host {0}",
+  "Kliknięcie hosta otwiera ten sposób (domyślny)": "Clicking the host opens this method (default)",
+  "Odznaczone: kliknięcie hosta wybiera sposób automatycznie (pliki, potem terminal SSH).": "Unchecked: clicking the host picks the method automatically (files, then SSH terminal).",
+  "Usuń połączenie": "Remove connection",
+  "Usunąć sposób połączenia „{0}” z hosta {1}?": "Remove connection method \"{0}\" from host {1}?"
 }
