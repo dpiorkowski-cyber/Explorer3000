@@ -224,6 +224,76 @@ public static class ShareUi
         await w.ShowDialog<bool>(owner);
     }
 
+    /// <summary>
+    /// Kreator hasła Samby: hasło dwa razy, potem okno hasła administratora (pkexec smbpasswd). Tym kontem
+    /// i hasłem łączą się inne komputery (Windows nie wpuszcza gościa). True = ustawione.
+    /// </summary>
+    public static async Task<bool> SetSambaPasswordAsync(Window owner)
+    {
+        var user = Environment.UserName;
+        var w = new DialogWindow(L.T("Hasło Samby"), 520);
+        w.Body.Children.Add(Look.Text(L.T($"Inne komputery (Windows, Mac, Linux) połączą się z udziałami tego komputera jako użytkownik {user} z tym hasłem. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu."), 13));
+        var userBox = new TextBox { Text = user, IsReadOnly = true, FontFamily = new FontFamily("monospace") };
+        var pass1 = new TextBox { PasswordChar = '•' };
+        var pass2 = new TextBox { PasswordChar = '•' };
+        var gen = new Button { Content = L.T("Losuj hasło") };
+        var shown = new TextBox { IsReadOnly = true, FontFamily = new FontFamily("monospace"), IsVisible = false };
+        gen.Click += (_, _) =>
+        {
+            var p = SharePasswords.Generate();
+            pass1.Text = pass2.Text = shown.Text = p;
+            shown.IsVisible = true;
+        };
+        w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13, muted: true));
+        w.Body.Children.Add(userBox);
+        w.Body.Children.Add(Look.Text(L.T("Hasło"), 13, muted: true));
+        w.Body.Children.Add(pass1);
+        w.Body.Children.Add(Look.Text(L.T("Powtórz hasło"), 13, muted: true));
+        w.Body.Children.Add(pass2);
+        var genRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        genRow.Children.Add(gen);
+        var copy = new Button { Content = L.T("Kopiuj") };
+        copy.Click += async (_, _) =>
+        {
+            if (w.Clipboard is { } clip) await clip.SetTextAsync(pass1.Text ?? "");
+        };
+        genRow.Children.Add(copy);
+        w.Body.Children.Add(genRow);
+        w.Body.Children.Add(shown);
+        w.Body.Children.Add(Look.Text(L.T("Po „Ustaw” system zapyta o hasło administratora. Na Windows otwórz potem adres udziału (z okna szczegółów udostępnienia) w Explorer3000, kliknij „Połącz jako użytkownik…” i podaj użytkownika i hasło (zaznacz „Zapamiętaj”)."), 12, muted: true));
+        var error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        w.Body.Children.Add(error);
+
+        bool done = false;
+        Button? ok = null;
+        ok = w.AddButton(L.T("Ustaw"), async () =>
+        {
+            var p = pass1.Text ?? "";
+            string? err = p.Length < 8 ? L.T("Hasło musi mieć co najmniej 8 znaków.")
+                : p != (pass2.Text ?? "") ? L.T("Hasła się różnią.")
+                : null;
+            if (err == null)
+            {
+                ok!.IsEnabled = false;
+                err = await Explorer3000.Linux.Services.SambaShares.SetPasswordAsync(p);
+                ok.IsEnabled = true;
+            }
+            if (err != null)
+            {
+                error.Text = err;
+                error.IsVisible = true;
+                return;
+            }
+            done = true;
+            w.Close(true);
+        }, primary: true);
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
+        w.Opened += (_, _) => pass1.Focus();
+        await w.ShowDialog<bool>(owner);
+        if (done) App.Ops.Status(L.T($"Ustawiono hasło Samby dla {user}"));
+        return done;
+    }
+
     static readonly Dictionary<string, ShareDetailsWindow> Open = new();
 
     public static void ShowDetails(SharedFolder share)
@@ -312,6 +382,10 @@ public static class ShareDialog
         w.Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { loginPassword, loginGuest } });
         var smbHelp = Look.Text("", 13, muted: true);
         w.Body.Children.Add(smbHelp);
+        var sambaPassword = new Button { Content = L.T("Ustaw hasło Samby…"), HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTip.SetTip(sambaPassword, L.T("Hasło, którym inne komputery logują się do udziałów tego komputera (wymaga hasła administratora)"));
+        sambaPassword.Click += async (_, _) => await ShareUi.SetSambaPasswordAsync(w);
+        w.Body.Children.Add(sambaPassword);
 
         var user = new TextBox { Text = src.User };
         var password = new TextBox { Text = currentPassword ?? SharePasswords.Generate(), FontFamily = new FontFamily("monospace") };
@@ -356,6 +430,7 @@ public static class ShareDialog
             loginPassword.Content = smb ? L.T("Konto tego komputera") : L.T("Użytkownik i hasło");
             smbHelp.Text = smb && ShareManager.System is { } sys ? sys.LoginHelp(new SharedFolder { Login = guest ? ShareLogin.Guest : ShareLogin.Password }) : "";
             smbHelp.IsVisible = smbHelp.Text.Length > 0;
+            sambaPassword.IsVisible = smb && !guest && ShareManager.System != null;
             port.PlaceholderText = L.T($"domyślny {SharedFolder.DefaultPort(Protocol())}");
             port.IsEnabled = Protocol() != ShareProtocol.Smb;
         }
@@ -580,7 +655,15 @@ public sealed class ShareDetailsWindow : DialogWindow
             _info.Children.Add(QrPanel(s, qr));
 
         if (s.Protocol == ShareProtocol.Smb && ShareManager.System is { } sys)
+        {
             _info.Children.Add(Look.Text(sys.LoginHelp(s), 12, muted: true));
+            if (s.Login == ShareLogin.Password)
+            {
+                var sambaPassword = new Button { Content = L.T("Ustaw hasło Samby…"), HorizontalAlignment = HorizontalAlignment.Left };
+                sambaPassword.Click += async (_, _) => await ShareUi.SetSambaPasswordAsync(this);
+                _info.Children.Add(sambaPassword);
+            }
+        }
         if (ShareUi.UfwEnabled)
         {
             var cmd = ShareEdit.UfwCommand(s);

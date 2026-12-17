@@ -87,6 +87,12 @@ public static class Network
         (ex.HResult & 0xFFFF) is ERROR_ACCESS_DENIED or ERROR_LOGON_FAILURE or ERROR_SESSION_CREDENTIAL_CONFLICT or ERROR_BAD_USERNAME;
 
     /// <summary>
+    /// Serwer wpuszcza tylko gościa (np. udział Samby z „gość”), a Windows 10/11 blokuje gości SMB
+    /// (ERROR_SMB_GUEST_LOGON_BLOCKED). Pomaga logowanie kontem z serwera.
+    /// </summary>
+    public static bool GuestBlocked(Exception ex) => (ex.HResult & 0xFFFF) == ERROR_SMB_GUEST_LOGON_BLOCKED;
+
+    /// <summary>
     /// Łączy z udziałem albo serwerem (<c>\\serwer\IPC$</c>). Najpierw bieżące albo zapamiętane poświadczenia,
     /// a gdy nie wystarczą (albo <paramref name="prompt"/>) - systemowe okno logowania z „Zapamiętaj moje
     /// poświadczenia”. Null = połączono, inaczej opis błędu (pusty, gdy użytkownik anulował).
@@ -203,6 +209,7 @@ public static class Network
     const int ERROR_CANCELLED = 1223;
     const int ERROR_SESSION_CREDENTIAL_CONFLICT = 1219;
     const int ERROR_LOGON_FAILURE = 1326;
+    const int ERROR_SMB_GUEST_LOGON_BLOCKED = 1272;
     const int MAX_PREFERRED_LENGTH = -1;
     const uint STYPE_DISKTREE = 0;
     const uint STYPE_SPECIAL = 0x80000000;

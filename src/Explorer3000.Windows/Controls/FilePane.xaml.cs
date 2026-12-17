@@ -547,6 +547,13 @@ public partial class FilePane : UserControl
         catch (Exception ex)
         {
             if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
+            // Serwer wpuszcza tylko gościa, a Windows blokuje gości SMB: wyjaśnienie i logowanie kontem z serwera.
+            if (IsUnc(path) && Network.GuestBlocked(ex))
+            {
+                ShowError(L.T($"Serwer {Network.ServerOf(path) ?? path} wpuszcza tylko gości, a Windows blokuje dostęp gościa do udziałów sieciowych.\nZaloguj się kontem z tego serwera (na Linuksie: konto Samby, które ustawia się poleceniem smbpasswd albo w Explorer3000 przy udostępnieniu)."),
+                    L.T("Połącz jako użytkownik…"), () => ConnectAsUser(path));
+                return;
+            }
             // Udział albo serwer wymaga logowania: systemowe okno poświadczeń (raz na wejście), potem jeszcze raz.
             if (IsUnc(path) && Network.NeedsLogin(ex) && !PathUtil.SamePath(_loginTried, path))
             {
@@ -940,6 +947,24 @@ public partial class FilePane : UserControl
     }
 
     void ErrorAction_Click(object sender, RoutedEventArgs e) => _errorAction?.Invoke();
+
+    /// <summary>
+    /// Systemowe okno loginu i hasła (zawsze, także gdy Windows ma zapamiętane inne poświadczenia),
+    /// z „Zapamiętaj moje poświadczenia”; po połączeniu folder wczytany od nowa.
+    /// </summary>
+    void ConnectAsUser(string path)
+    {
+        if (!PathUtil.SamePath(path, State.CurrentPath)) return;
+        var owner = Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+        var err = Network.Connect(owner, path, prompt: true);
+        if (err == null)
+        {
+            _ = LoadAsync(navigation: true);
+            return;
+        }
+        if (err.Length == 0) return; // anulowane - komunikat z przyciskiem zostaje
+        ShowError(L.T($"Nie można połączyć z {path}.\n{err}"), L.T("Połącz jako użytkownik…"), () => ConnectAsUser(path));
+    }
 
     /// <summary>
     /// Na porcie działa inny protokół niż w połączeniu: komunikat i przycisk, który ustawia właściwy protokół

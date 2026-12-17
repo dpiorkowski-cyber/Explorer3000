@@ -18,8 +18,53 @@ public sealed class SambaShares : ISystemShares
     public string? Validate(SharedFolder share) => null;
 
     public string LoginHelp(SharedFolder share) => share.Login == ShareLogin.Guest
-        ? L.T("Gość bez hasła - tylko odczyt.")
-        : L.T($"Logowanie kontem Samby tego komputera: użytkownik {Environment.UserName} i hasło Samby (osobne od hasła systemu - ustaw je raz komendą: sudo smbpasswd -a {Environment.UserName}).");
+        ? L.T("Gość bez hasła - tylko odczyt. Uwaga: Windows 10 i 11 blokują dostęp gościa do udziałów - do połączeń z Windows wybierz „Konto tego komputera”.")
+        : L.T($"Logowanie kontem Samby tego komputera: użytkownik {Environment.UserName} i hasło Samby (osobne od hasła systemu - ustaw je raz przyciskiem „Ustaw hasło Samby…” albo komendą: sudo smbpasswd -a {Environment.UserName}).");
+
+    /// <summary>
+    /// Ustawia hasło Samby bieżącego konta (dodaje konto Samby, gdy go nie ma) jako root przez pkexec -
+    /// systemowe okno hasła administratora. Hasło idzie przez stdin (<c>smbpasswd -s</c>), nigdy w argumentach.
+    /// Null = gotowe, inaczej komunikat.
+    /// </summary>
+    public static async Task<string?> SetPasswordAsync(string password)
+    {
+        var user = Environment.UserName;
+        if (user.Length == 0 || user.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+            return L.T($"Nietypowa nazwa konta ({user}) - ustaw hasło w terminalu: sudo smbpasswd -a {user}");
+        if (password.Length == 0 || password.Any(c => c is '\n' or '\r' or '\0')) return L.T("Hasło nie może być puste ani zawierać znaku nowej linii.");
+        if (!File.Exists("/usr/bin/smbpasswd")) return L.T("Brak programu smbpasswd - zainstaluj Sambę (sudo apt install samba) albo uruchom udostępnienie, żeby program ją ustawił.");
+        if (!File.Exists("/usr/bin/pkexec")) return L.T($"Brak programu pkexec - ustaw hasło w terminalu: sudo smbpasswd -a {user}");
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/bin/pkexec") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            // -a dodaje konto albo zmienia hasło istniejącego, -e włącza konto wyłączone wcześniej.
+            foreach (var a in new[] { "/bin/sh", "-c", "/usr/bin/smbpasswd -a -s \"$1\" && /usr/bin/smbpasswd -e \"$1\" >/dev/null", "sh", user }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p == null) return L.T("Nie udało się uruchomić pkexec.");
+            var outTask = p.StandardOutput.ReadToEndAsync();
+            var errTask = p.StandardError.ReadToEndAsync();
+            try
+            {
+                await p.StandardInput.WriteAsync(password + "\n" + password + "\n").ConfigureAwait(false);
+                p.StandardInput.Close();
+            }
+            catch (IOException) { } // pkexec zakończony przed odczytem (anulowane okno hasła)
+            await p.WaitForExitAsync().ConfigureAwait(false);
+            await outTask.ConfigureAwait(false);
+            var err = (await errTask.ConfigureAwait(false)).Trim();
+            return p.ExitCode switch
+            {
+                0 => null,
+                126 => L.T("Anulowano podawanie hasła."),
+                127 => L.T("Brak uprawnień administratora."),
+                _ => L.T($"Nie udało się ustawić hasła Samby (kod {p.ExitCode}): {err.Split('\n').LastOrDefault()}"),
+            };
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
 
     const string Group = "sambashare";
     const string UsershareDir = "/var/lib/samba/usershares";
