@@ -523,6 +523,19 @@ public partial class FilePane : UserControl
 
     void SaveHost_Click(object sender, RoutedEventArgs e) => _barAction?.Invoke();
 
+    /// <summary>
+    /// Wąski panel (np. podzielony na trzy): przycisk banera pod tekstem, wyrównany do tekstu - inaczej tekst dostaje
+    /// kilka pikseli i łamie się po jednej literze.
+    /// </summary>
+    void SaveHostBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool narrow = e.NewSize.Width < 560;
+        Grid.SetRow(SaveHostButton, narrow ? 1 : 0);
+        Grid.SetColumn(SaveHostButton, narrow ? 1 : 2);
+        SaveHostButton.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        SaveHostButton.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(0);
+    }
+
     void SaveHostClose_Click(object sender, RoutedEventArgs e)
     {
         if (_barKey != null) SaveHostDismissed.Add(_barKey);

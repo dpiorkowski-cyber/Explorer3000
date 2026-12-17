@@ -401,6 +401,12 @@ internal sealed class FtpProvider : IRemoteProvider
                 if (!anonymous) pool.Secret = secret;
                 return client;
             }
+            catch (FtpAuthenticationException ex) when (ex.CompletionCode == "421")
+            {
+                // Serwer odciął ten komputer (np. blokada po złych hasłach w Explorer3000) - kolejne hasło nic nie da.
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw new InvalidOperationException(L.T($"Serwer {c.Host} odrzucił połączenie: {ex.Message}\n\nJeśli to blokada po zbyt wielu nieudanych logowaniach, spróbuj ponownie za kilkanaście minut."), ex);
+            }
             catch (FtpAuthenticationException ex)
             {
                 await client.DisposeAsync().ConfigureAwait(false);

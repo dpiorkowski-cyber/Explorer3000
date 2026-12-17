@@ -314,12 +314,22 @@ public sealed partial class FilePane : UserControl
             if (_barKey != null) SaveHostDismissed.Add(_barKey);
             UpdateSaveHostBar();
         };
-        var saveHostRow = new DockPanel();
-        DockPanel.SetDock(closeSaveHost, Dock.Right);
-        DockPanel.SetDock(saveHost, Dock.Right);
-        saveHostRow.Children.Add(closeSaveHost);
-        saveHostRow.Children.Add(saveHost);
+        // Szeroki panel: tekst, przycisk i ✕ w jednym wierszu; wąski: przycisk pod tekstem (inaczej tekst dostaje
+        // kilka pikseli i łamie się po jednej literze).
+        var saveHostRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        Grid.SetColumn(saveHost, 1);
+        Grid.SetColumn(closeSaveHost, 2);
         saveHostRow.Children.Add(_saveHostText);
+        saveHostRow.Children.Add(saveHost);
+        saveHostRow.Children.Add(closeSaveHost);
+        saveHostRow.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 520;
+            Grid.SetRow(saveHost, narrow ? 1 : 0);
+            Grid.SetColumn(saveHost, narrow ? 0 : 1);
+            saveHost.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            saveHost.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(10, 0, 0, 0);
+        };
         _saveHostBar = new Border
         {
             BorderBrush = Look.Accent,

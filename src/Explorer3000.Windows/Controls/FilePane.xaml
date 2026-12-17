@@ -77,13 +77,24 @@
             <!-- Baner nad listą: udział SMB spoza „Hosty” (zapis) albo FTP bez szyfrowania na serwerze z FTPS (przełączenie) -->
             <Border x:Name="SaveHostBar" Margin="6,0,6,6" Padding="10,6" CornerRadius="6" BorderThickness="1" Visibility="Collapsed"
                     Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
-                <DockPanel LastChildFill="True">
-                    <ui:SymbolIcon x:Name="SaveHostIcon" DockPanel.Dock="Left" Symbol="Server24" Margin="0,0,8,0" VerticalAlignment="Center"
+                <!-- Szeroki panel: tekst i przycisk w jednym wierszu; wąski (SaveHostBar_SizeChanged): przycisk pod tekstem -->
+                <Grid SizeChanged="SaveHostBar_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ui:SymbolIcon x:Name="SaveHostIcon" Grid.Column="0" Symbol="Server24" Margin="0,0,8,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                    <Button DockPanel.Dock="Right" Content="✕" Padding="8,4" Margin="6,0,0,0" ToolTip="{l:T 'Nie teraz (do ponownego uruchomienia programu)'}" Click="SaveHostClose_Click" />
-                    <ui:Button x:Name="SaveHostButton" DockPanel.Dock="Right" Appearance="Primary" Padding="12,4" Click="SaveHost_Click" />
-                    <TextBlock x:Name="SaveHostText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                </DockPanel>
+                    <TextBlock x:Name="SaveHostText" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                    <ui:Button x:Name="SaveHostButton" Grid.Column="2" Appearance="Primary" Padding="12,4" VerticalAlignment="Center" Click="SaveHost_Click" />
+                    <Button Grid.Column="3" Content="✕" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="{l:T 'Nie teraz (do ponownego uruchomienia programu)'}" Click="SaveHostClose_Click" />
+                </Grid>
             </Border>
 
             <!-- Wyszukiwanie -->

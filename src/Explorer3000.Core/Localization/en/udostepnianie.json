@@ -251,5 +251,6 @@
   "Szczegóły (szyfrowanie, konta) w oknie administracji FileZilla Server.": "Details (encryption, accounts) in the FileZilla Server administration window.",
   "IIS FTP: {0}": "IIS FTP: {0}",
   "foldery w ustawieniach IIS": "folders in IIS settings",
-  "Szczegóły w Menedżerze internetowych usług informacyjnych (IIS).": "Details in Internet Information Services (IIS) Manager."
+  "Szczegóły w Menedżerze internetowych usług informacyjnych (IIS).": "Details in Internet Information Services (IIS) Manager.",
+  "Serwer {0} odrzucił połączenie: {1}\n\nJeśli to blokada po zbyt wielu nieudanych logowaniach, spróbuj ponownie za kilkanaście minut.": "Server {0} refused the connection: {1}\n\nIf this is a block after too many failed logins, try again in a quarter of an hour."
 }
