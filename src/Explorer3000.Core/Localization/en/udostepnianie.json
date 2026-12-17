@@ -155,5 +155,6 @@
   "Pokaż komendy": "Show commands",
   "Ustawianie Samby…": "Setting up Samba…",
   "Włączenie udziałów Samby": "Enabling Samba shares",
-  "Wpisz w terminalu (po zmianie grupy wyloguj się i zaloguj ponownie albo uruchom udostępnienie z Explorer3000 - zadziała bez tego):": "Run in a terminal (after the group change, log out and back in, or start the share from Explorer3000 - it works without that):"
+  "Wpisz w terminalu (po zmianie grupy wyloguj się i zaloguj ponownie albo uruchom udostępnienie z Explorer3000 - zadziała bez tego):": "Run in a terminal (after the group change, log out and back in, or start the share from Explorer3000 - it works without that):",
+  "Nie wysłano żadnego pliku. Wybierz pliki i spróbuj jeszcze raz.": "No files were uploaded. Choose files and try again."
 }

@@ -49,8 +49,10 @@ static class SharePage
              .Append(E(L.T("Wyloguj"))).Append("</button></form>");
         b.Append("</header><main>");
 
-        if (uploaded >= 0)
+        if (uploaded > 0)
             b.Append("<p class=\"ok\">").Append(E(L.T($"Wysłano plików: {uploaded}"))).Append("</p>");
+        else if (uploaded == 0 && string.IsNullOrEmpty(error)) // zero na zielono wyglądało jak sukces
+            b.Append("<p class=\"error\">").Append(E(L.T("Nie wysłano żadnego pliku. Wybierz pliki i spróbuj jeszcze raz."))).Append("</p>");
         if (!string.IsNullOrEmpty(error))
             b.Append("<p class=\"error\">").Append(E(L.T($"Błąd: {error}"))).Append("</p>");
 
