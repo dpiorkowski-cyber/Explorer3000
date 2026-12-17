@@ -406,5 +406,18 @@
   "Wybierz folder na dysku albo na serwerze": "Choose a folder on disk or on a server",
   "Podaj pełne ścieżki (np. /home/ja/Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie).": "Enter full paths (e.g. /home/me/Documents) or server folder addresses (e.g. sftp://me@server:22/backups).",
   "Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie).": "Enter full paths (e.g. C:\\Users\\...\\Documents) or server folder addresses (e.g. sftp://me@server:22/backups).",
-  "Nie udało się pokazać powiadomienia pulpitu (brak notify-send i gdbus albo magistrali sesji).": "Could not show a desktop notification (no notify-send and gdbus, or no session bus)."
+  "Nie udało się pokazać powiadomienia pulpitu (brak notify-send i gdbus albo magistrali sesji).": "Could not show a desktop notification (no notify-send and gdbus, or no session bus).",
+  "{0} (usunięte)": "{0} (deleted)",
+  "Cała historia tego zadania…": "Full history of this task…",
+  "Historia": "History",
+  "Historia tego zadania": "History of this task",
+  "Historia tego zadania…": "History of this task…",
+  "jeszcze nie było": "not yet",
+  "Ostatnie uruchomienia": "Recent runs",
+  "Ostatnio ręcznie: ": "Last manual run: ",
+  "Ostatnio z harmonogramu: ": "Last scheduled run: ",
+  "pliki: {0}": "files: {0}",
+  "Tylko uruchomienia wybranego zadania": "Only runs of the selected task",
+  "Uwaga: do folderu {0} zapisuje też zadanie {1}. Zadania mogą cofać nawzajem swoje zmiany, np. lustro przenosi nadmiarowe pliki do kosza, a scalanie po chwili je przywraca. Zostaw jedno zadanie na ten folder albo ustaw różne foldery docelowe.": "Warning: task {1} also writes to the folder {0}. The tasks can undo each other's changes, e.g. a mirror moves extra files to the trash and a merge brings them back a moment later. Keep one task per folder or use different target folders.",
+  "Wszystkie zadania": "All tasks"
 }

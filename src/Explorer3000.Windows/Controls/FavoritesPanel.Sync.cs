@@ -102,7 +102,7 @@ public sealed partial class FavoritesPanel
         icons.Children.Add(expandAll);
         icons.Children.Add(collapseAll);
         icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.CalendarClock24, L.T("Panel synchronizacji: zadania z harmonogramem, ostatnie i najbliższe uruchomienie"), ShowPlan));
-        icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.History24, L.T("Historia synchronizacji: wszystkie uruchomienia z raportami"), SyncHistoryDialog.ShowSingle));
+        icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.History24, L.T("Historia synchronizacji: wszystkie uruchomienia z raportami"), () => SyncHistoryDialog.ShowSingle()));
         icons.Children.Add(Small(Wpf.Ui.Controls.SymbolRegular.Settings24, L.T("Ustawienia synchronizacji (domyślne katalogi kopii)"), EditSyncSettings));
         icons.Children.Add(newGroup);
         add = Small(Wpf.Ui.Controls.SymbolRegular.Add24, L.T("Nowe zadanie albo import z FreeFileSync"), () => ShowAddMenu(add!));
@@ -727,6 +727,7 @@ public sealed partial class FavoritesPanel
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj…"), () => EditJob(job));
         Add(L.T("Pokaż log"), () => ShowLog(job), SyncRunner.HasLog(job));
+        Add(L.T("Historia tego zadania…"), () => SyncHistoryDialog.ShowSingle(job.Id));
         if (job.Pairs.Count > 0)
         {
             Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));
@@ -855,7 +856,7 @@ public sealed partial class FavoritesPanel
     {
         isNew |= job == null;
         if (job == null && group != null) job = new SyncJob { Excludes = SyncJob.DefaultExcludes(), Group = group };
-        var dlg = new SyncJobDialog(job, isNew, _cfg.SyncTargets) { Owner = DialogOwner };
+        var dlg = new SyncJobDialog(job, isNew, _cfg.SyncTargets, _cfg.SyncJobs) { Owner = DialogOwner };
         if (dlg.ShowDialog() != true) return;
         var result = dlg.Result;
         int i = isNew || job == null ? -1 : _cfg.SyncJobs.IndexOf(job);

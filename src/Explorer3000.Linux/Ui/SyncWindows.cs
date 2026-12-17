@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -33,6 +33,8 @@ public sealed class SyncJobWindow : DialogWindow
     readonly TextBlock _scheduleWarn = Look.Text("", 13);
     readonly TextBlock _error = Look.Text("", 13);
     readonly IReadOnlyList<string> _targets;
+    readonly IReadOnlyList<SyncJob> _otherJobs;
+    readonly TextBlock _overlapWarn = Look.Text("", 13);
 
     sealed record ScheduleRow(Control Row, ComboBox Kind, ComboBox Day, TextBlock At, TextBox Time, ComboBox Interval);
 
@@ -40,8 +42,13 @@ public sealed class SyncJobWindow : DialogWindow
     // Kolejność pozycji w liście rodzajów (nie wartości enuma).
     static readonly SyncScheduleKind[] Kinds = { SyncScheduleKind.Daily, SyncScheduleKind.Weekly, SyncScheduleKind.Interval, SyncScheduleKind.AtLogon };
 
-    public SyncJobWindow(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 800)
+    /// <param name="allJobs">Wszystkie zadania (ostrzeżenie, gdy inne zapisuje do tego samego folderu).</param>
+    public SyncJobWindow(SyncJob? job, bool isNew, IReadOnlyList<string> targets, IReadOnlyList<SyncJob>? allJobs = null) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 800)
     {
+        _otherJobs = allJobs ?? Array.Empty<SyncJob>();
+        _overlapWarn.Foreground = Look.Alert;
+        _overlapWarn.TextWrapping = TextWrapping.Wrap;
+        _overlapWarn.IsVisible = false;
         var src = job ?? new SyncJob { Excludes = SyncJob.DefaultExcludes() };
         Result = src;
         _targets = targets;
@@ -74,6 +81,7 @@ public sealed class SyncJobWindow : DialogWindow
         foreach (var p in src.Pairs) AddPair(p.Left, p.Right);
         if (_pairBoxes.Count == 0) AddPair("", "");
         Body.Children.Add(Look.Button(L.T("+ Dodaj parę folderów"), () => AddPair("", "")));
+        Body.Children.Add(_overlapWarn);
 
         Body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
         Body.Children.Add(Look.Text(L.T(@"/Folder/ - folder w korzeniu pary,  */.cache/ - folder w każdym miejscu,  *.tmp - po rozszerzeniu"), 12, muted: true));
@@ -104,6 +112,9 @@ public sealed class SyncJobWindow : DialogWindow
         Body.Children.Add(addSchedule);
         _scheduleWarn.Foreground = Look.Alert;
         Body.Children.Add(_scheduleWarn);
+
+        // Historia tego zadania (z tych samych wpisów co okno „Historia synchronizacji”).
+        if (!isNew) AddHistory(src);
 
         _error.Foreground = Brushes.IndianRed;
         Body.Children.Add(_error);
@@ -146,6 +157,68 @@ public sealed class SyncJobWindow : DialogWindow
             ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
             : "";
         _scheduleWarn.IsVisible = _scheduleWarn.Text.Length > 0;
+        UpdateOverlap();
+    }
+
+    /// <summary>Ostrzeżenie, gdy inne zadanie zapisuje do tego samego folderu (albo jeden leży w drugim).</summary>
+    void UpdateOverlap()
+    {
+        if (_modes == null) return;
+        var pairs = _pairBoxes.Select(p => new SyncPair { Left = (p.Left.Text ?? "").Trim().Trim('"'), Right = (p.Right.Text ?? "").Trim().Trim('"') });
+        var text = SyncOverlap.Warning(SyncOverlap.Find(Result.Id, Mode, pairs, _otherJobs));
+        _overlapWarn.Text = text ?? "";
+        _overlapWarn.IsVisible = text != null;
+    }
+
+    /// <summary>
+    /// Ostatnie uruchomienie ręczne i z harmonogramu (status, podsumowanie, raport), kilka najnowszych
+    /// i odnośnik do okna historii z filtrem na to zadanie.
+    /// </summary>
+    void AddHistory(SyncJob job)
+    {
+        Body.Children.Add(Header(L.T("Historia tego zadania")));
+        var (manual, scheduled, recent) = SyncHistoryFilter.ForJob(SyncHistory.Load(), job.Id, 5);
+        Control Line(string label, SyncHistoryEntry? e, bool bold)
+        {
+            var row = new WrapPanel();
+            if (label.Length > 0) row.Children.Add(Look.Text(label, 13, bold: true));
+            if (e == null)
+            {
+                row.Children.Add(Look.Text(L.T("jeszcze nie było"), 13));
+                return row;
+            }
+            row.Children.Add(Look.Text(e.StartedText + " · ", bold ? 13 : 12));
+            var status = Look.Text(e.StatusText, bold ? 13 : 12);
+            status.Foreground = e.Status == "OK" ? new SolidColorBrush(Color.Parse("#3CA55C")) : Look.Alert;
+            row.Children.Add(status);
+            row.Children.Add(Look.Text(" · " + L.T($"pliki: {e.FilesText}") + (bold && e.SizeText.Length > 0 ? ", " + e.SizeText : "") + (bold ? " · " + e.DurationText : "") + "  ", bold ? 13 : 12));
+            row.Children.Add(Link(L.T("Podsumowanie"), () => SyncHistoryWindow.ShowSummary(e), e.HasReport));
+            row.Children.Add(Link(L.T("Raport"), () => SyncHistoryWindow.OpenReport(e), e.HasReport));
+            return row;
+        }
+        Body.Children.Add(Line(L.T("Ostatnio ręcznie: "), manual, true));
+        Body.Children.Add(Line(L.T("Ostatnio z harmonogramu: "), scheduled, true));
+        if (recent.Count > 0)
+        {
+            Body.Children.Add(Look.Text(L.T("Ostatnie uruchomienia"), 12, muted: true));
+            foreach (var e in recent) Body.Children.Add(Line("", e, false));
+        }
+        var all = Link(L.T("Cała historia tego zadania…"), () => SyncHistoryWindow.ShowSingle(job.Id), true);
+        all.HorizontalAlignment = HorizontalAlignment.Left;
+        Body.Children.Add(all);
+    }
+
+    /// <summary>Odnośnik jak w oknie historii (przycisk bez tła w kolorze akcentu).</summary>
+    static Button Link(string text, Action click, bool enabled)
+    {
+        var b = new Button
+        {
+            Content = text, Padding = new Thickness(4, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Foreground = Look.Accent, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand), IsEnabled = enabled,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        b.Click += (_, _) => click();
+        return b;
     }
 
     void AddSchedule(SyncSchedule s)
@@ -201,6 +274,8 @@ public sealed class SyncJobWindow : DialogWindow
         outer.Children.Add(grid);
         var l = new TextBox { Text = left, PlaceholderText = L.T("lewy folder") };
         var r = new TextBox { Text = right, PlaceholderText = L.T("prawy folder") };
+        l.TextChanged += (_, _) => UpdateOverlap();
+        r.TextChanged += (_, _) => UpdateOverlap();
         void Picked(TextBox target, string folder)
         {
             target.Text = folder;

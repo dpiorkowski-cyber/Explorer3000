@@ -133,6 +133,25 @@ public sealed class SyncPlanDialog : DialogBase
         _grid.Columns.Add(Col(L.T("Wynik"), nameof(SyncPlanRow.StatusText), nameof(SyncPlanRow.StatusKey), new DataGridLength(70), status));
         _next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125), plain);
         _grid.Columns.Add(_next);
+        // Historia synchronizacji z filtrem na to jedno zadanie.
+        var history = new DataGridTemplateColumn
+        {
+            Header = L.T("Historia"),
+            Width = new DataGridLength(80),
+            CanUserSort = false,
+            CellTemplate = (DataTemplate)XamlReader.Parse($@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
+  <TextBlock VerticalAlignment=""Center""><Hyperlink Tag=""history"" Foreground=""{{DynamicResource E3AccentBrush}}"">{System.Security.SecurityElement.Escape(L.T("Pokaż"))}</Hyperlink></TextBlock>
+</DataTemplate>"),
+        };
+        _grid.Columns.Add(history);
+        _grid.AddHandler(System.Windows.Documents.Hyperlink.ClickEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is System.Windows.Documents.Hyperlink { DataContext: SyncPlanRow row, Tag: "history" })
+            {
+                e.Handled = true;
+                SyncHistoryDialog.ShowSingle(row.Job.Id);
+            }
+        }));
 
         var headerTemplate = (DataTemplate)Application.Current.FindResource("SortHeaderTemplate");
         foreach (var col in _grid.Columns.Skip(1)) col.HeaderTemplate = headerTemplate;

@@ -715,6 +715,7 @@ public sealed partial class FavoritesPanel
             if (text != null)
                 new ReportWindow(L.T($"Log: {job.Name}"), text, SyncRunner.LogFile(job)).Show();
         }, SyncRunner.HasLog(job));
+        Add(L.T("Historia tego zadania…"), () => SyncHistoryWindow.ShowSingle(job.Id));
         if (job.Pairs.Count > 0)
         {
             Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));
@@ -850,7 +851,7 @@ public sealed partial class FavoritesPanel
         if (DialogOwner is not Window w) return;
         isNew |= job == null;
         if (job == null && group != null) job = new SyncJob { Excludes = SyncJob.DefaultExcludes(), Group = group };
-        var dlg = new SyncJobWindow(job, isNew, _cfg.SyncTargets);
+        var dlg = new SyncJobWindow(job, isNew, _cfg.SyncTargets, _cfg.SyncJobs);
         if (!await dlg.ShowDialog<bool>(w)) return;
         var result = dlg.Result;
         int i = isNew || job == null ? -1 : _cfg.SyncJobs.IndexOf(job);

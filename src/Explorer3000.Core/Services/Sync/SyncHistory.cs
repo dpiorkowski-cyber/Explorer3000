@@ -47,7 +47,8 @@ public static class SyncHistoryFilter
     /// <summary>Wyniki w kolejności listy: wszystkie, udane (bez błędów), nieudane (błędy albo przerwane).</summary>
     public static string[] Outcomes => new[] { L.T("Wszystkie wyniki"), L.T("Udane"), L.T("Nieudane") };
 
-    public static List<SyncHistoryEntry> Apply(IEnumerable<SyncHistoryEntry> entries, int period, int outcome, DateTime now)
+    /// <param name="jobId">Tylko uruchomienia tego zadania; null = wszystkich.</param>
+    public static List<SyncHistoryEntry> Apply(IEnumerable<SyncHistoryEntry> entries, int period, int outcome, DateTime now, string? jobId = null)
     {
         DateTime? from = period switch
         {
@@ -57,8 +58,35 @@ public static class SyncHistoryFilter
             _ => null,
         };
         return entries.Where(e =>
+            (jobId == null || e.JobId == jobId) &&
             (from == null || e.Started >= from) &&
             (outcome == 0 || (e.Status == "OK") == (outcome == 1))).ToList();
+    }
+
+    /// <summary>Pierwsza pozycja listy zadań w oknie historii.</summary>
+    public static string AllJobs => L.T("Wszystkie zadania");
+
+    /// <summary>
+    /// Zadania do filtru okna historii: najpierw obecne (aktualne nazwy, kolejność z panelu), potem usunięte,
+    /// które zostały w historii (ostatnia nazwa z dopiskiem). Id null = wszystkie zadania.
+    /// </summary>
+    public static List<(string? Id, string Name)> JobChoices(IEnumerable<SyncJob> jobs, IEnumerable<SyncHistoryEntry> entries)
+    {
+        var list = new List<(string? Id, string Name)> { (null, AllJobs) };
+        var seen = new HashSet<string>();
+        foreach (var j in jobs)
+            if (seen.Add(j.Id)) list.Add((j.Id, j.Name));
+        // Wpisy są od najnowszych, więc pierwszy wpis danego zadania ma jego ostatnią nazwę.
+        foreach (var e in entries)
+            if (e.JobId.Length > 0 && seen.Add(e.JobId)) list.Add((e.JobId, L.T($"{e.JobName} (usunięte)")));
+        return list;
+    }
+
+    /// <summary>Ostatnie uruchomienia zadania: ręczne, z harmonogramu i kilka najnowszych (wpisy od najnowszych).</summary>
+    public static (SyncHistoryEntry? Manual, SyncHistoryEntry? Scheduled, List<SyncHistoryEntry> Recent) ForJob(IEnumerable<SyncHistoryEntry> entries, string jobId, int recent)
+    {
+        var mine = entries.Where(e => e.JobId == jobId).ToList();
+        return (mine.FirstOrDefault(e => !e.Scheduled), mine.FirstOrDefault(e => e.Scheduled), mine.Take(recent).ToList());
     }
 
     /// <summary>Liczba stron (co najmniej jedna, także dla pustej listy).</summary>

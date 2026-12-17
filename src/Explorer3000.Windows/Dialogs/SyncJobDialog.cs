@@ -32,11 +32,20 @@ public sealed class SyncJobDialog : DialogBase
     readonly TextBlock _scheduleWarn;
     readonly TextBlock _error;
     readonly IReadOnlyList<string> _targets;
+    readonly IReadOnlyList<SyncJob> _otherJobs;
+    readonly TextBlock _overlapWarn;
+    static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
 
     sealed record ScheduleRow(Grid Row, ComboBox Kind, ComboBox Day, TextBlock At, TextBox Time, ComboBox Interval);
 
-    public SyncJobDialog(SyncJob? job, bool isNew, IReadOnlyList<string> targets) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 760)
+    /// <param name="allJobs">Wszystkie zadania (ostrzeżenie, gdy inne zapisuje do tego samego folderu).</param>
+    public SyncJobDialog(SyncJob? job, bool isNew, IReadOnlyList<string> targets, IReadOnlyList<SyncJob>? allJobs = null) : base(isNew ? L.T("Nowe zadanie synchronizacji") : L.T("Zadanie synchronizacji"), 760)
     {
+        _otherJobs = allJobs ?? Array.Empty<SyncJob>();
+        _overlapWarn = Label("", size: 13);
+        _overlapWarn.Foreground = WarnBrush;
+        _overlapWarn.Margin = new Thickness(0, 4, 0, 0);
+        _overlapWarn.Visibility = Visibility.Collapsed;
         SizeToContent = SizeToContent.Height;
         MaxHeight = SystemParameters.WorkArea.Height - 40;
         _targets = targets;
@@ -80,6 +89,7 @@ public sealed class SyncJobDialog : DialogBase
         var addPair = new Button { Content = L.T("+ Dodaj parę folderów"), Margin = new Thickness(0, 4, 0, 0) };
         addPair.Click += (_, _) => AddPair("", "");
         body.Children.Add(addPair);
+        body.Children.Add(_overlapWarn);
 
         // --- wykluczenia
         body.Children.Add(Header(L.T("Wykluczenia (jedno w wierszu, składnia FreeFileSync)")));
@@ -111,8 +121,11 @@ public sealed class SyncJobDialog : DialogBase
         body.Children.Add(addSchedule);
         _scheduleWarn = Label("", size: 13);
         _scheduleWarn.Margin = new Thickness(0, 6, 0, 0);
-        _scheduleWarn.Foreground = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+        _scheduleWarn.Foreground = WarnBrush;
         body.Children.Add(_scheduleWarn);
+
+        // --- historia tego zadania (z tych samych wpisów co okno „Historia synchronizacji”)
+        if (!isNew) AddHistory(body, src);
 
         // --- przyciski
         _error = Label("", size: 13);
@@ -165,6 +178,82 @@ public sealed class SyncJobDialog : DialogBase
             ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
             : "";
         _scheduleWarn.Visibility = _scheduleWarn.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateOverlap();
+    }
+
+    /// <summary>Ostrzeżenie, gdy inne zadanie zapisuje do tego samego folderu (albo jeden leży w drugim).</summary>
+    void UpdateOverlap()
+    {
+        if (_overlapWarn == null || _modes == null) return;
+        var pairs = _pairBoxes.Select(p => new SyncPair { Left = p.Left.Text.Trim().Trim('"'), Right = p.Right.Text.Trim().Trim('"') });
+        var text = SyncOverlap.Warning(SyncOverlap.Find(Result.Id, Mode, pairs, _otherJobs));
+        _overlapWarn.Text = text ?? "";
+        _overlapWarn.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Ostatnie uruchomienie ręczne i z harmonogramu (status, podsumowanie, raport), kilka najnowszych
+    /// i odnośnik do okna historii z filtrem na to zadanie.
+    /// </summary>
+    void AddHistory(StackPanel body, SyncJob job)
+    {
+        body.Children.Add(Header(L.T("Historia tego zadania")));
+        var (manual, scheduled, recent) = SyncHistoryFilter.ForJob(SyncHistory.Load(), job.Id, 5);
+
+        TextBlock Line(string label, SyncHistoryEntry? e)
+        {
+            var t = Label("", size: 13);
+            t.Margin = new Thickness(0, 0, 0, 4);
+            t.Inlines.Add(new System.Windows.Documents.Run(label) { FontWeight = FontWeights.SemiBold });
+            if (e == null)
+            {
+                t.Inlines.Add(new System.Windows.Documents.Run(L.T("jeszcze nie było")));
+                return t;
+            }
+            t.Inlines.Add(new System.Windows.Documents.Run(e.StartedText + " · "));
+            t.Inlines.Add(new System.Windows.Documents.Run(e.StatusText) { Foreground = e.Status == "OK" ? new SolidColorBrush(Color.FromRgb(0x3C, 0xA5, 0x5C)) : WarnBrush });
+            t.Inlines.Add(new System.Windows.Documents.Run(" · " + L.T($"pliki: {e.FilesText}") + (e.SizeText.Length > 0 ? ", " + e.SizeText : "") + " · " + e.DurationText + "   "));
+            AddLinks(t, e);
+            return t;
+        }
+        body.Children.Add(Line(L.T("Ostatnio ręcznie: "), manual));
+        body.Children.Add(Line(L.T("Ostatnio z harmonogramu: "), scheduled));
+
+        if (recent.Count > 0)
+        {
+            var sub = Label(L.T("Ostatnie uruchomienia"), secondary: true, size: 12);
+            sub.Margin = new Thickness(0, 6, 0, 2);
+            body.Children.Add(sub);
+            foreach (var e in recent)
+            {
+                var t = Label("", size: 12);
+                t.Inlines.Add(new System.Windows.Documents.Run(e.StartedText + "  ·  " + e.StatusText + "  ·  " + L.T($"pliki: {e.FilesText}") + "   "));
+                AddLinks(t, e);
+                body.Children.Add(t);
+            }
+        }
+        var all = Label("", size: 13);
+        all.Margin = new Thickness(0, 6, 0, 0);
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(L.T("Cała historia tego zadania…")));
+        link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "E3AccentBrush");
+        link.Click += (_, _) => SyncHistoryDialog.ShowSingle(job.Id);
+        all.Inlines.Add(link);
+        body.Children.Add(all);
+    }
+
+    /// <summary>Odnośniki „Podsumowanie” i „Raport” wpisu (nieaktywne, gdy raport został już usunięty).</summary>
+    static void AddLinks(TextBlock t, SyncHistoryEntry e)
+    {
+        System.Windows.Documents.Hyperlink Link(string text, Action click)
+        {
+            var h = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(text)) { IsEnabled = e.HasReport };
+            h.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "E3AccentBrush");
+            h.Click += (_, _) => click();
+            return h;
+        }
+        t.Inlines.Add(Link(L.T("Podsumowanie"), () => SyncHistoryDialog.ShowSummary(e)));
+        t.Inlines.Add(new System.Windows.Documents.Run("  ·  "));
+        t.Inlines.Add(Link(L.T("Raport"), () => SyncHistoryDialog.OpenReport(e)));
     }
 
     // Kolejność pozycji w liście rodzajów (nie wartości enuma).
@@ -234,6 +323,8 @@ public sealed class SyncJobDialog : DialogBase
 
         var l = new TextBox { Text = left, ToolTip = L.T("Lewy folder") };
         var r = new TextBox { Text = right, ToolTip = L.T("Prawy folder") };
+        l.TextChanged += (_, _) => UpdateOverlap();
+        r.TextChanged += (_, _) => UpdateOverlap();
         void Picked(TextBox target, string folder)
         {
             target.Text = folder;

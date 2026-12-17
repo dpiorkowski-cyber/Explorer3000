@@ -26,7 +26,7 @@ public sealed class SyncHistoryWindow : Window
     readonly DataGrid _grid;
     readonly GridSort _sort;
     readonly TextBlock _count = Look.Text("", 12, muted: true);
-    readonly ComboBox _period, _outcome;
+    readonly ComboBox _period, _outcome, _job;
     readonly Button _prev, _next;
     readonly TextBlock _pageText = Look.Text("", 12, muted: true);
     /// <summary>Wiersze bieżącej strony (źródło widoku z sortowaniem).</summary>
@@ -36,18 +36,38 @@ public sealed class SyncHistoryWindow : Window
     int _page;
     DataGridCollectionView? _view;
 
-    /// <summary>Pokazuje okno historii (drugie kliknięcie tylko je wysuwa na wierzch).</summary>
-    public static void ShowSingle()
+    /// <summary>
+    /// Pokazuje okno historii (drugie kliknięcie tylko je wysuwa na wierzch). <paramref name="jobId"/> ustawia filtr
+    /// na jedno zadanie (z okna zadania i z menu zadania w panelu); null zostawia wybrany filtr.
+    /// </summary>
+    public static void ShowSingle(string? jobId = null)
     {
-        if (_open != null)
+        if (_open == null)
         {
-            if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
-            _open.Activate();
-            return;
+            _open = new SyncHistoryWindow();
+            _open.Closed += (_, _) => _open = null;
+            _open.Show();
         }
-        _open = new SyncHistoryWindow();
-        _open.Closed += (_, _) => _open = null;
-        _open.Show();
+        else if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
+        if (jobId != null && _open._jobIds.IndexOf(jobId) is var i and >= 0) _open._job.SelectedIndex = i;
+        _open.Activate();
+    }
+
+    /// <summary>Id zadań z listy filtru (pozycja 0 = wszystkie).</summary>
+    List<string?> _jobIds = new() { null };
+    bool _refreshingJobs;
+
+    /// <summary>Lista zadań filtru: obecne zadania i usunięte z historii; wybór zostaje, dopóki zadanie jest na liście.</summary>
+    void RefreshJobs()
+    {
+        var keep = _job.SelectedIndex > 0 && _job.SelectedIndex < _jobIds.Count ? _jobIds[_job.SelectedIndex] : null;
+        var choices = SyncHistoryFilter.JobChoices(App.Config.SyncJobs, _all);
+        if (choices.Select(c => c.Id).SequenceEqual(_jobIds) && _job.ItemCount == choices.Count) return;
+        _jobIds = choices.Select(c => c.Id).ToList();
+        _refreshingJobs = true;
+        _job.ItemsSource = choices.Select(c => c.Name).ToList();
+        _job.SelectedIndex = Math.Max(0, _jobIds.IndexOf(keep));
+        _refreshingJobs = false;
     }
 
     SyncHistoryWindow()
@@ -153,9 +173,18 @@ public sealed class SyncHistoryWindow : Window
 
         _period = new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) };
         _outcome = new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 };
+        _job = new ComboBox { MinWidth = 260, MaxWidth = 380, Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(_job, L.T("Tylko uruchomienia wybranego zadania"));
         _period.SelectionChanged += (_, _) => { _page = 0; Apply(); };
         _outcome.SelectionChanged += (_, _) => { _page = 0; Apply(); };
+        _job.SelectionChanged += (_, _) =>
+        {
+            if (_refreshingJobs) return;
+            _page = 0;
+            Apply();
+        };
         var filters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 12, 20, 0) };
+        filters.Children.Add(_job);
         filters.Children.Add(_period);
         filters.Children.Add(_outcome);
 
@@ -215,6 +244,7 @@ public sealed class SyncHistoryWindow : Window
         if (_stamp == stamp) return;
         _stamp = stamp;
         _all = SyncHistory.Load();
+        RefreshJobs();
         Apply();
     }
 
@@ -224,7 +254,8 @@ public sealed class SyncHistoryWindow : Window
     /// </summary>
     void Apply()
     {
-        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now);
+        var jobId = _job.SelectedIndex > 0 && _job.SelectedIndex < _jobIds.Count ? _jobIds[_job.SelectedIndex] : null;
+        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now, jobId);
         int pages = SyncHistoryFilter.Pages(filtered.Count);
         _page = Math.Clamp(_page, 0, pages - 1);
         var rows = filtered.Skip(_page * SyncHistory.PageSize).Take(SyncHistory.PageSize).ToList();
@@ -245,7 +276,7 @@ public sealed class SyncHistoryWindow : Window
         _next.IsEnabled = _page < pages - 1;
     }
 
-    static void ShowSummary(SyncHistoryEntry entry)
+    internal static void ShowSummary(SyncHistoryEntry entry)
     {
         if (entry.ReportPath is not { } path || !File.Exists(path)) return;
         string text;
@@ -254,7 +285,7 @@ public sealed class SyncHistoryWindow : Window
         new ReportWindow(L.T($"Raport: {entry.JobName} ({entry.StartedText})"), text, path).Show();
     }
 
-    static void OpenReport(SyncHistoryEntry entry)
+    internal static void OpenReport(SyncHistoryEntry entry)
     {
         if (entry.ReportPath is { } path && File.Exists(path)) Desktop.Open(path);
     }
