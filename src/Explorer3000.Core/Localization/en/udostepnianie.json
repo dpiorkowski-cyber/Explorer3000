@@ -145,6 +145,8 @@
   "Twoje konto nie może tworzyć udziałów Samby - nie jest w grupie {0}.\n\n{1}": "Your account cannot create Samba shares - it is not in the {0} group.\n\n{1}",
   "Samba nie ma katalogu udziałów użytkowników ({0}) - udostępnianie przez użytkowników nie jest jeszcze włączone w tym systemie.\n\n{1}": "Samba has no user share directory ({0}) - user sharing is not enabled on this system yet.\n\n{1}",
   "Samba ma wyłączone udziały użytkowników (usershare max shares = 0).\n\n{0}": "Samba has user shares disabled (usershare max shares = 0).\n\n{0}",
+  "Serwer Samby (smbd) nie działa.\n\n{0}": "The Samba server (smbd) is not running.\n\n{0}",
+  "Brak serwera Samby (smbd) - jest tylko polecenie net, pakiet samba nie jest zainstalowany.\n\n{0}": "The Samba server (smbd) is missing - only the net command is present, the samba package is not installed.\n\n{0}",
   "Nietypowa nazwa konta ({0}) - użyj komend z instrukcji.": "Unusual account name ({0}) - use the commands from the instructions.",
   "Brak programu pkexec - użyj komend z instrukcji w terminalu.": "pkexec not found - run the commands from the instructions in a terminal.",
   "Brak uprawnień administratora.": "No administrator rights.",

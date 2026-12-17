@@ -23,6 +23,10 @@ public sealed class SambaShares : ISystemShares
 
     const string Group = "sambashare";
     const string UsershareDir = "/var/lib/samba/usershares";
+    const string Smbd = "/usr/sbin/smbd";
+
+    /// <summary>Jest serwer Samby (pakiet samba), a nie tylko polecenie net z samba-common-bin.</summary>
+    static bool ServerInstalled => File.Exists(Smbd);
 
     static (int Code, string Out, string Err) Net(params string[] args)
     {
@@ -88,6 +92,13 @@ public sealed class SambaShares : ISystemShares
         if (code == -2)
             return new SambaSetupException(L.T("Brak Samby (polecenie net) - pakiet samba nie jest zainstalowany."));
         var lower = output.ToLowerInvariant();
+        // Sam samba-common-bin (net) bez serwera albo smbd zatrzymany: net nie zamieni „Everyone” na SID
+        // i zgłasza odmowę połączenia.
+        // i18n: bez tłumaczenia
+        if (!ServerInstalled || lower.Contains("smbd is not running") || lower.Contains("to a sid"))
+            return new SambaSetupException(ServerInstalled
+                ? L.T($"Serwer Samby (smbd) nie działa.\n\n{output}")
+                : L.T($"Brak serwera Samby (smbd) - jest tylko polecenie net, pakiet samba nie jest zainstalowany.\n\n{output}"));
         // i18n: bez tłumaczenia
         if (lower.Contains("permission denied") || lower.Contains("not allowed") || lower.Contains("do not have permission") || lower.Contains(Group))
             return NeedsRelogin
@@ -113,13 +124,14 @@ public sealed class SambaShares : ISystemShares
             $"sudo chmod 1770 {UsershareDir}",
             $"sudo usermod -aG {Group} {Environment.UserName}",
             "sudo sed -i '/^\\[global\\]/a \\   usershare max shares = 100' /etc/samba/smb.conf", // i18n: bez tłumaczenia
+            "sudo systemctl enable smbd",
             "sudo systemctl restart smbd");
 
     // Skrypt dla roota: stałe ścieżki programów, użytkownik jako argument ($1), nic z wejścia użytkownika w treści.
     const string FixScript = """
         set -e
         U="$1"
-        if ! command -v net >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y samba; fi
+        if [ ! -x /usr/sbin/smbd ] || ! command -v net >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y samba; fi
         getent group sambashare >/dev/null || /usr/sbin/groupadd --system sambashare
         mkdir -p /var/lib/samba/usershares
         chown root:sambashare /var/lib/samba/usershares
@@ -133,7 +145,8 @@ public sealed class SambaShares : ISystemShares
             sed -i '/^\[global\]/a \   usershare max shares = 100' "$C"
           fi
         fi
-        systemctl restart smbd 2>/dev/null || true
+        systemctl enable smbd 2>/dev/null || true
+        systemctl restart smbd
         """; // i18n: bez tłumaczenia
 
     /// <summary>
