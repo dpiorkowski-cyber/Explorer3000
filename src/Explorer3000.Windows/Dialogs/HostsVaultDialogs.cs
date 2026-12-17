@@ -541,7 +541,7 @@ public sealed class HostsVaultDialog : DialogBase
             L.T("Ustaw hasło")) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         var password = dlg.NewPassword;
-        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke());
+        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke(), App.Config.SharedFolders);
         try
         {
             int moved = await Busy(() => HostsVaultUi.Vault!.EnablePassword(password, targets));

@@ -11,5 +11,6 @@
   "Nieudane logowanie: {0}": "Failed sign-in: {0}",
   "Adres zablokowany na {0} min po zbyt wielu nieudanych logowaniach.": "Address blocked for {0} min after too many failed sign-ins.",
   "Brak magazynu haseł w systemie.": "No password store is available on this system.",
-  "Ten rodzaj udostępnienia nie jest jeszcze dostępny.": "This kind of sharing isn't available yet."
+  "Ten rodzaj udostępnienia nie jest jeszcze dostępny.": "This kind of sharing isn't available yet.",
+  "Baza haseł jest zablokowana - odblokuj ją, żeby uruchomić udostępnienie.": "The password database is locked - unlock it to start sharing."
 }

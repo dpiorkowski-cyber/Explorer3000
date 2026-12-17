@@ -213,7 +213,7 @@ public static class SavedPasswords
         if (hosts.IsLocked) return new SavedPasswordScan(items, false, false, null);
 
         if (hosts.IsEncrypted)
-            foreach (var t in hosts.SecretTargets)
+            foreach (var t in hosts.SecretTargets.Where(t => !t.StartsWith(SharedFolder.SecretPrefix, StringComparison.OrdinalIgnoreCase)))
                 items.Add(Make(t, known, SecretLocation.Vault, VaultPlace, hosts.SecretUser(t)));
 
         bool listed = false;

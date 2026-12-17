@@ -98,6 +98,15 @@ public sealed class VaultSecretStore : ISecretStore
         _hosts.DeleteSecret(target);
     }
 
+    /// <summary>Hasło główne włączone, a baza zablokowana (hasła niedostępne bez odblokowania).</summary>
+    public bool IsLocked => _hosts.IsEncrypted && _hosts.IsLocked;
+
+    /// <summary>
+    /// Odblokowanie na żądanie (okno hasła głównego przez <see cref="UnlockHook"/>), nie w wątku UI.
+    /// True = baza bez hasła głównego albo odblokowana.
+    /// </summary>
+    public bool EnsureUnlocked() => !IsLocked || TryUnlock();
+
     /// <summary>Czy hasło jest zapamiętane (bez odszyfrowania i bez liczenia jako użycie). Zablokowana baza: false.</summary>
     public bool Exists(string target) => _hosts.IsEncrypted ? _hosts.HasSecret(target) : System?.Exists(target) == true;
 
@@ -277,6 +286,18 @@ public static class HostsVault
         }
         foreach (var c in extra ?? Array.Empty<RemoteConnection>()) list.Add((c.CredentialTarget, c.User));
         list.Add((BackupSecretTarget, ""));
+        return list;
+    }
+
+    /// <summary>
+    /// Jak <see cref="KnownTargets(HostsDatabase, IEnumerable{RemoteConnection}?)"/> plus hasła udostępnionych folderów
+    /// i hasło certyfikatu udostępniania - przy włączaniu hasła głównego też trafiają do bazy.
+    /// </summary>
+    public static List<(string Target, string User)> KnownTargets(HostsDatabase db, IEnumerable<RemoteConnection>? extra, IEnumerable<SharedFolder>? shares)
+    {
+        var list = KnownTargets(db, extra);
+        foreach (var s in shares ?? Array.Empty<SharedFolder>()) list.Add((s.SecretTarget, s.User));
+        list.Add((Sharing.ShareCertificate.SecretTarget, ""));
         return list;
     }
 

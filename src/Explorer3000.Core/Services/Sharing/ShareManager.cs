@@ -24,9 +24,19 @@ public static class ShareManager
     static readonly Dictionary<string, Running> Items = new();
     static readonly SemaphoreSlim Gate = new(1, 1);
 
-    /// <summary>Magazyn haseł udostępnień i hasła certyfikatu. Zawsze magazyn systemu, także przy haśle głównym bazy hostów
-    /// (udostępnienie z „uruchamiaj razem z programem” musi wstać bez odblokowania bazy).</summary>
+    /// <summary>
+    /// Magazyn haseł udostępnień i hasła certyfikatu - ten sam co dla hostów (<see cref="Remote.Secrets"/>): przy haśle
+    /// głównym zaszyfrowana baza (decyzja właściciela 2026-12-17: hasła w jednym miejscu, pełny eksport). Zablokowana baza
+    /// przy starcie udostępnienia = prośba o odblokowanie; anulowanie = udostępnienie nie startuje.
+    /// </summary>
     public static ISecretStore? Secrets { get; set; }
+
+    /// <summary>Odblokowuje bazę haseł, gdy trzeba (okno hasła głównego). Nie w wątku UI. Anulowane = <see cref="ShareException"/>.</summary>
+    static void EnsureUnlocked()
+    {
+        if (Secrets is VaultSecretStore v && !v.EnsureUnlocked())
+            throw new ShareException(L.T("Baza haseł jest zablokowana - odblokuj ją, żeby uruchomić udostępnienie."));
+    }
 
     /// <summary>Zmiana stanu albo liczby połączeń (dowolny wątek).</summary>
     public static event Action<string>? Changed;
@@ -53,8 +63,12 @@ public static class ShareManager
         try { return Secrets?.Get(s.SecretTarget); } catch { return null; }
     }
 
-    public static void SetPassword(SharedFolder s, string password) =>
+    /// <summary>Zapis hasła udostępnienia (przy haśle głównym do bazy - może poprosić o odblokowanie). Nie w wątku UI.</summary>
+    public static void SetPassword(SharedFolder s, string password)
+    {
+        EnsureUnlocked();
         (Secrets ?? throw new ShareException(L.T("Brak magazynu haseł w systemie."))).Set(s.SecretTarget, s.User, password);
+    }
 
     /// <summary>Usunięcie udostępnienia z listy: zatrzymuje i kasuje hasło.</summary>
     public static async Task ForgetAsync(SharedFolder s)
@@ -79,8 +93,12 @@ public static class ShareManager
                 switch (share.Protocol)
                 {
                     case ShareProtocol.Ftps:
-                        var password = share.Login == ShareLogin.Password ? Password(share) : null;
-                        var cert = ShareCertificate.Get(Secrets);
+                        // Poza wątkiem UI: odblokowanie bazy pokazuje okno i na nie czeka.
+                        var (password, cert) = await Task.Run(() =>
+                        {
+                            EnsureUnlocked();
+                            return (share.Login == ShareLogin.Password ? Password(share) : null, ShareCertificate.Get(Secrets));
+                        }).ConfigureAwait(false);
                         var server = new FtpsShareServer(share, password, cert, r.Log);
                         await server.StartAsync().ConfigureAwait(false);
                         r.Ftps = server;
@@ -128,11 +146,29 @@ public static class ShareManager
         foreach (var id in ids) await StopAsync(id).ConfigureAwait(false);
     }
 
-    /// <summary>Przy starcie programu: udostępnienia z „uruchamiaj razem z Explorer3000”. Błędy w stanie i dzienniku, bez wyjątków.</summary>
+    /// <summary>
+    /// Przy starcie programu: udostępnienia z „uruchamiaj razem z Explorer3000”. Błędy w stanie i dzienniku, bez wyjątków.
+    /// Przy zablokowanej bazie haseł pierwsze udostępnienie poprosi o odblokowanie; po anulowaniu reszta nie pyta
+    /// drugi raz (<see cref="VaultSecretStore"/> pamięta anulowanie przez 3 s), tylko zapisuje powód.
+    /// </summary>
     public static async Task StartAutoAsync(IEnumerable<SharedFolder> shares)
     {
-        foreach (var s in shares.Where(s => s.AutoStart && s.Protocol != ShareProtocol.Smb).ToList())
+        var list = shares.Where(s => s.AutoStart && s.Protocol != ShareProtocol.Smb).ToList();
+        if (list.Count == 0) return;
+        // Jedno pytanie o hasło główne dla wszystkich; anulowane = każde udostępnienie dostaje powód w stanie.
+        string? locked = null;
+        try { await Task.Run(EnsureUnlocked).ConfigureAwait(false); }
+        catch (ShareException ex) { locked = ex.Message; }
+        foreach (var s in list)
         {
+            if (locked != null)
+            {
+                Running r;
+                lock (Items) r = Get(s.Id);
+                r.Log.Add(ShareEventKind.Error, null, locked);
+                Set(s.Id, r, ShareState.Failed, locked);
+                continue;
+            }
             try { await StartAsync(s).ConfigureAwait(false); } catch { }
         }
     }

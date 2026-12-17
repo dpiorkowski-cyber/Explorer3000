@@ -471,7 +471,7 @@ public sealed class HostsVaultWindow : DialogWindow
             L.T("Baza hostów i zapamiętane hasła serwerów będą w pliku zaszyfrowanym tym hasłem (AES-256, klucz przez Argon2id). Hasła przejdą z pęku kluczy systemu do zaszyfrowanej bazy - inne programy nie wyciągną ich stamtąd.\n\nProgram zapyta o hasło główne przy pierwszym użyciu hostów po starcie. Tego hasła nie da się odzyskać ani zresetować: bez niego baza przepada. Włącz kopie zapasowe (mają osobne hasło) albo zapisz hasło w menedżerze haseł."),
             L.T("Ustaw hasło"));
         if (password == null) return;
-        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke());
+        var targets = HostsVault.KnownTargets(Hosts.Database, Remote.Connections?.Invoke(), App.Config.SharedFolders);
         try
         {
             int moved = await Busy(() => HostsVaultUi.Vault!.EnablePassword(password, targets));
