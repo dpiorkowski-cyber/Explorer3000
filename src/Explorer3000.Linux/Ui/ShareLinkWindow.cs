@@ -13,7 +13,8 @@ namespace Explorer3000.Linux.Ui;
 /// <summary>
 /// Jednorazowe linki (okno niemodalne, jedno na program) - jak na Windows: przy otwarciu z menu pliku / folderu nowy
 /// link z ważnością (1 h / 24 h / 7 dni) i limitem pobrań (1 / bez limitu), potem adres z „Kopiuj” i kodem QR;
-/// niżej lista aktywnych linków z „Unieważnij”.
+/// niżej lista aktywnych linków z „Unieważnij”. Adresy linków sprzed ponownego uruchomienia - z magazynu haseł (D21);
+/// gdy niedostępny, „Kopiuj” jest wyszarzone z wyjaśnieniem (przy zablokowanej bazie haseł z „Odblokuj”).
 /// </summary>
 public sealed class ShareLinkWindow : DialogWindow
 {
@@ -43,6 +44,7 @@ public sealed class ShareLinkWindow : DialogWindow
             ShareUi.LinksChanged -= OnLinksChanged;
         };
         RefreshList();
+        _ = Task.Run(() => ShareLinks.LoadSecrets()); // wczytane = zdarzenie zmiany → odświeżenie listy
     }
 
     void OnLinksChanged() => Dispatcher.UIThread.Post(RefreshList);
@@ -108,7 +110,9 @@ public sealed class ShareLinkWindow : DialogWindow
         var text = new StackPanel { Spacing = 6, Margin = new Thickness(16, 0, 0, 0) };
         text.Children.Add(Look.Text(Describe(link), 12, muted: true));
         text.Children.Add(Look.Text(L.T("Wyślij link komunikatorem albo pokaż kod QR telefonowi. Przeglądarka ostrzeże o certyfikacie z tego komputera - to normalne („Zaawansowane” → „Przejdź dalej”)."), 12, muted: true));
-        text.Children.Add(Look.Text(L.T("Adres linku widać tylko teraz (i do zamknięcia programu) - w ustawieniach zostaje tylko jego skrót. Po ponownym uruchomieniu link dalej działa, ale skopiować go już się nie da."), 12, muted: true));
+        text.Children.Add(Look.Text(link.SecretStored
+            ? L.T("Adres linku jest zapamiętany w magazynie haseł programu (w ustawieniach tylko jego skrót) - po ponownym uruchomieniu skopiujesz go z listy aktywnych linków.")
+            : L.T("Adres linku widać tylko teraz (i do zamknięcia programu) - magazyn haseł jest niedostępny, w ustawieniach zostaje tylko skrót. Po ponownym uruchomieniu link dalej działa, ale skopiować go już się nie da."), 12, muted: true));
         if (ShareUi.UfwHint(ShareLinks.Port) is { } ufw) text.Children.Add(Look.Text(ufw, 12, muted: true));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 6, 0, 0) };
         Grid.SetColumn(text, 1);
@@ -130,6 +134,7 @@ public sealed class ShareLinkWindow : DialogWindow
         {
             var row = new DockPanel { Margin = new Thickness(0, 2) };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+            string? reason = null;
             if (ShareLinks.Url(l) is { } url)
             {
                 var show = new Button { Content = L.T("Pokaż") };
@@ -138,6 +143,26 @@ public sealed class ShareLinkWindow : DialogWindow
                 buttons.Children.Add(show);
                 var copy = new Button { Content = L.T("Kopiuj") };
                 copy.Click += async (_, _) => await Copy(url);
+                buttons.Children.Add(copy);
+            }
+            else if (ShareLinks.CopyUnavailable(l) is { } why)
+            {
+                reason = why.Text;
+                if (why.Locked)
+                {
+                    var unlock = new Button { Content = L.T("Odblokuj") };
+                    ToolTip.SetTip(unlock, L.T("Odblokuj bazę haseł, żeby skopiować adres linku"));
+                    unlock.Click += async (_, _) =>
+                    {
+                        unlock.IsEnabled = false;
+                        await Task.Run(() => ShareLinks.LoadSecrets(unlock: true));
+                        RefreshList();
+                    };
+                    buttons.Children.Add(unlock);
+                }
+                var copy = new Button { Content = L.T("Kopiuj"), IsEnabled = false };
+                ToolTip.SetTip(copy, why.Text);
+                ToolTip.SetShowOnDisabled(copy, true); // wyszarzony też mówi, czemu
                 buttons.Children.Add(copy);
             }
             var revoke = new Button { Content = L.T("Unieważnij") };
@@ -152,6 +177,7 @@ public sealed class ShareLinkWindow : DialogWindow
             ToolTip.SetTip(name, l.Path);
             info.Children.Add(name);
             info.Children.Add(Look.Text(Describe(l), 12, muted: true));
+            if (reason != null) info.Children.Add(Look.Text(reason, 12, muted: true));
             row.Children.Add(info);
             _list.Children.Add(row);
         }
