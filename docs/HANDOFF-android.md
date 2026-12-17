@@ -124,9 +124,22 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
      usuwanie rekurencyjne, złe hasło → pytanie → zapamiętanie. Daty wysłanych plików: impacket ustawia je
      niestandardowo (bierze ChangeTime), więc niesprawdzone - wysyłamy `FileBasicInformation.LastWriteTime` wg
      MS-FSCC; **sprawdzić na Windows / Sambie** (wraz z SMB 3 z wymuszonym szyfrowaniem i kontem Microsoft).
-8. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; łączenie
-   z udostępnieniami PC (FTPS już działa, SMB jak wyżej, HTTPS w przeglądarce); udostępnianie folderu z telefonu
-   (serwer HTTPS bez Kestrela, CA1416 niżej); synchronizacja w tle; test na prawdziwym telefonie.
+8. [x] **Udostępnianie folderu z telefonu (FTPS)**: zaznaczony folder → „Udostępnij w sieci…” → okno (nazwa,
+   użytkownik i hasło albo gość tylko do odczytu, tylko do odczytu, port 2121) → start i szczegóły (adresy
+   `ftps://…`, odcisk certyfikatu, Zatrzymaj / Uruchom / Edytuj / Usuń); lista w „Ten telefon” → „Udostępnione
+   foldery” ze stanem. Serwer, zabezpieczenia (TLS obowiązkowy, tylko sieć lokalna, blokada po złych hasłach,
+   zamknięcie w folderze) i certyfikat - bez zmian z Core (`ShareManager` / `FtpsShareServer`); lista w config.json
+   (`SharedFolders`, format desktopu), hasło w Keystore. Dopóki coś działa - usługa pierwszoplanowa
+   `Services/ShareService.cs` (typ `specialUse` z opisem w manifeście, powiadomienie z adresem i „Zatrzymaj”,
+   blokada Wi-Fi i procesora); po zabiciu procesu nic nie startuje samo. Prośba o powiadomienia (Android 13+) przy
+   pierwszym starcie; zgoda po starcie usługi - powiadomienie wysyłane jeszcze raz po powrocie do programu.
+   Sprawdzone w emulatorze z komputera przez `adb forward` (curl): lista, pobranie, wysłanie pliku, złe hasło
+   i połączenie bez TLS odrzucone, `..` nie wychodzi z folderu, działa w tle przy wygaszonym ekranie, „Zatrzymaj”
+   w powiadomieniu kończy serwer i usługę, po ponownym uruchomieniu programu udostępnienie jest na liście
+   (zatrzymane). Strona HTTPS z telefonu - osobny krok (bez Kestrela).
+9. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; synchronizacja
+   w tle (zdjęcia → PC / NAS); strona HTTPS z telefonu; test na prawdziwym telefonie (udostępnianie: czy Wi-Fi
+   z punktem dostępu operatora / izolacją klientów przepuszcza połączenia; adres w powiadomieniu).
 
 ## Klucz podpisu wydań (do zrobienia przez właściciela)
 
@@ -159,12 +172,15 @@ Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE
   i port 445, ale `IsRemote("smb://…")` tylko na Androidzie (`OperatingSystem.IsAndroid()`), bo Linux używa
   `smb://serwer/udział` jako adresu gvfs. `RemoteConnection`: nazwa „SMB”, port 445, opis. Pakiet SMBLibrary
   i `Services/RemoteSmb.Android.cs` tylko w celu Android.
+- Udostępnianie z telefonu (krok 8): `LanAddresses.Get` na Androidzie nie pyta o bramy (API nieobsługiwane,
+  `HasGateway` z `[UnsupportedOSPlatform("android")]`), kartę fizyczną poznaje po nazwie (`wlan*`, `eth*`);
+  do kart pomijanych doszły `rmnet`, `ccmni`, `dummy` (dane komórkowe - operator daje adresy 10.x).
 
 ## Do wiadomości
 
-- Build Core dla Androida (CA1416): `LanFilter.cs` (`IPInterfaceProperties.GatewayAddresses`) i `SystemServices.cs`
-  (`IPGlobalProperties.GetActiveTcpListeners`) używają API sieciowego nieobsługiwanego na Androidzie - ważne przy
-  udostępnianiu folderu z telefonu (filtr sieci lokalnej, sprawdzanie zajętego portu).
+- Build Core dla Androida (CA1416): `SystemServices.cs` (`IPGlobalProperties.GetActiveTcpListeners`, sprawdzanie
+  usług SMB desktopu) - na telefonie niewołane; zajęty port FTPS sprawdza `FtpsShareServer.EnsurePortFree`
+  (próbne gniazdo), które działa też na Androidzie.
 
 - `NU1903`: Newtonsoft.Json 9.0.1 (luka) wchodzi zależnością przechodnią - widać ją w buildzie Androida (SDK 10 sprawdza
   pakiety przechodnie). Do sprawdzenia, czy dotyczy też desktopu, i podbicia wersji.

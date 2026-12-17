@@ -54,6 +54,7 @@ public sealed class App : Avalonia.Application
         Hosts.Changed += () => Dispatcher.UIThread.Post(() => HostsChanged?.Invoke());
         Remote.Secrets = new KeystoreSecretStore();
         Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;
+        PhoneShares.Init();
         Remote.Connections = () => PhoneServers.All(Hosts);
         Remote.ConnectionChanged = _ => Dispatcher.UIThread.Post(() =>
         {

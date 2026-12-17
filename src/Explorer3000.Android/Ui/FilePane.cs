@@ -20,7 +20,8 @@ namespace Explorer3000.Android.Ui;
 public sealed class FilePane : DockPanel
 {
     // Znaczniki elementów „Ten telefon” (TypeName).
-    const string VolumeKind = "e3k:volume", ServerKind = "e3k:server", AddServerKind = "e3k:add-server", SectionKind = "e3k:section";
+    const string VolumeKind = "e3k:volume", ServerKind = "e3k:server", AddServerKind = "e3k:add-server", SectionKind = "e3k:section",
+        ShareKind = "e3k:share";
 
     static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x70, 0x63));
 
@@ -98,6 +99,7 @@ public sealed class FilePane : DockPanel
         FileClipboard.Changed += UpdateBottom;
         FilesChanged += Refresh;
         App.HostsChanged += () => { if (_current == null) Refresh(); };
+        PhoneShares.Changed += () => { if (_current == null) Refresh(); };
 
         Navigate(null);
     }
@@ -255,6 +257,19 @@ public sealed class FilePane : DockPanel
                     DriveSpaceText = PhoneServers.Describe(c),
                 });
         list.Add(new FileItem { Name = L.T("Dodaj serwer…"), FullPath = "e3k:add-server", IsDrive = true, TypeName = AddServerKind });
+        if (PhoneShares.All.Count > 0)
+        {
+            list.Add(new FileItem { Name = L.T("Udostępnione foldery"), FullPath = "e3k:shares", TypeName = SectionKind });
+            foreach (var s in PhoneShares.All)
+                list.Add(new FileItem
+                {
+                    Name = s.Name,
+                    FullPath = s.Id,
+                    IsDrive = true,
+                    TypeName = ShareKind,
+                    DriveSpaceText = Explorer3000.Services.Sharing.ShareEdit.StateText(Explorer3000.Services.Sharing.ShareManager.Status(s.Id)),
+                });
+        }
         return list;
     }
 
@@ -325,6 +340,7 @@ public sealed class FilePane : DockPanel
         grid.Children.Add(Look.Icon(item, item.TypeName switch
         {
             ServerKind => Look.ServerGeo,
+            ShareKind => Look.ServerGeo,
             AddServerKind => Look.PlusGeo,
             _ => null,
         }, 28));
@@ -369,6 +385,9 @@ public sealed class FilePane : DockPanel
                 return;
             case ServerKind:
                 await ConnectAsync(item.FullPath);
+                return;
+            case ShareKind:
+                if (PhoneShares.Find(item.FullPath) is { } share) await ShareDialogs.DetailsAsync(share);
                 return;
         }
         if (item.IsDirectory || item.IsDrive)
@@ -465,6 +484,17 @@ public sealed class FilePane : DockPanel
             Action(L.T("Usuń"), () => DeleteAsync(paths));
             if (!RemotePath.IsRemote(_current) && _selected.All(i => !i.IsDirectory))
                 Action(L.T("Udostępnij"), () => { Share(paths); return Task.CompletedTask; });
+            if (!RemotePath.IsRemote(_current) && _selected.Count == 1 && _selected.First().IsDirectory)
+            {
+                var folder = paths[0];
+                Action(L.T("Udostępnij w sieci…"), async () =>
+                {
+                    EndSelection();
+                    var existing = PhoneShares.All.FirstOrDefault(s => string.Equals(s.Path, folder, StringComparison.Ordinal));
+                    if (existing != null) await ShareDialogs.DetailsAsync(existing);
+                    else await ShareDialogs.EditAsync(null, folder);
+                });
+            }
         }
         else if (!FileClipboard.IsEmpty && _current != null)
         {

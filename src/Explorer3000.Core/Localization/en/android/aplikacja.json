@@ -66,5 +66,22 @@
   "SMB (udział Windows, NAS)": "SMB (Windows share, NAS)",
   "Użytkownik (FTP i SMB: puste = gość, bez logowania)": "User (FTP and SMB: empty = guest, no sign-in)",
   "Udział i folder (np. dane albo dane/zdjęcia)": "Share and folder (e.g. data or data/photos)",
-  "puste = lista udziałów": "empty = list of shares"
+  "puste = lista udziałów": "empty = list of shares",
+  "Udostępnianie folderów": "Folder sharing",
+  "Udostępnianie działa": "Sharing is on",
+  "Udostępnione foldery": "Shared folders",
+  "Tylko do odczytu": "Read-only",
+  "Serwer FTPS w sieci Wi-Fi: na komputerze FileZilla, WinSCP albo Explorer3000 (Hosty). Działa, dopóki go nie zatrzymasz (powiadomienie).": "FTPS server on the Wi-Fi network: on a computer use FileZilla, WinSCP or Explorer3000 (Hosts). It runs until you stop it (notification).",
+  "Port to liczba od 1024 do 65535.": "The port is a number from 1024 to 65535.",
+  "Podaj hasło.": "Enter a password.",
+  "Udostępnij folder": "Share folder",
+  "Udostępnienie": "Share",
+  "Nie udało się zapisać hasła": "Could not save the password",
+  "FTPS, port {0} - {1}": "FTPS, port {0} - {1}",
+  "Adres na komputerze (ta sama sieć Wi-Fi):": "Address on the computer (same Wi-Fi network):",
+  "Telefon nie ma adresu w sieci lokalnej - połącz go z Wi-Fi.": "The phone has no local network address - connect it to Wi-Fi.",
+  "Program na komputerze pokaże certyfikat bez zaufania - sprawdź, czy odcisk SHA-256 jest ten sam:": "The program on the computer will show an untrusted certificate - check that the SHA-256 fingerprint is the same:",
+  "Usunąć udostępnienie?": "Remove share?",
+  "„{0}” zniknie z listy, a serwer się zatrzyma. Folder i pliki zostają.": "“{0}” will be removed from the list and the server will stop. The folder and files stay.",
+  "Nie udało się uruchomić udostępnienia": "Could not start the share"
 }
