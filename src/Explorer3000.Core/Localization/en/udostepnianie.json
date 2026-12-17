@@ -248,7 +248,6 @@
   "Adres: {0} (Windows) albo {1}\nUżytkownik: {2}\nHasło: {3}": "Address: {0} (Windows) or {1}\nUser: {2}\nPassword: {3}",
   "Logowanie kontem Samby tego komputera: użytkownik {0} i hasło Samby (osobne od hasła systemu - ustawia je „Skonfiguruj logowanie…”).": "Sign in with this computer's Samba account: user {0} and the Samba password (separate from the system password - set it with “Set up sign-in…”).",
   "Logowanie do udziałów SMB": "Sign-in to SMB shares",
-  "Inne komputery (Windows, Mac, Linux) i telefony połączą się z udziałami tego komputera jako użytkownik {0} z hasłem poniżej. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu.": "Other computers (Windows, Mac, Linux) and phones will connect to this computer's shares as user {0} with the password below. It is a separate password, only for shares - it does not change your system sign-in password.",
   "Explorer3000 przy okazji przygotuje Sambę: zainstaluje ją, jeśli jej brak, i włączy udziały użytkowników. Wszystko jednym oknem hasła administratora.": "Explorer3000 will also prepare Samba: install it if it is missing and enable user shares. All with a single administrator password prompt.",
   "Hasło (co najmniej 8 znaków; losowe można skopiować i wysłać)": "Password (at least 8 characters; a random one can be copied and sent)",
   "Zapamiętaj hasło w Explorer3000 (szczegóły udziału pokażą je i skopiują)": "Remember the password in Explorer3000 (share details will show and copy it)",
@@ -265,5 +264,10 @@
   "Skonfiguruj logowanie…": "Set up sign-in…",
   "Hasło, którym inne komputery logują się do udziałów tego komputera, i przygotowanie Samby (wymaga hasła administratora)": "The password other computers use to sign in to this computer's shares, plus Samba setup (requires the administrator password)",
   "nieznane - ustaw je w „Skonfiguruj logowanie…”": "unknown - set it in “Set up sign-in…”",
-  "Już ustawione": "Already set"
+  "Już ustawione": "Already set",
+  "Wpisz nazwę logowania.": "Enter a sign-in name.",
+  "Nazwa logowania: małe litery bez polskich znaków, cyfry, kropka, „_” i „-”, na początku litera, najwyżej 32 znaki.": "Sign-in name: lowercase letters without accents, digits, dot, “_” and “-”, starting with a letter, at most 32 characters.",
+  "Nazwa logowania {0} to nazwa innego konta na tym komputerze - wybierz inną.": "The sign-in name {0} is the name of another account on this computer - choose a different one.",
+  "Inne komputery (Windows, Mac, Linux) i telefony połączą się z udziałami tego komputera nazwą logowania i hasłem poniżej. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu.": "Other computers (Windows, Mac, Linux) and phones will connect to this computer's shares with the sign-in name and password below. It's a separate password, just for shares - it doesn't change your system sign-in password.",
+  "Nazwa logowania (domyślnie nazwa konta: {0}; inna nie zdradza nazwy konta, choć ta dalej też działa)": "Sign-in name (the account name by default: {0}; a different one doesn't reveal the account name, though that one keeps working too)"
 }

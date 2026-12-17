@@ -19,7 +19,7 @@ public sealed class SambaShares : ISystemShares
 
     public string LoginHelp(SharedFolder share) => share.Login == ShareLogin.Guest
         ? L.T("Gość bez hasła - tylko odczyt. Uwaga: Windows 10 i 11 blokują dostęp gościa do udziałów - do połączeń z Windows wybierz „Konto tego komputera”.")
-        : L.T($"Logowanie kontem Samby tego komputera: użytkownik {Environment.UserName} i hasło Samby (osobne od hasła systemu - ustawia je „Skonfiguruj logowanie…”).");
+        : L.T($"Logowanie kontem Samby tego komputera: użytkownik {SmbNames.LoginName(App.Config.SambaLogin)} i hasło Samby (osobne od hasła systemu - ustawia je „Skonfiguruj logowanie…”).");
 
     const string Group = "sambashare";
     const string UsershareDir = "/var/lib/samba/usershares";
@@ -153,10 +153,34 @@ public sealed class SambaShares : ISystemShares
 
     // Kreator logowania: hasło z pierwszej linii stdin (przed instalacją, która nie dostaje stdin), potem naprawa
     // i konto Samby z tym hasłem (-a dodaje albo zmienia, -e włącza wyłączone).
+    // $2 = nazwa logowania (inna niż konto = wiersz „konto = nazwa” w pliku username map; ta sama = wiersz usunięty).
+    // Plik: ten z „username map” w smb.conf, a bez takiego wpisu własny programu (dopisany do [global], restart).
+    // Nazwa innego konta tego komputera odrzucona (kod 3) - mapowanie zabrałoby mu logowanie do Samby.
+    // $3 = 1: rozłączenie zalogowanych tym kontem (Samba nie zrywa sesji po zmianie hasła - Windows dalej by wchodził
+    // starym), po zmianie hasła albo nazwy.
     internal const string SetupScript = "IFS= read -r P\n" + FixScript + """
 
+        L="${2:-$U}"
+        if [ "$L" != "$U" ] && getent passwd "$L" >/dev/null; then exit 3; fi
+        M=$(sed -n -E 's/^[[:space:]]*username map[[:space:]]*=[[:space:]]*//p' "$C" | head -n 1)
+        if [ -z "$M" ] && [ "$L" != "$U" ]; then
+          M=/etc/samba/explorer3000-users.map
+          sed -i "/^\[global\]/a \   username map = $M" "$C"
+          systemctl restart smbd
+        fi
+        if [ -n "$M" ]; then
+          touch "$M"
+          awk -v p="$U = " 'index($0, p) != 1' "$M" > "$M.tmp"
+          if [ "$L" != "$U" ]; then echo "$U = $L" >> "$M.tmp"; fi
+          cat "$M.tmp" > "$M"
+          rm -f "$M.tmp"
+        fi
         printf '%s\n%s\n' "$P" "$P" | /usr/bin/smbpasswd -a -s "$U" >/dev/null
         /usr/bin/smbpasswd -e "$U" >/dev/null
+        if [ "${3:-0}" = 1 ]; then
+          smbstatus -p 2>/dev/null | awk -v u="$U" '$2 == u && $1 ~ /^[0-9]+$/ { print $1 }' | while read -r S; do kill "$S" 2>/dev/null || true; done
+        fi
+        exit 0
         """; // i18n: bez tłumaczenia
 
     /// <summary>
@@ -169,13 +193,14 @@ public sealed class SambaShares : ISystemShares
     /// Kreator logowania: jedno okno hasła administratora - Samba gotowa na udziały (jak <see cref="FixAsync"/>) i konto
     /// Samby bieżącego użytkownika z podanym hasłem. Hasło przez stdin, nigdy w argumentach. Null = gotowe.
     /// </summary>
-    public static Task<string?> SetupLoginAsync(string password)
+    public static Task<string?> SetupLoginAsync(string password, string login, bool disconnect)
     {
         if (password.Length == 0 || password.Any(c => c is '\n' or '\r' or '\0')) return Task.FromResult<string?>(L.T("Hasło nie może być puste ani zawierać znaku nowej linii."));
-        return RunRootAsync(SetupScript, password + "\n");
+        if (login != Environment.UserName && SmbNames.LoginNameError(login) is { } bad) return Task.FromResult<string?>(bad);
+        return RunRootAsync(SetupScript, password + "\n", login, disconnect ? "1" : "0");
     }
 
-    static async Task<string?> RunRootAsync(string script, string? input)
+    static async Task<string?> RunRootAsync(string script, string? input, params string[] extra)
     {
         var user = Environment.UserName;
         if (user.Length == 0 || user.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
@@ -185,7 +210,7 @@ public sealed class SambaShares : ISystemShares
         {
             var psi = new ProcessStartInfo("/usr/bin/pkexec") { UseShellExecute = false, RedirectStandardInput = input != null, RedirectStandardOutput = true, RedirectStandardError = true };
             // Źródło zbudowane z końcami linii CRLF (checkout na Windows) dałoby skrypt z \r - powłoka by go nie przyjęła.
-            foreach (var a in new[] { "/bin/sh", "-c", script.Replace("\r", ""), "sh", user }) psi.ArgumentList.Add(a);
+            foreach (var a in new[] { "/bin/sh", "-c", script.Replace("\r", ""), "sh", user }.Concat(extra)) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
             if (p == null) return L.T("Nie udało się uruchomić pkexec.");
             var outTask = p.StandardOutput.ReadToEndAsync();
@@ -207,6 +232,7 @@ public sealed class SambaShares : ISystemShares
                 0 => null,
                 126 => L.T("Anulowano podawanie hasła."),
                 127 => L.T("Brak uprawnień administratora."),
+                3 when extra.Length > 0 => L.T($"Nazwa logowania {extra[0]} to nazwa innego konta na tym komputerze - wybierz inną."),
                 _ => L.T($"Naprawa nie powiodła się (kod {p.ExitCode}): {err.Split('\n').LastOrDefault()}"),
             };
         }

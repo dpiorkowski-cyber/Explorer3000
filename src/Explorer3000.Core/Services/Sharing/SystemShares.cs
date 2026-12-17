@@ -45,6 +45,23 @@ public static class SmbNames
     /// <summary>Hasło Samby bieżącego konta: cel w magazynie (eksport, hasło główne).</summary>
     public static string CurrentSambaPasswordTarget => SambaPasswordTarget(Environment.UserName);
 
+    /// <summary>Nazwa logowania do udziałów: ustawiona w kreatorze albo nazwa konta.</summary>
+    public static string LoginName(string? configured) =>
+        string.IsNullOrWhiteSpace(configured) ? Environment.UserName : configured.Trim();
+
+    /// <summary>
+    /// Nazwa logowania (Samba „username map”): małe litery, cyfry, „.”, „_”, „-”, zaczyna się literą, do 32 znaków.
+    /// Null = w porządku.
+    /// </summary>
+    public static string? LoginNameError(string name)
+    {
+        if (name.Length == 0) return L.T("Wpisz nazwę logowania.");
+        if (name.Length > 32 || !char.IsAsciiLetterLower(name[0])
+            || name.Any(c => !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_' or '-')))
+            return L.T("Nazwa logowania: małe litery bez polskich znaków, cyfry, kropka, „_” i „-”, na początku litera, najwyżej 32 znaki.");
+        return null;
+    }
+
     /// <summary>Adresy udziału dla instrukcji: \\IP\nazwa (Windows) i smb://IP/nazwa (Mac, Linux, telefon).</summary>
     public static (string Unc, string Url) ConnectAddresses(string shareName, string? ip)
     {

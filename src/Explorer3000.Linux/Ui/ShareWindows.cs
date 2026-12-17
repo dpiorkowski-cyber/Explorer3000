@@ -327,14 +327,16 @@ public static class ShareUi
     /// </summary>
     public static async Task<bool> ConfigureSambaLoginAsync(Window owner, SharedFolder? share, bool offerSkip = false)
     {
-        var user = Environment.UserName;
+        var account = Environment.UserName;
+        var currentLogin = SmbNames.LoginName(App.Config.SambaLogin);
         var saved = await Task.Run(ShareManager.SambaPassword);
         var w = new DialogWindow(L.T("Logowanie do udziałów SMB"), 580);
-        w.Body.Children.Add(Look.Text(L.T($"Inne komputery (Windows, Mac, Linux) i telefony połączą się z udziałami tego komputera jako użytkownik {user} z hasłem poniżej. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu."), 13));
+        w.Body.Children.Add(Look.Text(L.T("Inne komputery (Windows, Mac, Linux) i telefony połączą się z udziałami tego komputera nazwą logowania i hasłem poniżej. To osobne hasło, tylko do udziałów - nie zmienia hasła logowania do systemu."), 13));
         w.Body.Children.Add(Look.Text(L.T("Explorer3000 przy okazji przygotuje Sambę: zainstaluje ją, jeśli jej brak, i włączy udziały użytkowników. Wszystko jednym oknem hasła administratora."), 13, muted: true));
 
-        w.Body.Children.Add(Look.Text(L.T("Użytkownik"), 13, muted: true));
-        w.Body.Children.Add(new TextBox { Text = user, IsReadOnly = true, FontFamily = new FontFamily("monospace") });
+        w.Body.Children.Add(Look.Text(L.T($"Nazwa logowania (domyślnie nazwa konta: {account}; inna nie zdradza nazwy konta, choć ta dalej też działa)"), 13, muted: true));
+        var login = new TextBox { Text = currentLogin, FontFamily = new FontFamily("monospace") };
+        w.Body.Children.Add(login);
         if (saved != null)
         {
             // Hasło już ustawione wcześniej: zielony znak zamiast długiego opisu; pole zostaje do zmiany.
@@ -369,16 +371,28 @@ public static class ShareUi
         w.Body.Children.Add(error);
 
         string? done = null;
+        string user = currentLogin;
         Button? ok = null;
         ok = w.AddButton(L.T("Skonfiguruj (hasło administratora)"), async () =>
         {
             var p = password.Text ?? "";
-            string? err = p.Length < 8 ? L.T("Hasło musi mieć co najmniej 8 znaków.") : null;
+            var name = (login.Text ?? "").Trim();
+            if (!string.Equals(name, account, StringComparison.Ordinal)) name = name.ToLowerInvariant();
+            string? err = p.Length < 8 ? L.T("Hasło musi mieć co najmniej 8 znaków.")
+                : name == account ? null : SmbNames.LoginNameError(name);
             if (err == null)
             {
                 ok!.IsEnabled = false;
                 App.Ops.Status(L.T("Ustawianie Samby…"));
-                err = await Explorer3000.Linux.Services.SambaShares.SetupLoginAsync(p);
+                // Zmiana hasła albo nazwy: zalogowane komputery rozłączone, żeby nie wchodziły dalej starymi danymi.
+                bool changed = saved == null || p != saved || name != currentLogin;
+                err = await Explorer3000.Linux.Services.SambaShares.SetupLoginAsync(p, name, changed);
+                if (err == null)
+                {
+                    user = name;
+                    App.Config.SambaLogin = name == account ? null : name;
+                    ConfigService.Save(App.Config);
+                }
                 App.Ops.Status("");
                 ok.IsEnabled = true;
             }
@@ -787,7 +801,8 @@ public sealed class ShareDetailsWindow : DialogWindow
         else if (s.Login == ShareLogin.Password && s.Protocol == ShareProtocol.Smb && ShareManager.System != null)
         {
             // Konto Samby: hasło tylko, gdy zapamiętał je kreator logowania.
-            Row(L.T("Użytkownik"), Environment.UserName, Environment.UserName);
+            var login = SmbNames.LoginName(App.Config.SambaLogin);
+            Row(L.T("Użytkownik"), login, login);
             if (_password != null)
             {
                 var show = new Button { Content = _passwordShown ? L.T("Ukryj") : L.T("Pokaż") };

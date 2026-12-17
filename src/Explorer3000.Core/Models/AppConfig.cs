@@ -102,6 +102,13 @@ public sealed class AppConfig
     /// <summary>Foldery udostępnione w sieci lokalnej (FTPS, SMB, HTTPS), bez haseł.</summary>
     public List<SharedFolder> SharedFolders { get; set; } = new();
 
+    /// <summary>
+    /// Linux: nazwa, którą inne komputery logują się do udziałów SMB zamiast nazwy konta (Samba „username map”,
+    /// ustawia kreator logowania). Null = nazwa konta.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SambaLogin { get; set; }
+
     /// <summary>Sekcja Synchronizacja zwinięta do samego nagłówka na dole panelu.</summary>
     public bool SyncCollapsed { get; set; }
 
