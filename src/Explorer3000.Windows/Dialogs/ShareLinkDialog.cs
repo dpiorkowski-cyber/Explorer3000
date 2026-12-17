@@ -13,7 +13,8 @@ namespace Explorer3000.Dialogs;
 /// <summary>
 /// Jednorazowe linki (bez okna modalnego, jedno na program): przy otwarciu z menu pliku / folderu - nowy link z ważnością
 /// (1 h / 24 h / 7 dni) i limitem pobrań (1 / bez limitu), potem adres z „Kopiuj” i kodem QR; niżej lista aktywnych
-/// linków z „Unieważnij”.
+/// linków z „Unieważnij”. Adresy linków sprzed ponownego uruchomienia - z magazynu haseł (D21); gdy niedostępny,
+/// „Kopiuj” jest wyszarzone z wyjaśnieniem (przy zablokowanej bazie haseł z „Odblokuj”).
 /// </summary>
 public sealed class ShareLinkDialog : DialogBase
 {
@@ -51,6 +52,7 @@ public sealed class ShareLinkDialog : DialogBase
             ShareUi.LinksChanged -= OnLinksChanged;
         };
         RefreshList();
+        _ = Task.Run(() => ShareLinks.LoadSecrets()); // wczytane = zdarzenie zmiany → odświeżenie listy
     }
 
     void OnLinksChanged() => Dispatcher.InvokeAsync(RefreshList);
@@ -134,7 +136,9 @@ public sealed class ShareLinkDialog : DialogBase
         var text = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
         text.Children.Add(Wrap(Describe(link)));
         text.Children.Add(Wrap(L.T("Wyślij link komunikatorem albo pokaż kod QR telefonowi. Przeglądarka ostrzeże o certyfikacie z tego komputera - to normalne („Zaawansowane” → „Przejdź dalej”).")));
-        text.Children.Add(Wrap(L.T("Adres linku widać tylko teraz (i do zamknięcia programu) - w ustawieniach zostaje tylko jego skrót. Po ponownym uruchomieniu link dalej działa, ale skopiować go już się nie da.")));
+        text.Children.Add(Wrap(link.SecretStored
+            ? L.T("Adres linku jest zapamiętany w magazynie haseł programu (w ustawieniach tylko jego skrót) - po ponownym uruchomieniu skopiujesz go z listy aktywnych linków.")
+            : L.T("Adres linku widać tylko teraz (i do zamknięcia programu) - magazyn haseł jest niedostępny, w ustawieniach zostaje tylko skrót. Po ponownym uruchomieniu link dalej działa, ale skopiować go już się nie da.")));
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         _result.Children.Add(grid);
@@ -154,6 +158,7 @@ public sealed class ShareLinkDialog : DialogBase
         {
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            string? reason = null;
             if (ShareLinks.Url(l) is { } url)
             {
                 var show = new Button { Content = L.T("Pokaż"), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Adres i kod QR") };
@@ -161,6 +166,24 @@ public sealed class ShareLinkDialog : DialogBase
                 buttons.Children.Add(show);
                 var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0) };
                 copy.Click += (_, _) => ShareUi.CopyText(url, L.T("Skopiowano link"));
+                buttons.Children.Add(copy);
+            }
+            else if (ShareLinks.CopyUnavailable(l) is { } why)
+            {
+                reason = why.Text;
+                if (why.Locked)
+                {
+                    var unlock = new Button { Content = L.T("Odblokuj"), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Odblokuj bazę haseł, żeby skopiować adres linku") };
+                    unlock.Click += async (_, _) =>
+                    {
+                        unlock.IsEnabled = false;
+                        await Task.Run(() => ShareLinks.LoadSecrets(unlock: true));
+                        RefreshList();
+                    };
+                    buttons.Children.Add(unlock);
+                }
+                var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0), IsEnabled = false, ToolTip = why.Text };
+                ToolTipService.SetShowOnDisabled(copy, true); // wyszarzony też mówi, czemu
                 buttons.Children.Add(copy);
             }
             var revoke = new Button { Content = L.T("Unieważnij"), Margin = new Thickness(6, 0, 0, 0) };
@@ -174,6 +197,12 @@ public sealed class ShareLinkDialog : DialogBase
             name.ToolTip = l.Path;
             info.Children.Add(name);
             info.Children.Add(Label(Describe(l), secondary: true, size: 12));
+            if (reason != null)
+            {
+                var note = Label(reason, secondary: true, size: 12);
+                note.TextWrapping = TextWrapping.Wrap;
+                info.Children.Add(note);
+            }
             row.Children.Add(info);
             _list.Children.Add(row);
         }

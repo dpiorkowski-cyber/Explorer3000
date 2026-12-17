@@ -18,8 +18,11 @@ namespace Explorer3000.Services.Sharing;
 /// <list type="bullet">
 /// <item>jeden ukryty serwer HTTPS na stałym porcie (<see cref="DefaultPort"/>, ten sam certyfikat co udostępnienia),
 /// uruchamiany przy pierwszym linku i przy starcie programu, gdy są aktywne linki; zatrzymany, gdy żaden nie został;</item>
-/// <item>w ustawieniach tylko skrót SHA-256 sekretu - linki działają po ponownym uruchomieniu, ale adres da się pokazać
-/// tylko w sesji, w której powstał;</item>
+/// <item>w ustawieniach tylko skrót SHA-256 sekretu (serwer sprawdza po skrócie), sam sekret w magazynie haseł programu
+/// (<see cref="ShareManager.Secrets"/>: Menedżer poświadczeń / Secret Service, przy haśle głównym zaszyfrowana baza) -
+/// decyzja D21: po ponownym uruchomieniu adres da się znowu skopiować (<see cref="LoadSecrets"/>). Magazyn niedostępny
+/// (brak, zablokowana baza) = link działa, tylko adresu nie widać (<see cref="CopyUnavailable"/>). Usunięcie, unieważnienie
+/// i wygaśnięcie linku kasuje sekret; wpisy, których nie dało się skasować, sprząta <see cref="LoadSecrets"/> po terminie;</item>
 /// <item>strona linku (nazwa, rozmiar, „Pobierz”) nie zużywa pobrania - liczy się dopiero pobranie (podglądy linków
 /// w komunikatorach); folder = zip; zły sekret = 404 i próba w <see cref="LoginGuard"/>.</item>
 /// </list>
@@ -80,7 +83,7 @@ public static class ShareLinks
         return info.Exists && ShareJail.Visible(info);
     }
 
-    /// <summary>Adres linku (null = sekret nieznany w tej sesji albo brak adresu w sieci lokalnej).</summary>
+    /// <summary>Adres linku (null = sekret nieznany - zob. <see cref="CopyUnavailable"/> - albo brak adresu w sieci lokalnej).</summary>
     public static string? Url(ShareLink l, IReadOnlyList<LanAddress>? lan = null)
     {
         if (l.Secret == null) return null;
@@ -107,6 +110,7 @@ public static class ShareLinks
             Secret = secret,
         };
         await EnsureServerAsync(bind).ConfigureAwait(false);
+        SaveSecret(link);
         lock (Gate) _links.Add(link);
         Log.Add(ShareEventKind.Started, null, L.T($"Utworzono link: {link.Name}"));
         Raise();
@@ -122,7 +126,11 @@ public static class ShareLinks
             removed = _links.FirstOrDefault(l => l.Id == id);
             if (removed != null) _links.Remove(removed);
         }
-        if (removed != null) Log.Add(ShareEventKind.Stopped, null, L.T($"Unieważniono link: {removed.Name}"));
+        if (removed != null)
+        {
+            Log.Add(ShareEventKind.Stopped, null, L.T($"Unieważniono link: {removed.Name}"));
+            ForgetSecrets(new[] { removed });
+        }
         Raise();
         _ = StopIfIdleAsync();
     }
@@ -131,15 +139,138 @@ public static class ShareLinks
     public static bool Prune()
     {
         var now = DateTime.UtcNow;
-        int n;
-        lock (Gate) n = _links.RemoveAll(l => !l.IsActive(now) && !InGrace(l, now));
-        if (n > 0) _ = StopIfIdleAsync();
-        return n > 0;
+        List<ShareLink> gone;
+        lock (Gate)
+        {
+            gone = _links.Where(l => !l.IsActive(now) && !InGrace(l, now)).ToList();
+            _links.RemoveAll(gone.Contains);
+        }
+        if (gone.Count == 0) return false;
+        ForgetSecrets(gone);
+        _ = StopIfIdleAsync();
+        return true;
     }
 
-    /// <summary>Przy starcie programu: serwer tylko wtedy, gdy są aktywne linki. Błędy w dzienniku linków.</summary>
+    // ---------------------------------------------------------- sekrety w magazynie haseł (D21)
+
+    /// <summary>
+    /// Magazyn sekretów bez pytania o hasło główne: null, gdy go nie ma albo baza jest zablokowana. Widok „cichy” -
+    /// odczyt sekretu linku to nie połączenie (nie liczy się do rozłączania przy blokadzie bazy).
+    /// </summary>
+    static ISecretStore? QuietStore()
+    {
+        var s = ShareManager.Secrets;
+        if (s is VaultSecretStore v) return v.IsLocked ? null : v.Quiet;
+        return s;
+    }
+
+    /// <summary>
+    /// Zapis sekretu nowego linku (nie w wątku UI; przy zablokowanej bazie może poprosić o odblokowanie - tak jak hasła
+    /// udostępnień). Błąd zapisu nie przerywa tworzenia linku: działa jak dawniej, tylko po ponownym uruchomieniu nie da się
+    /// go skopiować. Jako „użytkownik” wpisu idzie termin ważności (sprzątanie w <see cref="LoadSecrets"/>).
+    /// </summary>
+    static void SaveSecret(ShareLink link)
+    {
+        if (link.Secret == null || ShareManager.Secrets is not { } store) return;
+        try
+        {
+            store.Set(link.SecretTarget, HostsVault.LinkUser(link), link.Secret);
+            link.SecretStored = true;
+        }
+        catch (Exception ex) { Log.Add(ShareEventKind.Error, null, L.T($"Adres linku nie został zapamiętany w magazynie haseł ({ex.Message}) - link działa, ale po ponownym uruchomieniu programu nie da się go skopiować.")); }
+    }
+
+    /// <summary>Ostatnie kasowanie sekretów w tle (do zaczekania w testach).</summary>
+    public static Task SecretsCleanup { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Usunięcie sekretów (w tle - magazyn systemu bywa wolny). Zablokowana baza: zostają do sprzątnięcia po terminie.</summary>
+    static void ForgetSecrets(IReadOnlyList<ShareLink> gone)
+    {
+        var targets = gone.Select(l => l.SecretTarget).ToList();
+        foreach (var l in gone) l.SecretStored = false;
+        if (ShareManager.Secrets == null) return;
+        SecretsCleanup = Task.Run(() =>
+        {
+            if (QuietStore() is not { } store) return;
+            foreach (var t in targets)
+            {
+                try { store.Delete(t); } catch { }
+            }
+        });
+    }
+
+    /// <summary>
+    /// Wczytuje z magazynu haseł sekrety aktywnych linków, których adresu nie ma w pamięci (po ponownym uruchomieniu)
+    /// - sekret musi pasować do skrótu z ustawień. Przy okazji kasuje wpisy linków po terminie (unieważnione przy
+    /// zablokowanej bazie, wygasłe przy wyłączonym programie). Nie pyta o hasło główne, chyba że <paramref name="unlock"/>
+    /// (przycisk „Odblokuj” w oknie linków). Nie w wątku UI. True = wczytano co najmniej jeden sekret.
+    /// </summary>
+    public static bool LoadSecrets(bool unlock = false)
+    {
+        if (unlock && ShareManager.Secrets is VaultSecretStore v && !v.EnsureUnlocked()) return false;
+        if (QuietStore() is not { } store) return false;
+        List<ShareLink> missing;
+        lock (Gate) missing = _links.Where(l => l.Secret == null && l.SecretHash.Length == 64).ToList();
+        bool loaded = false;
+        foreach (var l in missing)
+        {
+            string? secret = null;
+            try { secret = store.Get(l.SecretTarget); } catch { }
+            if (secret != null && string.Equals(Hash(secret), l.SecretHash, StringComparison.OrdinalIgnoreCase))
+            {
+                l.Secret = secret;
+                l.SecretStored = true;
+                loaded = true;
+            }
+        }
+        SweepSecrets(store);
+        if (loaded) Raise();
+        return loaded;
+    }
+
+    /// <summary>
+    /// Kasuje wpisy linków po terminie (termin zapisany jako „użytkownik” wpisu). Tylko po terminie - ten sam magazyn może
+    /// mieć wpisy innej instancji programu (inny folder ustawień), więc „nie ma na mojej liście” nie wystarcza.
+    /// </summary>
+    static void SweepSecrets(ISecretStore store)
+    {
+        IReadOnlyList<SecretEntry>? entries;
+        try { entries = store.List(); } catch { return; }
+        if (entries == null) return;
+        var now = DateTime.UtcNow;
+        HashSet<string> mine;
+        lock (Gate) mine = _links.Select(l => l.SecretTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in entries)
+        {
+            if (!e.Target.StartsWith(ShareLink.SecretPrefix, StringComparison.OrdinalIgnoreCase) || mine.Contains(e.Target)) continue;
+            if (!DateTime.TryParse(e.User, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var expires)
+                || expires.ToUniversalTime() > now) continue;
+            try { store.Delete(e.Target); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Dlaczego „Kopiuj” jest nieaktywne (null = adres znany). Tekst do pokazania przy linku; <c>Locked</c> = baza haseł
+    /// zablokowana (okno może zaproponować „Odblokuj” → <see cref="LoadSecrets"/> z <c>unlock: true</c>).
+    /// </summary>
+    public static (string Text, bool Locked)? CopyUnavailable(ShareLink l, IReadOnlyList<LanAddress>? lan = null)
+    {
+        if (l.Secret != null)
+            return (lan ?? LanAddresses.Get()).Count > 0 ? null : (L.T("Ten komputer nie ma adresu w sieci lokalnej - czy jest podłączony do sieci?"), false);
+        if (ShareManager.Secrets is VaultSecretStore v && v.IsLocked)
+            return (L.T("Adres linku jest w bazie haseł, która jest zablokowana - odblokuj ją, żeby go skopiować. Link działa."), true);
+        if (ShareManager.Secrets == null || ShareManager.Secrets is VaultSecretStore { System: null, IsEncrypted: false })
+            return (L.T("Brak magazynu haseł - adres linku był widoczny tylko do zamknięcia programu. Link działa, ale skopiować go już się nie da."), false);
+        return (L.T("Adresu tego linku nie ma w magazynie haseł (np. magazyn był niedostępny przy tworzeniu) - link działa, ale skopiować go się nie da."), false);
+    }
+
+    /// <summary>
+    /// Przy starcie programu: adresy linków z magazynu haseł (bez pytania o hasło główne) i serwer tylko wtedy, gdy są
+    /// aktywne linki. Błędy w dzienniku linków.
+    /// </summary>
     public static async Task StartIfNeededAsync()
     {
+        try { await Task.Run(() => LoadSecrets()).ConfigureAwait(false); } catch { }
         if (Active.Count == 0) return;
         try { await EnsureServerAsync(null).ConfigureAwait(false); }
         catch (Exception ex) { Log.Add(ShareEventKind.Error, null, ex.Message); }

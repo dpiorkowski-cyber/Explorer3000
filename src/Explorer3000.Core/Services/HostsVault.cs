@@ -98,6 +98,9 @@ public sealed class VaultSecretStore : ISecretStore
         _hosts.DeleteSecret(target);
     }
 
+    /// <summary>Hasło główne włączone (hasła w zaszyfrowanej bazie, nie w magazynie systemu).</summary>
+    public bool IsEncrypted => _hosts.IsEncrypted;
+
     /// <summary>Hasło główne włączone, a baza zablokowana (hasła niedostępne bez odblokowania).</summary>
     public bool IsLocked => _hosts.IsEncrypted && _hosts.IsLocked;
 
@@ -290,8 +293,8 @@ public static class HostsVault
     }
 
     /// <summary>
-    /// Jak <see cref="KnownTargets(HostsDatabase, IEnumerable{RemoteConnection}?)"/> plus hasła udostępnionych folderów
-    /// i hasło certyfikatu udostępniania - przy włączaniu hasła głównego też trafiają do bazy.
+    /// Jak <see cref="KnownTargets(HostsDatabase, IEnumerable{RemoteConnection}?)"/> plus hasła udostępnionych folderów,
+    /// hasło certyfikatu udostępniania i sekrety jednorazowych linków - przy włączaniu hasła głównego też trafiają do bazy.
     /// </summary>
     public static List<(string Target, string User)> KnownTargets(HostsDatabase db, IEnumerable<RemoteConnection>? extra, IEnumerable<SharedFolder>? shares)
     {
@@ -299,6 +302,7 @@ public static class HostsVault
         foreach (var s in shares ?? Array.Empty<SharedFolder>()) list.Add((s.SecretTarget, s.User));
         list.Add((Sharing.ShareCertificate.SecretTarget, ""));
         list.Add((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
+        foreach (var l in Sharing.ShareLinks.Active) list.Add((l.SecretTarget, LinkUser(l)));
         return list;
     }
 
@@ -328,13 +332,17 @@ public static class HostsVault
     /// </summary>
     public static Func<AppConfig?>? ProgramConfig { get; set; }
 
-    /// <summary>Dokłada do paczki config.json i hasła udostępnionych folderów.</summary>
+    /// <summary>„Użytkownik” wpisu sekretu linku w magazynie: termin ważności (sprzątanie wygasłych).</summary>
+    internal static string LinkUser(ShareLink l) => l.Expires.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Dokłada do paczki config.json, hasła udostępnionych folderów i sekrety jednorazowych linków.</summary>
     public static void AddProgram(HostsBundleContent content, AppConfig cfg, ISecretStore? secrets)
     {
         content.Config = System.Text.Json.Nodes.JsonNode.Parse(ConfigService.Serialize(cfg));
         if (secrets == null) return;
         var targets = cfg.SharedFolders.Select(s => (s.SecretTarget, s.User))
-            .Append((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
+            .Append((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName))
+            .Concat(cfg.ShareLinks.Select(l => (l.SecretTarget, LinkUser(l))));
         foreach (var (target, user) in targets)
         {
             string? p = null;
@@ -349,7 +357,8 @@ public static class HostsVault
         content.Config == null ? null : ConfigService.Parse(content.Config.ToJsonString());
 
     /// <summary>
-    /// Przywraca ustawienia programu z kopii: config.json (obecny zostaje jako kopia obok) i hasła udostępnionych folderów.
+    /// Przywraca ustawienia programu z kopii: config.json (obecny zostaje jako kopia obok), hasła udostępnionych folderów
+    /// i sekrety jednorazowych linków.
     /// Potem program musi się uruchomić ponownie (zapis konfiguracji jest wstrzymany). Nie w wątku UI. Zwraca liczbę haseł.
     /// </summary>
     public static int RestoreProgram(HostsBundleContent content, ISecretStore? secrets)
@@ -359,7 +368,8 @@ public static class HostsVault
         if (secrets != null)
         {
             var target = secrets is VaultSecretStore v ? v.Quiet : secrets;
-            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).Append(Sharing.SmbNames.CurrentSambaPasswordTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).Append(Sharing.SmbNames.CurrentSambaPasswordTarget)
+                .Concat(cfg.ShareLinks.Select(l => l.SecretTarget)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             restored = HostsBundle.RestoreSecrets(content, target, overwrite: true, allowed);
         }
         ConfigService.ReplaceFile(content.Config!.ToJsonString());
