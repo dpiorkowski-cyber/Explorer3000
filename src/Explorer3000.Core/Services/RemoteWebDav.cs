@@ -63,6 +63,9 @@ internal sealed class WebDavProvider : IRemoteProvider
 
     static bool Https(RemoteConnection c) => c.Protocol == RemoteProtocol.WebDav;
 
+    /// <summary>Hasło, które zadziałało w bieżącej sesji (tylko w pamięci) - dla „Podłącz jako dysk”.</summary>
+    internal string? SecretOf(RemoteConnection c) => _sessions.TryGetValue(c.Id, out var s) && s.LoggedIn ? s.Secret : null;
+
     // =====================================================================
     // Adresy
     // =====================================================================
@@ -767,7 +770,6 @@ public static class WebDavHints
     /// <summary>Gdzie wpisać ścieżkę WebDAV popularnych serwerów.</summary>
     public static string PathHint => L.T("WebDAV: ścieżkę na serwerze wpisz w „Folder startowy” - Nextcloud i ownCloud: /remote.php/dav/files/użytkownik, Synology: /home albo nazwa folderu współdzielonego, Hetzner Storage Box: puste. Można wkleić cały adres https://….");
 
-    /// <summary>Ostrzeżenie przy WebDAV po zwykłym HTTP.</summary>
     /// <summary>
     /// Czy serwer jest w sieci lokalnej: wszystkie adresy, na które wskazuje nazwa, są prywatne / link-local / pętlą
     /// (<see cref="Sharing.LanFilter.IsLocal(System.Net.IPAddress?)"/>). Nazwa, której nie da się rozwiązać - nie.
@@ -787,6 +789,7 @@ public static class WebDavHints
         }
     }
 
+    /// <summary>Ostrzeżenie przy WebDAV po zwykłym HTTP.</summary>
     public static string HttpWarning => L.T("WebDAV po HTTP bez szyfrowania: pliki idą przez sieć jawnym tekstem i każdy po drodze może je odczytać. Hasło program wyśle logowaniem Digest, a gdy serwer go nie umie - jawnym tekstem, ale tylko do serwera w sieci lokalnej (jak zwykły FTP). Jeśli serwer to umie, wybierz WebDAV (HTTPS).");
 
     /// <summary>

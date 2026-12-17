@@ -220,6 +220,8 @@ public sealed partial class Sidebar
                 Remote.Disconnect(c);
                 App.Ops.Status(L.T($"Rozłączono {c.DisplayName}"));
             }, Remote.IsConnected(c));
+        if (m.Kind == HostMethodKind.Files && m.Connection is { } dav && WebDavDrive.Supported(dav))
+            Add(L.T("Podłącz jako dysk"), () => _ = WebDavDriveUi.MountAsync(dav, OwnerWindow, p => NavigateRequested?.Invoke(p)));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), HostActions.CanForgetPassword(h, m));
         cm.Items.Add(new Separator());
