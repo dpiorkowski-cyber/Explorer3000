@@ -39,6 +39,9 @@ public static class ShareManager
             throw new ShareException(L.T("Baza haseł jest zablokowana - odblokuj ją, żeby uruchomić udostępnienie."));
     }
 
+    /// <summary>Jak <see cref="EnsureUnlocked"/> - dla serwera jednorazowych linków (hasło certyfikatu w bazie).</summary>
+    internal static void EnsureUnlockedForLinks() => EnsureUnlocked();
+
     /// <summary>
     /// Sprawdzenie systemu przed startem wbudowanego serwera (Windows: sieć z profilem „Publiczna”) - komunikat
     /// błędu albo null. Wołane poza wątkiem UI.
@@ -283,6 +286,29 @@ public static class ShareManager
         var first = (lan ?? LanAddresses.Get()).FirstOrDefault();
         if (first == null) return null;
         return $"https://{first.Address}:{s.EffectivePort}/" + (key != null ? "?k=" + key : "");
+    }
+
+    /// <summary>
+    /// Adresy WebDAV działającej strony HTTPS: <c>https://192.168.1.10:8443/dav</c> (Windows „Mapuj dysk sieciowy”,
+    /// macOS, aplikacje) i <c>davs://192.168.1.10:8443/dav</c> (Linux: Nemo, Nautilus, Dolphin).
+    /// </summary>
+    public static (IReadOnlyList<string> Https, IReadOnlyList<string> Davs) DavAddresses(SharedFolder s, IReadOnlyList<LanAddress>? lan = null)
+    {
+        if (s.Protocol != ShareProtocol.Https) return (Array.Empty<string>(), Array.Empty<string>());
+        lan ??= LanAddresses.Get();
+        return (lan.Select(a => $"https://{a.Address}:{s.EffectivePort}{HttpsShareServer.DavPrefix}").ToList(),
+                lan.Select(a => $"davs://{a.Address}:{s.EffectivePort}{HttpsShareServer.DavPrefix}").ToList());
+    }
+
+    /// <summary>
+    /// Nowy kod logowania dla telewizora (6 cyfr, 10 minut, jednorazowy) działającej strony HTTPS z hasłem; null - nie działa.
+    /// </summary>
+    public static (string Code, DateTime UntilUtc)? NewTvCode(SharedFolder s)
+    {
+        HttpsShareServer? web;
+        lock (Items) web = Items.TryGetValue(s.Id, out var r) ? r.Https : null;
+        if (web is not { IsRunning: true } || s.Login != ShareLogin.Password) return null;
+        return web.NewTvCode();
     }
 
     static async Task StopServers(Running r)

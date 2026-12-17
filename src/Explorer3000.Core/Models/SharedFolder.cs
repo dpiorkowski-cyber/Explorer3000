@@ -57,8 +57,19 @@ public sealed class SharedFolder
     /// </summary>
     [JsonIgnore] public string? ReplaceSystemShare { get; set; }
 
+    /// <summary>
+    /// „Skrzynka” (tylko strona HTTPS i WebDAV): inni mogą tylko wysyłać pliki - bez listy i pobierania, wysłany plik
+    /// nie nadpisuje istniejącego. Zapisywana razem z <see cref="ReadOnly"/> = true, więc w innych sposobach
+    /// (FTPS, SMB) i w starszych wersjach programu udostępnienie zostaje tylko do odczytu.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UploadOnly { get; set; }
+
     /// <summary>Czy wolno zapisywać: tylko przy logowaniu hasłem i bez „tylko do odczytu”.</summary>
     [JsonIgnore] public bool Writable => !ReadOnly && Login == ShareLogin.Password;
+
+    /// <summary>Skrzynka działa tylko na stronie HTTPS z hasłem (gość nigdy nie zapisuje).</summary>
+    [JsonIgnore] public bool DropBox => UploadOnly && Protocol == ShareProtocol.Https && Login == ShareLogin.Password;
 
     [JsonIgnore] public int EffectivePort => Port is > 0 and <= 65535 ? Port : DefaultPort(Protocol);
 
