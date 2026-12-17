@@ -11,6 +11,7 @@ pkgbase = explorer3000-bin
 	depends = libice
 	depends = libsm
 	depends = gnutls
+	depends = libsecret
 	depends = xdg-utils
 	optdepends = plocate: wyszukiwanie na całym komputerze
 	provides = explorer3000

@@ -18,6 +18,39 @@ public sealed class SecretToolStore : ISecretStore
 
     public static bool Available => Desktop.Which("secret-tool") != null;
 
+    /// <summary>
+    /// Instaluje libsecret-tools jako root (pkexec - systemowe okno hasła; z .deb to zależność, ale wersja tar.gz
+    /// i stare instalacje mogą go nie mieć). Null = gotowe, inaczej komunikat.
+    /// </summary>
+    public static async Task<string?> InstallAsync()
+    {
+        if (!File.Exists("/usr/bin/pkexec")) return L.T("Brak programu pkexec - zainstaluj w terminalu: sudo apt install libsecret-tools");
+        if (!File.Exists("/usr/bin/apt-get")) return L.T("Zainstaluj secret-tool menedżerem pakietów systemu (Debian / Ubuntu: libsecret-tools, Arch / Fedora: libsecret).");
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/bin/pkexec") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get", "install", "-y", "libsecret-tools" }) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p == null) return L.T("Nie udało się uruchomić pkexec.");
+            var outTask = p.StandardOutput.ReadToEndAsync();
+            var errTask = p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync().ConfigureAwait(false);
+            await outTask.ConfigureAwait(false);
+            var err = (await errTask.ConfigureAwait(false)).Trim();
+            if (p.ExitCode == 0) return Available ? null : L.T("Pakiet zainstalowany, ale nie widać programu secret-tool.");
+            return p.ExitCode switch
+            {
+                126 => L.T("Anulowano podawanie hasła."),
+                127 => L.T("Brak uprawnień administratora."),
+                _ => L.T($"Instalacja nie powiodła się (kod {p.ExitCode}): {err.Split('\n').LastOrDefault()}"),
+            };
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
     static (int Code, string Out) Run(string? stdin, params string[] args)
     {
         try

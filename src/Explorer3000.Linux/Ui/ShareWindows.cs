@@ -99,15 +99,31 @@ public static class ShareUi
     static async Task<bool> SavePasswordAsync(SharedFolder s, string? password)
     {
         if (password == null) return true;
-        try
+        while (true)
         {
-            await Task.Run(() => ShareManager.SetPassword(s, password));
-            return true;
-        }
-        catch (Exception ex)
-        {
-            await Warn(L.T($"Nie udało się zapisać hasła udostępnienia:\n{ex.Message}"));
-            return false;
+            try
+            {
+                await Task.Run(() => ShareManager.SetPassword(s, password));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // Bez secret-tool (pakiet libsecret-tools) hasła nie ma gdzie zapisać - instalacja jednym oknem hasła.
+                if (!Explorer3000.Linux.Services.SecretToolStore.Available && Owner is { } owner)
+                {
+                    int choice = await Dialogs.Choose(owner, L.T("Udostępnianie"),
+                        L.T("Hasło udostępnienia program trzyma w pęku kluczy systemu, a do tego potrzebny jest program secret-tool (pakiet libsecret-tools), którego brak.\n\nExplorer3000 może go zainstalować (zapyta o hasło administratora)."),
+                        L.T("Zainstaluj (hasło administratora)"), L.T("Anuluj"));
+                    if (choice != 0) return false;
+                    App.Ops.Status(L.T("Instalowanie libsecret-tools…"));
+                    var error = await Explorer3000.Linux.Services.SecretToolStore.InstallAsync();
+                    if (error == null) continue;
+                    await Warn(L.T($"Nie udało się zainstalować secret-tool:\n{error}"));
+                    return false;
+                }
+                await Warn(L.T($"Nie udało się zapisać hasła udostępnienia:\n{ex.Message}"));
+                return false;
+            }
         }
     }
 

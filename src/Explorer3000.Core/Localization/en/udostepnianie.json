@@ -163,5 +163,13 @@
   "Na serwerze {0} nie ma udziału „{1}”.\nDostępne udziały: {2}": "Server {0} has no share “{1}”.\nAvailable shares: {2}",
   "Adres poprawiony - kliknij „Połącz”.": "Address corrected - click “Connect”.",
   "Otwórz „{0}”": "Open “{0}”",
-  "Pokaż udziały serwera": "Show server shares"
+  "Pokaż udziały serwera": "Show server shares",
+  "Brak programu pkexec - zainstaluj w terminalu: sudo apt install libsecret-tools": "pkexec is missing - install in a terminal: sudo apt install libsecret-tools",
+  "Zainstaluj secret-tool menedżerem pakietów systemu (Debian / Ubuntu: libsecret-tools, Arch / Fedora: libsecret).": "Install secret-tool with your system's package manager (Debian / Ubuntu: libsecret-tools, Arch / Fedora: libsecret).",
+  "Pakiet zainstalowany, ale nie widać programu secret-tool.": "The package was installed, but secret-tool can't be found.",
+  "Instalacja nie powiodła się (kod {0}): {1}": "Installation failed (code {0}): {1}",
+  "Hasło udostępnienia program trzyma w pęku kluczy systemu, a do tego potrzebny jest program secret-tool (pakiet libsecret-tools), którego brak.\n\nExplorer3000 może go zainstalować (zapyta o hasło administratora).": "The share password is kept in the system keyring, which needs the secret-tool program (libsecret-tools package) - it's missing.\n\nExplorer3000 can install it (it will ask for the administrator password).",
+  "Zainstaluj (hasło administratora)": "Install (administrator password)",
+  "Instalowanie libsecret-tools…": "Installing libsecret-tools…",
+  "Nie udało się zainstalować secret-tool:\n{0}": "Couldn't install secret-tool:\n{0}"
 }
