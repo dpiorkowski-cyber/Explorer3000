@@ -1478,7 +1478,7 @@ public partial class FilePane : UserControl
     {
         if (string.IsNullOrEmpty(target)) return DragDropEffects.None;
         bool copy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
-        // Z serwera, na serwer albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift), jak w Eksploratorze.
+        // Między serwerem a dyskiem, między serwerami albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift), jak w Eksploratorze.
         if (PathUtil.DragCopiesByDefault(paths, target))
             copy = (e.KeyStates & DragDropKeyStates.ShiftKey) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;

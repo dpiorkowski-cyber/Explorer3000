@@ -32,7 +32,7 @@ public static class HelpContent
             }),
             new(L.T("Kopiowanie, przenoszenie, cofanie"), new[]
             {
-                L.T("Przeciąganie w obrębie jednego dysku przenosi (z Ctrl kopiuje), na inny dysk, udział sieciowy albo serwer kopiuje (z Shift przenosi). Etykieta przy kursorze mówi, co się stanie."),
+                L.T("Przeciąganie w obrębie jednego dysku albo jednego serwera przenosi (z Ctrl kopiuje), na inny dysk, udział sieciowy albo serwer kopiuje (z Shift przenosi). Etykieta przy kursorze mówi, co się stanie."),
                 L.T("Konflikty nazw rozstrzygasz raz dla całej operacji: Zastąp / Pomiń / Zachowaj oba / Zastąp tylko starsze."),
                 windows
                     ? L.T("Delete przenosi do Kosza bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).")

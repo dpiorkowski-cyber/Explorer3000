@@ -82,7 +82,10 @@ public static class PathUtil
     /// </summary>
     public static bool DragCopiesByDefault(IEnumerable<string> paths, string target)
     {
-        if (RemotePath.IsRemote(target)) return true;
+        // W obrębie jednego serwera (to samo połączenie) przenosi - na serwerze to zwykła zmiana nazwy.
+        if (RemotePath.IsRemote(target))
+            return !RemotePath.TryParse(target, out var tr)
+                || paths.Any(p => !RemotePath.TryParse(p, out var pr) || !string.Equals(pr.Authority, tr.Authority, StringComparison.OrdinalIgnoreCase));
         string? t = null;
         foreach (var p in paths)
         {

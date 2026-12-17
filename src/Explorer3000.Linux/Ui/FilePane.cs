@@ -1626,8 +1626,8 @@ public sealed partial class FilePane : UserControl
         if (string.IsNullOrEmpty(target) || !remote && !Directory.Exists(target)) return DragDropEffects.None;
         if (paths.Any(p => PathUtil.SamePath(p, target))) return DragDropEffects.None;
         bool copy = (e.KeyModifiers & KeyModifiers.Control) != 0;
-        // Z serwera, na serwer albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
-        if (remote || PathUtil.DragCopiesByDefault(paths, target)) copy = (e.KeyModifiers & KeyModifiers.Shift) == 0;
+        // Między serwerem a dyskiem, między serwerami albo na inny dysk / udział domyślnie kopia (przeniesienie z Shift): oryginał nie znika przez przypadek.
+        if (PathUtil.DragCopiesByDefault(paths, target)) copy = (e.KeyModifiers & KeyModifiers.Shift) == 0;
         var effect = copy ? DragDropEffects.Copy : DragDropEffects.Move;
         if ((allowed & effect) == 0)
             effect = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
