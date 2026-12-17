@@ -298,6 +298,7 @@ public static class HostsVault
         var list = KnownTargets(db, extra);
         foreach (var s in shares ?? Array.Empty<SharedFolder>()) list.Add((s.SecretTarget, s.User));
         list.Add((Sharing.ShareCertificate.SecretTarget, ""));
+        list.Add((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
         return list;
     }
 
@@ -332,12 +333,14 @@ public static class HostsVault
     {
         content.Config = System.Text.Json.Nodes.JsonNode.Parse(ConfigService.Serialize(cfg));
         if (secrets == null) return;
-        foreach (var s in cfg.SharedFolders)
+        var targets = cfg.SharedFolders.Select(s => (s.SecretTarget, s.User))
+            .Append((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName));
+        foreach (var (target, user) in targets)
         {
             string? p = null;
-            try { p = secrets.Get(s.SecretTarget); } catch { }
-            if (p != null && !content.Secrets.Any(x => string.Equals(x.Target, s.SecretTarget, StringComparison.OrdinalIgnoreCase)))
-                content.Secrets.Add(new BundleSecret(s.SecretTarget, s.User, p));
+            try { p = secrets.Get(target); } catch { }
+            if (p != null && !content.Secrets.Any(x => string.Equals(x.Target, target, StringComparison.OrdinalIgnoreCase)))
+                content.Secrets.Add(new BundleSecret(target, user, p));
         }
     }
 
@@ -356,7 +359,7 @@ public static class HostsVault
         if (secrets != null)
         {
             var target = secrets is VaultSecretStore v ? v.Quiet : secrets;
-            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var allowed = cfg.SharedFolders.Select(s => s.SecretTarget).Append(Sharing.SmbNames.CurrentSambaPasswordTarget).ToHashSet(StringComparer.OrdinalIgnoreCase);
             restored = HostsBundle.RestoreSecrets(content, target, overwrite: true, allowed);
         }
         ConfigService.ReplaceFile(content.Config!.ToJsonString());

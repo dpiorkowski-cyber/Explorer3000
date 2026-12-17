@@ -80,6 +80,19 @@ public static class ShareManager
         (Secrets ?? throw new ShareException(L.T("Brak magazynu haseł w systemie."))).Set(s.SecretTarget, s.User, password);
     }
 
+    /// <summary>Zapamiętane hasło Samby bieżącego konta (null - brak). Nie w wątku UI.</summary>
+    public static string? SambaPassword()
+    {
+        try { return Secrets?.Get(SmbNames.CurrentSambaPasswordTarget); } catch { return null; }
+    }
+
+    /// <summary>Zapamiętanie hasła Samby (przy haśle głównym może poprosić o odblokowanie). Nie w wątku UI.</summary>
+    public static void SetSambaPassword(string password)
+    {
+        EnsureUnlocked();
+        (Secrets ?? throw new ShareException(L.T("Brak magazynu haseł w systemie."))).Set(SmbNames.CurrentSambaPasswordTarget, Environment.UserName, password);
+    }
+
     /// <summary>Usunięcie udostępnienia z listy: zatrzymuje (SMB: usuwa udział z systemu) i kasuje hasło.</summary>
     public static async Task ForgetAsync(SharedFolder s)
     {
