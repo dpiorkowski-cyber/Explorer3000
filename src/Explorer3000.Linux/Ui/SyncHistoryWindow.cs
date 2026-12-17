@@ -49,24 +49,39 @@ public sealed class SyncHistoryWindow : Window
             _open.Show();
         }
         else if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
-        if (jobId != null && _open._jobIds.IndexOf(jobId) is var i and >= 0) _open._job.SelectedIndex = i;
+        if (jobId != null) _open.SelectJob(jobId);
         _open.Activate();
     }
 
-    /// <summary>Id zadań z listy filtru (pozycja 0 = wszystkie).</summary>
-    List<string?> _jobIds = new() { null };
+    /// <summary>Pozycje filtru zadań (jak panel Synchronizacja: grupy i wcięte zadania; pozycja 0 = wszystkie / pasujące).</summary>
+    List<SyncJobChoice> _choices = new();
     bool _refreshingJobs;
+    readonly TextBox _search = new() { Width = 200, Margin = new Thickness(0, 0, 8, 0), PlaceholderText = L.T("Szukaj zadania…") };
 
-    /// <summary>Lista zadań filtru: obecne zadania i usunięte z historii; wybór zostaje, dopóki zadanie jest na liście.</summary>
+    SyncJobChoice? SelectedChoice => _job.SelectedIndex >= 0 && _job.SelectedIndex < _choices.Count ? _choices[_job.SelectedIndex] : null;
+
+    void SelectJob(string jobId)
+    {
+        if (!string.IsNullOrEmpty(_search.Text)) _search.Text = ""; // zadanie z okna zadania mogło odpaść przez szukanie
+        int i = _choices.FindIndex(c => !c.IsGroup && c.Ids != null && c.Ids.Count == 1 && c.Ids.Contains(jobId));
+        if (i >= 0) _job.SelectedIndex = i;
+    }
+
+    /// <summary>Lista zadań filtru: obecne zadania (z grupami) i usunięte z historii; wybór zostaje, dopóki jest na liście.</summary>
     void RefreshJobs()
     {
-        var keep = _job.SelectedIndex > 0 && _job.SelectedIndex < _jobIds.Count ? _jobIds[_job.SelectedIndex] : null;
-        var choices = SyncHistoryFilter.JobChoices(App.Config.SyncJobs, _all);
-        if (choices.Select(c => c.Id).SequenceEqual(_jobIds) && _job.ItemCount == choices.Count) return;
-        _jobIds = choices.Select(c => c.Id).ToList();
+        var keep = SelectedChoice;
+        var choices = SyncHistoryFilter.JobTree(App.Config, _all, _search.Text);
+        if (choices.Count == _choices.Count && choices.Zip(_choices).All(p => p.First.Same(p.Second))) return;
+        _choices = choices;
         _refreshingJobs = true;
-        _job.ItemsSource = choices.Select(c => c.Name).ToList();
-        _job.SelectedIndex = Math.Max(0, _jobIds.IndexOf(keep));
+        _job.ItemsSource = choices.Select(c => new ComboBoxItem
+        {
+            Content = c.Display,
+            FontWeight = c.IsGroup || c.Ids == null ? FontWeight.SemiBold : FontWeight.Normal,
+        }).ToList();
+        int i = keep == null ? -1 : choices.FindIndex(c => c.Same(keep));
+        _job.SelectedIndex = Math.Max(0, i);
         _refreshingJobs = false;
     }
 
@@ -173,8 +188,16 @@ public sealed class SyncHistoryWindow : Window
 
         _period = new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) };
         _outcome = new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 };
-        _job = new ComboBox { MinWidth = 260, MaxWidth = 380, Margin = new Thickness(0, 0, 8, 0) };
-        ToolTip.SetTip(_job, L.T("Tylko uruchomienia wybranego zadania"));
+        _job = new ComboBox { MinWidth = 260, MaxWidth = 380, MaxDropDownHeight = 520, Margin = new Thickness(0, 0, 8, 0) };
+        ToolTip.SetTip(_job, L.T("Tylko uruchomienia wybranego zadania albo całej grupy (układ jak w panelu Synchronizacja)"));
+        // Szukanie po nazwie zadania albo grupy: zawęża listę zadań i od razu historię (pierwsza pozycja = wszystkie pasujące).
+        ToolTip.SetTip(_search, L.T("Nazwa zadania albo grupy"));
+        _search.TextChanged += (_, _) =>
+        {
+            RefreshJobs();
+            _page = 0;
+            Apply();
+        };
         _period.SelectionChanged += (_, _) => { _page = 0; Apply(); };
         _outcome.SelectionChanged += (_, _) => { _page = 0; Apply(); };
         _job.SelectionChanged += (_, _) =>
@@ -184,6 +207,7 @@ public sealed class SyncHistoryWindow : Window
             Apply();
         };
         var filters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 12, 20, 0) };
+        filters.Children.Add(_search);
         filters.Children.Add(_job);
         filters.Children.Add(_period);
         filters.Children.Add(_outcome);
@@ -254,8 +278,7 @@ public sealed class SyncHistoryWindow : Window
     /// </summary>
     void Apply()
     {
-        var jobId = _job.SelectedIndex > 0 && _job.SelectedIndex < _jobIds.Count ? _jobIds[_job.SelectedIndex] : null;
-        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now, jobId);
+        var filtered = SyncHistoryFilter.Apply(_all, _period.SelectedIndex, _outcome.SelectedIndex, DateTime.Now, SelectedChoice?.Ids);
         int pages = SyncHistoryFilter.Pages(filtered.Count);
         _page = Math.Clamp(_page, 0, pages - 1);
         var rows = filtered.Skip(_page * SyncHistory.PageSize).Take(SyncHistory.PageSize).ToList();
