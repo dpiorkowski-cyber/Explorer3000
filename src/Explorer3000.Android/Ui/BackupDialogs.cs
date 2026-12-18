@@ -82,7 +82,7 @@ public static class BackupDialogs
 
     static CheckBox Check(string title, string? description, bool value)
     {
-        var text = new StackPanel();
+        var text = new StackPanel { Margin = new Avalonia.Thickness(0, 0, 14, 0) }; // nie pod paskiem przewijania
         text.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap });
         if (!string.IsNullOrEmpty(description)) text.Children.Add(Small(description));
         return new CheckBox { Content = text, IsChecked = value };
@@ -272,7 +272,7 @@ public static class BackupDialogs
         try
         {
             var start = await Task.Run(() => Remote.StartUriAsync(server, cts.Token));
-            var model = new string((global::Android.OS.Build.Model ?? "").Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ' ? ch : '_').ToArray()).Trim();
+            var model = new string(DeviceName().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ' ? ch : '_').ToArray()).Trim();
             return RemotePath.Combine(start, L.T($"Kopia telefonu {model}").Trim());
         }
         catch (Exception ex)
@@ -285,6 +285,20 @@ public static class BackupDialogs
         {
             progress.Close(); // drugie zamknięcie nic nie robi
         }
+    }
+
+    /// <summary>Nazwa telefonu z ustawień („Galaxy S21”), a gdy jej nie ma - model.</summary>
+    static string DeviceName()
+    {
+        string? name = null;
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(25))
+                name = global::Android.Provider.Settings.Global.GetString(global::Android.App.Application.Context.ContentResolver,
+                    global::Android.Provider.Settings.Global.DeviceName);
+        }
+        catch { }
+        return string.IsNullOrWhiteSpace(name) ? global::Android.OS.Build.Model ?? "" : name;
     }
 
     /// <summary>Kopia teraz z oknem postępu i podsumowaniem.</summary>

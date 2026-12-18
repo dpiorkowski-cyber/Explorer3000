@@ -175,7 +175,36 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    - Okno szczegółów udostępnienia odświeża się, gdy stan zmieni się poza nim („Zatrzymaj” w powiadomieniu,
      połączenie z komputera); przycisk działa według bieżącego stanu (`Dialogs.ShowAsync(..., out close)`).
    - Podpisy pól w oknie serwera zawijają się (długi podpis użytkownika był ucięty).
-11. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
+11. [x] **Kopia telefonu na serwer** (gałąź `feat/android-backup`, 2026-12-18) - bez roota. `Services/Backup/`:
+   - Ustawienia w panelu „Ten telefon” → „Kopia telefonu” (`Ui/BackupDialogs.cs`): serwer i folder (domyślnie
+     „Kopia telefonu <nazwa urządzenia>”), części, foldery plików (DCIM / Pictures / Documents / Download),
+     co ile (codziennie domyślnie), ile kopii trzymać (10), hasło do pliku ustawień (Keystore). Uprawnienia
+     (kontakty, kalendarz, SMS, rejestr połączeń, powiadomienia) prosi po zapisaniu (`Services/Permissions.cs`).
+   - Układ na serwerze: `dane/yyyy-MM-dd_HHmm/` (kontakty `.vcf`, kalendarze `.ics`, SMS i połączenia w XML
+     formatu SMS Backup & Restore, `aplikacje.json`, `explorer3000.e3kbak`, na końcu `kopia.json` = kopia kompletna;
+     starsze ponad limit usuwane), `aplikacje/<pakiet>/<versionCode>/*.apk` (przyrostowo, tylko aplikacje
+     użytkownika; stare wersje kasowane), `pliki/<Folder>/` (synchronizacja jak w kroku 9, kierunek telefon → serwer).
+   - W tle: JobScheduler, klucz `0x10000001` (synchronizacje ≤ `0x0FFFFFFF`), Wi-Fi bez limitu + bateria nie niska;
+     `SyncJobService` z extras `backup=1`. Limit ~10 min jak w kroku 9 - pliki dokończy następne uruchomienie.
+   - Przywracanie („Przywróć…”: wybór kopii i części): kontakty - plik `.vcf` otwierany w aplikacji Kontakty;
+     kalendarz - do wybranego albo nowego lokalnego kalendarza, bez duplikatów; połączenia - wprost (bez duplikatów);
+     **SMS - tylko zapis XML w `Download/Explorer3000/`** (wpisać SMS może jedynie domyślna aplikacja SMS -
+     import np. w SMS Backup & Restore); aplikacje - instalacja APK z kopii (`PackageInstaller`, zgoda na instalację
+     z tego źródła, Play Protect pyta o skanowanie) albo link do sklepu; ustawienia - import serwerów i haseł
+     (`Ui.HostImport` z własnym pytaniem) i osobno udostępnienia/synchronizacje (restart programu).
+   - **Bez roota nie ma danych aplikacji** (`/data/data`), ustawień systemu, Wi-Fi itp. - tylko to, co dają
+     publiczne API. Eksport kalendarzy pomija kalendarze tylko do odczytu (święta, subskrypcje).
+   - Sprawdzone w emulatorze (SFTP w WSL): wszystkie części w obie strony, zadanie w tle (`cmd jobscheduler run -f
+     io.github.explorer3000 268435457`), przyrostowe APK.
+   - Przy okazji: w menu serwera (przytrzymanie) **„Zapomnij klucz serwera…”** - po zmianie klucza SFTP / certyfikatu
+     FTPS telefon nie miał jak go zaakceptować na nowo (komunikat Core odsyła do panelu desktopu).
+   - Pułapka .NET Android: `Stream.CopyTo(dest)` bez rozmiaru bufora czyta `Position` - na strumieniu z potoku
+     (vCard z `ContactsContract`) „Illegal seek”. Zawsze `CopyTo(dest, 81920)`.
+12. [ ] **Backlog: tryb root** - przy wykrytym `su` (Magisk / KernelSU) kopia i przywracanie danych aplikacji
+   (`/data/data/<pakiet>`, `/data/user_de`, uprawnienia i SELinux `restorecon`, właściciel UID po instalacji) jak
+   Neo Backup; wykrywanie automatyczne, bez roota obecne zachowanie. Testy: obraz emulatora bez Google Play
+   (`adb root`).
+13. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
    z telefonu; test na prawdziwym telefonie (udostępnianie: Wi-Fi z izolacją klientów, adres w powiadomieniu;
    synchronizacja w tle przy oszczędzaniu baterii producenta - Xiaomi, Samsung itp. potrafią wstrzymywać zadania).
 

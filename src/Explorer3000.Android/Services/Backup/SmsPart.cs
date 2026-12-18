@@ -44,7 +44,9 @@ sealed class SmsPart : IBackupPart
                 w.WriteAttributeString("address", SbrXml.Get(c, ix[1]));
                 w.WriteAttributeString("date", date);
                 w.WriteAttributeString("type", SbrXml.Get(c, ix[3]));
-                w.WriteAttributeString("subject", SbrXml.Get(c, ix[4]));
+                // Google Wiadomości trzymają w temacie własne dane („proto:…”) - to nie jest temat wiadomości.
+                var subject = SbrXml.Get(c, ix[4]);
+                w.WriteAttributeString("subject", subject.StartsWith("proto:", StringComparison.Ordinal) ? SbrXml.Null : subject);
                 w.WriteAttributeString("body", SbrXml.Get(c, ix[5]));
                 w.WriteAttributeString("toa", SbrXml.Null);
                 w.WriteAttributeString("sc_toa", SbrXml.Null);

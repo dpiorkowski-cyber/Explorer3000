@@ -114,7 +114,7 @@ sealed class CallLogPart : IBackupPart
         {
             progress.Close();
         }
-        return L.T($"Rejestr połączeń: dodano {added}, pominięto {skipped} (już były w telefonie).");
+        return L.T($"Dodano {added}, pominięto {skipped} (już były w telefonie).");
     }
 
     /// <summary>Połączenia z pliku kopii (rekordy bez numeru albo daty są pomijane).</summary>

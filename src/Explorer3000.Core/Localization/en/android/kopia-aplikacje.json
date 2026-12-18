@@ -3,7 +3,7 @@
   "Lista zainstalowanych aplikacji, a z plikami APK także same aplikacje (bez ich danych). Przywracanie instaluje brakujące aplikacje albo otwiera je w sklepie.": "The list of installed apps and, with APK files, the apps themselves (without their data). Restoring installs missing apps or opens them in the store.",
   "Aplikacje: lista zainstalowanych": "Apps: list of installed apps",
   "aplikacja|aplikacje|aplikacji": "app|apps",
-  ", APK: {0} wysłanych, {1} bez zmian": ", APK: {0} uploaded, {1} unchanged",
+  ", APK: wysłano {0}, bez zmian {1}": ", APK: {0} uploaded, {1} unchanged",
   "Nie udało się wysłać plików APK ({0}): {1}": "Could not upload APK files ({0}): {1}",
   ", błędy: {0}": ", errors: {0}",
   "Aplikacje: zapis listy": "Apps: saving the list",

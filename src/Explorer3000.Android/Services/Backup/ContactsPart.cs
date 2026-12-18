@@ -115,11 +115,26 @@ sealed class ContactsPart : IBackupPart
             using var input = fd?.CreateInputStream();
             if (input == null) return null;
             using var buffer = new MemoryStream();
-            input.CopyTo(buffer);
+            // Z rozmiarem bufora: CopyTo() bez niego pyta o Position, a potok dostawcy rzuca wtedy „Illegal seek”.
+            input.CopyTo(buffer, 81920);
             return buffer.ToArray();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            global::Android.Util.Log.Warn("Explorer3000", $"vCard {uri}: {ex}");
+        }
+        // Drugi sposób (niektórzy dostawcy nie dają deskryptora pliku dla potoku).
+        try
+        {
+            using var input = cr.OpenInputStream(uri);
+            if (input == null) return null;
+            using var buffer = new MemoryStream();
+            input.CopyTo(buffer, 81920);
+            return buffer.ToArray();
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("Explorer3000", $"vCard stream {uri}: {ex}");
             return null;
         }
     }

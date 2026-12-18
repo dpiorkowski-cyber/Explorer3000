@@ -38,7 +38,8 @@ sealed class ProgramPart : IBackupPart
     {
         var path = Path.Combine(ctx.Dir, FileName);
         if (!File.Exists(path)) return L.T("W tej kopii nie ma ustawień programu.");
-        bool hosts = await Ui.HostImport.ImportAsync(path);
+        bool hosts = await Ui.HostImport.ImportAsync(path,
+            L.T("Kopia telefonu zawiera serwery Explorer3000. Zaimportować serwery, zapamiętane hasła i klucze SSH (te, które już są w telefonie, zostaną pominięte)?"));
 
         // Ustawienia telefonu (udostępnienia, synchronizacje) - osobno, bo zastępują obecne i wymagają ponownego uruchomienia.
         if (!await Dialogs.ConfirmAsync(L.T("Ustawienia telefonu"),

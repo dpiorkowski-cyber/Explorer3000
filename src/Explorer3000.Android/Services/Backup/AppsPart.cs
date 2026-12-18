@@ -38,7 +38,7 @@ sealed class AppsPart : IBackupPart
         if (ctx.IncludeApks)
         {
             var (uploaded, skipped, errors) = ExportApks(ctx, apps);
-            summary += L.T($", APK: {uploaded} wysłanych, {skipped} bez zmian");
+            summary += L.T($", APK: wysłano {uploaded}, bez zmian {skipped}");
             if (errors.Count > 0)
             {
                 if (uploaded == 0 && skipped == 0)

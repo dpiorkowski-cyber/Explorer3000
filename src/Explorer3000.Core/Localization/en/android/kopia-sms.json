@@ -22,6 +22,6 @@
   "W kopii: {0} {1}. Brakujące zostaną dopisane do rejestru połączeń, te, które już są w telefonie, zostaną pominięte.": "In the backup: {0} {1}. Missing ones will be added to the call log; those already on the phone will be skipped.",
   "Przywróć": "Restore",
   "Przerwano. Dodano: {0}, pominięto (już były): {1}.": "Stopped. Added: {0}, skipped (already there): {1}.",
-  "Rejestr połączeń: dodano {0}, pominięto {1} (już były w telefonie).": "Call log: added {0}, skipped {1} (already on the phone).",
+  "Dodano {0}, pominięto {1} (już były w telefonie).": "Added {0}, skipped {1} (already on the phone).",
   "Odczyt rejestru połączeń w telefonie…": "Reading the call log on the phone…"
 }

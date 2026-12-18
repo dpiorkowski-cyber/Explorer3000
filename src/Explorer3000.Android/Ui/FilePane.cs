@@ -573,10 +573,28 @@ public sealed class FilePane : DockPanel
     {
         var host = App.Hosts.Database.Hosts.FirstOrDefault(h => PhoneServers.Of(h).Any(x => x.Connection.Id == connectionId));
         if (host == null) return;
-        int r = await Dialogs.ChooseAsync(ServerDialogs.Label(host),
-            new[] { L.T("Edytuj…"), L.T("Usuń") });
+        // Zapamiętany klucz SSH / certyfikat FTPS: po przeinstalowaniu serwera połączenie jest zablokowane do czasu,
+        // aż użytkownik go zapomni (następne połączenie zapyta o zaufanie jak za pierwszym razem).
+        var trusted = PhoneServers.Of(host).Select(x => x.Connection)
+            .Where(c => c.HostKeySha256 != null || c.CertificateSha256 != null).ToList();
+        var options = new List<string> { L.T("Edytuj…"), L.T("Usuń") };
+        if (trusted.Count > 0) options.Add(L.T("Zapomnij klucz serwera…"));
+        int r = await Dialogs.ChooseAsync(ServerDialogs.Label(host), options);
         if (r == 0 && await ServerDialogs.EditAsync(host)) Refresh();
         if (r == 1 && await ServerDialogs.DeleteAsync(host)) Refresh();
+        if (r == 2 && await Dialogs.ConfirmAsync(L.T("Zapomnij klucz serwera"),
+                L.T("Zrób to tylko, gdy wiesz, że serwer dostał nowy klucz albo certyfikat (np. po przeinstalowaniu). Przy następnym połączeniu program pokaże nowy i zapyta, czy mu ufać."),
+                L.T("Zapomnij")))
+        {
+            foreach (var c in trusted)
+            {
+                c.HostKeySha256 = null;
+                c.HostKeyAlgorithm = null;
+                c.CertificateSha256 = null;
+            }
+            try { App.Hosts.Save(); }
+            catch (Exception ex) { await Dialogs.MessageAsync(L.T("Zapomnij klucz serwera"), ex.Message); }
+        }
     }
 
     async Task OpenFileAsync(FileItem item)

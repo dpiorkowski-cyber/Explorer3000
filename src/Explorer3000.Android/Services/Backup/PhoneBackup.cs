@@ -99,6 +99,7 @@ public static class PhoneBackup
     {
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // polskie litery czytelnie
     };
 
     static readonly object Gate = new();
