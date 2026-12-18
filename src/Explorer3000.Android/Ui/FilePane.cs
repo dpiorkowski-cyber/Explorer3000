@@ -21,7 +21,7 @@ public sealed class FilePane : DockPanel
 {
     // Znaczniki elementów „Ten telefon” (TypeName).
     const string VolumeKind = "e3k:volume", ServerKind = "e3k:server", AddServerKind = "e3k:add-server", SectionKind = "e3k:section",
-        ShareKind = "e3k:share", SyncKind = "e3k:sync";
+        ShareKind = "e3k:share", SyncKind = "e3k:sync", BackupKind = "e3k:backup";
 
     static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x70, 0x63));
 
@@ -103,6 +103,7 @@ public sealed class FilePane : DockPanel
         App.HostsChanged += () => { if (_current == null) Refresh(); };
         PhoneShares.Changed += () => { if (_current == null) Refresh(); };
         PhoneSync.Changed += () => { if (_current == null) Refresh(); };
+        Explorer3000.Android.Services.Backup.PhoneBackup.Changed += () => { if (_current == null) Refresh(); };
 
         Navigate(null);
     }
@@ -273,6 +274,15 @@ public sealed class FilePane : DockPanel
                     DriveSpaceText = PhoneSync.StateText(j),
                 });
         }
+        list.Add(new FileItem { Name = L.T("Kopia telefonu"), FullPath = "e3k:backups", TypeName = SectionKind });
+        list.Add(new FileItem
+        {
+            Name = L.T("Kopia telefonu na serwer"),
+            FullPath = "e3k:backup",
+            IsDrive = true,
+            TypeName = BackupKind,
+            DriveSpaceText = Explorer3000.Android.Services.Backup.PhoneBackup.StateText(Explorer3000.Android.Services.Backup.PhoneBackup.Load()),
+        });
         if (PhoneShares.All.Count > 0)
         {
             list.Add(new FileItem { Name = L.T("Udostępnione foldery"), FullPath = "e3k:shares", TypeName = SectionKind });
@@ -358,6 +368,7 @@ public sealed class FilePane : DockPanel
             ServerKind => Look.ServerGeo,
             ShareKind => Look.ServerGeo,
             SyncKind => Look.ServerGeo,
+            BackupKind => Look.ServerGeo,
             AddServerKind => Look.PlusGeo,
             _ => null,
         }, 28));
@@ -408,6 +419,9 @@ public sealed class FilePane : DockPanel
                 return;
             case SyncKind:
                 if (PhoneSync.Find(item.FullPath) is { } job) await SyncDialogs.DetailsAsync(job);
+                return;
+            case BackupKind:
+                await BackupDialogs.DetailsAsync();
                 return;
         }
         if (item.IsDirectory || item.IsDrive)
