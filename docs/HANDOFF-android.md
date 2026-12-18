@@ -247,6 +247,22 @@ Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE
   `HasGateway` z `[UnsupportedOSPlatform("android")]`), kartę fizyczną poznaje po nazwie (`wlan*`, `eth*`);
   do kart pomijanych doszły `rmnet`, `ccmni`, `dummy` (dane komórkowe - operator daje adresy 10.x).
 
+## Dla pracy nad 1.5 (desktop) po scaleniu Androida
+
+Desktop (Windows / Linux) buduje się i działa jak przed scaleniem - cel Android tylko ze zmienną `Explorer3000Android=true`,
+kod Androida w plikach `*.Android.cs` i projekcie `Explorer3000.Android`. Uważać na:
+
+1. **`RemoteProtocol.Smb` = 5** (na końcu enuma, tylko Android). Nowy protokół desktopu dopisać **po `Smb`** - nie
+   przed, wartości zapisują się w `hosts.json`. Na desktopie `Remote.For(Smb)` rzuca NotSupported (takie połączenie
+   nigdy nie powstaje).
+2. **Nowe publiczne składowe `HttpsShareServer` / `ShareLinks`** używane poza klasą trzeba dodać też do zaślepek
+   `HttpsShareServer.Android.cs` / `ShareLinks.Android.cs` (szczegóły wyżej). Zapomniane - błąd tylko w zadaniu
+   `android` w CI, desktop buduje się normalnie.
+3. **CI: zadanie `android` w `build.yml`** - ok. 5-6 min na każdy push, także przy zmianach tylko desktopu. Do decyzji
+   właściciela: ograniczyć je filtrem `paths:` (Android + Core) albo tylko do PR.
+4. `RemotePath`: `smb://` jest adresem serwera tylko na Androidzie (na Linuksie zostaje adresem gvfs) - nie zmieniać
+   bez sprawdzenia obu.
+
 ## Do wiadomości
 
 - Build Core dla Androida (CA1416): `SystemServices.cs` (`IPGlobalProperties.GetActiveTcpListeners`, sprawdzanie
