@@ -82,7 +82,7 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    - **Marginesy systemu**: `SafeAreaPadding` przychodzi przy starcie w pikselach (RenderScaling jeszcze 1), później
      w dp - przeliczenie `gęstość / RenderScaling` w `MainView` (inaczej po pierwszej klawiaturze nagłówek wchodził
      pod pasek stanu).
-   - **CI**: `build.yml` ma zadanie `android` (SDK 10 + `workload install android` + JDK 17, APK podpisany kluczem
+   - **CI**: `android-build.yml` (z filtrem `paths:`, niżej; wcześniej zadanie w `build.yml`) ma zadanie `android` (SDK 10 + `workload install android` + JDK 17, APK podpisany kluczem
      testowym jako artefakt `android-apk`). `android-release.yml`: tag `android-vX.Y.Z` (albo `-experimental.N`) →
      sprawdzenie zgodności z `ApplicationDisplayVersion`, versionCode `(X*10000+Y*100+Z)*100 + 99` (testowa: `+ N`),
      podpis kluczem z sekretów, `Explorer3000-X.Y.Z-android.apk` w Releases **z `make_latest: false`** (desktopowy
@@ -175,7 +175,36 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    - Okno szczegółów udostępnienia odświeża się, gdy stan zmieni się poza nim („Zatrzymaj” w powiadomieniu,
      połączenie z komputera); przycisk działa według bieżącego stanu (`Dialogs.ShowAsync(..., out close)`).
    - Podpisy pól w oknie serwera zawijają się (długi podpis użytkownika był ucięty).
-11. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
+11. [x] **Kopia telefonu na serwer** (gałąź `feat/android-backup`, 2026-12-18) - bez roota. `Services/Backup/`:
+   - Ustawienia w panelu „Ten telefon” → „Kopia telefonu” (`Ui/BackupDialogs.cs`): serwer i folder (domyślnie
+     „Kopia telefonu <nazwa urządzenia>”), części, foldery plików (DCIM / Pictures / Documents / Download),
+     co ile (codziennie domyślnie), ile kopii trzymać (10), hasło do pliku ustawień (Keystore). Uprawnienia
+     (kontakty, kalendarz, SMS, rejestr połączeń, powiadomienia) prosi po zapisaniu (`Services/Permissions.cs`).
+   - Układ na serwerze: `dane/yyyy-MM-dd_HHmm/` (kontakty `.vcf`, kalendarze `.ics`, SMS i połączenia w XML
+     formatu SMS Backup & Restore, `aplikacje.json`, `explorer3000.e3kbak`, na końcu `kopia.json` = kopia kompletna;
+     starsze ponad limit usuwane), `aplikacje/<pakiet>/<versionCode>/*.apk` (przyrostowo, tylko aplikacje
+     użytkownika; stare wersje kasowane), `pliki/<Folder>/` (synchronizacja jak w kroku 9, kierunek telefon → serwer).
+   - W tle: JobScheduler, klucz `0x10000001` (synchronizacje ≤ `0x0FFFFFFF`), Wi-Fi bez limitu + bateria nie niska;
+     `SyncJobService` z extras `backup=1`. Limit ~10 min jak w kroku 9 - pliki dokończy następne uruchomienie.
+   - Przywracanie („Przywróć…”: wybór kopii i części): kontakty - plik `.vcf` otwierany w aplikacji Kontakty;
+     kalendarz - do wybranego albo nowego lokalnego kalendarza, bez duplikatów; połączenia - wprost (bez duplikatów);
+     **SMS - tylko zapis XML w `Download/Explorer3000/`** (wpisać SMS może jedynie domyślna aplikacja SMS -
+     import np. w SMS Backup & Restore); aplikacje - instalacja APK z kopii (`PackageInstaller`, zgoda na instalację
+     z tego źródła, Play Protect pyta o skanowanie) albo link do sklepu; ustawienia - import serwerów i haseł
+     (`Ui.HostImport` z własnym pytaniem) i osobno udostępnienia/synchronizacje (restart programu).
+   - **Bez roota nie ma danych aplikacji** (`/data/data`), ustawień systemu, Wi-Fi itp. - tylko to, co dają
+     publiczne API. Eksport kalendarzy pomija kalendarze tylko do odczytu (święta, subskrypcje).
+   - Sprawdzone w emulatorze (SFTP w WSL): wszystkie części w obie strony, zadanie w tle (`cmd jobscheduler run -f
+     io.github.explorer3000 268435457`), przyrostowe APK.
+   - Przy okazji: w menu serwera (przytrzymanie) **„Zapomnij klucz serwera…”** - po zmianie klucza SFTP / certyfikatu
+     FTPS telefon nie miał jak go zaakceptować na nowo (komunikat Core odsyła do panelu desktopu).
+   - Pułapka .NET Android: `Stream.CopyTo(dest)` bez rozmiaru bufora czyta `Position` - na strumieniu z potoku
+     (vCard z `ContactsContract`) „Illegal seek”. Zawsze `CopyTo(dest, 81920)`.
+12. [ ] **Backlog: tryb root** - przy wykrytym `su` (Magisk / KernelSU) kopia i przywracanie danych aplikacji
+   (`/data/data/<pakiet>`, `/data/user_de`, uprawnienia i SELinux `restorecon`, właściciel UID po instalacji) jak
+   Neo Backup; wykrywanie automatyczne, bez roota obecne zachowanie. Testy: obraz emulatora bez Google Play
+   (`adb root`).
+13. [ ] Dalej: **klucz podpisu** (właściciel, raz - niżej), pierwsze wydanie `android-v0.1.0`; strona HTTPS
    z telefonu; test na prawdziwym telefonie (udostępnianie: Wi-Fi z izolacją klientów, adres w powiadomieniu;
    synchronizacja w tle przy oszczędzaniu baterii producenta - Xiaomi, Samsung itp. potrafią wstrzymywać zadania).
 
@@ -217,6 +246,24 @@ Sekrety repo (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE
 - Udostępnianie z telefonu (krok 8): `LanAddresses.Get` na Androidzie nie pyta o bramy (API nieobsługiwane,
   `HasGateway` z `[UnsupportedOSPlatform("android")]`), kartę fizyczną poznaje po nazwie (`wlan*`, `eth*`);
   do kart pomijanych doszły `rmnet`, `ccmni`, `dummy` (dane komórkowe - operator daje adresy 10.x).
+
+## Dla pracy nad 1.5 (desktop) po scaleniu Androida
+
+Desktop (Windows / Linux) buduje się i działa jak przed scaleniem - cel Android tylko ze zmienną `Explorer3000Android=true`,
+kod Androida w plikach `*.Android.cs` i projekcie `Explorer3000.Android`. Uważać na:
+
+1. **`RemoteProtocol.Smb` = 5** (na końcu enuma, tylko Android). Nowy protokół desktopu dopisać **po `Smb`** - nie
+   przed, wartości zapisują się w `hosts.json`. Na desktopie `Remote.For(Smb)` rzuca NotSupported (takie połączenie
+   nigdy nie powstaje).
+2. **Nowe publiczne składowe `HttpsShareServer` / `ShareLinks`** używane poza klasą trzeba dodać też do zaślepek
+   `HttpsShareServer.Android.cs` / `ShareLinks.Android.cs` (szczegóły wyżej). Zapomniane - błąd tylko w zadaniu
+   `android` w CI, desktop buduje się normalnie.
+3. **CI: build Androida w osobnym `android-build.yml`** (ok. 5-6 min) z filtrem `paths:` - rusza tylko przy zmianach
+   w `src/Explorer3000.Android`, `src/Explorer3000.Core`, `build-android.ps1` i samym pliku workflow (decyzja
+   właściciela 2026-12-18). Zmiana tylko w Windows/Linux - bez niego; zmiana w Core - z nim (Core jest wspólny).
+   Gdyby Android zaczął korzystać z nowego katalogu (np. wspólne `Directory.Build.props`), dopisać go do `paths:`.
+4. `RemotePath`: `smb://` jest adresem serwera tylko na Androidzie (na Linuksie zostaje adresem gvfs) - nie zmieniać
+   bez sprawdzenia obu.
 
 ## Do wiadomości
 

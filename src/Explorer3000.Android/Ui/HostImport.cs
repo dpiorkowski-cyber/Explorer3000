@@ -15,7 +15,8 @@ public static class HostImport
     public static bool IsBackup(string path) => path.EndsWith(".e3kbak", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True, gdy coś zaimportowano.</summary>
-    public static async Task<bool> ImportAsync(string path)
+    /// <param name="intro">Pytanie zamiast domyślnego (kopia z komputera), np. przy przywracaniu kopii telefonu.</param>
+    public static async Task<bool> ImportAsync(string path, string? intro = null)
     {
         if (App.Hosts.IsLocked)
         {
@@ -23,7 +24,7 @@ public static class HostImport
             return false;
         }
         if (!await Dialogs.ConfirmAsync(L.T("Import serwerów"),
-                L.T($"{Path.GetFileName(path)} to kopia serwerów z Explorer3000 na komputerze. Zaimportować serwery, zapamiętane hasła i klucze SSH?"),
+                intro ?? L.T($"{Path.GetFileName(path)} to kopia serwerów z Explorer3000 na komputerze. Zaimportować serwery, zapamiętane hasła i klucze SSH?"),
                 L.T("Dalej")))
             return false;
 

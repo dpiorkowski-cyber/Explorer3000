@@ -124,5 +124,8 @@
   "„{0}” zniknie z listy i przestanie działać w tle. Pliki w telefonie i na serwerze zostają.": "“{0}” will be removed from the list and stop running in the background. Files on the phone and on the server stay.",
   "Ta synchronizacja właśnie trwa (w tle). Spróbuj za chwilę.": "This sync is running right now (in the background). Try again in a moment.",
   "Synchronizacja zakończona": "Sync finished",
-  "Synchronizacja z błędami": "Sync finished with errors"
+  "Synchronizacja z błędami": "Sync finished with errors",
+  "Zapomnij klucz serwera…": "Forget server key…",
+  "Zapomnij klucz serwera": "Forget server key",
+  "Zrób to tylko, gdy wiesz, że serwer dostał nowy klucz albo certyfikat (np. po przeinstalowaniu). Przy następnym połączeniu program pokaże nowy i zapyta, czy mu ufać.": "Do this only if you know the server got a new key or certificate (e.g. after a reinstall). On the next connection the app will show the new one and ask whether to trust it."
 }

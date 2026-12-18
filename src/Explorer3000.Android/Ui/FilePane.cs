@@ -21,7 +21,7 @@ public sealed class FilePane : DockPanel
 {
     // Znaczniki elementów „Ten telefon” (TypeName).
     const string VolumeKind = "e3k:volume", ServerKind = "e3k:server", AddServerKind = "e3k:add-server", SectionKind = "e3k:section",
-        ShareKind = "e3k:share", SyncKind = "e3k:sync";
+        ShareKind = "e3k:share", SyncKind = "e3k:sync", BackupKind = "e3k:backup";
 
     static readonly IBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x70, 0x63));
 
@@ -103,6 +103,7 @@ public sealed class FilePane : DockPanel
         App.HostsChanged += () => { if (_current == null) Refresh(); };
         PhoneShares.Changed += () => { if (_current == null) Refresh(); };
         PhoneSync.Changed += () => { if (_current == null) Refresh(); };
+        Explorer3000.Android.Services.Backup.PhoneBackup.Changed += () => { if (_current == null) Refresh(); };
 
         Navigate(null);
     }
@@ -273,6 +274,15 @@ public sealed class FilePane : DockPanel
                     DriveSpaceText = PhoneSync.StateText(j),
                 });
         }
+        list.Add(new FileItem { Name = L.T("Kopia telefonu"), FullPath = "e3k:backups", TypeName = SectionKind });
+        list.Add(new FileItem
+        {
+            Name = L.T("Kopia telefonu na serwer"),
+            FullPath = "e3k:backup",
+            IsDrive = true,
+            TypeName = BackupKind,
+            DriveSpaceText = Explorer3000.Android.Services.Backup.PhoneBackup.StateText(Explorer3000.Android.Services.Backup.PhoneBackup.Load()),
+        });
         if (PhoneShares.All.Count > 0)
         {
             list.Add(new FileItem { Name = L.T("Udostępnione foldery"), FullPath = "e3k:shares", TypeName = SectionKind });
@@ -358,6 +368,7 @@ public sealed class FilePane : DockPanel
             ServerKind => Look.ServerGeo,
             ShareKind => Look.ServerGeo,
             SyncKind => Look.ServerGeo,
+            BackupKind => Look.ServerGeo,
             AddServerKind => Look.PlusGeo,
             _ => null,
         }, 28));
@@ -408,6 +419,9 @@ public sealed class FilePane : DockPanel
                 return;
             case SyncKind:
                 if (PhoneSync.Find(item.FullPath) is { } job) await SyncDialogs.DetailsAsync(job);
+                return;
+            case BackupKind:
+                await BackupDialogs.DetailsAsync();
                 return;
         }
         if (item.IsDirectory || item.IsDrive)
@@ -559,10 +573,28 @@ public sealed class FilePane : DockPanel
     {
         var host = App.Hosts.Database.Hosts.FirstOrDefault(h => PhoneServers.Of(h).Any(x => x.Connection.Id == connectionId));
         if (host == null) return;
-        int r = await Dialogs.ChooseAsync(ServerDialogs.Label(host),
-            new[] { L.T("Edytuj…"), L.T("Usuń") });
+        // Zapamiętany klucz SSH / certyfikat FTPS: po przeinstalowaniu serwera połączenie jest zablokowane do czasu,
+        // aż użytkownik go zapomni (następne połączenie zapyta o zaufanie jak za pierwszym razem).
+        var trusted = PhoneServers.Of(host).Select(x => x.Connection)
+            .Where(c => c.HostKeySha256 != null || c.CertificateSha256 != null).ToList();
+        var options = new List<string> { L.T("Edytuj…"), L.T("Usuń") };
+        if (trusted.Count > 0) options.Add(L.T("Zapomnij klucz serwera…"));
+        int r = await Dialogs.ChooseAsync(ServerDialogs.Label(host), options);
         if (r == 0 && await ServerDialogs.EditAsync(host)) Refresh();
         if (r == 1 && await ServerDialogs.DeleteAsync(host)) Refresh();
+        if (r == 2 && await Dialogs.ConfirmAsync(L.T("Zapomnij klucz serwera"),
+                L.T("Zrób to tylko, gdy wiesz, że serwer dostał nowy klucz albo certyfikat (np. po przeinstalowaniu). Przy następnym połączeniu program pokaże nowy i zapyta, czy mu ufać."),
+                L.T("Zapomnij")))
+        {
+            foreach (var c in trusted)
+            {
+                c.HostKeySha256 = null;
+                c.HostKeyAlgorithm = null;
+                c.CertificateSha256 = null;
+            }
+            try { App.Hosts.Save(); }
+            catch (Exception ex) { await Dialogs.MessageAsync(L.T("Zapomnij klucz serwera"), ex.Message); }
+        }
     }
 
     async Task OpenFileAsync(FileItem item)

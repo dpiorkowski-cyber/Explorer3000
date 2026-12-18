@@ -37,6 +37,7 @@ public class MainActivity : AvaloniaMainActivity
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        Services.Permissions.OnResult(requestCode, grantResults);
         App.RaiseResumed();
     }
 }
