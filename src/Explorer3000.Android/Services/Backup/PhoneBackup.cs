@@ -248,14 +248,13 @@ public static class PhoneBackup
         var extras = new PersistableBundle();
         extras.PutString("backup", "1");
         var context = global::Android.App.Application.Context;
-        var info = new JobInfo.Builder(JobKey, new ComponentName(context, Java.Lang.Class.FromType(typeof(SyncJobService))))
+        var builder = new JobInfo.Builder(JobKey, new ComponentName(context, Java.Lang.Class.FromType(typeof(SyncJobService))))
             .SetPeriodic(period, Math.Min(period / 2, 6 * 60 * 60_000L))!
             .SetRequiredNetworkType(NetworkType.Unmetered)!
-            .SetRequiresBatteryNotLow(true)!
             .SetPersisted(true)!
-            .SetExtras(extras)!
-            .Build();
-        s.Schedule(info!);
+            .SetExtras(extras)!;
+        if (OperatingSystem.IsAndroidVersionAtLeast(26)) builder.SetRequiresBatteryNotLow(true);
+        s.Schedule(builder.Build()!);
     }
 
     // ------------------------------------------------------------------ kopia

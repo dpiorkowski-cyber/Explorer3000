@@ -162,8 +162,8 @@ public static class BackupDialogs
         bool hasPassword = PhoneBackup.Password() != null;
         var pwPanel = new StackPanel { Spacing = 4 };
         pwPanel.Children.Add(Caption(L.T("Hasło kopii ustawień (szyfruje hasła serwerów; bez niego kopii nie da się odczytać)")));
-        var pw1 = new TextBox { PasswordChar = '•', Watermark = hasPassword ? L.T("zapisane - zostaw puste, aby nie zmieniać") : L.T("hasło") };
-        var pw2 = new TextBox { PasswordChar = '•', Watermark = L.T("powtórz hasło") };
+        var pw1 = new TextBox { PasswordChar = '•', PlaceholderText = hasPassword ? L.T("zapisane - zostaw puste, aby nie zmieniać") : L.T("hasło") };
+        var pw2 = new TextBox { PasswordChar = '•', PlaceholderText = L.T("powtórz hasło") };
         var pwWarning = new TextBlock { FontSize = 12, Foreground = Brushes.DarkOrange, TextWrapping = TextWrapping.Wrap, IsVisible = false };
         pw1.TextChanged += (_, _) =>
         {
