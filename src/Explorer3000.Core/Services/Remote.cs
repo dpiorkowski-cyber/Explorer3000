@@ -139,6 +139,11 @@ public static class Remote
     {
         RemoteProtocol.Sftp => SftpProvider.Instance,
         RemoteProtocol.WebDav or RemoteProtocol.WebDavHttp => WebDavProvider.Instance,
+#if ANDROID
+        RemoteProtocol.Smb => SmbProvider.Instance,
+#else
+        RemoteProtocol.Smb => throw new NotSupportedException(L.T("Udziały SMB otwiera system (adres \\\\serwer\\udział albo smb://serwer/udział).")),
+#endif
         _ => FtpProvider.Instance,
     };
 
@@ -173,6 +178,9 @@ public static class Remote
         SftpProvider.Instance.Disconnect(c);
         FtpProvider.Instance.Disconnect(c);
         WebDavProvider.Instance.Disconnect(c);
+#if ANDROID
+        SmbProvider.Instance.Disconnect(c);
+#endif
     }
 
     public static bool IsConnected(RemoteConnection c) => For(c).IsConnected(c);

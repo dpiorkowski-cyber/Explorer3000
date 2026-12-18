@@ -332,7 +332,7 @@ static class Program
     static readonly JsonSerializerOptions ReadOpts = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
     static readonly JsonSerializerOptions WriteOpts = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    static readonly string[] Platforms = { "windows", "linux" };
+    static readonly string[] Platforms = { "windows", "linux", "android" };
 
     /// <summary>Słownik tak, jak widzi go L na danym systemie: najpierw en/&lt;system&gt;/, potem wspólne.
     /// Bez systemu: wszystkie pliki (wspólne i obu systemów).</summary>
@@ -353,7 +353,8 @@ static class Program
     /// <summary>Na których systemach działa kod z pliku (Core i narzędzia: na obu).</summary>
     static string[] PlatformsOf(string file) =>
         file.Contains("Explorer3000.Windows") ? new[] { "windows" } :
-        file.Contains("Explorer3000.Linux") ? new[] { "linux" } : Platforms;
+        file.Contains("Explorer3000.Linux") ? new[] { "linux" } :
+        file.Contains("Explorer3000.Android") ? new[] { "android" } : Platforms;
 
     static int Missing(string dictFile, List<string> files)
     {

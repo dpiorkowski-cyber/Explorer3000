@@ -22,6 +22,7 @@ public static class RemotePath
         RemoteProtocol.Ftps => "ftps",
         RemoteProtocol.WebDav => "davs",
         RemoteProtocol.WebDavHttp => "dav",
+        RemoteProtocol.Smb => "smb",
         _ => "sftp",
     };
 
@@ -33,8 +34,15 @@ public static class RemotePath
         "ftps" => RemoteProtocol.Ftps,
         "davs" => RemoteProtocol.WebDav,
         "dav" => RemoteProtocol.WebDavHttp,
+        "smb" when SmbClient => RemoteProtocol.Smb,
         _ => null,
     };
+
+    /// <summary>
+    /// <c>smb://użytkownik@host:445/udział/ścieżka</c> jest adresem panelu tylko na Androidzie (własny klient SMB).
+    /// Na Linuksie <c>smb://serwer/udział</c> to adres gvfs (folder systemu) - tam ten schemat musi zostać „lokalny”.
+    /// </summary>
+    static readonly bool SmbClient = OperatingSystem.IsAndroid();
 
     /// <summary>
     /// Na pasku stanu panelu z folderem serwera: „Zalogowano jako użytkownik@host (SFTP)” - przy kilku kontach
@@ -52,7 +60,8 @@ public static class RemotePath
                          || path.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase)
                          || path.StartsWith("davs://", StringComparison.OrdinalIgnoreCase)
-                         || path.StartsWith("dav://", StringComparison.OrdinalIgnoreCase));
+                         || path.StartsWith("dav://", StringComparison.OrdinalIgnoreCase)
+                         || SmbClient && path.StartsWith("smb://", StringComparison.OrdinalIgnoreCase));
 
     static string Escape(string user) => Uri.EscapeDataString(user);
 

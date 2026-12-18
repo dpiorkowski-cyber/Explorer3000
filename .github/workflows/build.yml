@@ -91,3 +91,33 @@ jobs:
           path: |
             shot-*.png
             app.log
+
+  # Android: .NET 10 + obciążenie android (desktop zostaje na .NET 8). APK podpisany kluczem testowym - do sprawdzenia
+  # na telefonie/emulatorze; wydania z podpisem właściwym robi android-release.yml.
+  android:
+    runs-on: ubuntu-latest
+    env:
+      Explorer3000Android: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "17"
+      - name: Obciążenie .NET Android i pakiety SDK
+        run: |
+          dotnet workload install android
+          dotnet build src/Explorer3000.Android/Explorer3000.Android.csproj -t:InstallAndroidDependencies -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
+      - name: Build APK
+        run: |
+          dotnet publish src/Explorer3000.Android/Explorer3000.Android.csproj -c Release -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -o publish/android
+          ls -la publish/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: publish/android/*-Signed.apk

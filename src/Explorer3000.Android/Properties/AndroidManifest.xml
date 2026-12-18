@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+          android:installLocation="auto">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Pełny dostęp do plików (decyzja właściciela 2026-12-17): Android 11+ przełącznik „Dostęp do wszystkich plików",
+       Android 7-10 zwykłe uprawnienia do pamięci (Android 10 dodatkowo requestLegacyExternalStorage). -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+  <!-- Otwieranie plików .apk z menedżera plików (system i tak pyta o zgodę na instalację). -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Udostępnianie folderu (serwer FTPS): usługa pierwszoplanowa z powiadomieniem, Wi-Fi i procesor nie zasypiają,
+       dopóki udostępnienie działa. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <!-- Synchronizacja w tle: zadania JobScheduler przetrwają ponowne uruchomienie telefonu (setPersisted). -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- allowBackup=false: hasła są zaszyfrowane kluczem z Android Keystore, którego kopia zapasowa nie przenosi. -->
+  <application android:label="Explorer3000" android:icon="@drawable/icon" android:requestLegacyExternalStorage="true"
+               android:allowBackup="false">
+    <provider android:name="androidx.core.content.FileProvider"
+              android:authorities="io.github.explorer3000.files"
+              android:exported="false"
+              android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+    </provider>
+    <service android:name="io.github.explorer3000.ShareService" android:exported="false"
+             android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local network file server (FTPS) for a folder the user shares; runs until the user stops it." />
+    </service>
+  </application>
+</manifest>

@@ -5,9 +5,11 @@ namespace Explorer3000.Models;
 
 /// <summary>
 /// Protokół połączenia plikowego. WebDav = WebDAV po HTTPS (adresy <c>davs://</c>), WebDavHttp = WebDAV po zwykłym
-/// HTTP (<c>dav://</c>, bez szyfrowania - tylko z ostrzeżeniem). Nowe wartości zawsze na końcu (zapis w hosts.json).
+/// HTTP (<c>dav://</c>, bez szyfrowania - tylko z ostrzeżeniem). <see cref="Smb"/> - tylko Android (klient SMBLibrary):
+/// połączenie powstaje w locie ze sposobu <see cref="HostMethodKind.Smb"/> i nie jest zapisywane; desktop otwiera udziały
+/// przez system. Nowe wartości zawsze na końcu (zapis w hosts.json).
 /// </summary>
-public enum RemoteProtocol { Sftp, Ftp, Ftps, WebDav, WebDavHttp }
+public enum RemoteProtocol { Sftp, Ftp, Ftps, WebDav, WebDavHttp, Smb }
 
 public enum RemoteAuth
 {
@@ -77,6 +79,7 @@ public sealed class RemoteConnection
     public static int DefaultPort(RemoteProtocol protocol, bool implicitTls) => protocol switch
     {
         RemoteProtocol.Sftp => 22,
+        RemoteProtocol.Smb => 445,
         RemoteProtocol.Ftps when implicitTls => 990,
         RemoteProtocol.WebDav => 443,
         RemoteProtocol.WebDavHttp => 80,
@@ -96,6 +99,7 @@ public sealed class RemoteConnection
     {
         RemoteProtocol.Ftp => "FTP",
         RemoteProtocol.Ftps => "FTPS",
+        RemoteProtocol.Smb => "SMB",
         RemoteProtocol.WebDav => "WebDAV",
         RemoteProtocol.WebDavHttp => "WebDAV/HTTP",
         _ => "SFTP",
@@ -107,6 +111,7 @@ public sealed class RemoteConnection
         {
             RemoteProtocol.Ftps => FtpsImplicit ? L.T("Połączenie FTPS (szyfrowane, TLS niejawne)") : L.T("Połączenie FTPS (szyfrowane TLS)"),
             RemoteProtocol.Ftp => L.T("Połączenie FTP - bez szyfrowania"),
+            RemoteProtocol.Smb => L.T("Udział sieciowy (SMB)"),
             RemoteProtocol.WebDav => L.T("Połączenie WebDAV (szyfrowane HTTPS)"),
             RemoteProtocol.WebDavHttp => L.T("Połączenie WebDAV po HTTP - bez szyfrowania"),
             _ => L.T("Połączenie SFTP (SSH)"),

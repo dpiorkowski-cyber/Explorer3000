@@ -1,0 +1,115 @@
+# Wydanie wersji na Androida: osobny tag, np.
+#   git tag android-v0.1.0
+#   git push origin android-v0.1.0
+# GitHub zbuduje podpisany APK i opublikuje go w Releases (tagi „v*” to desktop - release.yml, te się nie mieszają).
+#
+# Wersja testowa: android-v0.2.0-experimental.1 (pre-release).
+# Wydanie Androida nigdy nie jest „Latest” - desktopowy program sprawdza aktualizacje przez /releases/latest.
+#
+# Podpis: ten sam klucz przy każdym wydaniu, inaczej Android nie zainstaluje aktualizacji na starszej wersji.
+# Sekrety repozytorium (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64   - plik .keystore zakodowany base64
+#   ANDROID_KEYSTORE_PASSWORD - hasło pliku
+#   ANDROID_KEY_ALIAS         - alias klucza
+#   ANDROID_KEY_PASSWORD      - hasło klucza
+# Klucz tworzy się raz (keytool z JDK 17) - instrukcja w docs/HANDOFF-android.md. Bez sekretów wydanie się nie buduje.
+name: Android release
+
+on:
+  push:
+    tags: ["android-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      Explorer3000Android: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sprawdzenie taga i wersji w projekcie
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^android-v([0-9]+)\.([0-9]+)\.([0-9]+)(-experimental\.([0-9]+))?$ ]]; then
+            echo "::error::Tag '$tag' nie wygląda jak android-v1.2.3 ani android-v1.2.3-experimental.1."
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}; patch=${BASH_REMATCH[3]}; exp=${BASH_REMATCH[5]}
+          v="$major.$minor.$patch"
+          pv=$(grep -oP '(?<=<ApplicationDisplayVersion>)[^<]+' src/Explorer3000.Android/Explorer3000.Android.csproj)
+          if [ "$pv" != "$v" ]; then
+            echo "::error::Explorer3000.Android.csproj ma ApplicationDisplayVersion $pv, a tag $tag."
+            exit 1
+          fi
+          # versionCode musi rosnąć z każdym wydaniem: 1.2.3 -> 1020399, wersja testowa 1.2.3-experimental.4 -> 1020304.
+          if [ -n "$exp" ]; then
+            if [ "$exp" -gt 98 ]; then echo "::error::Najwyżej experimental.98."; exit 1; fi
+            code=$(( (major * 10000 + minor * 100 + patch) * 100 + exp ))
+            echo "RELEASE_NAME=Explorer3000 Android experimental_v$v #$exp" >> "$GITHUB_ENV"
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+            echo "APP_VERSION=$v-experimental.$exp" >> "$GITHUB_ENV"
+          else
+            code=$(( (major * 10000 + minor * 100 + patch) * 100 + 99 ))
+            echo "RELEASE_NAME=Explorer3000 Android $v" >> "$GITHUB_ENV"
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+            echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          fi
+          echo "DISPLAY_VERSION=$v" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "Tag $tag: wersja $v, versionCode $code."
+
+      - name: Klucz do podpisu
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Brak sekretów ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "17"
+
+      - name: Obciążenie .NET Android i pakiety SDK
+        run: |
+          dotnet workload install android
+          dotnet build src/Explorer3000.Android/Explorer3000.Android.csproj -t:InstallAndroidDependencies -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
+
+      - name: Podpisany APK
+        env:
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # Hasła przez zmienne środowiskowe (env:NAZWA), nie w linii poleceń - nie trafiają do logu procesu.
+          dotnet publish src/Explorer3000.Android/Explorer3000.Android.csproj -c Release -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" \
+            -p:ApplicationDisplayVersion="$DISPLAY_VERSION" -p:ApplicationVersion="$VERSION_CODE" \
+            -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/release.keystore" \
+            -p:AndroidSigningStorePass=env:STORE_PASS -p:AndroidSigningKeyAlias="$KEY_ALIAS" -p:AndroidSigningKeyPass=env:KEY_PASS \
+            -o publish/android
+          mkdir -p dist
+          cp publish/android/*-Signed.apk "dist/Explorer3000-$APP_VERSION-android.apk"
+          rm -f "$RUNNER_TEMP/release.keystore"
+          ls -la dist
+
+      - name: Publikacja w Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
+          make_latest: "false"
+          files: dist/Explorer3000-*-android.apk

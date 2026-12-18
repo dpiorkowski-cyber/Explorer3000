@@ -60,8 +60,11 @@ public static class LanAddresses
                 if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
                 if (IsVirtual(nic.Name) || IsVirtual(nic.Description)) continue;
                 var props = nic.GetIPProperties();
-                bool gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
-                bool physical = nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.GigabitEthernet;
+                // Android: bram .NET tam nie podaje, a typ karty bywa nieznany - wystarczy nazwa (wlan0, eth0).
+                bool gateway = OperatingSystem.IsAndroid() || HasGateway(props);
+                bool physical = OperatingSystem.IsAndroid()
+                    ? nic.Name.StartsWith("wlan", StringComparison.OrdinalIgnoreCase) || nic.Name.StartsWith("eth", StringComparison.OrdinalIgnoreCase)
+                    : nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.GigabitEthernet;
                 foreach (var u in props.UnicastAddresses)
                 {
                     if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
@@ -78,10 +81,16 @@ public static class LanAddresses
         return list.OrderByDescending(a => a.Likely).ThenBy(a => a.Interface, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    [System.Runtime.Versioning.UnsupportedOSPlatform("android")]
+    static bool HasGateway(IPInterfaceProperties props) =>
+        props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+
+    // rmnet, ccmni, dummy: dane komórkowe i karty pomocnicze w telefonach z Androidem (operator daje adresy 10.x).
     static readonly string[] VirtualMarks =
     {
         "vEthernet", "WSL", "Hyper-V", "VirtualBox", "VMware", "docker", "br-", "veth", "virbr", "vboxnet",
         "vmnet", "tailscale", "ZeroTier", "WireGuard", "wg", "tun", "tap", "Npcap", "Loopback",
+        "rmnet", "ccmni", "dummy",
     };
 
     internal static bool IsVirtual(string? name) =>

@@ -303,6 +303,7 @@
   "Odblokuj": "Unlock",
   "Stan konta": "Account status",
   "zablokowane po zbyt wielu złych hasłach - Windows odblokuje je samo po ok. 10 minutach. Najpierw odłącz komputery, które próbują starym hasłem.": "locked after too many wrong passwords - Windows unlocks it by itself after about 10 minutes. First disconnect the computers that are trying the old password.",
+  "Strona HTTPS nie jest jeszcze dostępna na Androidzie.": "The HTTPS page is not available on Android yet.",
   "Udostępnij link…": "Share link…",
   "Zalogowano kodem dla telewizora.": "Signed in with a TV code.",
   "Nieudane logowanie: zły albo nieważny kod dla telewizora": "Failed sign-in: wrong or expired TV code",
