@@ -58,7 +58,10 @@ public sealed class BackupExportContext
     /// <summary><c>&lt;root&gt;/aplikacje</c> (URI) - już istnieje.</summary>
     public required string AppsUri { get; init; }
 
-    /// <summary>Postęp: tekst (np. „Kontakty: 120 / 214”). Wolno wołać często.</summary>
+    /// <summary>Aplikacje: także pliki APK aplikacji użytkownika (ustawienie kopii), nie tylko lista.</summary>
+    public bool IncludeApks { get; init; }
+
+    /// <summary>Postęp: ułamek 0-1 albo null i tekst (np. „Kontakty: 120 / 214”). Wolno wołać często.</summary>
     public required Action<double?, string> Progress { get; init; }
 
     public required CancellationToken Token { get; init; }
