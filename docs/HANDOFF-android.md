@@ -82,7 +82,7 @@ Skrypt ustawia na czas builda `Explorer3000Android=true` i `JavaSdkDirectory` i 
    - **Marginesy systemu**: `SafeAreaPadding` przychodzi przy starcie w pikselach (RenderScaling jeszcze 1), później
      w dp - przeliczenie `gęstość / RenderScaling` w `MainView` (inaczej po pierwszej klawiaturze nagłówek wchodził
      pod pasek stanu).
-   - **CI**: `build.yml` ma zadanie `android` (SDK 10 + `workload install android` + JDK 17, APK podpisany kluczem
+   - **CI**: `android-build.yml` (z filtrem `paths:`, niżej; wcześniej zadanie w `build.yml`) ma zadanie `android` (SDK 10 + `workload install android` + JDK 17, APK podpisany kluczem
      testowym jako artefakt `android-apk`). `android-release.yml`: tag `android-vX.Y.Z` (albo `-experimental.N`) →
      sprawdzenie zgodności z `ApplicationDisplayVersion`, versionCode `(X*10000+Y*100+Z)*100 + 99` (testowa: `+ N`),
      podpis kluczem z sekretów, `Explorer3000-X.Y.Z-android.apk` w Releases **z `make_latest: false`** (desktopowy
@@ -258,8 +258,10 @@ kod Androida w plikach `*.Android.cs` i projekcie `Explorer3000.Android`. Uważa
 2. **Nowe publiczne składowe `HttpsShareServer` / `ShareLinks`** używane poza klasą trzeba dodać też do zaślepek
    `HttpsShareServer.Android.cs` / `ShareLinks.Android.cs` (szczegóły wyżej). Zapomniane - błąd tylko w zadaniu
    `android` w CI, desktop buduje się normalnie.
-3. **CI: zadanie `android` w `build.yml`** - ok. 5-6 min na każdy push, także przy zmianach tylko desktopu. Do decyzji
-   właściciela: ograniczyć je filtrem `paths:` (Android + Core) albo tylko do PR.
+3. **CI: build Androida w osobnym `android-build.yml`** (ok. 5-6 min) z filtrem `paths:` - rusza tylko przy zmianach
+   w `src/Explorer3000.Android`, `src/Explorer3000.Core`, `build-android.ps1` i samym pliku workflow (decyzja
+   właściciela 2026-12-18). Zmiana tylko w Windows/Linux - bez niego; zmiana w Core - z nim (Core jest wspólny).
+   Gdyby Android zaczął korzystać z nowego katalogu (np. wspólne `Directory.Build.props`), dopisać go do `paths:`.
 4. `RemotePath`: `smb://` jest adresem serwera tylko na Androidzie (na Linuksie zostaje adresem gvfs) - nie zmieniać
    bez sprawdzenia obu.
 
