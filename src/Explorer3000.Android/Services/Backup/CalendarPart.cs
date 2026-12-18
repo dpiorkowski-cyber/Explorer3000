@@ -65,7 +65,7 @@ sealed class CalendarPart : IBackupPart
 
     public string Id => "calendar";
     public string Title => L.T("Kalendarze");
-    public string Description => L.T("Wydarzenia ze wszystkich kalendarzy w pliku iCalendar (.ics). Przywracanie dodaje je do wybranego kalendarza i pomija te, które już w nim są.");
+    public string Description => L.T("Wydarzenia z Twoich kalendarzy (bez świąt i urodzin) w pliku iCalendar (.ics). Przywracanie dodaje je do wybranego kalendarza i pomija te, które już w nim są.");
     public string[] ExportPermissions => new[] { Manifest.Permission.ReadCalendar };
     public string[] RestorePermissions => new[] { Manifest.Permission.ReadCalendar, Manifest.Permission.WriteCalendar };
     public string[] Files => new[] { FileName };
@@ -83,7 +83,9 @@ sealed class CalendarPart : IBackupPart
         var cr = Application.Context.ContentResolver!;
         ctx.Progress(null, L.T("Kalendarze: odczyt wydarzeń…"));
         var calendars = ReadCalendars(cr);
-        var events = ReadEvents(cr, ctx.Token);
+        // Tylko kalendarze z prawem zapisu: tylko do odczytu (święta, urodziny z kontaktów, subskrypcje) odtwarza ich
+        // źródło, a dodane do innego kalendarza tylko by się dublowały.
+        var events = ReadEvents(cr, ctx.Token).Where(e => calendars.ContainsKey(e.CalendarId)).ToList();
         var reminders = ReadReminders(cr);
 
         // UID: z dostawcy albo stały, z konta, kalendarza i numeru wydarzenia. Zmienione wystąpienie dostaje UID
@@ -118,12 +120,13 @@ sealed class CalendarPart : IBackupPart
         return L.T($"{n} {L.Pl(n, "wydarzenie", "wydarzenia", "wydarzeń")} w {cals} {L.Pl(cals, "kalendarzu", "kalendarzach", "kalendarzach")}");
     }
 
-    /// <summary>Kalendarze: nazwa do X-E3K-CALENDAR („Nazwa (konto)”), kolor i rodzaj konta (do UID).</summary>
+    /// <summary>Kalendarze z prawem zapisu: nazwa do X-E3K-CALENDAR („Nazwa (konto)”), kolor i rodzaj konta (do UID).</summary>
     static Dictionary<long, CalendarInfo> ReadCalendars(ContentResolver cr)
     {
         var result = new Dictionary<long, CalendarInfo>();
         using var c = cr.Query(CalendarContract.Calendars.ContentUri!,
-            new[] { Col.Id, Col.DisplayName, Col.AccountName, Col.AccountType, Col.Color }, null, null, null);
+            new[] { Col.Id, Col.DisplayName, Col.AccountName, Col.AccountType, Col.Color },
+            Col.AccessLevel + ">=?", new[] { AccessContributor.ToString() }, null);
         while (c != null && c.MoveToNext())
         {
             var name = Str(c, 1) ?? "";
