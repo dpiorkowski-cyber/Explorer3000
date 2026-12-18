@@ -70,11 +70,15 @@ public static class PhoneSync
         Changed?.Invoke();
     }
 
-    /// <summary>Przy starcie programu: harmonogram systemu zgodny z listą (po aktualizacji, przywróceniu, ręcznej zmianie).</summary>
+    /// <summary>
+    /// Przy starcie programu: harmonogram systemu zgodny z listą (po aktualizacji, przywróceniu, ręcznej zmianie).
+    /// Także kopia telefonu (<see cref="Backup.PhoneBackup.JobKey"/>).
+    /// </summary>
     public static void Reconcile()
     {
         if (Scheduler is not { } s) return;
-        var keys = new HashSet<int>();
+        var keys = new HashSet<int> { Backup.PhoneBackup.JobKey };
+        Backup.PhoneBackup.Reconcile();
         foreach (var job in All)
         {
             keys.Add(Key(job));

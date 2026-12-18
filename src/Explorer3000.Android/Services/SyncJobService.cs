@@ -21,13 +21,14 @@ public sealed class SyncJobService : JobService
     public override bool OnStartJob(JobParameters? p)
     {
         var id = p?.Extras?.GetString("job");
+        bool backup = p?.Extras?.GetString("backup") != null;
         var cts = _cts = new CancellationTokenSource();
         Task.Run(() =>
         {
             bool retry = false;
             try
             {
-                retry = RunJob(id, cts.Token);
+                retry = backup ? RunBackup(cts.Token) : RunJob(id, cts.Token);
             }
             catch
             {
@@ -55,7 +56,20 @@ public sealed class SyncJobService : JobService
         if (job == null) return false;
         var result = PhoneSync.Run(job, (_, _) => { }, ct, scheduled: true);
         if (result == null) return true;
-        if (!result.Ok && !result.Cancelled) Notify(job, result.Errors.FirstOrDefault() ?? result.Summary());
+        if (!result.Ok && !result.Cancelled)
+            Notify(L.T($"Synchronizacja „{job.Name}” nie powiodła się"), result.Errors.FirstOrDefault() ?? result.Summary(), 100 + (job.Id.GetHashCode() & 0xFFFF));
+        return false;
+    }
+
+    /// <summary>Kopia telefonu (<see cref="Backup.PhoneBackup"/>). True - powtórzyć wkrótce (kopia trwała już w oknie).</summary>
+    bool RunBackup(CancellationToken ct)
+    {
+        EnsureRemote();
+        if (!Backup.PhoneBackup.Load().Configured) return false;
+        var result = Backup.PhoneBackup.Run((_, _) => { }, ct, scheduled: true);
+        if (result == null) return true;
+        if (!result.Ok && !result.Cancelled)
+            Notify(L.T("Kopia telefonu z błędami"), string.Join("\n", result.Errors.Take(5)), 99);
         return false;
     }
 
@@ -80,7 +94,7 @@ public sealed class SyncJobService : JobService
         }
     }
 
-    void Notify(SyncJob job, string error)
+    void Notify(string title, string error, int id)
     {
         if (GetSystemService(NotificationService) is not NotificationManager manager) return;
         if (OperatingSystem.IsAndroidVersionAtLeast(26) && manager.GetNotificationChannel(Channel) == null)
@@ -92,11 +106,11 @@ public sealed class SyncJobService : JobService
         var b = OperatingSystem.IsAndroidVersionAtLeast(26) ? new Notification.Builder(this, Channel) : new Notification.Builder(this);
 #pragma warning restore CA1422
         b.SetSmallIcon(Resource.Drawable.icon)
-            .SetContentTitle(L.T($"Synchronizacja „{job.Name}” nie powiodła się"))
+            .SetContentTitle(title)
             .SetContentText(error)
             .SetStyle(new Notification.BigTextStyle().BigText(error))
             .SetAutoCancel(true)
             .SetContentIntent(open);
-        manager.Notify(100 + (job.Id.GetHashCode() & 0xFFFF), b.Build());
+        manager.Notify(id, b.Build());
     }
 }
