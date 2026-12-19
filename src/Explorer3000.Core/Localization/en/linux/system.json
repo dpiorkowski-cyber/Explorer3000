@@ -13,7 +13,6 @@
   "Skrypt": "Script",
   "„{0}” to skrypt z prawem wykonywania. Co zrobić?": "“{0}” is an executable script. What do you want to do?",
   "Otwórz w edytorze": "Open in editor",
-  "Nie znaleziono programu terminala (np. konsole, gnome-terminal, xterm).": "No terminal program found (e.g. konsole, gnome-terminal, xterm).",
   "program": "a program",
   "„{0}” to {1}, ale nie ma prawa wykonywania.\n\nNadać prawo wykonywania (chmod +x) i uruchomić? Uruchamiaj tylko programy z zaufanego źródła.": "“{0}” is {1}, but it is not executable.\n\nMake it executable (chmod +x) and run it? Only run programs from a trusted source.",
   "Nadaj prawo i uruchom": "Make executable and run",

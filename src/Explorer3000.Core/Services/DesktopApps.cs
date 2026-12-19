@@ -80,7 +80,7 @@ public static class DesktopApps
                 case "Type": type = value; break;
                 case "TryExec": tryExec = value; break;
                 case "NoDisplay" or "Hidden": hidden |= value.Equals("true", StringComparison.OrdinalIgnoreCase); break;
-                case "Terminal": terminal = value.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                case "Terminal": terminal = value.Equals("true", StringComparison.OrdinalIgnoreCase); break; // i18n: bez tłumaczenia
                 case "MimeType": mimes.AddRange(value.Split(';', StringSplitOptions.RemoveEmptyEntries)); break;
                 default:
                     if (key == $"Name[{lang}]") localName = value;

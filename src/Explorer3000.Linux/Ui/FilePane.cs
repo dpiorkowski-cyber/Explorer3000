@@ -2139,8 +2139,7 @@ public sealed partial class FilePane : UserControl
             switch (choice)
             {
                 case 0:
-                    if (!Desktop.RunInTerminal("'" + path.Replace("'", "'\\''") + "'", Path.GetDirectoryName(path)!))
-                        App.Ops.Warn(L.T("Nie znaleziono programu terminala (np. konsole, gnome-terminal, xterm)."));
+                    if (Desktop.RunInTerminal([path], Path.GetDirectoryName(path)!, name) is { } error) App.Ops.Warn(error);
                     return;
                 case 1:
                     break;
