@@ -331,13 +331,18 @@ public static class Archives
             return;
         }
 
-        async Task Write(string entryKey, DateTime? modified, Func<Stream> open)
+        async Task Write(string entryKey, DateTime? modified, Func<Stream> open, int? attrib = null, string? linkTarget = null)
         {
             // Nazwa z „..” (złośliwe archiwum) czyści się do „” - pomijamy wpis zamiast pisać w folder docelowy.
             var clean = Clean(entryKey);
             if (clean.Length == 0 || Destination(clean) is not { } dest) return;
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             var name = Path.GetFileName(dest);
+            if (!string.IsNullOrEmpty(linkTarget))
+            {
+                WriteLink(dest, linkTarget, targetFull);
+                return;
+            }
             try
             {
                 await using (var src = open())
@@ -352,6 +357,7 @@ public static class Archives
                         progress?.Report((done, total, name));
                     }
                 }
+                if (UnixMode(attrib) is { } mode) File.SetUnixFileMode(dest, mode);
                 if (modified is { } m && m > DateTime.MinValue) File.SetLastWriteTime(dest, m);
             }
             catch
@@ -371,7 +377,8 @@ public static class Archives
                 {
                     ct.ThrowIfCancellationRequested();
                     if (r.Entry.IsDirectory) continue;
-                    await Write(r.Entry.Key ?? "", r.Entry.LastModifiedTime, () => r.OpenEntryStream()).ConfigureAwait(false);
+                    await Write(r.Entry.Key ?? "", r.Entry.LastModifiedTime, () => r.OpenEntryStream(),
+                        AttribOf(r.Entry), LinkOf(r.Entry)).ConfigureAwait(false);
                 }
             }
             else
@@ -383,7 +390,8 @@ public static class Archives
                     ct.ThrowIfCancellationRequested();
                     if (e.IsDirectory) continue;
                     var entry = e;
-                    await Write(entry.Key ?? "", entry.LastModifiedTime, () => entry.OpenEntryStream()).ConfigureAwait(false);
+                    await Write(entry.Key ?? "", entry.LastModifiedTime, () => entry.OpenEntryStream(),
+                        AttribOf(entry), LinkOf(entry)).ConfigureAwait(false);
                 }
             }
         }
@@ -391,6 +399,48 @@ public static class Archives
         {
             throw new ArchivePasswordException(archive, pw != null);
         }
+    }
+
+    /// <summary>
+    /// Prawa Uniksa z wpisu archiwum (Linux / macOS): tar trzyma tryb wprost, zip z Uniksa w górnych 16 bitach
+    /// atrybutów. Bez setuid / setgid / sticky; właściciel zawsze może czytać i zapisywać. Null = zostaw domyślne.
+    /// </summary>
+    internal static UnixFileMode? UnixMode(int? attrib)
+    {
+        if (OperatingSystem.IsWindows() || attrib is not { } a || a == 0) return null;
+        int mode = (a >> 16) != 0 ? (a >> 16) & 0x1FF : a & 0x1FF;
+        // Same atrybuty DOS (zip z Windows, np. 0x20 = „archiwalny”) to nie tryb Uniksa.
+        if ((a >> 16) == 0 && a <= 0x3F && (a & 0x1C0) == 0) return null;
+        if (mode == 0) return null;
+        return (UnixFileMode)(mode | 0x180);
+    }
+
+    // Tar ma tryb w osobnym polu (Attrib rzuca NotImplementedException); inne formaty mogą nie mieć żadnego.
+    private static int? AttribOf(SharpCompress.Common.IEntry e)
+    {
+        try { return e is SharpCompress.Common.Tar.TarEntry t ? (int)(t.Mode & 0xFFF) : e.Attrib; }
+        catch (NotImplementedException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    private static string? LinkOf(SharpCompress.Common.IEntry e)
+    {
+        try { return e.LinkTarget; }
+        catch (NotImplementedException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    /// <summary>
+    /// Dowiązanie symboliczne z archiwum: tylko na Linuksie / macOS i tylko gdy cel zostaje w folderze docelowym
+    /// (ochrona przed archiwum, które przez dowiązanie pisze poza folder). Inaczej wpis pominięty.
+    /// </summary>
+    private static void WriteLink(string dest, string linkTarget, string targetFull)
+    {
+        if (OperatingSystem.IsWindows() || Path.IsPathRooted(linkTarget)) return;
+        var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(dest)!, linkTarget));
+        if (!PathUtil.IsSameOrInside(resolved, targetFull)) return;
+        if (File.Exists(dest) || Directory.Exists(dest) || new FileInfo(dest).LinkTarget != null) File.Delete(dest);
+        File.CreateSymbolicLink(dest, linkTarget);
     }
 
     /// <summary>

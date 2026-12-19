@@ -9,6 +9,9 @@
     <RootNamespace>Explorer3000</RootNamespace>
     <AssemblyName>Explorer3000.Core</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Explorer3000.Core.Tests" />
+  </ItemGroup>
   <!-- Android (build-android.ps1 ustawia Explorer3000Android=true, SDK .NET 10 + obciążenie android): drugi cel.
        Bez tej zmiennej projekt jest jak dotąd tylko net8.0 - desktop i jego CI się nie zmieniają. -->
   <PropertyGroup Condition="'$(Explorer3000Android)' == 'true'">

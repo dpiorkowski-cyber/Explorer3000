@@ -37,6 +37,9 @@ jobs:
       - name: Build (Linux, Avalonia)
         run: dotnet build src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release
 
+      - name: Testy (Core)
+        run: dotnet test tests/Explorer3000.Core.Tests/Explorer3000.Core.Tests.csproj -c Release
+
       - name: Test uruchomienia (xvfb) + zrzut ekranu
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick xdotool > /dev/null
