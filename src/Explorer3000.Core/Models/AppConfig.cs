@@ -123,6 +123,9 @@ public sealed class AppConfig
     /// <summary>Sekcja Synchronizacja zwinięta do samego nagłówka na dole panelu.</summary>
     public bool SyncCollapsed { get; set; }
 
+    /// <summary>Kategoria „Z systemu” (timery kopii ustawione poza programem, Linux) zwinięta do nagłówka.</summary>
+    public bool SyncSystemCollapsed { get; set; }
+
     /// <summary>Część wysokości panelu ulubionych zajęta przez sekcję Synchronizacja (belka między nimi).</summary>
     public double SyncPaneRatio { get; set; } = 0.5;
 

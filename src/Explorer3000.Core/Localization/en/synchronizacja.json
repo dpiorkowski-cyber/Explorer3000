@@ -523,5 +523,10 @@
   "Ostatni\nsukces": "Last\nsuccess",
   "Ostrzegaj, gdy nie ma udanej kopii od": "Warn when there has been no successful backup for",
   "dni (0 = według harmonogramu)": "days (0 = based on the schedule)",
-  "Ostrzeżenie o nieaktualnej kopii: liczba dni (0 = według harmonogramu).": "Out-of-date backup warning: a number of days (0 = based on the schedule)."
+  "Ostrzeżenie o nieaktualnej kopii: liczba dni (0 = według harmonogramu).": "Out-of-date backup warning: a number of days (0 = based on the schedule).",
+  "trwa": "running",
+  "błąd (kod {0})": "error (code {0})",
+  "błąd ({0})": "error ({0})",
+  "jeszcze nie działała": "has not run yet",
+  "nieznany": "unknown"
 }

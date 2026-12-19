@@ -146,6 +146,7 @@ public sealed partial class FavoritesPanel
                 _syncRows.Children.Add(MakeSyncRow(node.Items[i], node.Path, i + 1 < node.Items.Count ? node.Items[i + 1] : null, depth));
         }
         AddNode(tree.Build(), 0);
+        AddSystemBackupRows(); // „Z systemu”: timery kopii spoza programu (tylko podgląd)
         SyncPlanWindow.RefreshOpen();
         // Pole pod listą: upuszczenie = koniec listy bez grupy / grupa na najwyższy poziom.
         var zone = new Border
