@@ -37,8 +37,14 @@ public static partial class LibvirtBackup
         Directory.CreateDirectory(root);
         foreach (var old in Directory.GetDirectories(root, "*" + PartialSuffix))
             try { Directory.Delete(old, true); } catch { } // pozostałość przerwanej kopii
-        var stamp = DateTime.Now.ToString(SyncBackups.StampFormat);
-        var dest = Path.Combine(root, stamp);
+        // Znacznik czasu z dokładnością do sekundy: druga kopia w tej samej sekundzie dostaje następną wolną.
+        var now = DateTime.Now;
+        string dest;
+        for (int i = 0; ; i++)
+        {
+            dest = Path.Combine(root, now.AddSeconds(i).ToString(SyncBackups.StampFormat));
+            if (!Directory.Exists(dest) && !Directory.Exists(dest + PartialSuffix)) break;
+        }
         var tmp = dest + PartialSuffix;
         Directory.CreateDirectory(tmp);
         try
