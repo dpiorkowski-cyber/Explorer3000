@@ -20,5 +20,20 @@
   "Uruchamianie: {0}": "Starting: {0}",
   "Nie udało się uruchomić „{0}”.": "Could not start “{0}”.",
   "AppImage potrzebuje biblioteki FUSE 2. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.": "AppImages need the FUSE 2 library. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.",
-  "Wypakowano do: {0}": "Extracted to: {0}"
+  "Wypakowano do: {0}": "Extracted to: {0}",
+  "Nie znaleziono edytora tekstu (np. kate, gedit, mousepad).": "No text editor found (e.g. kate, gedit, mousepad).",
+  "Nie udało się otworzyć edytora {0}:\n{1}": "Could not open the editor {0}:\n{1}",
+  "Edytuj": "Edit",
+  "Edytuj ({0})": "Edit ({0})",
+  "Edytuj w": "Edit with",
+  "Zawsze edytuj pliki „{0}” w…": "Always edit “{0}” files with…",
+  "Edytor domyślny (usuń przypisanie)": "Default editor (remove assignment)",
+  "Edytor": "Editor",
+  "Którym edytorem otwierać pliki „{0}”?": "Which editor should open “{0}” files?",
+  "Edytory": "Editors",
+  "Domyślny systemu": "System default",
+  "Domyślny systemu ({0})": "System default ({0})",
+  "Edytor tekstu": "Text editor",
+  "Brak przypisań. Prawy klik na pliku → „Edytuj w” → „Zawsze edytuj pliki … w…”.": "No assignments. Right-click a file → “Edit with” → “Always edit … files with…”.",
+  "{0} (nie zainstalowany)": "{0} (not installed)"
 }

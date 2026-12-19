@@ -173,6 +173,15 @@ public sealed class AppConfig
     /// <summary>Linux: skróty akcji „Folder domowy” (tekst GVariant, np. "['&lt;Super&gt;e']") zabrane dla Super+E, do przywrócenia.</summary>
     public string? PreviousHomeKeybinding { get; set; }
 
+    /// <summary>
+    /// Linux: edytor dla rozszerzenia („.sh” → identyfikator pliku .desktop, np. org.kde.kate.desktop) do „Edytuj”.
+    /// Klucz bez rozszerzenia = nazwa pliku małymi literami (np. „makefile”).
+    /// </summary>
+    public Dictionary<string, string> Editors { get; set; } = new();
+
+    /// <summary>Linux: edytor dla pozostałych plików; null = domyślny program systemu dla text/plain.</summary>
+    public string? DefaultEditor { get; set; }
+
     /// <summary>Linux: terminal do skryptów, „Otwórz terminal tutaj” i SSH (nazwa programu, np. konsole); null = automatycznie.</summary>
     public string? PreferredTerminal { get; set; }
 
@@ -251,6 +260,7 @@ public sealed class AppConfig
         WindowHeight = Math.Max(450, WindowHeight);
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
+        Editors ??= new();
         Favorites ??= new();
         Favorites.RemoveAll(f => f == null || string.IsNullOrWhiteSpace(f.Path));
         SyncTargets ??= new();

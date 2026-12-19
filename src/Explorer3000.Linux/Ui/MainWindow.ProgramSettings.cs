@@ -103,6 +103,53 @@ public partial class MainWindow
             Cfg.TotalCommanderKeys = tc.IsChecked == true;
             ScheduleSave();
         };
+        // --- Edytory („Edytuj” w menu pliku) ---
+        w.Body.Children.Add(Section(L.T("Edytory")));
+        var editors = Editors.Installed;
+        var systemDefault = Editors.SystemDefault;
+        var editorNames = new List<string> { systemDefault == null ? L.T("Domyślny systemu") : L.T($"Domyślny systemu ({systemDefault.Name})") };
+        editorNames.AddRange(editors.Select(e => e.Name));
+        var defaultEditor = new ComboBox { ItemsSource = editorNames, MinWidth = 220 };
+        defaultEditor.SelectedIndex = Math.Max(0, editors.FindIndex(e => e.Id == Cfg.DefaultEditor) + 1);
+        defaultEditor.SelectionChanged += (_, _) =>
+        {
+            int i = defaultEditor.SelectedIndex;
+            Cfg.DefaultEditor = i <= 0 ? null : editors[i - 1].Id;
+            ScheduleSave();
+        };
+        w.Body.Children.Add(Row(L.T("Edytor tekstu"), defaultEditor));
+        var assignments = new StackPanel { Spacing = 4 };
+        void FillAssignments()
+        {
+            assignments.Children.Clear();
+            if (Cfg.Editors.Count == 0)
+            {
+                var none = Look.Text(L.T("Brak przypisań. Prawy klik na pliku → „Edytuj w” → „Zawsze edytuj pliki … w…”."), 12, muted: true);
+                none.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+                assignments.Children.Add(none);
+                return;
+            }
+            foreach (var (key, id) in Cfg.Editors.OrderBy(p => p.Key, StringComparer.Ordinal).ToList())
+            {
+                var name = Editors.ById(id)?.Name ?? L.T($"{id} (nie zainstalowany)");
+                var line = new DockPanel();
+                var remove = Look.Button(L.T("Usuń"), () =>
+                {
+                    Cfg.Editors.Remove(key);
+                    ScheduleSave();
+                    FillAssignments();
+                });
+                DockPanel.SetDock(remove, Dock.Right);
+                line.Children.Add(remove);
+                var text = Look.Text($"{key}  →  {name}", 13);
+                text.VerticalAlignment = VerticalAlignment.Center;
+                line.Children.Add(text);
+                assignments.Children.Add(line);
+            }
+        }
+        FillAssignments();
+        w.Body.Children.Add(assignments);
+
         // --- Okna i menu ---
         w.Body.Children.Add(Section(L.T("Okna i menu kontekstowe")));
         var more = new WrapPanel();

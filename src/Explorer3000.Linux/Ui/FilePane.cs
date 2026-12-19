@@ -1676,7 +1676,11 @@ public sealed partial class FilePane : UserControl
                 (TopLevel.GetTopLevel(this) as MainWindow)?.TogglePreview();
                 return true;
             case Key.F4 when none:
-                if (SingleSelected is { IsDirectory: false, IsDrive: false } item) OpenItem(item);
+                if (SingleSelected is { IsDirectory: false, IsDrive: false } item)
+                {
+                    if (!IsRemote && !IsArchive && DesktopApps.LooksLikeText(item.FullPath)) _ = Editors.EditAsync(item.FullPath);
+                    else OpenItem(item);
+                }
                 return true;
             case Key.F5 when none:
             case Key.F6 when none:
@@ -1960,6 +1964,7 @@ public sealed partial class FilePane : UserControl
         {
             Add(cm, L.T("Otwórz"), OpenSelected, "Enter");
             if (singleFile) Add(cm, L.T("Otwórz w terminalu tutaj"), () => Dialogs.OpenTerminal(this, State.CurrentPath));
+            if (singleFile && !IsRemote && !IsArchive && DesktopApps.LooksLikeText(single!.FullPath)) AddEditItems(cm, single.FullPath);
         }
 
         // Własne akcje użytkownika (z konfiguracji wspólnej z Windows).
@@ -2121,6 +2126,45 @@ public sealed partial class FilePane : UserControl
             return;
         }
         if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+    }
+
+    /// <summary>
+    /// „Edytuj” (edytor przypisany do rozszerzenia albo domyślny) i „Edytuj w” (lista zainstalowanych edytorów
+    /// z zapamiętaniem wyboru dla rozszerzenia).
+    /// </summary>
+    void AddEditItems(ContextMenu cm, string path)
+    {
+        var current = Editors.For(path);
+        var edit = new MenuItem { Header = current == null ? L.T("Edytuj") : L.T($"Edytuj ({current.Name})") };
+        if (App.Config.TotalCommanderKeys) try { edit.InputGesture = KeyGesture.Parse("F4"); } catch { }
+        edit.Click += (_, _) => _ = Editors.EditAsync(path);
+        cm.Items.Add(edit);
+
+        var installed = Editors.Installed;
+        if (installed.Count == 0) return;
+        var key = DesktopApps.EditorKey(Path.GetFileName(path));
+        var with = new MenuItem { Header = L.T("Edytuj w") };
+        foreach (var app in installed)
+        {
+            var item = new MenuItem { Header = app.Name };
+            var chosen = app;
+            item.Click += (_, _) => _ = Editors.EditAsync(path, chosen);
+            with.Items.Add(item);
+        }
+        with.Items.Add(new Separator());
+        var always = new MenuItem { Header = L.T($"Zawsze edytuj pliki „{key}” w…") };
+        always.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var options = installed.Select(a => a.Name).Append(L.T("Edytor domyślny (usuń przypisanie)")).Append(L.T("Anuluj")).ToArray();
+            int choice = await Dialogs.Choose(owner, L.T("Edytor"), L.T($"Którym edytorem otwierać pliki „{key}”?"), options);
+            if (choice < 0 || choice == options.Length - 1) return;
+            if (choice < installed.Count) App.Config.Editors[key] = installed[choice].Id;
+            else App.Config.Editors.Remove(key);
+            (owner as MainWindow)?.ScheduleSave();
+        };
+        with.Items.Add(always);
+        cm.Items.Add(with);
     }
 
     /// <summary>
