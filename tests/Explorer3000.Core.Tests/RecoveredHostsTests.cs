@@ -10,6 +10,7 @@ namespace Explorer3000.Core.Tests;
 /// Odzyskane testy hostów (hosttest, hoststest, savedpw-test, batchtest - część bez serwera): adresy z paska,
 /// sposoby połączeń, kolejność, SecureBox, baza z hasłem głównym, paczka eksportu, zapisane hasła, klucze SSH dla wielu hostów.
 /// </summary>
+[Collection("HostLaunchers")] // HostEdit.Describe czyta HostLaunchers.Source
 public sealed class RecoveredHostsTests : IDisposable
 {
     readonly string _root = Directory.CreateTempSubdirectory("e3k-hosts-").FullName;
