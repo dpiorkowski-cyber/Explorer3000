@@ -54,4 +54,28 @@ public sealed class RcloneTests
 
     [Fact]
     public void Mount_point_under_home() => Assert.Equal("/home/u/Chmura/icloud photos", Rclone.MountPoint("/home/u", "icloud photos"));
+
+    [Fact]
+    public void Remote_of_rclone_mount()
+    {
+        Assert.Equal("proton", Rclone.RemoteOfMount(new MountLine("proton:", "/home/u/Chmura/proton", "fuse.rclone", "rw")));
+        Assert.Equal("gdrive", Rclone.RemoteOfMount(new MountLine("gdrive:Zdjęcia", "/mnt/z", "fuse.rclone", "rw")));
+        Assert.Null(Rclone.RemoteOfMount(new MountLine("ola@nas:/dane", "/home/u/Serwery/NAS", "fuse.sshfs", "rw")));
+    }
+
+    [Fact]
+    public void Pending_uploads_count_dirty_vfs_metadata()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "e3k-vfsmeta-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.Equal(0, Rclone.PendingUploads(dir)); // brak folderu
+            Directory.CreateDirectory(Path.Combine(dir, "Dokumenty"));
+            File.WriteAllText(Path.Combine(dir, "Dokumenty", "a.bin"), "{\n\t\"Size\": 3,\n\t\"Dirty\": true\n}");
+            File.WriteAllText(Path.Combine(dir, "Dokumenty", "b.bin"), "{\n\t\"Size\": 3,\n\t\"Dirty\": false\n}");
+            File.WriteAllText(Path.Combine(dir, "c.bin"), "{\"Dirty\":true}");
+            Assert.Equal(2, Rclone.PendingUploads(dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

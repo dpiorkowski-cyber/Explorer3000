@@ -824,6 +824,32 @@ public sealed partial class Sidebar : UserControl
         return new Border { Child = stack };
     }
 
+    /// <summary>
+    /// Przed odłączeniem chmury rclone: pliki, które jeszcze się wysyłają, zostałyby tylko na tym komputerze (do
+    /// następnego podłączenia). Czeka do 2 minut ze stanem w pasku, potem pyta. False = nie odłączać.
+    /// </summary>
+    async Task<bool> WaitForUploadsAsync(string dir)
+    {
+        var name = Path.GetFileName(dir.TrimEnd('/'));
+        var until = DateTime.UtcNow.AddMinutes(2);
+        int pending;
+        while ((pending = await Task.Run(() => CloudRemotes.PendingUploads(dir))) > 0)
+        {
+            if (DateTime.UtcNow > until)
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner) return false;
+                if (await Dialogs.Confirm(owner, L.T("Odłącz"),
+                        L.T($"Do {name} wciąż wysyła się plików: {pending}. Jeśli odłączysz teraz, zostaną na tym komputerze i wyślą się dopiero przy następnym podłączeniu."),
+                        L.T("Odłącz mimo to"), L.T("Czekaj dalej")))
+                    return true;
+                until = DateTime.UtcNow.AddMinutes(2);
+            }
+            App.Ops.Status(L.T($"Czekam na wysłanie plików do {name} przed odłączeniem: {pending}…"));
+            await Task.Delay(1000);
+        }
+        return true;
+    }
+
     async Task MountRemoteAsync(string remote, string dir)
     {
         App.Ops.Status(L.T($"Podłączanie {remote}…"));
@@ -992,6 +1018,7 @@ public sealed partial class Sidebar : UserControl
             cm.Items.Add(new Separator());
             Add(L.T("Odłącz"), async () =>
             {
+                if (!await WaitForUploadsAsync(fuseMount)) return;
                 if (await CloudRemotes.UnmountAsync(fuseMount, lazy: false) is { } error)
                 {
                     if (TopLevel.GetTopLevel(this) is Window owner && await Dialogs.Confirm(owner, L.T("Odłącz"),

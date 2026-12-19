@@ -1,5 +1,8 @@
 namespace Explorer3000.Services;
 
+/// <summary>Przyczyna błędu polecenia <c>tailscale file …</c> (rozpoznana w wyjściu błędów).</summary>
+public enum TaildropProblem { Other, AccessDenied, NotRunning, NotConnected, NoStorage, UnknownTarget }
+
 /// <summary>Urządzenie Tailscale, które może odebrać pliki (Taildrop).</summary>
 public sealed record TaildropTarget(string Address, string Name, bool Online, string Detail);
 
@@ -21,6 +24,22 @@ public static class Taildrop
             list.Add(new TaildropTarget(f[0].Trim(), f[1].Trim(), online, detail));
         }
         return list.OrderByDescending(t => t.Online).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Przyczyna z wyjścia błędów tailscale (sprawdzone na tailscale 1.9x: brak usługi, usługa bez zalogowania,
+    /// usługa bez folderu stanu, urządzenie spoza sieci).
+    /// </summary>
+    public static TaildropProblem Classify(string stderr)
+    {
+        if (IsAccessDenied(stderr)) return TaildropProblem.AccessDenied;
+        bool Has(string s) => stderr.Contains(s, StringComparison.OrdinalIgnoreCase);
+        if (Has("Failed to connect to local Tailscale daemon") || Has("tailscaled.service not running") || Has("tailscaled.sock: connect"))
+            return TaildropProblem.NotRunning;
+        if (Has("not connected to the tailnet") || Has("Logged out") || Has("NeedsLogin")) return TaildropProblem.NotConnected;
+        if (Has("no storage directory") || Has("Taildrop disabled")) return TaildropProblem.NoStorage;
+        if (Has("not in your Tailnet") || Has("unknown target")) return TaildropProblem.UnknownTarget;
+        return TaildropProblem.Other;
     }
 
     /// <summary>Błąd uprawnień (użytkownik nie jest operatorem tailscaled) - wtedy podpowiedź z poleceniem.</summary>

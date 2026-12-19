@@ -75,6 +75,15 @@ public static class CloudRemotes
         return code == 0 ? null : code == -2 ? L.T("rclone mount nie skończył w ciągu 30 s.") : Last(stderr);
     }
 
+    /// <summary>Pliki montowania rclone w <paramref name="dir"/>, które jeszcze czekają na wysłanie (0 = nie rclone albo nic).</summary>
+    public static int PendingUploads(string dir)
+    {
+        var root = dir.TrimEnd('/');
+        if (MountTable.Read().FirstOrDefault(m => m.Root == root) is not { } line || Rclone.RemoteOfMount(line) is not { } remote) return 0;
+        var cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } c ? c : Path.Combine(Home, ".cache");
+        return Rclone.PendingUploads(Path.Combine(cache, "rclone", "vfsMeta", remote));
+    }
+
     /// <summary>Odłącza (fusermount3 -u, z <paramref name="lazy"/> -uz: odłączenie po zamknięciu plików).</summary>
     public static async Task<string?> UnmountAsync(string dir, bool lazy)
     {

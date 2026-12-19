@@ -35,6 +35,8 @@ public sealed class SshfsMountTests
         Assert.Contains("GlobalKnownHostsFile=/dev/null", o);
         Assert.Contains("port=2222", o);
         Assert.Contains("password_stdin", o);
+        Assert.Contains("NumberOfPasswordPrompts=1", o);
+        Assert.Contains("PreferredAuthentications=password", o);
         Assert.DoesNotContain(o, x => x.Contains("StrictHostKeyChecking=no"));
     }
 
@@ -73,4 +75,41 @@ public sealed class SshfsMountTests
     [Fact]
     public void Mount_point_under_serwery() =>
         Assert.Equal("/home/ola/Serwery/NAS", SshfsMount.MountPoint("/home/ola", C()));
+
+    [Theory]
+    [InlineData("No ED25519 host key is known for 127.0.0.1 and you have requested strict checking.\nHost key verification failed.", SshfsFailure.HostKey)]
+    [InlineData("e3ktest@127.0.0.1: Permission denied (publickey,password,keyboard-interactive).", SshfsFailure.Auth)]
+    [InlineData("ssh: Could not resolve hostname nas.invalid: Name or service not known", SshfsFailure.Network)]
+    [InlineData("ssh: connect to host 127.0.0.1 port 2299: Connection refused", SshfsFailure.Network)]
+    [InlineData("ola@nas:/nie/ma: No such file or directory", SshfsFailure.NoPath)]
+    [InlineData("read: Connection reset by peer", SshfsFailure.Other)]
+    [InlineData(null, SshfsFailure.Other)]
+    public void Diagnoses_ssh_log(string? log, SshfsFailure expected) => Assert.Equal(expected, SshfsMount.Diagnose(log));
+
+    [Fact]
+    public void Ssh_log_goes_to_ssh_command_only_when_safe()
+    {
+        var a = SshfsMount.Arguments(C(), "/", "/m", SshfsTrust.Pinned, null, "/k", "/run/user/1000/e3k.log");
+        Assert.Contains("ssh_command=ssh -E /run/user/1000/e3k.log", a[3].Split(','));
+        foreach (var bad in new[] { "/run/user/1000/a b.log", "/run/a,b.log", "względna.log", "/run/a'b.log", "" })
+            Assert.DoesNotContain("ssh_command", string.Join(" ", SshfsMount.Arguments(C(), "/", "/m", SshfsTrust.Pinned, null, "/k", bad)));
+    }
+
+    [Theory]
+    [InlineData("e3ktest@127.0.0.1: Permission denied (publickey,password,keyboard-interactive).", false)]
+    [InlineData("ola@nas: Permission denied (publickey,keyboard-interactive).", true)]
+    [InlineData("ola@nas: Permission denied (publickey).", false)]
+    [InlineData("Host key verification failed.", false)]
+    public void Keyboard_interactive_retry_only_when_server_lacks_password(string log, bool expected) =>
+        Assert.Equal(expected, SshfsMount.NeedsKeyboardInteractive(log));
+
+    [Fact]
+    public void Keyboard_interactive_variant()
+    {
+        var o = SshfsMount.Arguments(C(), "/", "/m", SshfsTrust.Pinned, null, "/k", null, keyboardInteractive: true)[3].Split(',');
+        Assert.Contains("PreferredAuthentications=keyboard-interactive", o);
+        Assert.DoesNotContain("PreferredAuthentications=password", o);
+        var key = SshfsMount.Arguments(C(auth: RemoteAuth.Key), "/", "/m", SshfsTrust.Pinned, null, "/k")[3];
+        Assert.DoesNotContain("PreferredAuthentications", key);
+    }
 }

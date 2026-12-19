@@ -57,6 +57,43 @@ public static partial class Rclone
         _ => type,
     };
 
+    // ---------------------------------------------------------- wysyłanie przed odłączeniem
+
+    /// <summary>Nazwa zdalnej lokalizacji montowania rclone (<c>fuse.rclone</c>, źródło „nazwa:” albo „nazwa:folder”). Null = nie rclone.</summary>
+    public static string? RemoteOfMount(MountLine m)
+    {
+        if (m.FsType != "fuse.rclone") return null;
+        int colon = m.Source.IndexOf(':');
+        return colon > 0 ? m.Source[..colon] : null;
+    }
+
+    [GeneratedRegex(@"""Dirty""\s*:\s*true")]
+    private static partial Regex DirtyFlag();
+
+    /// <summary>
+    /// Pliki zapisane w zamontowanej chmurze, których rclone jeszcze nie wysłał (<c>"Dirty": true</c> w metadanych
+    /// bufora VFS, <c>~/.cache/rclone/vfsMeta/&lt;nazwa&gt;</c>). Odłączenie w tej chwili zostawia je tylko na tym
+    /// komputerze - wyślą się dopiero przy następnym podłączeniu. Brak folderu (inny <c>--cache-dir</c>, bez bufora) = 0.
+    /// </summary>
+    public static int PendingUploads(string vfsMetaDir)
+    {
+        if (!Directory.Exists(vfsMetaDir)) return 0;
+        int count = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(vfsMetaDir, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+            {
+                try
+                {
+                    if (new FileInfo(file).Length < 64 * 1024 && DirtyFlag().IsMatch(File.ReadAllText(file))) count++;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return count;
+    }
+
     // ---------------------------------------------------------- bisync
 
     /// <summary>

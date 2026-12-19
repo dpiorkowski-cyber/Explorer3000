@@ -46,13 +46,23 @@ public static class TaildropLinux
         catch { return 0; }
     }
 
+    public const string StartHint = "sudo systemctl enable --now tailscaled"; // i18n: bez tłumaczenia
+
     static string Explain(string stderr, int code)
     {
-        if (Taildrop.IsAccessDenied(stderr))
-            return L.T($"Tailscale nie pozwala temu użytkownikowi na Taildrop. Raz, w terminalu:\n{OperatorHint}");
         var text = stderr.Trim();
         if (code == -2) return L.T("tailscale nie odpowiedział na czas.");
-        return text.Length > 0 ? text : L.T($"tailscale zakończył się kodem {code}.");
+        var reason = Taildrop.Classify(stderr) switch
+        {
+            TaildropProblem.AccessDenied => L.T($"Tailscale nie pozwala temu użytkownikowi na Taildrop. Raz, w terminalu:\n{OperatorHint}"),
+            TaildropProblem.NotRunning => L.T($"Usługa Tailscale (tailscaled) nie działa. Włącz ją raz, w terminalu:\n{StartHint}"),
+            TaildropProblem.NotConnected => L.T("Ten komputer nie jest połączony z siecią Tailscale. Zaloguj się w aplikacji Tailscale albo w terminalu (tailscale up) - Explorer3000 tego nie robi."),
+            TaildropProblem.NoStorage => L.T("Tailscale nie ma folderu na odebrane pliki (Taildrop wyłączony). Usługa tailscaled musi działać z folderem stanu, tak jak z pakietu systemu."),
+            TaildropProblem.UnknownTarget => L.T("Tego urządzenia nie ma w Twojej sieci Tailscale (albo jest wyłączone)."),
+            _ => null,
+        };
+        if (reason == null) return text.Length > 0 ? text : L.T($"tailscale zakończył się kodem {code}.");
+        return text.Length > 0 && Taildrop.Classify(stderr) != TaildropProblem.AccessDenied ? reason + "\n\n" + text : reason;
     }
 
     static async Task<(int Code, string Stdout, string Stderr)> RunAsync(IEnumerable<string> args, TimeSpan timeout)

@@ -12,6 +12,9 @@ public enum SshfsTrust
     Pinned,
 }
 
+/// <summary>Przyczyna nieudanego podłączenia sshfs (<see cref="SshfsMount.Diagnose"/>).</summary>
+public enum SshfsFailure { Other, HostKey, Auth, Network, NoPath }
+
 /// <summary>
 /// „Podłącz jako dysk (sshfs)” dla hostów SFTP (brief „SFTP przez system”, D27). Czysta logika: sprawdzenie pól,
 /// wiersz <c>known_hosts</c>, argumenty <c>sshfs</c>. Zawsze <c>StrictHostKeyChecking=yes</c> - nieznany albo
@@ -82,7 +85,9 @@ public static class SshfsMount
     /// <see cref="SshfsTrust.Pinned"/>. Odłączenie sieci: <c>reconnect</c> i <c>ServerAlive*</c>; przy zamknięciu
     /// programu dysk zostaje (sshfs działa w tle, niezależnie od Explorer3000).
     /// </summary>
-    public static List<string> Arguments(RemoteConnection c, string remotePath, string mountPoint, SshfsTrust trust, string? sshConfigAlias, string? knownHosts)
+    /// <param name="keyboardInteractive">Hasło przez keyboard-interactive zamiast „password” - tylko gdy serwer nie
+    /// oferuje „password” (<see cref="NeedsKeyboardInteractive"/>).</param>
+    public static List<string> Arguments(RemoteConnection c, string remotePath, string mountPoint, SshfsTrust trust, string? sshConfigAlias, string? knownHosts, string? sshLog = null, bool keyboardInteractive = false)
     {
         var host = trust == SshfsTrust.SshConfig && sshConfigAlias != null ? sshConfigAlias : c.Host;
         var user = trust == SshfsTrust.SshConfig || string.IsNullOrEmpty(c.User) ? "" : c.User + "@";
@@ -103,11 +108,55 @@ public static class SshfsMount
             o.Add($"IdentityFile={c.KeyPath}");
             o.Add("IdentitiesOnly=yes");
         }
-        if (c.Auth == RemoteAuth.Password) o.Add("password_stdin");
+        // Jedna próba hasła: ssh domyślnie pyta do 3 razy i próbuje dwóch metod (keyboard-interactive, potem password),
+        // a każda zła próba liczy się w pam_faillock serwera (Arch / CachyOS: 3 błędy = konto zablokowane na 10 minut).
+        // Jedna metoda naraz - listy metod z przecinkiem nie da się przekazać w opcjach sshfs.
+        if (c.Auth == RemoteAuth.Password)
+        {
+            o.Add("password_stdin");
+            o.Add("NumberOfPasswordPrompts=1");
+            o.Add(keyboardInteractive ? "PreferredAuthentications=keyboard-interactive" : "PreferredAuthentications=password");
+        }
         else o.Add("BatchMode=yes"); // klucz: bez pytań (hasło klucza - ssh-agent)
+        // sshfs w tle gubi komunikaty ssh (zostaje samo „read: Connection reset by peer”) - ssh zapisuje je do pliku.
+        if (UsableLogPath(sshLog)) o.Add($"ssh_command=ssh -E {sshLog}");
         args.Add("-o");
         args.Add(string.Join(",", o));
         return args;
+    }
+
+    /// <summary>Plik dziennika ssh nadaje się do <c>ssh_command</c> (sshfs dzieli go po spacjach, a opcje po przecinkach).</summary>
+    public static bool UsableLogPath(string? path) =>
+        !string.IsNullOrEmpty(path) && path.StartsWith('/') && !path.Any(ch => ch is ' ' or ',' or '\\' or '\'' or '"' || char.IsControl(ch));
+
+    /// <summary>
+    /// Serwer odrzucił logowanie hasłem, bo nie oferuje metody „password”, tylko „keyboard-interactive” (lista metod
+    /// w odmowie ssh: <c>Permission denied (publickey,keyboard-interactive).</c>) - wtedy jedna ponowna próba tą metodą.
+    /// </summary>
+    public static bool NeedsKeyboardInteractive(string? log)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(log ?? "", @"Permission denied \(([^)]*)\)");
+        if (!m.Success) return false;
+        var methods = m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries);
+        return methods.Contains("keyboard-interactive") && !methods.Contains("password");
+    }
+
+    /// <summary>Przyczyna nieudanego <c>sshfs</c> rozpoznana w dzienniku ssh (<c>ssh -E</c>) albo w jego wyjściu błędów.</summary>
+    public static SshfsFailure Diagnose(string? text)
+    {
+        text ??= "";
+        if (text.Contains("Host key verification failed", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("REMOTE HOST IDENTIFICATION HAS CHANGED", StringComparison.OrdinalIgnoreCase))
+            return SshfsFailure.HostKey;
+        if (text.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)) return SshfsFailure.Auth;
+        if (text.Contains("Could not resolve hostname", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Connection refused", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Connection timed out", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("No route to host", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Network is unreachable", StringComparison.OrdinalIgnoreCase))
+            return SshfsFailure.Network;
+        if (text.Contains("No such file or directory", StringComparison.OrdinalIgnoreCase)) return SshfsFailure.NoPath;
+        return SshfsFailure.Other;
     }
 
     /// <summary>Profil z ~/.ssh/config o nazwie hosta albo nazwie połączenia (dokładna, bez wzorców *, ?).</summary>

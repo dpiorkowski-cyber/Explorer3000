@@ -56,14 +56,17 @@ public static class DesktopNotify
             using var p = Process.Start(psi);
             if (p == null) return false;
             p.StandardInput.Close();
+            // Wyjście czytane w tle: synchroniczne ReadToEnd czekałoby na koniec procesu i limit czasu nie działałby
+            // (bez demona powiadomień notify-send i gdbus wiszą po 25 s na odpowiedź D-Bus).
             var err = p.StandardError.ReadToEndAsync();
-            p.StandardOutput.ReadToEnd();
+            _ = p.StandardOutput.ReadToEndAsync();
             if (!p.WaitForExit(10_000))
             {
                 try { p.Kill(); } catch { }
+                Console.Error.WriteLine($"{Path.GetFileName(program)}: " + L.T("brak odpowiedzi usługi powiadomień w ciągu 10 s."));
                 return false;
             }
-            if (p.ExitCode != 0) Console.Error.WriteLine($"{Path.GetFileName(program)}: {err.Result.Trim()}");
+            if (p.ExitCode != 0) Console.Error.WriteLine($"{Path.GetFileName(program)}: {(err.Wait(1000) ? err.Result.Trim() : "")}");
             return p.ExitCode == 0;
         }
         catch (Exception ex)

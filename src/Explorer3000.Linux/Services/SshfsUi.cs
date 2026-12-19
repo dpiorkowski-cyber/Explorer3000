@@ -117,8 +117,18 @@ public static class SshfsUi
         }
 
         App.Ops.Status(L.T($"Podłączanie {c.DisplayName} jako dysku (sshfs)…"));
-        var args = SshfsMount.Arguments(c, remotePath, mountPoint, trust, alias, knownHosts);
+        var sshLog = SshLogFile();
+        var args = SshfsMount.Arguments(c, remotePath, mountPoint, trust, alias, knownHosts, sshLog);
         var (code, stderr) = await Task.Run(() => Run(args, secret));
+        var log = ReadAndDelete(sshLog);
+        if (code != 0 && secret != null && SshfsMount.NeedsKeyboardInteractive(log))
+        {
+            // Serwer bez metody „password” (tylko keyboard-interactive): jedna próba tą metodą.
+            sshLog = SshLogFile();
+            args = SshfsMount.Arguments(c, remotePath, mountPoint, trust, alias, knownHosts, sshLog, keyboardInteractive: true);
+            (code, stderr) = await Task.Run(() => Run(args, secret));
+            log = ReadAndDelete(sshLog);
+        }
         if (code == 0)
         {
             App.Ops.Status(L.T($"Podłączono {c.DisplayName} w {mountPoint} (sshfs). Odłączysz go prawym klikiem w sekcji „Sieć”."));
@@ -126,18 +136,54 @@ public static class SshfsUi
             return;
         }
         try { if (!Directory.EnumerateFileSystemEntries(mountPoint).Any()) Directory.Delete(mountPoint); } catch { }
-        if (stderr.Contains("Host key verification failed", StringComparison.OrdinalIgnoreCase) && trust == SshfsTrust.SshConfig)
+        var details = string.Join("\n", new[] { log.Trim(), stderr.Trim() }.Where(x => x.Length > 0).Distinct());
+        var failure = SshfsMount.Diagnose(details);
+        if (failure == SshfsFailure.HostKey && trust == SshfsTrust.SshConfig)
         {
             var owner = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             if (owner != null && await Ui.Dialogs.Confirm(owner, L.T("Nieznany klucz serwera"),
-                    L.T($"ssh nie zna jeszcze klucza serwera „{alias}” (albo klucz się zmienił). Połącz się raz w terminalu, sprawdź odcisk klucza i potwierdź go - potem „Podłącz jako dysk” zadziała.\n\n{stderr.Trim()}"),
+                    L.T($"ssh nie zna jeszcze klucza serwera „{alias}” (albo klucz się zmienił). Połącz się raz w terminalu, sprawdź odcisk klucza i potwierdź go - potem „Podłącz jako dysk” zadziała.\n\n{details}"),
                     L.T("Zweryfikuj hosta w terminalu"), L.T("Anuluj")))
             {
                 if (Desktop.RunInTerminal(["ssh", alias!, "exit"], Home, L.T($"Weryfikacja hosta {alias}")) is { } error) App.Ops.Warn(error);
             }
             return;
         }
-        App.Ops.Warn(L.T($"Nie udało się podłączyć {c.DisplayName} (sshfs, kod {code}):\n{stderr.Trim()}"));
+        var reason = failure switch
+        {
+            SshfsFailure.HostKey => L.T("Serwer przedstawił inny klucz niż zapamiętany - podłączenie wstrzymane. Jeśli klucz zmieniono celowo, połącz się z hostem w programie i potwierdź nowy klucz."),
+            SshfsFailure.Auth when c.Auth == RemoteAuth.Password => L.T("Serwer odrzucił hasło. Popraw je we właściwościach hosta (zapisane hasło) i spróbuj ponownie."),
+            SshfsFailure.Auth when trust == SshfsTrust.SshConfig => L.T("Serwer odrzucił logowanie. Profil z ~/.ssh/config musi logować się kluczem bez pytań (np. przez ssh-agent) - sprawdź to poleceniem ssh w terminalu."),
+            SshfsFailure.Auth => L.T("Serwer odrzucił klucz. Sprawdź ścieżkę klucza we właściwościach hosta; klucz z hasłem musi być dodany do ssh-agent."),
+            SshfsFailure.Network => L.T("Nie można połączyć się z serwerem (adres, port albo sieć)."),
+            SshfsFailure.NoPath => L.T("Na serwerze nie ma folderu startowego z właściwości hosta."),
+            _ => null,
+        };
+        var text = reason == null
+            ? L.T($"Nie udało się podłączyć {c.DisplayName} (sshfs, kod {code}):\n{details}")
+            : L.T($"Nie udało się podłączyć {c.DisplayName} (sshfs). {reason}\n\n{details}");
+        App.Ops.Warn(text);
+    }
+
+    /// <summary>Dziennik ssh dla jednego podłączenia (w katalogu sesji, bez spacji i przecinków - patrz <see cref="SshfsMount.UsableLogPath"/>).</summary>
+    static string? SshLogFile()
+    {
+        var dir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+        var path = Path.Combine(dir, $"explorer3000-sshfs-{Guid.NewGuid():N}.log");
+        return SshfsMount.UsableLogPath(path) ? path : null;
+    }
+
+    static string ReadAndDelete(string? path)
+    {
+        if (path == null || !File.Exists(path)) return "";
+        try
+        {
+            var text = File.ReadAllText(path);
+            File.Delete(path);
+            return text.Length > 4000 ? text[..4000] : text;
+        }
+        catch { return ""; }
     }
 
     static string? Secret(RemoteConnection c)
