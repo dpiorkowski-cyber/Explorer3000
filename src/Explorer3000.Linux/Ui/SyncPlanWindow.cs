@@ -128,6 +128,7 @@ public sealed class SyncPlanWindow : Window
         };
         _sort.Add(status, L.T("Wynik"), nameof(SyncPlanRow.StatusKey));
         _grid.Columns.Add(status);
+        Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(125)); // „⚠” = kopia nieaktualna
         var next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125));
         // Historia synchronizacji z filtrem na to jedno zadanie.
         _grid.Columns.Add(new DataGridTemplateColumn

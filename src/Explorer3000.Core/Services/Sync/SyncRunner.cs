@@ -21,6 +21,9 @@ public sealed class SyncStatus
     /// <summary>Kod wyniku ostatniego uruchomienia (<see cref="SyncReport.StatusWord"/>); null w statusie sprzed 1.5.</summary>
     public string? Outcome { get; set; }
 
+    /// <summary>Ostatnie udane uruchomienie (wynik „OK”, ręczne albo z harmonogramu); null w statusie sprzed 1.5.</summary>
+    public DateTime? LastSuccessUtc { get; set; }
+
     /// <summary>
     /// Status po nowym uruchomieniu. Data drugiego rodzaju uruchomień (ręczne / z harmonogramu) przechodzi
     /// z poprzedniego statusu; status sprzed tego podziału zna tylko ostatnie uruchomienie i jego rodzaj.
@@ -42,6 +45,7 @@ public sealed class SyncStatus
             LastManualOk = scheduled ? prevManualOk : ok,
             LastScheduledUtc = scheduled ? nowUtc : prevAuto,
             LastScheduledOk = scheduled ? ok : prevAutoOk,
+            LastSuccessUtc = ok && outcome is null or "OK" ? nowUtc : SyncFreshness.LastSuccessUtc(prev),
         };
     }
 }
@@ -179,6 +183,16 @@ public static class SyncRunner
         using var lk = TryLock(job);
         if (lk == null) return null;
         SyncResult result;
+        if (SyncFreshness.NeedsFirstPreview(LoadStatus(job)))
+        {
+            // 4.3: pierwszy przebieg tylko z okna, z listą zmian - harmonogram czeka (wynik „wstrzymano”).
+            result = new SyncResult();
+            result.SafetyMessages.Add(SyncFreshness.FirstPreviewMessage);
+            result.Errors.Add(SyncFreshness.FirstPreviewMessage);
+            result.Log.Add(new SyncLogItem(DateTime.Now, L.T("Wstrzymano (zabezpieczenie)"), "", 0, SyncFreshness.FirstPreviewMessage));
+            Record(job, result, scheduled: true);
+            return result;
+        }
         try
         {
             var plan = SyncEngine.Plan(job, SyncPlanOptions.Unattended, ct);

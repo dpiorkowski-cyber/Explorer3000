@@ -46,7 +46,7 @@ public sealed partial class FavoritesPanel
     string SyncSignature() => string.Join("\n", _cfg.SyncJobs.Select(j =>
     {
         var s = SyncRunner.LoadStatus(j);
-        return $"{j.Id}|{j.Name}|{j.Group}|{j.Mode}|{j.DescribeSchedules()}|{s?.LastRunUtc.Ticks}|{s?.Ok}";
+        return $"{j.Id}|{j.Name}|{j.Group}|{j.Mode}|{j.DescribeSchedules()}|{s?.LastRunUtc.Ticks}|{s?.Ok}|{SyncFreshness.IsStale(j, s, DateTime.UtcNow)}";
     })) + "\n#groups\n" + string.Join("|", _cfg.SyncGroups) + "\n" + string.Join("|", _cfg.SyncGroupsCollapsed);
 
     /// <summary>„Zwiń / rozwiń wszystkie grupy” w nagłówku (zawsze widoczne - stała szerokość rzędu ikon).</summary>
@@ -475,7 +475,13 @@ public sealed partial class FavoritesPanel
             DockPanel.SetDock(t, Dock.Right);
             dock.Children.Add(t);
         }
-        if (status != null)
+        if (SyncFreshness.IsStale(job, status, DateTime.UtcNow))
+            Badge("⚠", SyncJobDialog.HeldBrush, SyncFreshness.LastSuccessUtc(status) is { } okAt
+                ? L.T($"Kopia nieaktualna: ostatni sukces {SyncFreshness.Ago(okAt, DateTime.UtcNow)}")
+                : L.T("Kopia nieaktualna: jeszcze ani jednego udanego przebiegu"));
+        else if (job.IsScheduled && SyncFreshness.NeedsFirstPreview(status))
+            Badge("!", SyncJobDialog.HeldBrush, SyncFreshness.FirstPreviewMessage);
+        else if (status != null)
         {
             if (status.Ok) Badge("✓", OkBrush, L.T("Ostatnio bez błędów"));
             else Badge("!", BackupBrush, L.T("Ostatnie uruchomienie: ") + status.Summary);

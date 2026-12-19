@@ -426,6 +426,7 @@ public sealed partial class MainWindow : Window
         _toastTimer.Tick += (_, _) => HideToast();
         _mountTimer.Tick += (_, _) => _sidebar.RefreshMounts(); // podłączony / odłączony pendrive
         _mountTimer.Start();
+        StaleWatch.Start(); // „kopia nieaktualna” - raz na proces
 
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
         Closing += (_, e) =>

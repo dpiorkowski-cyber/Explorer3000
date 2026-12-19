@@ -41,6 +41,11 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
     public DateTime? LastManual { get; init; }
     public DateTime? LastScheduled { get; init; }
     public DateTime? NextRun { get; init; }
+    /// <summary>Ostatnie udane uruchomienie (czas lokalny) i czy kopia jest nieaktualna (za długo bez sukcesu).</summary>
+    public DateTime? LastSuccess { get; init; }
+    public bool Stale { get; init; }
+    public DateTime LastSuccessSort => LastSuccess ?? DateTime.MinValue;
+    public string LastSuccessText => (Stale ? "⚠ " : "") + (LastSuccess is { } t ? Relative(t) : L.T("jeszcze nie"));
 
     /// <summary>Do sortowania: brak daty na końcu listy (rosnąco).</summary>
     public DateTime LastRunSort => LastRun ?? DateTime.MinValue;
@@ -93,6 +98,8 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
                 LastManual = manual,
                 LastScheduled = auto,
                 NextRun = j.NextRun(now),
+                LastSuccess = SyncFreshness.LastSuccessUtc(s)?.ToLocalTime(),
+                Stale = SyncFreshness.IsStale(j, s, now.ToUniversalTime()),
             };
         }).ToList();
     }

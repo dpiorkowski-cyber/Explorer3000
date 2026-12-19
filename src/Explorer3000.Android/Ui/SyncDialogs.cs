@@ -234,5 +234,6 @@ public static class SyncDialogs
         VersionMaxMB = j.VersionMaxMB,
         MaxDeletePercent = j.MaxDeletePercent,
         MarkTargets = j.MarkTargets,
+        StaleAfterDays = j.StaleAfterDays,
     };
 }

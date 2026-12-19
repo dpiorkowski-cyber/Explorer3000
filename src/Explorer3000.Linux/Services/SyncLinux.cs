@@ -453,8 +453,14 @@ public static class SyncHeadless
             Console.Error.WriteLine(L.T("To zadanie już trwa."));
             return 0;
         }
-        Console.WriteLine($"{job.Name}: {result.Summary()}");
-        foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine("  ! " + e);
+        // Wpis w dzienniku systemu (4.12): uruchomione z timera systemd wyjście trafia do journalctl --user; przedrostek
+        // <N> ustawia priorytet (3 błąd, 4 ostrzeżenie, 6 informacja) - tylko pod systemd (w cronie byłby w poczcie).
+        bool journal = Environment.GetEnvironmentVariable("INVOCATION_ID") != null;
+        string P(int level) => journal ? $"<{level}>" : "";
+        var word = SyncReport.StatusWord(result);
+        var level = word == "OK" ? 6 : word == SyncReport.Held ? 4 : 3;
+        Console.WriteLine($"{P(level)}{job.Name}: {SyncReport.StatusLabel(word)} - {result.Summary()}");
+        foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine($"{P(level == 4 ? 4 : 3)}  ! " + e);
         if (result.SafetyBlocks > 0 && !result.Cancelled)
             DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”: wstrzymano (zabezpieczenie)"),
                 L.T($"{result.SafetyMessages[0]} Nic nie zostało zapisane w tej parze. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");

@@ -134,6 +134,7 @@ public sealed class SyncPlanDialog : DialogBase
         _grid.Columns.Add(Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125), plain));
         _grid.Columns.Add(Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125), plain));
         _grid.Columns.Add(Col(L.T("Wynik"), nameof(SyncPlanRow.StatusText), nameof(SyncPlanRow.StatusKey), new DataGridLength(100), status));
+        _grid.Columns.Add(Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(125), plain)); // „⚠” = kopia nieaktualna
         _next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125), plain);
         _grid.Columns.Add(_next);
         // Historia synchronizacji z filtrem na to jedno zadanie.

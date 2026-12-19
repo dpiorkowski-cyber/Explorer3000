@@ -36,6 +36,7 @@ public sealed class SyncJobWindow : DialogWindow
     readonly ComboBox _retention = new() { MinWidth = 330 };
     readonly TextBox _versionsMaxGb = new() { Width = 70 };
     readonly TextBox _maxDelete = new() { Width = 60 };
+    readonly TextBox _staleDays = new() { Width = 60 };
     readonly CheckBox _markTargets = new();
     readonly Expander _filtersExp = new();
     readonly Expander _optionsExp = new();
@@ -174,7 +175,15 @@ public sealed class SyncJobWindow : DialogWindow
         options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { maxLabel, _maxDelete, maxUnit } });
         var maxHelp = Look.Text(L.T($"Chroni przed skasowaniem kopii, gdy w źródle zniknie dużo plików (pomyłka, zaszyfrowanie). Z okna synchronizacji można świadomie pominąć („Usuń mimo to”), z harmonogramu para jest wstrzymywana. Cele z mniej niż {SyncJob.DeleteLimitMinFiles} plikami nie są sprawdzane."), 12, muted: true);
         maxHelp.TextWrapping = TextWrapping.Wrap;
+        // 4.7: ostrzeżenie „kopia nieaktualna” (panel, powiadomienie).
+        _staleDays.Text = src.StaleAfterDays.ToString();
+        var staleLabel = Look.Text(L.T("Ostrzegaj, gdy nie ma udanej kopii od"), 13);
+        staleLabel.VerticalAlignment = VerticalAlignment.Center;
+        var staleUnit = Look.Text(L.T("dni (0 = według harmonogramu)"), 13, muted: true);
+        staleUnit.VerticalAlignment = VerticalAlignment.Center;
+        var staleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { staleLabel, _staleDays, staleUnit } };
         options.Children.Add(maxHelp);
+        options.Children.Add(staleRow);
         _markTargets.IsChecked = src.MarkTargets == true;
         _markTargets.Content = L.T($"Oznacz folder docelowy znacznikiem ({SyncTargets.MarkerName})");
         ToolTip.SetTip(_markTargets, L.T("Przed każdą synchronizacją program sprawdza, czy znacznik jest na miejscu. Niepodłączony albo niezamontowany dysk (pusty folder w jego miejscu) albo inny dysk wstrzymuje synchronizację zamiast kopiować wszystko na dysk systemowy."));
@@ -530,6 +539,12 @@ public sealed class SyncJobWindow : DialogWindow
             error = L.T("Rozmiar wersji: liczba GB (np. 50 albo 2.5), 0 = bez limitu.");
             _optionsExp.IsExpanded = true;
         }
+        int staleDays = 0;
+        if (error == null && !(int.TryParse((_staleDays.Text ?? "").Trim(), out staleDays) && staleDays is >= 0 and <= 3650))
+        {
+            error = L.T("Ostrzeżenie o nieaktualnej kopii: liczba dni (0 = według harmonogramu).");
+            _optionsExp.IsExpanded = true;
+        }
         int? maxDelete = SyncRunner.ParseDeletePercent(_maxDelete.Text);
         if (error == null && maxDelete == null)
         {
@@ -566,6 +581,7 @@ public sealed class SyncJobWindow : DialogWindow
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
             MaxDeletePercent = maxDelete ?? SyncJob.DefaultMaxDeletePercent,
+            StaleAfterDays = staleDays,
             // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
             MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
         };

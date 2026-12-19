@@ -436,7 +436,6 @@
   "Folder wersji": "Versions folder",
   "Puste = folder {0} w każdym synchronizowanym folderze": "Empty = a {0} folder in each synchronized folder",
   "puste = {0} w synchronizowanym folderze": "empty = {0} in the synchronized folder",
-  "Przechowuj wersje przez": "Keep versions for",
   "dni (0 = bez limitu)": "days (0 = no limit)",
   "Puste pole = folder {0} w synchronizowanym folderze (synchronizacja go pomija). Na serwerze (SFTP / FTP) bez zmian: kosz synchronizacji w folderze pary.": "Empty field = a {0} folder in the synchronized folder (synchronization skips it). On a server (SFTP / FTP) nothing changes: the sync bin in the pair folder.",
   " Usunięte i nadpisane pliki trafiają do folderu wersji.": " Deleted and overwritten files go to the versions folder.",
@@ -511,5 +510,18 @@
   "Przechowuj wersje:": "Keep versions:",
   "Najwyżej": "At most",
   "GB na wersje (0 = bez limitu; nadmiar - najstarsze usuwane)": "GB for versions (0 = no limit; above it the oldest are deleted)",
-  "Rozmiar wersji: liczba GB (np. 50 albo 2.5), 0 = bez limitu.": "Versions size: a number of GB (e.g. 50 or 2.5), 0 = no limit."
+  "Rozmiar wersji: liczba GB (np. 50 albo 2.5), 0 = bez limitu.": "Versions size: a number of GB (e.g. 50 or 2.5), 0 = no limit.",
+  "Zadanie nie było jeszcze uruchomione z okna. Uruchom je raz ręcznie (▶) i przejrzyj listę zmian - do tego czasu harmonogram niczego nie kopiuje ani nie usuwa.": "The job has not been run from the window yet. Run it once manually (▶) and review the list of changes - until then the schedule copies and deletes nothing.",
+  "przed chwilą": "just now",
+  "{0} godz. temu": "{0} h ago",
+  "{0} dni temu": "{0} days ago",
+  "Ostatnia udana kopia: {0}. Sprawdź, czy dysk celu jest podłączony, i zobacz log zadania.": "Last successful backup: {0}. Check that the target disk is connected and see the job log.",
+  "Zadanie jeszcze ani razu nie zakończyło się bez błędów. Zobacz log zadania.": "The job has never finished without errors. See the job log.",
+  "Kopia „{0}” jest nieaktualna": "Backup “{0}” is out of date",
+  "Kopia nieaktualna: ostatni sukces {0}": "Backup out of date: last success {0}",
+  "Kopia nieaktualna: jeszcze ani jednego udanego przebiegu": "Backup out of date: no successful run yet",
+  "Ostatni\nsukces": "Last\nsuccess",
+  "Ostrzegaj, gdy nie ma udanej kopii od": "Warn when there has been no successful backup for",
+  "dni (0 = według harmonogramu)": "days (0 = based on the schedule)",
+  "Ostrzeżenie o nieaktualnej kopii: liczba dni (0 = według harmonogramu).": "Out-of-date backup warning: a number of days (0 = based on the schedule)."
 }

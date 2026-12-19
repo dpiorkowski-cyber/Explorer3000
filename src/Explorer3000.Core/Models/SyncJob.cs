@@ -92,6 +92,12 @@ public sealed class SyncJob
     public int MaxDeletePercent { get; set; } = DefaultMaxDeletePercent;
 
     public const int DefaultMaxDeletePercent = 20;
+
+    /// <summary>
+    /// Po ilu dniach bez udanej kopii ostrzegać („nieaktualna”); 0 = według harmonogramu
+    /// (<see cref="Services.Sync.SyncFreshness.StaleAfter"/>).
+    /// </summary>
+    public int StaleAfterDays { get; set; }
     public const int DeleteLimitMinFiles = 10;
 
     /// <summary>
