@@ -160,5 +160,12 @@
   "sshfs nie odpowiedział w ciągu 45 s.": "sshfs did not respond within 45 s.",
   "{0}\nsshfs: {1}": "{0}\nsshfs: {1}",
   "Podłącz jako dysk (sshfs)": "Connect as drive (sshfs)",
-  "Podłącz jako dysk (sshfs) - zainstaluj sshfs": "Connect as drive (sshfs) - install sshfs"
+  "Podłącz jako dysk (sshfs) - zainstaluj sshfs": "Connect as drive (sshfs) - install sshfs",
+  "Przejmij dysk": "Take over drive",
+  "Przejmij dysk…": "Take over drive…",
+  "Przejmij": "Take over",
+  "Katalog główny dysku „{0}” ({1}) należy do administratora (root), więc nie możesz w nim zapisywać.\n\nWłaścicielem folderu {2} zostanie {3}. Zmienia się tylko ten jeden folder - podfoldery i pliki zostają bez zmian. Potrzebne hasło administratora.": "The top folder of the drive “{0}” ({1}) belongs to the administrator (root), so you cannot write in it.\n\n{3} will become the owner of the folder {2}. Only this one folder changes - subfolders and files stay as they are. Administrator password required.",
+  "Nie udało się przejąć {0} (kod {1}).\n{2}": "Could not take over {0} (code {1}).\n{2}",
+  "Dysk „{0}”: możesz już zapisywać w {1}.": "Drive “{0}”: you can now write in {1}.",
+  "Katalog główny dysku „{0}” należy do administratora (root) - dlatego zapis się nie udał.": "The top folder of the drive “{0}” belongs to the administrator (root) - that is why writing failed."
 }

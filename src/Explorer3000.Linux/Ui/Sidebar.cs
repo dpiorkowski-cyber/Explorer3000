@@ -1012,6 +1012,13 @@ public sealed partial class Sidebar : UserControl
             {
                 if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
             });
+            // ext4 / btrfs sformatowany jako root: katalog główny bez prawa zapisu dla użytkownika.
+            if (DriveTakeoverUi.Candidate(drive.Root) is { } takeover)
+                Add(L.T("Przejmij dysk…"), async () =>
+                {
+                    if (TopLevel.GetTopLevel(this) is Window owner && await DriveTakeoverUi.OfferAsync(owner, takeover))
+                        NavigateRequested?.Invoke(takeover.Root);
+                });
         }
         if (fuseMount != null)
         {

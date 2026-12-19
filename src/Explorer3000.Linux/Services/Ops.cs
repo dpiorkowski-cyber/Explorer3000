@@ -26,6 +26,17 @@ public sealed class Ops
         // Zerwana sesja z udziałem SMB (np. zmienione hasło): odłącz i powiedz po ludzku zamiast „Invalid argument”.
         var stale = await Gvfs.ExplainStaleShareAsync(text);
         if (stale != null) _w.RefreshVisiblePanes();
+        // Brak uprawnień na dysku ext4 / btrfs, którego katalog główny należy do roota: od razu „Przejmij dysk…”.
+        if (stale == null && DriveTakeover.DeniedPathIn(text) is { } denied
+            && await Task.Run(() => DriveTakeoverUi.Candidate(denied)) is { } drive)
+        {
+            if (await Dialogs.Choose(_w, "Explorer3000",
+                    text + "\n\n" + L.T($"Katalog główny dysku „{Path.GetFileName(drive.Root)}” należy do administratora (root) - dlatego zapis się nie udał."),
+                    L.T("Przejmij dysk…"), L.T("OK")) == 0
+                && await DriveTakeoverUi.OfferAsync(_w, drive))
+                _w.RefreshVisiblePanes();
+            return;
+        }
         await Dialogs.Info(_w, "Explorer3000", stale ?? text);
     }
     public ProgressCard StartProgress(string title, int delayMs = 0) => _w.StartProgress(title, delayMs);
