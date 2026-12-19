@@ -114,6 +114,10 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RunOnTargetMount { get; set; }
 
+    /// <summary>Weryfikacja po kopiowaniu (SHA-256 źródła i celu): wyłączona, próbka albo pełna. Tylko pary dysk ↔ dysk.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Explorer3000.Services.Sync.SyncVerify Verify { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));

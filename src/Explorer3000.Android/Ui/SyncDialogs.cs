@@ -235,5 +235,7 @@ public static class SyncDialogs
         MaxDeletePercent = j.MaxDeletePercent,
         MarkTargets = j.MarkTargets,
         StaleAfterDays = j.StaleAfterDays,
+        Verify = j.Verify,
+        RunOnTargetMount = j.RunOnTargetMount,
     };
 }

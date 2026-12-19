@@ -975,8 +975,10 @@ public static class SyncEngine
                     pending.Clear();
                 }
 
+                var verify = new List<SyncVerification.Copy>(); // do weryfikacji po kopiach (4.8)
                 void Copied(SyncAction a, string dst)
                 {
+                    if (plan.Job.Verify != SyncVerify.Off) verify.Add(new(SideOf(a, false).PathOf(a.Relative), dst, SideOf(a, false).IsRemote, SideOf(a, true).IsRemote));
                     if (a.Overwrite) result.Overwritten++;
                     else result.Copied++;
                     result.Bytes += a.Bytes;
@@ -1068,6 +1070,12 @@ public static class SyncEngine
                 {
                     Flush(); // gotowe kopie lądują na miejscu także po przerwaniu
                 }
+                SyncVerification.AfterCopy(plan.Job, verify, result, p =>
+                {
+                    current = L.T($"Weryfikacja: {p}");
+                    target = "";
+                    Report(true);
+                }, ct);
 
                 foreach (var root in binRoots) SyncBin.Clean(root);
                 if (plan.Job.Versioning)
