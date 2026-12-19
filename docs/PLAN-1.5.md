@@ -93,3 +93,9 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 - **D26:** rclone - lista zdalnych + montowanie na klik.
 - **D27 (otwarte):** sshfs - rekomendacja: profile z `~/.ssh/config` przez systemowy `known_hosts`, hosty z bazy programu przez zapamiętany odcisk wpisany do prywatnego `known_hosts` (zawsze `StrictHostKeyChecking=yes`).
 - Pytania z briefu kopii (sekcja 9) - przy etapie C.
+
+### Postęp (gałąź `feat/v1.5`, lokalnie)
+- **0:** zrobione (projekt testów, krok w CI; odzyskane stare testy silników leżą w `~/OD_MASTERA/odzysk-testow` - do przeniesienia).
+- **A:** zrobione poza Super+E w KDE (wymaga `kglobalaccel` - osobno) i sortowaniem kolumn „Uprawnienia” / „Właściciel”. Wypakowanie tar systemowym `tar` nie ma „Cofnij”.
+- **B:** zrobione. Niezamontowane partycje w pasku i w „Ten komputer” (klik = `udisksctl mount`, LUKS odblokowywany w terminalu), „Odmontuj”, „Zamontuj na stałe…” (pkexec, stały skrypt z argumentami, kopia fstab, `findmnt --verify`). rclone: wiersz na połączenie, klik montuje (`--vfs-cache-mode full`), „Odłącz” (`fusermount3 -u`, za zgodą `-uz`), foldery bisync z plików stanu w `~/.cache/rclone/bisync`. Bez „montuj przy starcie” dla rclone.
+- **C:** w toku (bezpieczniki celu i usunięć).
