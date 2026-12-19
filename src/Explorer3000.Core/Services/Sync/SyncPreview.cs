@@ -138,6 +138,8 @@ public static class SyncPreview
             var mode = plan.Job.Mode;
             if (pp.CreatesRootOn != null && pp.Actions.Count > 0)
                 lines.Add(new(L.T($"Folder „{pp.Pair.Right}” nie istnieje - zostanie utworzony na dysku zamontowanym w „{pp.CreatesRootOn}”. Jeśli kopia miała trafić na inny dysk (np. niepodłączony), przerwij, podłącz dysk i uruchom jeszcze raz."), Alert: true));
+            if (pp.FsNote != null && pp.Actions.Count > 0)
+                lines.Add(new($"{pp.Pair.Right}: {pp.FsNote}"));
             Side(lines, pp, toRight: true, src: pp.Pair.Left, dst: pp.Pair.Right, mode, plan.Job.Versioning);
             Side(lines, pp, toRight: false, src: pp.Pair.Right, dst: pp.Pair.Left, mode, plan.Job.Versioning);
 

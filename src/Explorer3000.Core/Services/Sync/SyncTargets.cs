@@ -7,7 +7,21 @@ using Explorer3000.Models;
 namespace Explorer3000.Services.Sync;
 
 /// <summary>Dysk (system plików), na którym leży ścieżka: UUID (Windows: GUID woluminu) i punkt montowania.</summary>
-public sealed record VolumeInfo(string? Uuid, string Mount);
+public sealed record VolumeInfo(string? Uuid, string Mount, string? FsType = null);
+
+/// <summary>
+/// Ograniczenia systemu plików celu na Linuksie (D28: dysk na kopie z NTFS): NTFS / FAT / exFAT nie zachowują praw
+/// Uniksa ani dowiązań, a znaki <c>: ? * " &lt; &gt; |</c> w nazwach bywają odrzucane. Null = bez uwag.
+/// </summary>
+public static class SyncFsLimits
+{
+    public static string? Note(string? fsType) => (fsType ?? "").ToLowerInvariant() switch
+    {
+        "ntfs" or "ntfs3" or "fuseblk" => L.T("Cel jest na dysku NTFS: prawa Uniksa (np. wykonywalność skryptów), właściciel i dowiązania symboliczne nie zostaną zachowane, a pliki z : ? * \" < > | w nazwach mogą się nie skopiować. Na kopię systemu Linux lepszy jest dysk btrfs albo ext4."),
+        "vfat" or "msdos" or "exfat" => L.T("Cel jest na dysku FAT / exFAT: prawa Uniksa i dowiązania nie zostaną zachowane, daty mają dokładność 2 s, a FAT32 nie zapisze pliku większego niż 4 GB."),
+        _ => null,
+    };
+}
 
 /// <summary>Odczyt dysku ścieżki - za interfejsem, żeby testy mogły udawać inny dysk.</summary>
 public interface IVolumeProbe
@@ -305,7 +319,7 @@ internal sealed class SystemVolumeProbe : IVolumeProbe
     static VolumeInfo? ProbeLinux(string path)
     {
         var psi = new ProcessStartInfo("findmnt") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-n", "-P", "-o", "UUID,TARGET", "-T", path }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "-n", "-P", "-o", "UUID,TARGET,FSTYPE", "-T", path }) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi);
         if (p == null) return null;
         var output = p.StandardOutput.ReadToEnd();
@@ -318,15 +332,16 @@ internal sealed class SystemVolumeProbe : IVolumeProbe
     /// <summary>Wiersz <c>findmnt -P</c>: <c>UUID="…" TARGET="…"</c> (wartości z ucieczkami <c>\x20</c>).</summary>
     internal static VolumeInfo? ParseFindmnt(string line)
     {
-        string? uuid = null, target = null;
+        string? uuid = null, target = null, fs = null;
         var m = System.Text.RegularExpressions.Regex.Matches(line, "([A-Z]+)=\"((?:[^\"\\\\]|\\\\.)*)\"");
         foreach (System.Text.RegularExpressions.Match x in m)
         {
             var value = Unescape(x.Groups[2].Value);
             if (x.Groups[1].Value == "UUID") uuid = value;
             else if (x.Groups[1].Value == "TARGET") target = value;
+            else if (x.Groups[1].Value == "FSTYPE") fs = value;
         }
-        return target is { Length: > 0 } ? new VolumeInfo(string.IsNullOrEmpty(uuid) ? null : uuid, target) : null;
+        return target is { Length: > 0 } ? new VolumeInfo(string.IsNullOrEmpty(uuid) ? null : uuid, target, string.IsNullOrEmpty(fs) ? null : fs) : null;
     }
 
     static string Unescape(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\\x([0-9a-fA-F]{2})",

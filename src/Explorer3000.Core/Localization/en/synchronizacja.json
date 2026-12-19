@@ -590,5 +590,7 @@
   "Przeglądanie i przywracanie wersji plików tego zadania (zapisane ustawienia)": "Browse and restore file versions of this job (saved settings)",
   "Weryfikacja po kopiowaniu:": "Verify after copying:",
   "Weryfikacja: {0}": "Verifying: {0}",
-  "Przywróć": "Restore"
+  "Przywróć": "Restore",
+  "Cel jest na dysku NTFS: prawa Uniksa (np. wykonywalność skryptów), właściciel i dowiązania symboliczne nie zostaną zachowane, a pliki z : ? * \" < > | w nazwach mogą się nie skopiować. Na kopię systemu Linux lepszy jest dysk btrfs albo ext4.": "The target is on an NTFS disk: Unix permissions (e.g. executable scripts), owner and symbolic links will not be kept, and files with : ? * \" < > | in their names may fail to copy. A btrfs or ext4 disk is better for a Linux system backup.",
+  "Cel jest na dysku FAT / exFAT: prawa Uniksa i dowiązania nie zostaną zachowane, daty mają dokładność 2 s, a FAT32 nie zapisze pliku większego niż 4 GB.": "The target is on a FAT / exFAT disk: Unix permissions and links will not be kept, times have 2 s precision, and FAT32 cannot store a file larger than 4 GB."
 }

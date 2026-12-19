@@ -92,6 +92,9 @@ public sealed class SyncPairPlan
     /// <summary>Folder celu nie istnieje i zostanie utworzony (z okna): punkt montowania, na którym powstanie.</summary>
     public string? CreatesRootOn { get; set; }
 
+    /// <summary>Uwaga o systemie plików celu (Linux: NTFS / FAT / exFAT) do podglądu; null = bez uwag.</summary>
+    public string? FsNote { get; set; }
+
     /// <summary>Foldery celu, których dysk zapamiętać po udanej synchronizacji (<see cref="SyncTargets.Learn"/>).</summary>
     internal List<string> LearnRoots { get; } = new();
 
@@ -402,6 +405,8 @@ public static class SyncEngine
             if (!rightExists && !rs.IsRemote)
                 pp.CreatesRootOn = SyncTargets.Volumes.Probe(SyncTargets.ExistingDir(right))?.Mount ?? Path.GetPathRoot(right);
 
+            if (OperatingSystem.IsLinux() && !rs.IsRemote)
+                pp.FsNote = SyncFsLimits.Note(SyncTargets.Volumes.Probe(SyncTargets.ExistingDir(right))?.FsType);
             (leftItems, rightItems) = ScanBoth(ls, rightExists ? rs : null, filter, pp.ScanErrors, ct, report, pp.Skipped);
             pp.HourShift = job.IgnoreHourShift || ls.IsFat || rs.IsFat;
             // Serwer FTP bez MLSD/MFMT: daty niedokładne i nie da się ich ustawić - porównujemy tylko rozmiar.
