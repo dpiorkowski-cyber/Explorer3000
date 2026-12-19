@@ -218,7 +218,7 @@ public static class SyncDialogs
         Id = j.Id,
         Name = j.Name,
         Mode = j.Mode,
-        Pairs = j.Pairs.Select(p => new SyncPair { Left = p.Left, Right = p.Right }).ToList(),
+        Pairs = j.Pairs.Select(p => new SyncPair { Left = p.Left, Right = p.Right, LeftTarget = p.LeftTarget, RightTarget = p.RightTarget }).ToList(),
         Excludes = j.Excludes.ToList(),
         Includes = j.Includes.ToList(),
         Schedules = j.Schedules.Select(s => new SyncSchedule { Kind = s.Kind, Time = s.Time, Day = s.Day, IntervalMinutes = s.IntervalMinutes }).ToList(),
@@ -227,5 +227,12 @@ public static class SyncDialogs
         Versioning = j.Versioning,
         VersioningFolder = j.VersioningFolder,
         VersionKeepDays = j.VersionKeepDays,
+        VersionGfs = j.VersionGfs,
+        VersionKeepDaily = j.VersionKeepDaily,
+        VersionKeepWeekly = j.VersionKeepWeekly,
+        VersionKeepMonthly = j.VersionKeepMonthly,
+        VersionMaxMB = j.VersionMaxMB,
+        MaxDeletePercent = j.MaxDeletePercent,
+        MarkTargets = j.MarkTargets,
     };
 }

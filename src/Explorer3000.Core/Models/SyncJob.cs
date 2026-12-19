@@ -71,6 +71,19 @@ public sealed class SyncJob
     public int VersionKeepDays { get; set; } = 30;
 
     /// <summary>
+    /// Retencja „dziadek-ojciec-syn” zamiast liczby dni: dla każdego pliku najnowsza wersja z każdego z ostatnich
+    /// <see cref="VersionKeepDaily"/> dni, <see cref="VersionKeepWeekly"/> tygodni i <see cref="VersionKeepMonthly"/>
+    /// miesięcy (domyślnie 7 / 4 / 6), starsze usuwane. Stare zadania: false (zostaje liczba dni, nic nie znika bez pytania).
+    /// </summary>
+    public bool VersionGfs { get; set; }
+    public int VersionKeepDaily { get; set; } = 7;
+    public int VersionKeepWeekly { get; set; } = 4;
+    public int VersionKeepMonthly { get; set; } = 6;
+
+    /// <summary>Największy łączny rozmiar folderu wersji w MB (po retencji usuwane najstarsze); 0 = bez limitu.</summary>
+    public long VersionMaxMB { get; set; }
+
+    /// <summary>
     /// Limit usuwania (4.4): para jest wstrzymywana, gdy synchronizacja usunęłaby (do kosza albo folderu wersji) więcej
     /// niż tyle procent plików w celu (w obustronnej - po obu stronach razem). 0 = bez limitu. Cel z mniej niż
     /// <see cref="DeleteLimitMinFiles"/> plikami nie jest sprawdzany (tam kilka usunięć to od razu duży procent).

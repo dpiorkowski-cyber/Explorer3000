@@ -33,6 +33,8 @@ public sealed class SyncJobWindow : DialogWindow
     readonly StackPanel _versionsPanel = new() { Spacing = 6, Margin = new Thickness(24, 4, 0, 0) };
     readonly TextBox _versionsFolder = new();
     readonly TextBox _keepDays = new() { Width = 70 };
+    readonly ComboBox _retention = new() { MinWidth = 330 };
+    readonly TextBox _versionsMaxGb = new() { Width = 70 };
     readonly TextBox _maxDelete = new() { Width = 60 };
     readonly CheckBox _markTargets = new();
     readonly Expander _filtersExp = new();
@@ -134,12 +136,29 @@ public sealed class SyncJobWindow : DialogWindow
         vRow.Children.Add(vBrowse);
         vRow.Children.Add(_versionsFolder);
         _keepDays.Text = src.VersionKeepDays.ToString();
-        var keepLabel = Look.Text(L.T("Przechowuj wersje przez"), 13);
-        keepLabel.VerticalAlignment = VerticalAlignment.Center;
+        // Retencja: „7 dziennych, 4 tygodniowe, 6 miesięcznych” (nowe zadania) albo liczba dni (zadania sprzed 1.5).
+        _retention.ItemsSource = new[]
+        {
+            L.T($"{src.VersionKeepDaily} dziennych, {src.VersionKeepWeekly} tygodniowe, {src.VersionKeepMonthly} miesięcznych"),
+            L.T("Przez liczbę dni"),
+        };
+        _retention.SelectedIndex = src.VersionGfs || (isNew && job == null) ? 0 : 1;
+        var retLabel = Look.Text(L.T("Przechowuj wersje:"), 13);
+        retLabel.VerticalAlignment = VerticalAlignment.Center;
         var keepUnit = Look.Text(L.T("dni (0 = bez limitu)"), 13, muted: true);
         keepUnit.VerticalAlignment = VerticalAlignment.Center;
+        var daysRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _keepDays, keepUnit } };
+        void RetentionChanged() => daysRow.IsVisible = _retention.SelectedIndex == 1;
+        _retention.SelectionChanged += (_, _) => { RetentionChanged(); UpdateSummaries(); };
+        RetentionChanged();
+        _versionsMaxGb.Text = src.VersionMaxMB == 0 ? "0" : (src.VersionMaxMB / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        var vMaxLabel = Look.Text(L.T("Najwyżej"), 13);
+        vMaxLabel.VerticalAlignment = VerticalAlignment.Center;
+        var vMaxUnit = Look.Text(L.T("GB na wersje (0 = bez limitu; nadmiar - najstarsze usuwane)"), 13, muted: true);
+        vMaxUnit.VerticalAlignment = VerticalAlignment.Center;
         _versionsPanel.Children.Add(vRow);
-        _versionsPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { keepLabel, _keepDays, keepUnit } });
+        _versionsPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { retLabel, _retention, daysRow } });
+        _versionsPanel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { vMaxLabel, _versionsMaxGb, vMaxUnit } });
         var vHelp = Look.Text(L.T($"Puste pole = folder {SyncVersions.Name} w synchronizowanym folderze (synchronizacja go pomija). Na serwerze (SFTP / FTP) bez zmian: kosz synchronizacji w folderze pary."), 12, muted: true);
         vHelp.TextWrapping = TextWrapping.Wrap;
         _versionsPanel.Children.Add(vHelp);
@@ -176,6 +195,7 @@ public sealed class SyncJobWindow : DialogWindow
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
         _keepDays.TextChanged += (_, _) => UpdateSummaries();
+        _versionsMaxGb.TextChanged += (_, _) => UpdateSummaries();
         _maxDelete.TextChanged += (_, _) => UpdateSummaries();
         _hourShift.IsCheckedChanged += (_, _) => UpdateSummaries();
 
@@ -244,7 +264,8 @@ public sealed class SyncJobWindow : DialogWindow
     void UpdateSummaries()
     {
         _filtersSummary.Text = SyncRunner.FiltersSummary(Lines(_excludes), Lines(_includes));
-        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text ?? "", _hourShift.IsChecked == true, _maxDelete.Text ?? "");
+        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text ?? "", _hourShift.IsChecked == true, _maxDelete.Text ?? "",
+            gfs: _retention.SelectedIndex == 0 ? (_retention.SelectedItem as string) : null);
     }
 
     static SyncScheduleKind KindOf(ScheduleRow r) => Kinds[Math.Max(0, r.Kind.SelectedIndex)];
@@ -496,9 +517,17 @@ public sealed class SyncJobWindow : DialogWindow
         }
         int keepDays = 30;
         bool versioning = _toVersions.IsChecked == true;
-        if (error == null && versioning && (!int.TryParse((_keepDays.Text ?? "").Trim(), out keepDays) || keepDays < 0))
+        bool gfs = _retention.SelectedIndex == 0;
+        if (error == null && versioning && !gfs && (!int.TryParse((_keepDays.Text ?? "").Trim(), out keepDays) || keepDays < 0))
         {
             error = L.T("Liczba dni przechowywania wersji: liczba całkowita, 0 = bez limitu.");
+            _optionsExp.IsExpanded = true;
+        }
+        if (!versioning || gfs) keepDays = Result.VersionKeepDays;
+        long? maxMb = SyncRunner.ParseVersionsGb(_versionsMaxGb.Text);
+        if (error == null && versioning && maxMb == null)
+        {
+            error = L.T("Rozmiar wersji: liczba GB (np. 50 albo 2.5), 0 = bez limitu.");
             _optionsExp.IsExpanded = true;
         }
         int? maxDelete = SyncRunner.ParseDeletePercent(_maxDelete.Text);
@@ -528,7 +557,12 @@ public sealed class SyncJobWindow : DialogWindow
             Includes = (_includes.Text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
             Versioning = versioning,
             VersioningFolder = folder.Length > 0 ? folder : null,
-            VersionKeepDays = versioning ? keepDays : Result.VersionKeepDays,
+            VersionKeepDays = keepDays,
+            VersionGfs = versioning ? gfs : Result.VersionGfs,
+            VersionKeepDaily = Result.VersionKeepDaily,
+            VersionKeepWeekly = Result.VersionKeepWeekly,
+            VersionKeepMonthly = Result.VersionKeepMonthly,
+            VersionMaxMB = versioning ? maxMb ?? 0 : Result.VersionMaxMB,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
             MaxDeletePercent = maxDelete ?? SyncJob.DefaultMaxDeletePercent,

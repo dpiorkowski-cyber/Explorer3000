@@ -297,6 +297,10 @@ public sealed class AppConfig
             j.Excludes ??= new();
             j.Includes ??= new();
             if (j.VersionKeepDays < 0) j.VersionKeepDays = 30;
+            if (j.VersionKeepDaily < 0) j.VersionKeepDaily = 7;
+            if (j.VersionKeepWeekly < 0) j.VersionKeepWeekly = 4;
+            if (j.VersionKeepMonthly < 0) j.VersionKeepMonthly = 6;
+            if (j.VersionMaxMB < 0) j.VersionMaxMB = 0;
             j.VersioningFolder = string.IsNullOrWhiteSpace(j.VersioningFolder) ? null : j.VersioningFolder.Trim();
             j.Schedules ??= new();
             if (j.Schedule != null)

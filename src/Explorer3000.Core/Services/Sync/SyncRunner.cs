@@ -245,14 +245,25 @@ public static class SyncRunner
         (includes == 0 ? L.T("uwzględnij: wszystko") : L.T($"uwzględnij: {includes}"));
 
     /// <summary>Nagłówek zwiniętej sekcji „Usuwanie i porównanie”, np. „do kosza” albo „do folderu wersji, 30 dni”.</summary>
-    public static string OptionsSummary(bool versioning, string keepDays, bool hourShift, string? maxDeletePercent = null)
+    /// <param name="gfs">Opis retencji „dzienne / tygodniowe / miesięczne”, gdy wybrana (zamiast liczby dni).</param>
+    public static string OptionsSummary(bool versioning, string keepDays, bool hourShift, string? maxDeletePercent = null, string? gfs = null)
     {
         var s = !versioning ? L.T("usunięte i zastąpione do kosza")
+            : gfs != null ? L.T($"do folderu wersji, {gfs}")
             : keepDays.Trim() == "0" ? L.T("do folderu wersji, bez limitu")
             : L.T($"do folderu wersji, {keepDays.Trim()} dni");
         if (maxDeletePercent != null)
             s += " · " + (maxDeletePercent.Trim() == "0" ? L.T("bez limitu usuwania") : L.T($"limit usuwania {maxDeletePercent.Trim()}%"));
         return hourShift ? s + " · " + L.T("godzina różnicy = ten sam plik") : s;
+    }
+
+    /// <summary>Limit rozmiaru wersji z pola okna zadania: GB (kropka albo przecinek) → MB. Null = niepoprawny.</summary>
+    public static long? ParseVersionsGb(string? text)
+    {
+        var t = (text ?? "").Trim().Replace(',', '.');
+        if (t.Length == 0) return 0;
+        return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb >= 0 && gb < 1e7
+            ? (long)Math.Round(gb * 1024) : null;
     }
 
     /// <summary>Limit usuwania z pola okna zadania: liczba 0-100. Null = niepoprawna.</summary>

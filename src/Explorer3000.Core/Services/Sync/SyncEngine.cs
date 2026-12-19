@@ -1072,7 +1072,7 @@ public static class SyncEngine
                 foreach (var root in binRoots) SyncBin.Clean(root);
                 if (plan.Job.Versioning)
                     foreach (var (_, folder) in versionSides)
-                        SyncVersions.Clean(folder, plan.Job.VersionKeepDays, removeEmptyRoot: string.IsNullOrWhiteSpace(plan.Job.VersioningFolder), now: runStamp);
+                        SyncVersions.Clean(folder, plan.Job, removeEmptyRoot: string.IsNullOrWhiteSpace(plan.Job.VersioningFolder), now: runStamp);
                 foreach (var bin in remoteBins) bin.CleanBin();
                 if (result.Errors.Count == errorsBefore && pp.LearnRoots.Count > 0) SyncTargets.Learn(plan.Job.Id, pp.LearnRoots);
                 if (pp.StateFile != null)

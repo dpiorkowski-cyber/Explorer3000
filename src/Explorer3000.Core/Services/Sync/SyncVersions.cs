@@ -63,25 +63,104 @@ public static class SyncVersions
         return null;
     }
 
-    /// <summary>Usuwa wersje starsze niż <paramref name="keepDays"/> dni (0 = nic) i puste foldery. Błędy pomija.</summary>
-    public static void Clean(string folder, int keepDays, bool removeEmptyRoot, DateTime? now = null)
+/// <summary>Wersja w folderze wersji: plik, z którego powstała (ścieżka względna bez daty), data, rozmiar.</summary>
+    public readonly record struct Entry(string Path, string Key, DateTime Stamp, long Size);
+
+    /// <summary>Plik, z którego powstała wersja: ścieżka względna bez „ 2026-12-17 153012.ext” (null - to nie wersja).</summary>
+    public static string? KeyOf(string relativePath)
     {
-        if (keepDays <= 0) return;
+        var name = System.IO.Path.GetFileName(relativePath);
+        var m = Stamped.Match(name);
+        if (!m.Success) return null;
+        var dir = System.IO.Path.GetDirectoryName(relativePath) ?? "";
+        return System.IO.Path.Combine(dir, name[..m.Index]);
+    }
+
+    /// <summary>
+    /// Wersje do usunięcia według zasad zadania (czysta logika, testowana):
+    /// liczba dni albo „7 dziennych / 4 tygodniowe / 6 miesięcznych” (dla każdego pliku osobno: najnowsza wersja
+    /// z każdego dnia, tygodnia, miesiąca w oknie), potem limit rozmiaru - najstarsze wersje z całego folderu.
+    /// </summary>
+    public static List<string> ToDelete(IReadOnlyList<Entry> versions, SyncJob job, DateTime now)
+    {
+        var delete = new HashSet<string>(StringComparer.Ordinal);
+        if (job.VersionGfs)
+        {
+            var today = now.Date;
+            static DateTime WeekStart(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7)); // poniedziałek
+            var dayFrom = today.AddDays(-(job.VersionKeepDaily - 1));
+            var weekFrom = WeekStart(today).AddDays(-7 * (job.VersionKeepWeekly - 1));
+            var monthFrom = new DateTime(today.Year, today.Month, 1).AddMonths(-(job.VersionKeepMonthly - 1));
+            foreach (var file in versions.GroupBy(v => v.Key, StringComparer.Ordinal))
+            {
+                var keep = new HashSet<string>(StringComparer.Ordinal);
+                void KeepNewestPer<TKey>(DateTime from, int count, Func<DateTime, TKey> period)
+                {
+                    if (count <= 0) return;
+                    foreach (var g in file.Where(v => v.Stamp >= from).GroupBy(v => period(v.Stamp)))
+                        keep.Add(g.MaxBy(v => v.Stamp).Path);
+                }
+                KeepNewestPer(dayFrom, job.VersionKeepDaily, t => t.Date);
+                KeepNewestPer(weekFrom, job.VersionKeepWeekly, WeekStart);
+                KeepNewestPer(monthFrom, job.VersionKeepMonthly, t => (t.Year, t.Month));
+                foreach (var v in file) if (!keep.Contains(v.Path)) delete.Add(v.Path);
+            }
+        }
+        else if (job.VersionKeepDays > 0)
+        {
+            var limit = now.AddDays(-job.VersionKeepDays);
+            foreach (var v in versions) if (v.Stamp < limit) delete.Add(v.Path);
+        }
+        if (job.VersionMaxMB > 0)
+        {
+            long max = job.VersionMaxMB * 1024 * 1024;
+            var left = versions.Where(v => !delete.Contains(v.Path)).OrderBy(v => v.Stamp).ToList();
+            long total = left.Sum(v => v.Size);
+            foreach (var v in left)
+            {
+                if (total <= max) break;
+                delete.Add(v.Path);
+                total -= v.Size;
+            }
+        }
+        return versions.Where(v => delete.Contains(v.Path)).Select(v => v.Path).ToList();
+    }
+
+    /// <summary>Wersje z folderu (rekurencyjnie; pliki bez daty w nazwie pominięte).</summary>
+    public static List<Entry> List(string folder)
+    {
+        var list = new List<Entry>();
+        if (!Directory.Exists(folder)) return list;
+        foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var rel = System.IO.Path.GetRelativePath(folder, f);
+            if (StampOf(System.IO.Path.GetFileName(f)) is not { } t || KeyOf(rel) is not { } key) continue;
+            long size = 0;
+            try { size = new FileInfo(f).Length; } catch { }
+            list.Add(new Entry(f, key, t, size));
+        }
+        return list;
+    }
+
+    /// <summary>Retencja wersji według zadania i usunięcie pustych folderów. Błędy pomija.</summary>
+    public static void Clean(string folder, SyncJob job, bool removeEmptyRoot, DateTime? now = null)
+    {
+        if (!job.VersionGfs && job.VersionKeepDays <= 0 && job.VersionMaxMB <= 0) return;
         try
         {
             if (!Directory.Exists(folder)) return;
-            var limit = (now ?? DateTime.Now).AddDays(-keepDays);
-            foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            foreach (var f in ToDelete(List(folder), job, now ?? DateTime.Now))
             {
-                if (StampOf(Path.GetFileName(f)) is { } t && t < limit)
-                {
-                    try { File.Delete(f); } catch { }
-                }
+                try { File.Delete(f); } catch { }
             }
             RemoveEmpty(folder, removeEmptyRoot);
         }
         catch { }
     }
+
+    /// <summary>Usuwa wersje starsze niż <paramref name="keepDays"/> dni (0 = nic) i puste foldery. Błędy pomija.</summary>
+    public static void Clean(string folder, int keepDays, bool removeEmptyRoot, DateTime? now = null) =>
+        Clean(folder, new SyncJob { VersionKeepDays = keepDays }, removeEmptyRoot, now);
 
     static void RemoveEmpty(string dir, bool self)
     {
