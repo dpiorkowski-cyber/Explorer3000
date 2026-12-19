@@ -97,6 +97,25 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 - **D30:** cel chmurowy: zamontowane dyski rclone to zwykłe foldery celu (bez osobnej obsługi); restic jako opcja w etapie E.
 - **D31:** istniejące timery systemowe (`etc-backup`, `rclone-*`) pokazywane w osobnej kategorii, tylko podgląd (stan, ostatni przebieg, dziennik) - bez przejmowania.
 
+### Krok E - decyzje (właściciel 2026-12-19)
+- **D32 - chmura, oba sposoby do wyboru w zadaniu:** (a) zamontowany folder rclone jako zwykły cel (jak D30); (b) **remote rclone jako cel** (`rclone:<remote>:<ścieżka>`, program woła rclone: `lsjson`, `copyto`, `deletefile`, `moveto` do archiwum zmian; limity `--tpslimit` / `--checkers` w zadaniu, domyślnie 4 / 3; środowisko - np. `RCLONE_PASSWORD_COMMAND` - przekazywane dalej). Zadanie „wrażliwe” przyjmuje tylko remote typu `crypt` (w obu sposobach: dla montowania sprawdzane źródło montowania).
+- **D33 - operacje roota:** wąski pomocnik ze stałą listą operacji (utwórz / usuń migawkę tylko do odczytu, `btrfs send` / `receive` do celów z listy) + akcja polkit instalowana raz (pakiet albo skrypt do przejrzenia); reguła polkit dla użytkownika, żeby harmonogram działał bez hasła. Pomocnik sam sprawdza argumenty, bez powłoki z danymi użytkownika.
+- **D34 - restic w 1.5:** repozytorium restic jako rodzaj celu: `init`, `backup --json`, `snapshots --json`, `forget --prune` według retencji zadania (7/4/6), `check`, przywracanie; hasło repo w Secret Service / Menedżerze poświadczeń, w zadaniu tylko nazwa klucza.
+- **D35 - polecenia przed i po kopii:** skrypt / program „przed” i „po” (argumenty bez powłoki, limit czasu); błąd albo przekroczony czas „przed” = przebieg wstrzymany, „po” dostaje wynik w zmiennej środowiskowej i uruchamia się zawsze, gdy „przed” się udało.
+- **D36 - libvirt:** kopia dysków VM (qcow2 / raw, z zachowaniem rzadkości) i `virsh dumpxml`, tylko przy wyłączonej VM (`virsh domstate` = `shut off`), `qemu:///system` albo `qemu:///session`; raport Markdown wszystkich zadań.
+
+### Krok E - kolejność (po każdym: testy, HANDOFF, commit lokalny)
+1. **E1** polecenia przed / po (Core, oba systemy). - zrobione.
+2. **E2** raport zadań do Markdown.
+3. **E3** remote rclone jako cel (`RcloneSide`) + „wrażliwe” → tylko `crypt`, oba sposoby w oknie zadania.
+4. **E4** pomocnik roota + polkit (Linux) - pliki do instalacji, skrypt do przejrzenia.
+5. **E5** migawka btrfs jako źródło + wysyłka migawek snappera (`send` przyrostowo / `receive`, retencja).
+6. **E6** kopia maszyn libvirt.
+7. **E7** restic jako rodzaj celu.
+8. **E8** pomoc, README, `experimental.2`.
+
+Testy w VM: libvirt (`qemu:///session`, bez roota), qemu-img, restic - do doinstalowania skryptem do przejrzenia (`~/OD_MASTERA/vm-testy`).
+
 ### Postęp (gałąź `feat/v1.5`, lokalnie)
 - **0:** zrobione (projekt testów, krok w CI; odzyskane stare testy silników leżą w `~/OD_MASTERA/odzysk-testow` - do przeniesienia).
 - **A:** zrobione poza Super+E w KDE (wymaga `kglobalaccel` - osobno) i sortowaniem kolumn „Uprawnienia” / „Właściciel”. Wypakowanie tar systemowym `tar` nie ma „Cofnij”.

@@ -21,6 +21,9 @@ public sealed class SyncRunDialog : DialogBase
     bool _skipPreview;
     /// <summary>Zabezpieczenia świadomie pominięte w tym oknie („Synchronizuj mimo to”).</summary>
     SyncOverride _overrides;
+    /// <summary>D35: „przed” raz na okno (także po ponownej analizie), „po” raz - gdy „przed” się udało albo go nie ma.</summary>
+    readonly List<SyncLogItem> _hookLog = new();
+    bool _beforeDone, _afterDone;
     readonly TextBlock _title;
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0) };
@@ -190,6 +193,7 @@ public sealed class SyncRunDialog : DialogBase
         Closed += (_, _) =>
         {
             _progress.Stop();
+            RunAfterDetached("cancelled"); // zamknięte bez wykonania (podgląd anulowany, błąd analizy)
             _lock?.Dispose();
             Finish(success: false);
         };
@@ -203,6 +207,23 @@ public sealed class SyncRunDialog : DialogBase
             Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), null);
             return;
         }
+        if (!_beforeDone && _job.Before is { IsSet: true } before)
+        {
+            _running = true;
+            _cancel.Content = L.T("Przerwij");
+            _title.Text = L.T("Polecenie przed synchronizacją…");
+            _info.Text = before.Program;
+            var held = await Task.Run(() => SyncHooks.RunBefore(_job, _hookLog, _cts.Token));
+            _running = false;
+            if (held != null)
+            {
+                Result = held;
+                _entry = SyncRunner.Record(_job, held, scheduled: false);
+                Done(held.Cancelled ? L.T("Przerwano polecenie przed synchronizacją") : L.T("Wstrzymano: polecenie przed synchronizacją się nie udało"), held.Errors);
+                return;
+            }
+        }
+        _beforeDone = true;
         try
         {
             _running = true;
@@ -239,6 +260,7 @@ public sealed class SyncRunDialog : DialogBase
         catch (Exception ex)
         {
             _running = false;
+            RunAfterDetached("errors");
             Done(L.T("Analiza się nie udała"), new[] { ex.Message });
             return;
         }
@@ -251,7 +273,11 @@ public sealed class SyncRunDialog : DialogBase
             if (_skipPreview) Finish(success: Result?.Ok == true);
         }
         else if (_skipPreview && !_plan.Fatals.Any()) Primary();
-        else if (_skipPreview) Finish(success: false); // wstrzymane zabezpieczeniem
+        else if (_skipPreview)
+        {
+            RunAfterDetached("held");
+            Finish(success: false); // wstrzymane zabezpieczeniem
+        }
     }
 
     /// <summary>
@@ -269,6 +295,7 @@ public sealed class SyncRunDialog : DialogBase
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await AfterHookAsync(result);
         _running = false;
         Result = result;
         _entry = SyncRunner.Record(_job, result, scheduled: false);
@@ -383,6 +410,7 @@ public sealed class SyncRunDialog : DialogBase
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await AfterHookAsync(result);
         _running = false;
         Result = result;
         _progress.Finish(result);
@@ -392,6 +420,29 @@ public sealed class SyncRunDialog : DialogBase
             : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
         AfterSuccess(result);
+    }
+
+    /// <summary>„Po” na końcu wykonania (dopisuje do wyniku dziennik „przed” i „po”).</summary>
+    async Task AfterHookAsync(SyncResult result)
+    {
+        if (!_beforeDone || _afterDone) return;
+        _afterDone = true;
+        if (_job.After is { IsSet: true } after)
+        {
+            _title.Text = L.T("Polecenie po synchronizacji…");
+            _info.Text = after.Program;
+        }
+        var log = _hookLog.ToList();
+        await Task.Run(() => SyncHooks.RunAfter(_job, result, log));
+    }
+
+    /// <summary>„Po”, gdy okno kończy bez wykonania (anulowany podgląd, błąd analizy, wstrzymanie) - w tle, bez zapisu w historii.</summary>
+    void RunAfterDetached(string resultCode)
+    {
+        if (!_beforeDone || _afterDone || _job.After is not { IsSet: true } after) return;
+        _afterDone = true;
+        var job = _job;
+        _ = Task.Run(() => SyncHooks.Run(after, job, before: false, resultCode));
     }
 
     void Done(string title, IEnumerable<string>? errors)

@@ -118,6 +118,14 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Explorer3000.Services.Sync.SyncVerify Verify { get; set; }
 
+    /// <summary>Polecenie przed przebiegiem (D35): błąd albo przekroczony czas wstrzymuje przebieg. Null = brak.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncHook? Before { get; set; }
+
+    /// <summary>Polecenie po przebiegu (D35): zawsze, gdy „przed” się udało albo go nie ma; wynik w <c>E3K_RESULT</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncHook? After { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));
@@ -136,6 +144,22 @@ public sealed class SyncJob
         @"*\.Trash-*\",
         @"*\.e3000-kosz\",
     };
+}
+
+/// <summary>Polecenie przed albo po przebiegu zadania: program i argumenty (dzielone bez powłoki), limit czasu.</summary>
+public sealed class SyncHook
+{
+    /// <summary>Program albo skrypt (ścieżka albo nazwa z PATH).</summary>
+    public string Program { get; set; } = "";
+
+    /// <summary>Argumenty jak w panelu skryptów (<see cref="Services.ScriptLaunch.SplitArgs"/>): bez zmiennych i powłoki.</summary>
+    public string Arguments { get; set; } = "";
+
+    public int TimeoutMinutes { get; set; } = DefaultTimeoutMinutes;
+    public const int DefaultTimeoutMinutes = 10;
+
+    [JsonIgnore]
+    public bool IsSet => !string.IsNullOrWhiteSpace(Program);
 }
 
 public sealed class SyncPair

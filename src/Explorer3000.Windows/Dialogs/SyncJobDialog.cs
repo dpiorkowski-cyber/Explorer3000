@@ -15,7 +15,7 @@ namespace Explorer3000.Dialogs;
 /// Kreator i edycja zadania synchronizacji: nazwa, rodzaj (z opisem), pary folderów, wykluczenia i terminy
 /// automatycznego uruchamiania (dowolnie wiele). Zadanie zmienia się dopiero po „Zapisz” (praca na kopii).
 /// </summary>
-public sealed class SyncJobDialog : DialogBase
+public sealed partial class SyncJobDialog : DialogBase
 {
     public SyncJob Result { get; private set; }
 
@@ -270,6 +270,7 @@ public sealed class SyncJobDialog : DialogBase
 
         body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        AddHooksSection(body, src);
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
         _keepDays.TextChanged += (_, _) => UpdateSummaries();
@@ -659,6 +660,13 @@ public sealed class SyncJobDialog : DialogBase
             error = L.T("Limit usuwania: liczba od 0 do 100 (0 = bez limitu).");
             _optionsExp.IsExpanded = true;
         }
+        var (before, beforeError) = ReadHook(_before, L.T("Polecenie przed"));
+        var (after, afterError) = ReadHook(_after, L.T("Polecenie po"));
+        if (error == null && (beforeError ?? afterError) is { } hookError)
+        {
+            error = hookError;
+            _hooksExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -692,6 +700,9 @@ public sealed class SyncJobDialog : DialogBase
             StaleAfterDays = staleDays,
             // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
             MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
+            RunOnTargetMount = Result.RunOnTargetMount, // opcja tylko na Linuksie - Windows jej nie gubi
+            Before = before,
+            After = after,
         };
         SyncTargets.CarryOver(Result, job);
         if (SyncVersions.Problem(job) is { } vErr)

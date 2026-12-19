@@ -193,6 +193,13 @@ public static class SyncRunner
             Record(job, result, scheduled: true);
             return result;
         }
+        // D35: polecenie „przed” (np. zatrzymanie usługi, zrzut bazy) - błąd wstrzymuje przebieg, bez „po”.
+        var hookLog = new List<SyncLogItem>();
+        if (SyncHooks.RunBefore(job, hookLog, ct) is { } held)
+        {
+            Record(job, held, scheduled: true);
+            return held;
+        }
         try
         {
             var plan = SyncEngine.Plan(job, SyncPlanOptions.Unattended, ct);
@@ -208,6 +215,7 @@ public static class SyncRunner
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        SyncHooks.RunAfter(job, result, hookLog);
         Record(job, result, scheduled: true);
         return result;
     }

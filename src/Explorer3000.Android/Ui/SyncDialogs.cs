@@ -237,5 +237,7 @@ public static class SyncDialogs
         StaleAfterDays = j.StaleAfterDays,
         Verify = j.Verify,
         RunOnTargetMount = j.RunOnTargetMount,
+        Before = j.Before, // polecenia przed / po (desktop) - telefon ich nie uruchamia, ale nie gubi
+        After = j.After,
     };
 }

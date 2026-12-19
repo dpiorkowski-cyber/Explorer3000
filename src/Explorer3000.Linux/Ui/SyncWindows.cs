@@ -218,6 +218,7 @@ public sealed partial class SyncJobWindow : DialogWindow
 
         Body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         Body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        AddHooksSection(src);
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
         _keepDays.TextChanged += (_, _) => UpdateSummaries();
@@ -569,6 +570,13 @@ public sealed partial class SyncJobWindow : DialogWindow
             error = L.T("Limit usuwania: liczba od 0 do 100 (0 = bez limitu).");
             _optionsExp.IsExpanded = true;
         }
+        var (before, beforeError) = ReadHook(_before, L.T("Polecenie przed"));
+        var (after, afterError) = ReadHook(_after, L.T("Polecenie po"));
+        if (error == null && (beforeError ?? afterError) is { } hookError)
+        {
+            error = hookError;
+            _hooksExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -604,6 +612,8 @@ public sealed partial class SyncJobWindow : DialogWindow
             // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
             MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
             RunOnTargetMount = _onMount.IsChecked == true,
+            Before = before,
+            After = after,
         };
         SyncTargets.CarryOver(Result, job);
         if (SyncVersions.Problem(job) is { } vErr)
@@ -725,6 +735,9 @@ public sealed class SyncRunWindow : DialogWindow
     bool _running;
     /// <summary>Zabezpieczenia świadomie pominięte w tym oknie („Synchronizuj mimo to”).</summary>
     SyncOverride _overrides;
+    /// <summary>D35: „przed” raz na okno (także po ponownej analizie), „po” raz - gdy „przed” się udało albo go nie ma.</summary>
+    readonly List<SyncLogItem> _hookLog = new();
+    bool _beforeDone, _afterDone;
 
     public SyncResult? Result { get; private set; }
 
@@ -802,6 +815,7 @@ public sealed class SyncRunWindow : DialogWindow
         Closed += (_, _) =>
         {
             _progress.Stop();
+            RunAfterDetached("cancelled"); // zamknięte bez wykonania (podgląd anulowany, błąd analizy)
             _lock?.Dispose();
             Finish(success: false);
         };
@@ -859,6 +873,23 @@ public sealed class SyncRunWindow : DialogWindow
             Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), null);
             return;
         }
+        if (!_beforeDone && _job.Before is { IsSet: true } before)
+        {
+            _running = true;
+            _cancel.Content = L.T("Przerwij");
+            _title.Text = L.T("Polecenie przed synchronizacją…");
+            _info.Text = before.Program;
+            var held = await Task.Run(() => SyncHooks.RunBefore(_job, _hookLog, _cts.Token));
+            _running = false;
+            if (held != null)
+            {
+                Result = held;
+                _entry = SyncRunner.Record(_job, held, scheduled: false);
+                Done(held.Cancelled ? L.T("Przerwano polecenie przed synchronizacją") : L.T("Wstrzymano: polecenie przed synchronizacją się nie udało"), held.Errors);
+                return;
+            }
+        }
+        _beforeDone = true;
         try
         {
             _running = true;
@@ -894,6 +925,7 @@ public sealed class SyncRunWindow : DialogWindow
         catch (Exception ex)
         {
             _running = false;
+            RunAfterDetached("errors");
             Done(L.T("Analiza się nie udała"), new[] { ex.Message });
             return;
         }
@@ -905,7 +937,11 @@ public sealed class SyncRunWindow : DialogWindow
             if (_skipPreview) Finish(success: Result?.Ok == true);
         }
         else if (_skipPreview && !_plan.Fatals.Any()) Primary();
-        else if (_skipPreview) Finish(success: false); // wstrzymane zabezpieczeniem
+        else if (_skipPreview)
+        {
+            RunAfterDetached("held");
+            Finish(success: false); // wstrzymane zabezpieczeniem
+        }
     }
 
     /// <summary>
@@ -923,6 +959,7 @@ public sealed class SyncRunWindow : DialogWindow
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await AfterHookAsync(result);
         _running = false;
         Result = result;
         _entry = SyncRunner.Record(_job, result, scheduled: false);
@@ -1018,6 +1055,7 @@ public sealed class SyncRunWindow : DialogWindow
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await AfterHookAsync(result);
         _running = false;
         Result = result;
         _progress.Finish(result);
@@ -1027,6 +1065,29 @@ public sealed class SyncRunWindow : DialogWindow
             : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
         await AfterSuccessAsync(result);
+    }
+
+    /// <summary>„Po” na końcu wykonania (dopisuje do wyniku dziennik „przed” i „po”).</summary>
+    async Task AfterHookAsync(SyncResult result)
+    {
+        if (!_beforeDone || _afterDone) return;
+        _afterDone = true;
+        if (_job.After is { IsSet: true } after)
+        {
+            _title.Text = L.T("Polecenie po synchronizacji…");
+            _info.Text = after.Program;
+        }
+        var log = _hookLog.ToList();
+        await Task.Run(() => SyncHooks.RunAfter(_job, result, log));
+    }
+
+    /// <summary>„Po”, gdy okno kończy bez wykonania (anulowany podgląd, błąd analizy, wstrzymanie) - w tle, bez zapisu w historii.</summary>
+    void RunAfterDetached(string resultCode)
+    {
+        if (!_beforeDone || _afterDone || _job.After is not { IsSet: true } after) return;
+        _afterDone = true;
+        var job = _job;
+        _ = Task.Run(() => SyncHooks.Run(after, job, before: false, resultCode));
     }
 
     void Done(string title, IEnumerable<string>? errors)
