@@ -106,7 +106,7 @@ public static class HelpContent
             }),
             new(L.T("Widok analityka"), new[]
             {
-                L.T("Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz prawym klikiem na nagłówku."),
+                L.T("Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz przyciskiem z kolumnami w nagłówku panelu albo prawym klikiem na nagłówku listy - osobno dla każdego panelu. W wąskim panelu Data modyfikacji i Typ chowają się same (w menu: „ukryta - panel za wąski”)."),
                 L.T("Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików."),
                 L.T("Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików."),
                 L.T("Duplikaty: prawy klik na folderze (także na kilku zaznaczonych) → Znajdź duplikaty…, albo przycisk analizy zajętości na górnym pasku → Duplikaty. W oknie można dodać więcej folderów. Pliki o identycznej treści (ten sam rozmiar i SHA-256) są w grupach z miejscem do odzyskania; puste pliki, dowiązania i foldery chmury są pomijane. Pliki ukryte są pomijane, chyba że zaznaczysz „Uwzględnij pliki ukryte” (niezależnie od „Pokaż ukryte”; działa przy następnym szukaniu). Twarde dowiązania (kilka nazw tego samego pliku na dysku) to jeden plik, nie duplikat - w grupie jest tylko jedna z tych nazw."),

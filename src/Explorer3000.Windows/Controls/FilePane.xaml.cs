@@ -2252,20 +2252,25 @@ public partial class FilePane : UserControl
 
     void Analyst_Click(object sender, RoutedEventArgs e) => ToggleAnalystView();
 
-    void ShowColumnMenu()
+    void Columns_Click(object sender, RoutedEventArgs e) => ShowColumnMenu(ColumnsButton);
+
+    void ShowColumnMenu(UIElement? anchor = null)
     {
         if (IsThisPc) return;
         var cols = State.GetActiveColumns();
-        var cm = new ContextMenu { PlacementTarget = Files, Placement = PlacementMode.MousePoint };
+        var cm = new ContextMenu { PlacementTarget = anchor ?? Files, Placement = anchor != null ? PlacementMode.Bottom : PlacementMode.MousePoint };
         cm.Items.Add(new MenuItem { Header = State.AnalystView ? L.T("Kolumny widoku analityka") : L.T("Kolumny zwykłego widoku"), IsEnabled = false });
 
         foreach (var col in Files.Columns)
         {
             var key = col.SortMemberPath;
             if (key is "Name" or "Folder" or "Match") continue;
+            // Zaznaczona, ale schowana, bo panel jest za wąski (Data modyfikacji, Typ, Rozmiar w zwykłym widoku).
+            var title = col.Header?.ToString();
+            string Label() => cols.Contains(key) && col.Visibility != Visibility.Visible && !_resultsMode ? title + " " + L.T("(ukryta - panel za wąski)") : title ?? "";
             var mi = new MenuItem
             {
-                Header = col.Header?.ToString(),
+                Header = Label(),
                 IsCheckable = true,
                 IsChecked = cols.Contains(key),
                 StaysOpenOnClick = true,
@@ -2281,6 +2286,7 @@ public partial class FilePane : UserControl
                     cols.Remove(key);
                 }
                 UpdateColumns();
+                mi.Header = Label();
                 StateChanged?.Invoke();
                 if (mi.IsChecked && FileItem.AnalystKeys.Contains(key))
                     Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);

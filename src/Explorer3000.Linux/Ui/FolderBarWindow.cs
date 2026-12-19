@@ -226,7 +226,7 @@ public sealed class FolderBarWindow : Window
         PlaceKind.Home => Look.Icon(Look.HomeGeo, Look.Muted, 14),
         PlaceKind.Cloud => Look.Icon(Look.CloudGeo, Look.Accent, 14),
         PlaceKind.Network => Look.Icon(Look.DriveGeo, Look.Accent, 14),
-        PlaceKind.Pinned => Look.Icon(Look.PinGeo, Look.Accent, 14),
+        PlaceKind.Pinned => Look.Icon(Look.FolderGeo, FolderBrush, 14),
         _ => Look.Icon(Look.FolderGeo, FolderBrush, 14),
     };
 

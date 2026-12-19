@@ -279,7 +279,7 @@ public sealed class FileChooserWindow : Window
                     t.Margin = new Thickness(10, 4, 4, 1);
                     _places.Children.Add(t);
                 }
-                Place(p.Name, p.Path, Look.PinGeo, Look.Accent);
+                Place(p.Name, p.Path, Look.FolderGeo, FolderBrush);
             }
         }
         if (_r.Mode == ChooserMode.Open && !_r.Directory)

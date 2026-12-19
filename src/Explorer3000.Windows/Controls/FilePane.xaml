@@ -85,6 +85,10 @@
                         ToolTip="{l:T 'Widok analityka (Ctrl+Shift+A)'}" Click="Analyst_Click">
                     <ui:SymbolIcon Symbol="Shield24" />
                 </Button>
+                <Button x:Name="ColumnsButton" DockPanel.Dock="Right" Padding="7,5" Margin="2,0,0,0"
+                        ToolTip="{l:T 'Kolumny w tym panelu (też prawy klik na nagłówku listy)'}" Click="Columns_Click">
+                    <ui:SymbolIcon Symbol="ColumnTriple24" />
+                </Button>
                 <Button x:Name="SearchButton" DockPanel.Dock="Right" Padding="7,5" Margin="6,0,0,0" ToolTip="{l:T 'Szukaj (Ctrl+F albo zacznij pisać)'}" Click="Search_Click">
                     <ui:SymbolIcon Symbol="Search24" />
                 </Button>

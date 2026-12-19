@@ -187,6 +187,9 @@ public sealed partial class FilePane : UserControl
         var searchButton = IconButton(Look.Sym.Search, L.T("Szukaj (Ctrl+F albo zacznij pisać)"), ToggleSearch);
         right.Children.Add(searchButton);
         BuildThumbControls(right);
+        Button? columnsButton = null;
+        columnsButton = IconButton(Look.Sym.Columns, L.T("Kolumny w tym panelu (też prawy klik na nagłówku listy)"), () => ShowColumnMenu(columnsButton));
+        right.Children.Add(columnsButton);
         _analystButton = IconButton(Look.Sym.Shield, L.T("Widok analityka (Ctrl+Shift+A)"), ToggleAnalystView);
         right.Children.Add(_analystButton);
         var refreshButton = IconButton(Look.Sym.Refresh, L.T("Odśwież (F5)"), HardRefresh);
@@ -198,7 +201,7 @@ public sealed partial class FilePane : UserControl
         header.Children.Add(right);
         // Bardzo wąski panel (np. 3x3 z otwartymi ulubionymi): gdy przyciski się nie mieszczą, chowaj te, które mają
         // też inną drogę (F5, folder domowy z menu, szukanie przez pisanie).
-        var optional = new[] { refreshButton, homeButton, searchButton };
+        var optional = new[] { refreshButton, homeButton, searchButton, columnsButton };
         header.SizeChanged += (_, e) =>
         {
             if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 1) return;
@@ -460,7 +463,9 @@ public sealed partial class FilePane : UserControl
         var name = new DataGridTemplateColumn
         {
             Header = L.T("Nazwa"),
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+            // Szerokość w pikselach, dopasowywana do panelu w FitNameColumn. Kolumna „*” w Avalonia DataGrid przy
+            // przeciąganiu ściskała kolumny po prawej do zera, a przy zwężaniu rozjeżdżała nagłówki z treścią.
+            Width = new DataGridLength(300),
             MinWidth = 140,
             CanUserSort = true,
             SortMemberPath = "Name",
@@ -630,25 +635,35 @@ public sealed partial class FilePane : UserControl
             _analystButton.ClearValue(BorderThicknessProperty);
         }
 
-        // DataGrid nie przelicza szerokości po zmianie zestawu kolumn ani szerokości panelu: Nazwa zostaje
-        // przy starej szerokości, Rozmiar jest ściśnięty, a nowe kolumny (widok analityka) lądują poza widokiem.
-        // Przestawienie szerokości przez 0 po ułożeniu wymusza przeliczenie (jak w wersji Windows).
         if (changed && !_refitPending)
         {
             _refitPending = true;
             Dispatcher.UIThread.Post(() =>
             {
                 _refitPending = false;
-                foreach (var col in _grid.Columns)
-                {
-                    if (!col.IsVisible) continue;
-                    var width = col.Width;
-                    col.Width = new DataGridLength(0);
-                    col.Width = new DataGridLength(width.Value, width.UnitType);
-                }
+                FitNameColumn();
             }, DispatcherPriority.Background);
         }
     }
+
+    /// <summary>
+    /// Nazwa wypełnia miejsce, którego nie zajmują inne kolumny - dopóki użytkownik sam nie zmieni jej szerokości
+    /// (wtedy zostaje jego szerokość, a gdy kolumny nie mieszczą się w panelu, lista przewija się w poziomie).
+    /// </summary>
+    void FitNameColumn()
+    {
+        var name = _grid.Columns[0];
+        if (_nameAutoWidth is double auto && Math.Abs(name.Width.Value - auto) > 0.5) return; // ustawiona ręcznie
+        double avail = _grid.Bounds.Width;
+        if (avail <= 0) return;
+        double others = _grid.Columns.Where(c => c != name && c.IsVisible).Sum(c => c.Width.IsAbsolute ? c.Width.Value : c.ActualWidth);
+        double w = Math.Max(name.MinWidth, Math.Floor(avail - others - 14)); // 14: pasek przewijania nad listą
+        _nameAutoWidth = w;
+        name.Width = new DataGridLength(w);
+    }
+
+    /// <summary>Szerokość Nazwy ustawiona ostatnio przez program; null - jeszcze nie dopasowana.</summary>
+    double? _nameAutoWidth;
 
     double _columnsWidth;
     bool _refitPending;
@@ -1454,7 +1469,7 @@ public sealed partial class FilePane : UserControl
         if (State.AnalystView) RequestInitialAnalysis();
     }
 
-    void ShowColumnMenu()
+    void ShowColumnMenu(Control? anchor = null)
     {
         if (IsThisPc) return;
         var cols = State.GetActiveColumns();
@@ -1463,13 +1478,16 @@ public sealed partial class FilePane : UserControl
         foreach (var (col, key) in _keys)
         {
             if (key is "Name" or "Folder" || !LinuxColumns.Contains(key)) continue;
-            var mi = new MenuItem { Header = _headers[col], ToggleType = MenuItemToggleType.CheckBox, IsChecked = cols.Contains(key), StaysOpenOnClick = true };
+            // Zaznaczona, ale schowana, bo panel jest za wąski (Data modyfikacji, Typ w zwykłym widoku).
+            string Label() => cols.Contains(key) && !col.IsVisible && !_resultsMode ? _headers[col] + " " + L.T("(ukryta - panel za wąski)") : _headers[col];
+            var mi = new MenuItem { Header = Label(), ToggleType = MenuItemToggleType.CheckBox, IsChecked = cols.Contains(key), StaysOpenOnClick = true };
             mi.Click += (_, _) =>
             {
                 if (cols.Contains(key)) cols.Remove(key);
                 else cols.Add(key);
                 mi.IsChecked = cols.Contains(key);
                 UpdateColumns();
+                mi.Header = Label();
                 StateChanged?.Invoke();
                 if (FileItem.AnalystKeys.Contains(key)) RequestInitialAnalysis();
             };
@@ -1483,7 +1501,7 @@ public sealed partial class FilePane : UserControl
         var toggle = new MenuItem { Header = State.AnalystView ? L.T("Wróć do zwykłego widoku") : L.T("Włącz widok analityka"), InputGesture = new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift) };
         toggle.Click += (_, _) => ToggleAnalystView();
         cm.Items.Add(toggle);
-        cm.Open(_grid);
+        cm.Open(anchor ?? _grid);
     }
 
     // =====================================================================

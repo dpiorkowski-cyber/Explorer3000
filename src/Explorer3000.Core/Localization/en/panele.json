@@ -305,5 +305,7 @@
   "Argumenty dla „{0}” (oddzielone spacjami, z odstępem w cudzysłowie: \"a b\" albo 'a b'):": "Arguments for \"{0}\" (separated by spaces; quote values with spaces: \"a b\" or 'a b'):",
   "Popraw": "Fix",
   "Argument z cudzysłowem (\") nie może iść przez cmd.": "An argument containing a quote (\") cannot be passed through cmd.",
-  "\n\nPoprawić?": "\n\nFix it?"
+  "\n\nPoprawić?": "\n\nFix it?",
+  "Kolumny w tym panelu (też prawy klik na nagłówku listy)": "Columns in this pane (also right-click the list header)",
+  "(ukryta - panel za wąski)": "(hidden - pane too narrow)"
 }

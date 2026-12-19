@@ -79,7 +79,7 @@ public sealed partial class Sidebar
     {
         bool exists = Available(pin.Path);
         var name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var row = MakeRow(level, name, Look.Icon(Look.PinGeo, exists ? Look.Accent : Look.Muted), null, null,
+        var row = MakeRow(level, name, Look.Icon(Look.FolderGeo, exists ? Look.FolderBrush : Look.Muted), null, null,
             exists ? pin.Path : L.T($"{pin.Path}\n(folder niedostępny)"));
         if (!exists) row.Opacity = 0.55;
         AttachNavigation(row, pin.Path, pinnable: true, pin: pin);
