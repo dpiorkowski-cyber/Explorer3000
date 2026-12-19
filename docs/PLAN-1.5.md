@@ -75,3 +75,21 @@ Poza zakresem (backlog): zaległe testy z 1.2, konto GitHub dla agenta, podpis i
 - Agent „udostepnianie” (worktree): kroki 6 i 7 (serwer WebDAV, skrzynka, link, telewizor).
 - Agent „duplikaty” (worktree): krok 3 (szukanie w treści i duplikaty).
 - Sesja główna: kroki 1, 2, 4 (archiwa, miniatury, skróty – te same pliki paneli), potem scalenie gałęzi agentów i krok 8.
+
+## Seria 2: CachyOS (decyzje właściciela 2026-12-19)
+
+Właściciel przeszedł na CachyOS (KDE Plasma 6) - Linux ma pierwszeństwo. Źródła: briefy w `~/OD_MASTERA` (kopie zapasowe, panel skryptów w terminalu, SFTP przez system, lista z testów na CachyOS). **Wszystko wchodzi do 1.5** (gałąź `feat/v1.5`, wydanie 1.5.0 na końcu, po drodze `experimental.N`).
+
+### Kroki
+0. **Testy w repo** - `tests/Explorer3000.Core.Tests` (xUnit, w CI). Testy silników z 1.4 / 1.5 były w scratchpadzie poza repo i przepadły.
+A. **Poprawki z testów na CachyOS** (Linux, część też Windows): strzałka „Dalej” (oba systemy, przycisk myszy „wstecz/dalej”, Alt+→); podwolumeny btrfs nie jako dyski, ikony punktów montowania; uruchamianie AppImage / programów / skryptów z listy (bit wykonywania, ELF, `#!`); wypakowanie tar.gz / tar.zst (bez dwukrotnego kopiowania przez `/tmp`, bity wykonywania, dowiązania, zapas `bsdtar`); „Edytuj” (domyślny edytor tekstu) i edytor dla rozszerzeń; kolumna uprawnień z właścicielem / grupą i sortowaniem; motyw kursora z KDE; Super+E w KDE; panel skryptów (terminal z pauzą i kodem wyjścia, argumenty, okno odłączone od programu, „Zatrzymaj”).
+B. **„Ten komputer” jak w Windows i Chmura:** wszystkie partycje (`lsblk`), montowanie `udisksctl`, **na stałe = wpis w fstab przez pkexec** (D25); Chmura: **lista `rclone listremotes`, klik = `rclone mount --daemon` do `~/Chmura/<nazwa>`** (D26), foldery bisync jako skróty.
+C. **Kopie zapasowe (MVP z briefu, rozbudowa `SyncJob`, bez nowego formatu):** tożsamość celu (znacznik `.explorer3000-target` + UUID / punkt montowania; zakaz tworzenia korzenia celu), bezpiecznik usunięć (%), podgląd obowiązkowy przed pierwszym przebiegiem z harmonogramu, retencja wersji 7/4/6 i rozmiar, weryfikacja SHA-256 (próbka / pełna), „ostatni sukces” i stan „nieaktualna” z powiadomieniem, status „wstrzymano (zabezpieczenie)”, dysk zewnętrzny (udisks2), okno „Wersje” z przywracaniem, wpis do `journalctl --user`.
+D. **sshfs „Podłącz jako dysk” dla hostów SFTP i Taildrop** (D27 do decyzji: źródło zaufanego klucza hosta).
+E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źródło, send/receive, VM libvirt, haki przed / po.
+
+### Decyzje
+- **D25:** montowanie na stałe przez wpis w `/etc/fstab` (UUID, `nofail,x-systemd.automount`), podgląd wiersza, kopia fstab, pkexec.
+- **D26:** rclone - lista zdalnych + montowanie na klik.
+- **D27 (otwarte):** sshfs - rekomendacja: profile z `~/.ssh/config` przez systemowy `known_hosts`, hosty z bazy programu przez zapamiętany odcisk wpisany do prywatnego `known_hosts` (zawsze `StrictHostKeyChecking=yes`).
+- Pytania z briefu kopii (sekcja 9) - przy etapie C.
