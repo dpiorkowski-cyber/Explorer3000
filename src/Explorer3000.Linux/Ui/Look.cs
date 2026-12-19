@@ -71,6 +71,7 @@ public static class Look
     {
         public const char Share = '', FolderPeople = ''; // Share24, FolderPeople24 (udostępnianie)
         public const char ChevronLeft = ''; // ChevronLeft16 (para do ChevronRight)
+        public const char Storage = '', UsbStick = '', MapDrive = ''; // dyski w pasku bocznym
         public const char ArrowRight = '', ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
             Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',
             PinOff = '', Eye = '', Swap = '', DataPie = '', Add = '', ChevronDown = '',
@@ -145,6 +146,10 @@ public static class Look
         if (Code.Contains(ext)) return CodeBrush;
         return FileBrush;
     }
+
+    /// <summary>Ikona dysku w pasku bocznym i w „Ten komputer”: system, dysk wewnętrzny, wymienny, sieciowy, chmura.</summary>
+    public static Control DriveIcon(bool system, bool removable, bool network = false, bool cloud = false, double size = 16) =>
+        Symbol(cloud ? Sym.Cloud : network ? Sym.MapDrive : removable ? Sym.UsbStick : system ? Sym.Storage : Sym.HardDrive, size);
 
     public static Geometry GeometryFor(FileItem? item) =>
         item == null ? FileGeo : item.IsDrive ? DriveGeo : item.IsDirectory ? FolderGeo : FileGeo;

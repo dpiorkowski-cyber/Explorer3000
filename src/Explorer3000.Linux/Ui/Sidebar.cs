@@ -338,7 +338,7 @@ public sealed partial class Sidebar : UserControl
         {
             AddSection("pc", _mounts.Where(m => !m.Network && !m.Cloud).Select(m => (m.Root, (Func<Border>)(() => // udziały sieciowe są w „Sieć”
             {
-                var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Muted), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
+                var row = MakeRow(1, m.Name, Look.DriveIcon(m.Root == "/", m.Removable), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
                 AttachNavigation(row, m.Root, pinnable: true);
                 AttachFileDrop(row, m.Root, m.Name);
                 return row;
@@ -441,13 +441,13 @@ public sealed partial class Sidebar : UserControl
                 // Klucz udziału gvfs i dodanego adresu to adres bez użytkownika - podłączony i odłączony trzymają miejsce.
                 var items = _mounts.Where(m => m.Network).Select(m => (m.Root, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, m.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, L.T($"{m.Root}\nUdział sieciowy"));
+                    var row = MakeRow(1, m.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null, L.T($"{m.Root}\nUdział sieciowy"));
                     AttachNavigation(row, m.Root, pinnable: true);
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
                 }))).Concat(_gvfs.Where(g => !g.Cloud).Select(g => (g.Uri.Length > 0 ? Gvfs.WithoutUser(g.Uri) : g.Path, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, g.Name, Look.Icon(Look.DriveGeo, Look.Accent), null, null, $"{g.Uri}\n{g.Path}");
+                    var row = MakeRow(1, g.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null, $"{g.Uri}\n{g.Path}");
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
                     return row;

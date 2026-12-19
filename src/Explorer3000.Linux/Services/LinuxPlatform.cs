@@ -351,46 +351,36 @@ public static class Mounts
         "fuse.rclone", "rclone", "fuse.google-drive-ocamlfuse", "fuse.onedriver",
     };
 
-    /// <summary>Punkt montowania → źródło (pierwsza kolumna /proc/mounts, np. <c>gdrive:</c> dla rclone).</summary>
-    static Dictionary<string, string> Sources()
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        try
-        {
-            foreach (var line in File.ReadLines("/proc/mounts"))
-            {
-                var f = line.Split(' ');
-                if (f.Length < 3) continue;
-                // Spacje w ścieżkach są zapisane jako \040.
-                map[Unescape(f[1])] = Unescape(f[0]);
-            }
-        }
-        catch { }
-        return map;
-        static string Unescape(string s) => s.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\134", "\\");
-    }
-
     public static List<MountInfo> List()
     {
         var list = new List<MountInfo>();
-        var sources = Sources();
+        var table = MountTable.Read();
+        var entries = new Dictionary<string, MountLine>(StringComparer.Ordinal);
+        foreach (var e in table) entries[e.Root] = e; // ostatni wpis wygrywa (montowanie na wierzchu)
+        // Ten sam dysk w kilku miejscach (podwolumeny btrfs: /home, /root, /var/log…) - tylko najpłytszy punkt.
+        var duplicates = MountTable.Duplicates(table);
         foreach (var d in DriveInfo.GetDrives())
         {
             try
             {
                 var root = d.Name;
+                var key = root.Length > 1 ? root.TrimEnd('/') : root;
+                if (duplicates.Contains(key)) continue;
+                entries.TryGetValue(key, out var entry);
+                // Typ z /proc/mounts (np. „fuse.rclone”); DriveInfo zna tylko typ z jądra („fuse”).
+                var format = entry?.FsType ?? d.DriveFormat;
                 if (!d.IsReady) continue;
-                if (IgnoredFs.Contains(d.DriveFormat)) continue;
+                if (IgnoredFs.Contains(format) || IgnoredFs.Contains(d.DriveFormat)) continue;
                 if (IgnoredPrefixes.Any(p => root == p || root.StartsWith(p + "/"))) continue;
                 if ((root == "/run" || root.StartsWith("/run/")) && !root.StartsWith("/run/media/")) continue;
                 if (root is "/tmp" or "/var/tmp" or "/dev/shm") continue;
-                bool cloud = CloudFs.Contains(d.DriveFormat);
+                bool cloud = CloudFs.Contains(format);
                 // Chmura bez limitu (np. Proton przez rclone) zgłasza rozmiar 0 - i tak ją pokazujemy.
                 if (d.TotalSize <= 0 && !cloud) continue;
 
                 bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
                 bool network = !cloud && (d.DriveType == DriveType.Network ||
-                               d.DriveFormat is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
+                               format is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs");
                 string type = root == "/" ? "System" : cloud ? L.T("Chmura") : removable ? L.T("Dysk wymienny") : network ? L.T("Udział sieciowy") : L.T("Dysk lokalny");
                 string folder = Path.GetFileName(root.TrimEnd('/'));
                 string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
@@ -401,8 +391,7 @@ public static class Mounts
                     total = d.TotalSize;
                 }
                 catch { }
-                sources.TryGetValue(root.Length > 1 ? root.TrimEnd('/') : root, out var source);
-                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, source ?? ""));
+                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, entry?.Source ?? ""));
             }
             catch
             {
