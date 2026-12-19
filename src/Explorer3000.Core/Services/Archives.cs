@@ -29,7 +29,7 @@ public sealed class ArchivePasswordException(string archive, bool wrong) : Excep
 /// </summary>
 public static class Archives
 {
-    static readonly string[] Compressed = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tbz"];
+    static readonly string[] Compressed = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tbz", ".tar.zst", ".tzst"];
     static readonly string[] Random = [".zip", ".7z", ".rar", ".tar"];
     /// <summary>Tylko przez 7-Zip (SharpCompress ich nie czyta).</summary>
     static readonly string[] SevenZipOnly = [".iso", ".cab", ".wim", ".xar", ".lzh", ".arj"];
@@ -41,6 +41,9 @@ public static class Archives
         EndsWithAny(fileName, Random) || EndsWithAny(fileName, Compressed) || EndsWithAny(fileName, SevenZipOnly) && SevenZip.Available;
 
     static bool IsStreamed(string file) => EndsWithAny(file, Compressed);
+
+    /// <summary>Archiwum tar (także skompresowane) - na Linuksie całe wypakowuje je systemowy <c>tar</c>.</summary>
+    public static bool IsTarFamily(string file) => EndsWithAny(file, Compressed) || file.EndsWith(".tar", StringComparison.OrdinalIgnoreCase);
 
     static readonly char[] Separators = OperatingSystem.IsWindows() ? ['\\', '/'] : ['/'];
 

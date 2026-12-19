@@ -144,6 +144,13 @@ public static class ArchiveUi
             targetDir = Path.Combine(targetDir, StripArchiveExtension(Path.GetFileName(archive)));
             Directory.CreateDirectory(targetDir);
         }
+        // Linux, archiwum tar do pustego folderu: systemowy tar wprost do celu - bez kopii w /tmp (na CachyOS i Fedorze
+        // to pamięć RAM), z prawami, dowiązaniami i każdą kompresją, którą zna tar (gz, xz, bz2, zst). Bez Cofnij.
+        if (!OperatingSystem.IsWindows() && Archives.IsTarFamily(archive) && Desktop.Which("tar") != null && IsEmptyDir(targetDir))
+        {
+            await SystemTarAsync(archive, targetDir);
+            return;
+        }
         IReadOnlyList<string> top;
         try
         {
@@ -163,10 +170,61 @@ public static class ArchiveUi
         await App.Ops.TransferAsync(top, targetDir, isMove: false);
     }
 
+    static bool IsEmptyDir(string dir)
+    {
+        try { return Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any(); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// <c>tar -xf archiwum -C cel</c> z kartą postępu (przerwanie zatrzymuje tar). GNU tar sam pomija ścieżki
+    /// bezwzględne i z <c>..</c>; właściciel plików = bieżący użytkownik.
+    /// </summary>
+    static async Task SystemTarAsync(string archive, string targetDir)
+    {
+        using var card = App.Ops.StartProgress(L.T("Wypakowywanie z archiwum"), delayMs: 400);
+        card.Report(Path.GetFileName(archive), null);
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("tar")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                RedirectStandardInput = true,
+            };
+            foreach (var a in new[] { "-x", "--no-same-owner", "-f", archive, "-C", targetDir }) psi.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            p.StandardInput.Close();
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            try { await p.WaitForExitAsync(card.Token); }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(); } catch { }
+                App.Ops.Status(L.T("Anulowano"));
+                return;
+            }
+            await stdout;
+            var err = (await stderr).Trim();
+            if (p.ExitCode != 0)
+            {
+                var detail = err.Length > 0 ? err : "tar: " + p.ExitCode;
+                App.Ops.Warn(L.T($"Nie udało się wypakować:\n{detail}"));
+            }
+            else
+                App.Ops.Status(L.T($"Wypakowano do: {targetDir}"));
+        }
+        catch (Exception ex)
+        {
+            App.Ops.Warn(L.T($"Nie udało się wypakować:\n{ex.Message}"));
+        }
+    }
+
     /// <summary>„paczka.tar.gz” → „paczka”, „zdjęcia.zip” → „zdjęcia”.</summary>
     public static string StripArchiveExtension(string name)
     {
-        foreach (var ext in new[] { ".tar.gz", ".tar.xz", ".tar.bz2" })
+        foreach (var ext in new[] { ".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst" })
             if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return name[..^ext.Length];
         var stripped = Path.GetFileNameWithoutExtension(name);
         return stripped.Length > 0 ? stripped : name;

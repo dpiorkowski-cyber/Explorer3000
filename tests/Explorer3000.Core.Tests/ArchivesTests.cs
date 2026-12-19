@@ -10,7 +10,9 @@ public sealed class ArchivesTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
-    private string MakeTarGz()
+    private string MakeTarGz() => MakeTar("paczka.tar.gz", "-czf");
+
+    private string MakeTar(string fileName, params string[] flags)
     {
         var src = Path.Combine(_dir, "src");
         Directory.CreateDirectory(Path.Combine(src, "paczka", "bin"));
@@ -20,13 +22,27 @@ public sealed class ArchivesTests : IDisposable
         File.SetUnixFileMode(exe, (UnixFileMode)0b111_101_101);
         File.CreateSymbolicLink(Path.Combine(src, "paczka", "skrot.sh"), "bin/uruchom.sh");
         File.CreateSymbolicLink(Path.Combine(src, "paczka", "ucieczka"), "../../../../etc/passwd");
-        var tgz = Path.Combine(_dir, "paczka.tar.gz");
+        var tgz = Path.Combine(_dir, fileName);
+        if (File.Exists(tgz)) return tgz;
         var psi = new ProcessStartInfo("tar") { WorkingDirectory = src };
-        foreach (var a in new[] { "-czf", tgz, "paczka" }) psi.ArgumentList.Add(a);
+        foreach (var a in flags.Append(tgz).Append("paczka")) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         p.WaitForExit();
         Assert.Equal(0, p.ExitCode);
         return tgz;
+    }
+
+    [Fact]
+    public async Task TarZst_lists_and_extracts()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var zst = MakeTar("paczka.tar.zst", "--zstd", "-cf");
+        Assert.True(Archives.CanBrowse(zst));
+        Assert.Contains(Archives.List(zst, "paczka"), e => e.Name == "zażółć.txt");
+        var target = Path.Combine(_dir, "zst");
+        Directory.CreateDirectory(target);
+        await Archives.ExtractAsync([Archives.Combine(zst, "paczka")], target, null, CancellationToken.None);
+        Assert.Equal("gęślą jaźń", File.ReadAllText(Path.Combine(target, "paczka", "zażółć.txt")));
     }
 
     [Fact]

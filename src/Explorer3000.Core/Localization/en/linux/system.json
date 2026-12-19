@@ -20,5 +20,6 @@
   "Nie udało się nadać prawa wykonywania:\n{0}": "Could not make the file executable:\n{0}",
   "Uruchamianie: {0}": "Starting: {0}",
   "Nie udało się uruchomić „{0}”.": "Could not start “{0}”.",
-  "AppImage potrzebuje biblioteki FUSE 2. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.": "AppImages need the FUSE 2 library. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2."
+  "AppImage potrzebuje biblioteki FUSE 2. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.": "AppImages need the FUSE 2 library. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.",
+  "Wypakowano do: {0}": "Extracted to: {0}"
 }
