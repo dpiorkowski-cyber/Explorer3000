@@ -227,16 +227,20 @@ public sealed class SyncPlanDialog : DialogBase
         {
             if (_grid.SelectedItem is SyncPlanRow r) _edit(r.Job);
         };
+        var report = new Button { Content = L.T("Raport zadań"), MinWidth = 110, Margin = new Thickness(0, 0, 12, 0), ToolTip = L.T("Wszystkie zadania (także bez harmonogramu): ustawienia i stan, w Markdown - do dokumentacji") };
+        report.Click += (_, _) => ShowJobsReport();
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
 
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
         DockPanel.SetDock(add, Dock.Left);
+        DockPanel.SetDock(report, Dock.Left);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(_runChecked, Dock.Right);
         DockPanel.SetDock(_runAll, Dock.Right);
         DockPanel.SetDock(_editButton, Dock.Right);
         footer.Children.Add(add);
+        footer.Children.Add(report);
         footer.Children.Add(close);
         footer.Children.Add(_runChecked);
         footer.Children.Add(_runAll);
@@ -335,5 +339,19 @@ public sealed class SyncPlanDialog : DialogBase
     void OnRowChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SyncPlanRow.Checked)) CheckedChanged();
+    }
+
+    /// <summary>Raport wszystkich zadań (E2): zapis do pliku i okno raportu z „Otwórz w Markdown” / „Pokaż plik raportu”.</summary>
+    void ShowJobsReport()
+    {
+        try
+        {
+            var (path, md) = SyncJobsReport.Write(_jobs());
+            new ReportDialog(L.T("Raport zadań"), md, path, guide: true).Show();
+        }
+        catch (Exception ex)
+        {
+            _count.Text = L.T($"Nie udało się zapisać raportu: {ex.Message}");
+        }
     }
 }

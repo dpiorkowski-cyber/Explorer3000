@@ -142,8 +142,11 @@ public sealed class ReportWindow : Window
     static Control RenderTable(Table t)
     {
         int cols = t.Rows.Count == 0 ? 0 : t.Rows.Max(r => r.Count);
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Left };
-        for (int c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(c == 0 ? 220 : 160)));
+        // Wąskie tabele (podsumowanie uruchomienia) - stałe kolumny; szerokie (raport zadań) - dzielą szerokość okna.
+        bool wide = cols > 4;
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = wide ? HorizontalAlignment.Stretch : HorizontalAlignment.Left };
+        for (int c = 0; c < cols; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(wide ? new GridLength(c == 0 ? 1.4 : 1, GridUnitType.Star) : new GridLength(c == 0 ? 220 : 160)));
         for (int r = 0; r < t.Rows.Count; r++)
         {
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));

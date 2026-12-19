@@ -26,7 +26,8 @@ public sealed class ReportDialog : DialogBase
 
     /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
     /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
-    public ReportDialog(string title, string markdown, string? file = null) : base(title, 900)
+    /// <param name="guide">Tekst w całości, bez uwagi o dzienniku zdarzeń (np. raport zadań).</param>
+    public ReportDialog(string title, string markdown, string? file = null, bool guide = false) : base(title, 900)
     {
         Height = 640;
         MinHeight = 320;
@@ -34,8 +35,12 @@ public sealed class ReportDialog : DialogBase
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var shown = Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
-        shown += "\n" + Services.Sync.SyncReport.JournalNote(removed) + "\n";
+        var shown = markdown;
+        if (!guide)
+        {
+            shown = Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
+            shown += "\n" + Services.Sync.SyncReport.JournalNote(removed) + "\n";
+        }
         var doc = Render(shown);
         var viewer = new FlowDocumentScrollViewer
         {
