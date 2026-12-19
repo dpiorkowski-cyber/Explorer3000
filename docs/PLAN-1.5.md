@@ -108,7 +108,7 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 1. **E1** polecenia przed / po (Core, oba systemy). - zrobione.
 2. **E2** raport zadań do Markdown. - zrobione.
 3. **E3** remote rclone jako cel (`RcloneSide`) + „wrażliwe” → tylko `crypt`, oba sposoby w oknie zadania. - zrobione.
-4. **E4** pomocnik roota + polkit (Linux) - pliki do instalacji, skrypt do przejrzenia.
+4. **E4** pomocnik roota + polkit (Linux) - pliki do instalacji, skrypt do przejrzenia. - zrobione.
 5. **E5** migawka btrfs jako źródło + wysyłka migawek snappera (`send` przyrostowo / `receive`, retencja).
 6. **E6** kopia maszyn libvirt.
 7. **E7** restic jako rodzaj celu.

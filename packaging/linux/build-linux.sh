@@ -22,6 +22,8 @@ cp "$ROOT/packaging/linux/explorer3000.desktop" "$WORK/explorer3000/"
 cp "$ROOT/LICENSE" "$WORK/explorer3000/"
 # Okno otwierania i zapisu (xdg-desktop-portal): pliki dla pakietów i opis dla wersji tar.gz.
 cp -r "$ROOT/packaging/linux/portal" "$WORK/explorer3000/portal"
+# Pomocnik migawek btrfs (D33): tylko pliki - instaluje go świadomie właściciel (sudo bash root-helper/install-root-helper.sh).
+cp -r "$ROOT/packaging/linux/root-helper" "$WORK/explorer3000/root-helper"
 rm -f "$WORK/explorer3000/"*.pdb
 
 echo "==> Archiwum tar.gz"

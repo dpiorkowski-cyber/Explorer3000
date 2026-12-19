@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Explorer3000: pomocnik migawek btrfs (D33). Bez reguły użytkownika - hasło administratora (zapamiętane na chwilę). -->
+<policyconfig>
+  <vendor>Explorer3000</vendor>
+  <action id="org.explorer3000.root-helper">
+    <description>Explorer3000: btrfs snapshots for backups</description>
+    <description xml:lang="pl">Explorer3000: migawki btrfs do kopii zapasowych</description>
+    <message>Explorer3000 needs administrator rights to create, send or delete btrfs snapshots</message>
+    <message xml:lang="pl">Explorer3000 potrzebuje uprawnień administratora, żeby utworzyć, wysłać albo usunąć migawki btrfs</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/explorer3000/explorer3000-root-helper</annotate>
+  </action>
+</policyconfig>

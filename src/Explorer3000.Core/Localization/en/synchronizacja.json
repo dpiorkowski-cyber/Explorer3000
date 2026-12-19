@@ -688,5 +688,8 @@
   "Zapytań na sekundę:": "Requests per second:",
   "Równoległe sprawdzanie:": "Parallel checkers:",
   "Dla par z adresem rclone: (--tpslimit i --checkers; 0 = bez limitu). Niskie wartości chronią przed blokadą konta, np. w Proton Drive.": "For pairs with an rclone: address (--tpslimit and --checkers; 0 = no limit). Low values protect against account lockouts, e.g. in Proton Drive.",
-  "Limity rclone: zapytań na sekundę 0-1000, równoległe sprawdzanie 0-64 (0 = bez limitu).": "rclone limits: requests per second 0-1000, parallel checkers 0-64 (0 = no limit)."
+  "Limity rclone: zapytań na sekundę 0-1000, równoległe sprawdzanie 0-64 (0 = bez limitu).": "rclone limits: requests per second 0-1000, parallel checkers 0-64 (0 = no limit).",
+  "Migawki btrfs wymagają pomocnika roota. Zainstaluj go raz: sudo bash /opt/explorer3000/root-helper/install-root-helper.sh --user <login> --source / --target <folder na dysku kopii> (w źródłach: packaging/linux/root-helper; skrypt do przejrzenia; z --user operacje działają też z harmonogramu bez hasła).": "btrfs snapshots need the root helper. Install it once: sudo bash /opt/explorer3000/root-helper/install-root-helper.sh --user <login> --source / --target <folder on the backup drive> (in the sources: packaging/linux/root-helper; review the script first; with --user the operations also work from the schedule without a password).",
+  "Brak zgody na operację roota (anulowane okno hasła albo pomocnik niezainstalowany).": "The root operation was not authorized (password dialog cancelled or helper not installed).",
+  "Pomocnik roota zakończył się kodem {0}": "The root helper exited with code {0}"
 }
