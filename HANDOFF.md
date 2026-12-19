@@ -9,6 +9,7 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - A: strzałka „Dalej” (oba systemy, Alt+→, przycisk myszy); dyski z `/proc/mounts` bez duplikatów podwoluminów btrfs i z ikonami; programy / AppImage / skrypty z listy (bit wykonywania, podpowiedź fuse2, skrypt w terminalu z pauzą); `.tar.zst`, prawa Uniksa i bezpieczne dowiązania przy wypakowaniu, tar systemowym `tar`; „Edytuj” / „Edytuj w” i edytor dla rozszerzenia (Ustawienia programu → Edytory, F4 w trybie TC); kolumna „Uprawnienia” od razu i nowa „Właściciel”; motyw kursora z KDE / GNOME; panel skryptów (terminal z pauzą i kodem wyjścia, argumenty, okno niezależne od programu, „Zatrzymaj”); Super+E w KDE (kglobalshortcutsrc, po ponownym zalogowaniu).
   - B: niezamontowane partycje w „Ten komputer” i pasku (udisks; LUKS w terminalu), „Odmontuj”, „Zamontuj na stałe…” (fstab przez pkexec, D25); Chmura: połączenia rclone, klik montuje w `~/Chmura/<nazwa>`, „Odłącz”, foldery bisync (D26).
   - C (część): tożsamość celu (znacznik `.explorer3000-target`, dysk), limit usuwania, wynik „wstrzymano (zabezpieczenie)”; retencja wersji 7/4/6 i limit GB; ostatni sukces, ostrzeżenie „nieaktualna” (kolumna, plakietka, powiadomienie raz dziennie); harmonogram czeka na pierwszy przebieg z okna; priorytety w `journalctl --user`.
+  - C (reszta): okno „Wersje” (oba systemy; przywracanie wersji, jako kopia, stan folderu na dzień; domyślnie do źródła w lustrzanej) i weryfikacja SHA-256 po kopiowaniu (wyłączona / próbka 5% / pełna); kategoria „Z systemu” z timerami kopii spoza programu (D31, Linux, tylko podgląd i dziennik); „Uruchom, gdy podłączę dysk celu” (Linux, gdy program działa); uwaga o NTFS / FAT w podglądzie (D28).
   - D (część): Taildrop w menu plików (wysyłanie, odbiór).
 - **Odstępstwa:**
   - tar systemowy bez „Cofnij”;
@@ -17,6 +18,8 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - Super+E w KDE zaczyna działać po ponownym zalogowaniu;
   - rclone i Super+E w KDE nie sprawdzone na żywo (w VM nie ma rclone ani sesji Plasma).
 - **Do testu ręcznego (CachyOS):**
+  - Okno „Wersje” (Linux i Windows): przywracanie, jako kopia, stan na dzień; weryfikacja SHA-256 w prawdziwej synchronizacji.
+  - „Z systemu”: Twoje timery `etc-backup` / `rclone-*`, dziennik systemowy, „Kopiuj”. „Uruchom, gdy podłączę dysk celu” z pendrive'em i z dyskiem LUKS.
   - „Ten komputer”: montowanie kliknięciem, „Zamontuj na stałe” i restart, LUKS.
   - Chmura rclone: lista, podłączenie, odłączenie, bisync.
   - Kopia na pendrive z harmonogramu: oznacz, odmontuj, `--sync`. Ma przyjść powiadomienie, a na `/` nic nie może przybyć.
@@ -26,7 +29,6 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - AppImage, skrypt w terminalu, „Edytuj w”, kursor, strzałka „Dalej”.
   - Panel skryptów: kliknięcia w ulubionych, „działa” i „Zatrzymaj”, okno „Argumenty…”, powiadomienia, ustawienie terminala, „Otwórz terminal tutaj”.
 - **Dalej:**
-  - C: okno „Wersje” z przywracaniem i weryfikacja SHA-256 (agent); timery systemowe w osobnej kategorii (D31) i uruchomienie po podłączeniu dysku celu (agent); uwaga o NTFS w podglądzie.
   - D: sshfs „Podłącz jako dysk” (D27 do potwierdzenia).
   - E: kopie, etap 2.
   - Przeniesienie odzyskanych starych testów (`~/OD_MASTERA/odzysk-testow`, agent).
