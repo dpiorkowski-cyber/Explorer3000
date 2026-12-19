@@ -19,6 +19,7 @@ public static class Program
     public static int Main(string[] args)
     {
         args = AdminMode.Prepare(args); // okno administratora (pkexec): ekran i własna konfiguracja, przed wszystkim
+        CursorTheme.Apply(); // przed Avalonią: libXcursor czyta środowisko przy pierwszym kursorze
         ConfigService.InitLanguage(); // przed pierwszym tekstem, także w trybach bez okna (portal, --sync, wiersz poleceń)
         bool Has(string flag) => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
