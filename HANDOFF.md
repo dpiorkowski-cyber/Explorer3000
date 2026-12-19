@@ -1,4 +1,36 @@
-# HANDOFF: dalsze prace (stan na 2026-12-17: wydane 1.4.0; w toku faza 1.5 na `feat/v1.5`, Android równolegle na `feat/android`)
+# HANDOFF: dalsze prace (stan na 2026-12-19: wydane 1.4.0; w toku 1.5 na `feat/v1.5` - seria 2 „CachyOS”; Android równolegle na `feat/android`)
+
+## Seria 2 w 1.5: CachyOS (od 2026-12-19, sesja w VM CachyOS)
+
+Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwszeństwo**. Źródła: 4 briefy w `~/OD_MASTERA` (kopie zapasowe, panel skryptów, SFTP przez sshfs, lista błędów z testów na CachyOS). Kroki 0, A-E i decyzje D25-D31: `docs/PLAN-1.5.md` („Seria 2”). Środowisko: .NET 8 w `~/.dotnet`, testy xUnit `tests/Explorer3000.Core.Tests` (krok w CI), zrzuty ekranu przez wirtualny KWin (`kwin_wayland --virtual --xwayland` + `spectacle -b`), bez symulowania wejścia. Commity lokalne, push po „ok” właściciela.
+
+- **Zrobione:**
+  - Krok 0: projekt testów xUnit (dziś ponad 110 testów Core).
+  - A: strzałka „Dalej” (oba systemy, Alt+→, przycisk myszy); dyski z `/proc/mounts` bez duplikatów podwoluminów btrfs i z ikonami; programy / AppImage / skrypty z listy (bit wykonywania, podpowiedź fuse2, skrypt w terminalu z pauzą); `.tar.zst`, prawa Uniksa i bezpieczne dowiązania przy wypakowaniu, tar systemowym `tar`; „Edytuj” / „Edytuj w” i edytor dla rozszerzenia (Ustawienia programu → Edytory, F4 w trybie TC); kolumna „Uprawnienia” od razu i nowa „Właściciel”; motyw kursora z KDE / GNOME; panel skryptów (terminal z pauzą i kodem wyjścia, argumenty, okno niezależne od programu, „Zatrzymaj”); Super+E w KDE (kglobalshortcutsrc, po ponownym zalogowaniu).
+  - B: niezamontowane partycje w „Ten komputer” i pasku (udisks; LUKS w terminalu), „Odmontuj”, „Zamontuj na stałe…” (fstab przez pkexec, D25); Chmura: połączenia rclone, klik montuje w `~/Chmura/<nazwa>`, „Odłącz”, foldery bisync (D26).
+  - C (część): tożsamość celu (znacznik `.explorer3000-target`, dysk), limit usuwania, wynik „wstrzymano (zabezpieczenie)”; retencja wersji 7/4/6 i limit GB; ostatni sukces, ostrzeżenie „nieaktualna” (kolumna, plakietka, powiadomienie raz dziennie); harmonogram czeka na pierwszy przebieg z okna; priorytety w `journalctl --user`.
+  - D (część): Taildrop w menu plików (wysyłanie, odbiór).
+- **Odstępstwa:**
+  - tar systemowy bez „Cofnij”;
+  - kolumn „Uprawnienia” i „Właściciel” nie da się sortować;
+  - rclone bez „montuj przy starcie”;
+  - Super+E w KDE zaczyna działać po ponownym zalogowaniu;
+  - rclone i Super+E w KDE nie sprawdzone na żywo (w VM nie ma rclone ani sesji Plasma).
+- **Do testu ręcznego (CachyOS):**
+  - „Ten komputer”: montowanie kliknięciem, „Zamontuj na stałe” i restart, LUKS.
+  - Chmura rclone: lista, podłączenie, odłączenie, bisync.
+  - Kopia na pendrive z harmonogramu: oznacz, odmontuj, `--sync`. Ma przyjść powiadomienie, a na `/` nic nie może przybyć.
+  - Retencja 7/4/6; ostrzeżenie „nieaktualna”; pierwszy przebieg z harmonogramu przed ręcznym ma zostać wstrzymany.
+  - Taildrop: operator tailscale, wysyłanie, odbiór.
+  - Super+E w KDE: włączenie, ponowne zalogowanie, wyłączenie (Dolphin ma odzyskać Meta+E).
+  - AppImage, skrypt w terminalu, „Edytuj w”, kursor, strzałka „Dalej”.
+  - Panel skryptów: kliknięcia w ulubionych, „działa” i „Zatrzymaj”, okno „Argumenty…”, powiadomienia, ustawienie terminala, „Otwórz terminal tutaj”.
+- **Dalej:**
+  - C: okno „Wersje” z przywracaniem i weryfikacja SHA-256 (agent); timery systemowe w osobnej kategorii (D31) i uruchomienie po podłączeniu dysku celu (agent); uwaga o NTFS w podglądzie.
+  - D: sshfs „Podłącz jako dysk” (D27 do potwierdzenia).
+  - E: kopie, etap 2.
+  - Przeniesienie odzyskanych starych testów (`~/OD_MASTERA/odzysk-testow`, agent).
+  - Pomoc i README, `experimental.2`.
 
 ## Plan: faza 1.5 (desktop) i Android - równolegle (decyzje właściciela 2026-12-17)
 
