@@ -112,7 +112,7 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 5. **E5** migawka btrfs jako źródło + wysyłka migawek snappera (`send` przyrostowo / `receive`, retencja). - zrobione.
 6. **E6** kopia maszyn libvirt. - zrobione.
 7. **E7** restic jako rodzaj celu. - zrobione.
-8. **E8** pomoc, README, `experimental.2`.
+8. **E8** pomoc, README, `experimental.2`. - pomoc i README zrobione; tag `experimental.2` na „ok” właściciela.
 
 Testy w VM: libvirt (`qemu:///session`, bez roota), qemu-img, restic - do doinstalowania skryptem do przejrzenia (`~/OD_MASTERA/vm-testy`).
 

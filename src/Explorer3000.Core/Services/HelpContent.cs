@@ -83,6 +83,19 @@ public static class HelpContent
                 L.T("Wersjonowanie: w oknie zadania „Usunięte i zastąpione pliki → Do folderu wersji” - zamiast do kosza każda stara wersja trafia do folderu wersji z datą w nazwie (np. plan.xlsx 2026-12-17 153012.xlsx), obok poprzednich. Puste pole folderu = .explorer3000-wersje w synchronizowanym folderze; wersje starsze niż podana liczba dni są usuwane."),
                 L.T("„Uwzględnij tylko”: synchronizowane są tylko pasujące pliki i foldery (np. *.jpg albo \\Dokumenty\\), reszta nie jest ani kopiowana, ani usuwana. Pusta lista = wszystko; wykluczenia działają dalej."),
             }),
+            new(L.T("Kopie zapasowe (1.5)"), new[]
+            {
+                L.T("Polecenia przed i po (okno zadania): program z argumentami, bez powłoki, z limitem czasu. Błąd „przed” wstrzymuje przebieg; „po” dostaje wynik w zmiennej E3K_RESULT (ok / errors / held / cancelled). Hasła podawaj przez plik albo zmienną środowiska, nie w argumentach - argumenty trafiają do raportu."),
+                L.T("Raport zadań (Panel synchronizacji → Raport zadań): wszystkie zadania z ustawieniami, ostatnią udaną kopią i wynikiem, zapisywany jako zadania.md."),
+                L.T("Remote rclone jako folder pary: ☁ przy polu folderu wpisuje rclone:nazwa:ścieżka - program woła rclone bez montowania, z limitami zapytań. „Dane wrażliwe”: do chmury tylko przez remote typu crypt (inny = para wstrzymana)."),
+                L.T("Lista „Zadanie:” w oknie zadania wybiera rodzaj: synchronizacja folderów albo kopia - repozytorium restic") + (windows ? "." : L.T(", migawki btrfs (snapper) i maszyna wirtualna libvirt.")) + " " + L.T("Kopie korzystają z harmonogramu, historii, raportu i poleceń przed / po; ▶ uruchamia je od razu, bez podglądu. Stare kopie: 7 dziennych, 4 tygodniowe, 6 miesięcznych (do zmiany)."),
+                L.T("restic: foldery, repozytorium (folder, sftp:, rclone:, s3:…) i hasło - zapisane w magazynie haseł systemu, do restic trafia przez zmienną środowiska. Brak repozytorium = utworzenie. Prawy klik na zadaniu → „Przywróć z restic…” przywraca wybraną migawkę do folderu."),
+            }.Concat(windows ? Array.Empty<string>() : new[]
+            {
+                L.T("Migawki btrfs wymagają pomocnika roota: raz sudo bash /opt/explorer3000/root-helper/install-root-helper.sh --user <login> --source / --target <folder na dysku kopii> (skrypt do przejrzenia). Pomocnik robi tylko operacje na migawkach w miejscach z /etc/explorer3000/root-helper.conf; z --user działa też z harmonogramu bez hasła."),
+                L.T("„Migawki btrfs (snapper)”: najnowsza migawka snappera trafia na dysk kopii (btrfs send / receive), przyrostowo od poprzedniej. „Czytaj źródło z migawki btrfs” (opcja zadania folderowego, lustro i aktualizacja): kopia stanu z jednej chwili, migawka znika po przebiegu."),
+                L.T("„Maszyna wirtualna (libvirt)”: tylko wyłączona maszyna - definicja, dyski i NVRAM do <folder>/<maszyna>/<data>. Wyłączenie i ponowne włączenie: polecenia przed / po, np. virsh shutdown --mode acpi i virsh start."),
+            }).ToArray()),
             new(L.T("Wyszukiwanie"), new[]
             {
                 L.T("Ctrl+F albo po prostu zacznij pisać: filtr w bieżącym folderze, a dalej szukanie w podfolderach."),

@@ -29,6 +29,7 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
     - E6 libvirt: `LibvirtBackup` - tylko `domstate` = shut off (inaczej „wstrzymano (zabezpieczenie)”), `dumpxml --inactive`, dyski plikowe z `domblklist --details` (bez CD-ROM) i NVRAM, `cp --sparse=always --reflink=auto` do `<cel>/<maszyna>/<czas>.czesciowa`, nazwa po udanej kopii; lista maszyn w edytorze z `virsh list --all --name`. Brak odczytu obrazu (qemu:///system, root 600) = komunikat z `setfacl` albo qemu:///session.
     - E7 restic: `ResticBackup` - hasło w magazynie haseł systemu (`explorer3000/restic/<id zadania>`, `SyncBackups.Secrets`), do restic przez `RESTIC_PASSWORD`; brak repozytorium (kod 10) = `init`; `backup --json --exclude-caches` (Windows `--use-fs-snapshot`), kod 3 = migawka z błędem odczytu; `forget --prune --keep-daily/weekly/monthly`, opcjonalnie `check`. „Przywróć z restic…” w menu zadania (Linux i Windows): lista migawek, `restore <id> --target <folder>`.
     - Programy przez `ExternalTool` (lista argumentów, `LC_ALL=C`, podmiana `EXPLORER3000_VIRSH` / `EXPLORER3000_RESTIC` / `EXPLORER3000_CP`).
+    - E8 (zrobione): pomoc w programie - sekcja „Kopie zapasowe (1.5)” (polecenia przed / po z zaleceniem haseł przez plik / zmienną, raport zadań, rclone, rodzaje zadań, restic, na Linuksie pomocnik roota, btrfs, libvirt), README PL / EN - punkt „Kopie zapasowe (1.5)”, notatki wydania `docs/wydanie-1.5.0-experimental.2.md` (GitHub generuje opis sam - do wklejenia).
     - Sprawdzone: 9 testów (retencja, wybór migawki, parsery, pełne przebiegi: btrfs przez prawdziwy skrypt pomocnika w trybie testowym, źródło z migawki z atrapą migawki, libvirt i restic z atrapami programów - virsh i restic nie są zainstalowane). Klikaniem w VM (sesja testowa, atrapy): lista rodzajów, pola libvirt z listą maszyn, zapis i ▶ = „wstrzymano” dla działającej maszyny, pola restic (zapis hasła odrzucony z komunikatem - w izolowanej sesji nie ma Secret Service), btrfs z podpowiedzią instalacji, „Źródło z migawki” bez pomocnika = zapis odrzucony. Windows tylko zbudowany.
 - **Odstępstwa:**
   - E5-E7 w jednym commicie (kod wspólny: rodzaj zadania, okna, raporty); kopie bez podglądu zmian (▶ od razu wykonuje); podsumowanie wstrzymanej kopii mówi „wstrzymano par (zabezpieczenie): 1” jak przy folderach;
@@ -73,7 +74,8 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   ```
   Do tego czasu testy Core tylko lokalnie (`dotnet test tests/Explorer3000.Core.Tests`).
 - **Dalej:**
-  - E8 (pomoc, README, `experimental.2`); test ręczny E6 (libvirt) i E7 (restic) czeka na `~/OD_MASTERA/vm-testy/instaluj-do-testow-v3.sh` (do przejrzenia i uruchomienia przez właściciela).
+  - Wydanie testowe `v1.5.0-experimental.2` - tag na „ok” właściciela (notatki: `docs/wydanie-1.5.0-experimental.2.md`); test ręczny E6 (libvirt) i E7 (restic) czeka na `~/OD_MASTERA/vm-testy/instaluj-do-testow-v3.sh` (do przejrzenia i uruchomienia przez właściciela).
+  - W katalogu głównym repozytorium jest śledzony plik PNG o nazwie `-nologo` (przypadkowy, sprzed serii 2) - do usunięcia na decyzję właściciela.
   - Pomoc i README, `experimental.2`.
 
 ## Plan: faza 1.5 (desktop) i Android - równolegle (decyzje właściciela 2026-12-17)
