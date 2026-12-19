@@ -1217,7 +1217,16 @@ public sealed partial class FilePane : UserControl
         TypeName = m.Type,
         DriveUsage = m.Total > 0 ? 1.0 - (double)m.Free / m.Total : 0,
         DriveSpaceText = L.T($"{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"),
-    }).ToList();
+    }).Concat(Drives.Unmounted().Select(d => new FileItem
+    {
+        // Niezamontowana partycja: ścieżka urządzenia, dwuklik montuje (OpenItem).
+        Name = BlockDevices.DisplayName(d, Fmt.Size),
+        FullPath = d.Path,
+        IsDirectory = true,
+        IsDrive = true,
+        TypeName = d.IsLocked ? L.T("Zaszyfrowany (LUKS)") : L.T($"Niezamontowany ({d.FsType})"),
+        DriveSpaceText = Fmt.Size(d.Size),
+    })).ToList();
 
     static bool SameListing(List<FileItem> a, List<FileItem> b)
     {
@@ -2118,6 +2127,11 @@ public sealed partial class FilePane : UserControl
 
     void OpenItem(FileItem item)
     {
+        if (item.IsDrive && item.FullPath.StartsWith("/dev/", StringComparison.Ordinal))
+        {
+            _ = MountDriveAsync(item.FullPath);
+            return;
+        }
         if (item.IsDirectory)
         {
             if (!NavigateTo(item.FullPath)) Refresh();
@@ -2148,6 +2162,20 @@ public sealed partial class FilePane : UserControl
             return;
         }
         if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+    }
+
+    /// <summary>Niezamontowana partycja w „Ten komputer”: zamontuj (udisks) i wejdź.</summary>
+    async Task MountDriveAsync(string device)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (await Task.Run(() => Drives.Unmounted().FirstOrDefault(d => d.Path == device)) is not { } d)
+        {
+            Refresh();
+            return;
+        }
+        var root = await Drives.MountAsync(owner, d);
+        if (root != null) NavigateTo(root);
+        else Refresh();
     }
 
     /// <summary>

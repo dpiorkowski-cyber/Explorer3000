@@ -30,6 +30,7 @@ public sealed partial class Sidebar : UserControl
     readonly TextBlock _pinChevron = new() { FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Muted };
     List<MountInfo> _mounts = new();
     List<GvfsMount> _gvfs = new();
+    List<BlockDevice> _unmounted = new();
     string _mountsSignature = "";
 
     /// <summary>
@@ -209,12 +210,13 @@ public sealed partial class Sidebar : UserControl
     {
         try
         {
-            var (mounts, gvfs) = await Task.Run(() => (Mounts.List(), Gvfs.List()));
-            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)));
+            var (mounts, gvfs, unmounted) = await Task.Run(() => (Mounts.List(), Gvfs.List(), Drives.Unmounted()));
+            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)).Concat(unmounted.Select(d => d.Path)));
             if (sig == _mountsSignature && _mounts.Count > 0) return;
             _mountsSignature = sig;
             _mounts = mounts;
             _gvfs = gvfs;
+            _unmounted = unmounted;
             Rebuild();
             MountsChanged?.Invoke();
         }
@@ -339,10 +341,10 @@ public sealed partial class Sidebar : UserControl
             AddSection("pc", _mounts.Where(m => !m.Network && !m.Cloud).Select(m => (m.Root, (Func<Border>)(() => // udziały sieciowe są w „Sieć”
             {
                 var row = MakeRow(1, m.Name, Look.DriveIcon(m.Root == "/", m.Removable), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
-                AttachNavigation(row, m.Root, pinnable: true);
+                AttachNavigation(row, m.Root, pinnable: true, drive: m);
                 AttachFileDrop(row, m.Root, m.Name);
                 return row;
-            }))));
+            }))).Concat(_unmounted.Select(d => ("dev:" + d.Path, (Func<Border>)(() => UnmountedRow(d))))));
         }
 
         // Folder domowy
@@ -721,7 +723,68 @@ public sealed partial class Sidebar : UserControl
         return row;
     }
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null)
+    /// <summary>Niezamontowana partycja: wyszarzona; klik = zamontuj (udisks) i otwórz, prawy klik = menu montowania.</summary>
+    Border UnmountedRow(BlockDevice d)
+    {
+        var name = BlockDevices.DisplayName(d, Fmt.Size);
+        var tip = d.IsLocked
+            ? L.T($"{d.Path}\nZaszyfrowany (LUKS) - kliknij, aby odblokować")
+            : L.T($"{d.Path} · {d.FsType} · {Fmt.Size(d.Size)}\nNiezamontowany - kliknij, aby zamontować");
+        var icon = d.IsLocked ? Look.Symbol(Look.Sym.Lock, 16, Look.Muted) : Look.DriveIcon(false, d.Removable);
+        icon.Opacity = 0.6;
+        var row = MakeRow(1, name, icon, null, null, tip);
+        row.Opacity = 0.75;
+        bool pressed = false;
+        row.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(row).Properties;
+            if (props.IsRightButtonPressed)
+            {
+                e.Handled = true;
+                var cm = new ContextMenu();
+                var mount = new MenuItem { Header = d.IsLocked ? L.T("Odblokuj…") : L.T("Zamontuj") };
+                mount.Click += (_, _) => _ = MountAndOpenAsync(d);
+                cm.Items.Add(mount);
+                if (!d.IsLocked)
+                {
+                    var permanent = new MenuItem { Header = L.T("Zamontuj na stałe…") };
+                    permanent.Click += (_, _) => _ = MountPermanentlyAsync(d);
+                    cm.Items.Add(permanent);
+                }
+                cm.Open(row);
+                return;
+            }
+            pressed = props.IsLeftButtonPressed;
+        };
+        row.PointerReleased += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            _ = MountAndOpenAsync(d);
+        };
+        return row;
+    }
+
+    async Task MountAndOpenAsync(BlockDevice d)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var root = await Drives.MountAsync(owner, d);
+        _mountsSignature = "";
+        RefreshMounts();
+        if (root != null) NavigateRequested?.Invoke(root);
+    }
+
+    async Task MountPermanentlyAsync(BlockDevice d)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var root = await Drives.MountPermanentlyAsync(owner, d);
+        _mountsSignature = "";
+        RefreshMounts();
+        if (root != null) NavigateRequested?.Invoke(root);
+    }
+
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null, MountInfo? drive = null)
     {
         bool pressed = false;
         row.PointerPressed += (_, e) =>
@@ -730,7 +793,7 @@ public sealed partial class Sidebar : UserControl
             if (props.IsRightButtonPressed)
             {
                 e.Handled = true;
-                ShowMenu(row, path, pinnable, pin, gvfs);
+                ShowMenu(row, path, pinnable, pin, gvfs, drive);
                 return;
             }
             pressed = props.IsLeftButtonPressed;
@@ -749,7 +812,7 @@ public sealed partial class Sidebar : UserControl
         };
     }
 
-    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null)
+    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null)
     {
         var cm = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -791,6 +854,22 @@ public sealed partial class Sidebar : UserControl
                 }, exists);
             Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
             Add(L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(path), exists);
+        }
+        // Zamontowany dysk (nie systemowy): odmontowanie przez udisks i montowanie na stałe (fstab).
+        if (drive is { Root: not "/" } && drive.Source.StartsWith("/dev/", StringComparison.Ordinal))
+        {
+            var device = drive.Source;
+            cm.Items.Add(new Separator());
+            Add(L.T("Odmontuj"), async () =>
+            {
+                if (await Drives.UnmountAsync(device) is { } error) App.Ops.Warn(L.T($"Nie udało się odmontować:\n{error}"));
+                _mountsSignature = "";
+                RefreshMounts();
+            });
+            Add(L.T("Zamontuj na stałe…"), async () =>
+            {
+                if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
+            });
         }
         if (gvfs != null)
         {

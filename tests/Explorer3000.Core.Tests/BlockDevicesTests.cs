@@ -1,0 +1,81 @@
+using Explorer3000.Services;
+
+namespace Explorer3000.Core.Tests;
+
+public sealed class BlockDevicesTests
+{
+    // Dysk systemowy (EFI + btrfs), drugi dysk z NTFS (Windows: zarezerwowana, odzyskiwanie, dane), LUKS odblokowany
+    // i zablokowany, pendrive exFAT, zram.
+    const string Json = """
+        {"blockdevices":[
+          {"name":"zram0","path":"/dev/zram0","fstype":"swap","size":1000,"mountpoints":["[SWAP]"],"type":"disk","rm":false,"hotplug":false},
+          {"name":"nvme0n1","path":"/dev/nvme0n1","size":1000,"mountpoints":[null],"type":"disk","model":"Samsung 990","rm":false,"hotplug":false,"children":[
+            {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","fstype":"vfat","uuid":"AAAA-BBBB","size":500,"mountpoints":["/boot"],"type":"part","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
+            {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","fstype":"btrfs","uuid":"u-root","size":900,"mountpoints":["/","/home"],"type":"part"}]},
+          {"name":"sda","path":"/dev/sda","size":2000,"mountpoints":[null],"type":"disk","model":"WD Blue","children":[
+            {"name":"sda1","path":"/dev/sda1","size":16,"mountpoints":[null],"type":"part","parttype":"e3c9e316-0b5c-4db8-817d-f92df00215ae"},
+            {"name":"sda2","path":"/dev/sda2","fstype":"ntfs","label":"Windows","uuid":"NTFS1","size":1500,"mountpoints":[null],"type":"part"},
+            {"name":"sda3","path":"/dev/sda3","fstype":"ntfs","uuid":"NTFS2","size":600,"mountpoints":[null],"type":"part","parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac"}]},
+          {"name":"sdb","path":"/dev/sdb","size":1000,"mountpoints":[null],"type":"disk","children":[
+            {"name":"sdb1","path":"/dev/sdb1","fstype":"crypto_LUKS","uuid":"luks-open","size":1000,"mountpoints":[null],"type":"part","children":[
+              {"name":"dane","path":"/dev/mapper/dane","fstype":"btrfs","label":"Dane","uuid":"u-dane","size":990,"mountpoints":[null],"type":"crypt"}]}]},
+          {"name":"sdc","path":"/dev/sdc","size":1000,"mountpoints":[null],"type":"disk","rm":true,"children":[
+            {"name":"sdc1","path":"/dev/sdc1","fstype":"crypto_LUKS","uuid":"luks-closed","size":1000,"mountpoints":[null],"type":"part"}]},
+          {"name":"sdd","path":"/dev/sdd","size":64,"mountpoints":[null],"type":"disk","hotplug":true,"children":[
+            {"name":"sdd1","path":"/dev/sdd1","fstype":"exfat","label":"MÓJ PENDRIVE","uuid":"EX-1","size":64,"mountpoints":[null],"type":"part"}]}
+        ]}
+        """;
+
+    [Fact]
+    public void Lists_only_real_unmounted_partitions()
+    {
+        var all = BlockDevices.Parse(Json);
+        var names = BlockDevices.Unmounted(all).Select(d => d.Name).ToList();
+        Assert.Equal(["sda2", "dane", "sdc1", "sdd1"], names);
+    }
+
+    [Fact]
+    public void Removable_and_model_inherited()
+    {
+        var all = BlockDevices.Parse(Json);
+        Assert.True(all.Single(d => d.Name == "sdd1").Removable);
+        Assert.Equal("WD Blue", all.Single(d => d.Name == "sda2").Model);
+        Assert.True(all.Single(d => d.Name == "sdc1").IsLocked);
+        Assert.Equal(["/", "/home"], all.Single(d => d.Name == "nvme0n1p2").MountPoints);
+    }
+
+    [Fact]
+    public void Fstab_lines_per_filesystem()
+    {
+        var all = BlockDevices.Parse(Json);
+        var ntfs = all.Single(d => d.Name == "sda2");
+        Assert.Equal("UUID=NTFS1 /mnt/windows ntfs3 uid=1000,gid=1000,umask=022,windows_names,nofail,x-systemd.automount,x-systemd.device-timeout=10s 0 0",
+            BlockDevices.FstabLine(ntfs, BlockDevices.SuggestedMountPoint(ntfs), 1000, 1000));
+        var dane = all.Single(d => d.Name == "dane");
+        Assert.Equal("UUID=u-dane /mnt/moje\\040dane btrfs defaults,noatime,nofail,x-systemd.automount,x-systemd.device-timeout=10s 0 0",
+            BlockDevices.FstabLine(dane, "/mnt/moje dane", 1000, 1000));
+        Assert.Null(BlockDevices.FstabLine(all.Single(d => d.Name == "sdc1"), "/mnt/x", 1000, 1000)); // zablokowany LUKS
+    }
+
+    [Fact]
+    public void Suggested_mount_point_is_safe()
+    {
+        var all = BlockDevices.Parse(Json);
+        Assert.Equal("/mnt/moj-pendrive", BlockDevices.SuggestedMountPoint(all.Single(d => d.Name == "sdd1")));
+        Assert.Equal("/mnt/dysk-luksclos", BlockDevices.SuggestedMountPoint(all.Single(d => d.Name == "sdc1")));
+        Assert.True(BlockDevices.IsSafeMountPoint("/mnt/dane"));
+        Assert.False(BlockDevices.IsSafeMountPoint("/mnt/../etc"));
+        Assert.False(BlockDevices.IsSafeMountPoint("/etc/x"));
+        Assert.False(BlockDevices.IsSafeMountPoint("/mnt/a\nb"));
+    }
+
+    [Fact]
+    public void Detects_fstab_conflicts()
+    {
+        var dane = BlockDevices.Parse(Json).Single(d => d.Name == "dane");
+        const string fstab = "# UUID=u-dane /mnt/x btrfs defaults 0 0\nUUID=u-root / btrfs subvol=/@ 0 0\n/dev/sdz1 /mnt/dane ext4 defaults 0 2\n";
+        Assert.Null(BlockDevices.FstabConflict(fstab, dane, "/mnt/inne"));
+        Assert.NotNull(BlockDevices.FstabConflict(fstab, dane, "/mnt/dane"));
+        Assert.NotNull(BlockDevices.FstabConflict(fstab + "UUID=u-dane /srv/d btrfs defaults 0 0\n", dane, "/mnt/inne"));
+    }
+}
