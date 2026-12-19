@@ -109,8 +109,8 @@ public static class Hotkey
         }
     }
 
-    /// <summary>Pulpit, na którym umiemy ustawić skrót (Cinnamon, GNOME).</summary>
-    public static bool IsSupported => Current != null && Desktop.Which("gsettings") != null;
+    /// <summary>Pulpit, na którym umiemy ustawić skrót (Cinnamon, GNOME, KDE Plasma).</summary>
+    public static bool IsSupported => Kde.Active ? Kde.Available : Current != null && Desktop.Which("gsettings") != null;
 
     /// <summary>Polecenie programu w formacie Exec (ścieżka w cudzysłowie, gdy ma spacje).</summary>
     public static string ExecQuoted
@@ -122,11 +122,16 @@ public static class Hotkey
         }
     }
 
-    public static bool IsEnabled => IsSupported && FindOurs(Current!) != null;
+    public static bool IsEnabled => IsSupported && (Kde.Active ? Kde.IsEnabled : FindOurs(Current!) != null);
 
     public static void Enable(AppConfig cfg)
     {
-        var k = Current ?? throw new InvalidOperationException(L.T("Ten pulpit nie jest obsługiwany (tylko Cinnamon i GNOME)."));
+        if (Kde.Active)
+        {
+            Kde.Enable(cfg);
+            return;
+        }
+        var k = Current ?? throw new InvalidOperationException(L.T("Ten pulpit nie jest obsługiwany (tylko Cinnamon, GNOME i KDE Plasma)."));
         var list = GetList(k.ListSchema, k.ListKey);
         var id = FindOurs(k, list);
         if (id == null)
@@ -156,6 +161,11 @@ public static class Hotkey
 
     public static void Disable(AppConfig cfg)
     {
+        if (Kde.Active)
+        {
+            Kde.Disable(cfg);
+            return;
+        }
         var k = Current;
         if (k == null || Desktop.Which("gsettings") == null) return;
         var list = GetList(k.ListSchema, k.ListKey);
@@ -176,6 +186,71 @@ public static class Hotkey
             Set(k.HomeSchema, "home", Format(home));
             cfg.PreviousHomeKeybinding = null;
         }
+    }
+
+    /// <summary>
+    /// KDE Plasma: skróty uruchamiania programów w <c>~/.config/kglobalshortcutsrc</c>, grupa
+    /// <c>[services][plik.desktop]</c>, klucz <c>_launch</c>. Meta+E ma domyślnie Dolphin - zabieramy (wartość
+    /// <c>none</c>, od razu też przez D-Bus kglobalaccel) i oddajemy przy wyłączeniu. Nasz skrót kglobalaccel wczytuje
+    /// przy starcie sesji, więc działa po ponownym zalogowaniu.
+    /// </summary>
+    public static class Kde
+    {
+        const string File = "kglobalshortcutsrc";
+        const string Ours = "explorer3000.desktop";
+        const string Dolphin = "org.kde.dolphin.desktop";
+        const string Key = "Meta+E";
+        const string Marker = "kde:"; // PreviousHomeKeybinding: poprzednia wartość skrótu Dolphina (pusta = domyślna)
+        const int MetaE = 0x10000000 | 0x45;
+
+        public static bool Active => (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Contains("KDE", StringComparison.OrdinalIgnoreCase);
+        public static bool Available => Desktop.Which("kwriteconfig6") != null && Desktop.Which("kreadconfig6") != null;
+
+        public static bool IsEnabled => Read(Ours)?.Split(',')[0].Trim().Equals(Key, StringComparison.OrdinalIgnoreCase) == true;
+
+        public static void Enable(AppConfig cfg)
+        {
+            DefaultFileManager.EnsureDesktopEntry();
+            var dolphin = Read(Dolphin);
+            if (!(cfg.PreviousHomeKeybinding ?? "").StartsWith(Marker, StringComparison.Ordinal))
+                cfg.PreviousHomeKeybinding = Marker + (dolphin ?? "");
+            Write(Dolphin, "none");
+            Write(Ours, $"{Key},none,Explorer3000"); // i18n: bez tłumaczenia (format kglobalshortcutsrc)
+            // Od razu: zwolnij Meta+E w działającym kglobalaccel (nasz skrót - po ponownym zalogowaniu).
+            Desktop.Capture("busctl", "--user", "call", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel",
+                "setForeignShortcut", "asai", "4", Dolphin, "_launch", "Dolphin", "Dolphin", "0");
+        }
+
+        public static void Disable(AppConfig cfg)
+        {
+            if (!Available) return;
+            Delete(Ours);
+            if (cfg.PreviousHomeKeybinding is { } prev && prev.StartsWith(Marker, StringComparison.Ordinal))
+            {
+                var value = prev[Marker.Length..];
+                if (value.Length == 0) Delete(Dolphin);
+                else Write(Dolphin, value);
+                cfg.PreviousHomeKeybinding = null;
+                if (value.Length == 0 || value.Split(',')[0].Trim().Equals(Key, StringComparison.OrdinalIgnoreCase))
+                    Desktop.Capture("busctl", "--user", "call", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel",
+                        "setForeignShortcut", "asai", "4", Dolphin, "_launch", "Dolphin", "Dolphin", "1", MetaE.ToString());
+            }
+        }
+
+        static string? Read(string service)
+        {
+            var v = Desktop.Capture("kreadconfig6", "--file", File, "--group", "services", "--group", service, "--key", "_launch");
+            return string.IsNullOrEmpty(v) ? null : v;
+        }
+
+        static void Write(string service, string value)
+        {
+            if (Desktop.Capture("kwriteconfig6", "--file", File, "--group", "services", "--group", service, "--key", "_launch", value) == null)
+                throw new InvalidOperationException(L.T("Nie udało się zapisać skrótu KDE (kwriteconfig6)."));
+        }
+
+        static void Delete(string service) =>
+            Desktop.Capture("kwriteconfig6", "--file", File, "--group", "services", "--group", service, "--key", "_launch", "--delete");
     }
 
     static string? FindOurs(DesktopKeys k) => FindOurs(k, GetList(k.ListSchema, k.ListKey));

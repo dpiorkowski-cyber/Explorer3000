@@ -123,6 +123,10 @@ public sealed partial class MainWindow
             if (enable) Hotkey.Enable(Cfg);
             else Hotkey.Disable(Cfg);
             ScheduleSave();
+            if (Hotkey.Kde.Active)
+                App.Ops.Status(enable
+                    ? L.T("Super+E: zapisane w skrótach KDE - zacznie otwierać Explorer3000 po ponownym zalogowaniu.")
+                    : L.T("Super+E: oddane Dolphinowi - po ponownym zalogowaniu."));
             return true;
         }
         catch (Exception ex)

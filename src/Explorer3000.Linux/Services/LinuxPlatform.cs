@@ -772,7 +772,7 @@ public static class DefaultFileManager
     }
 
     /// <summary>Pakiet .deb/AUR instaluje plik .desktop; przy wersji przenośnej tworzymy go w ~/.local.</summary>
-    static void EnsureDesktopEntry()
+    internal static void EnsureDesktopEntry()
     {
         if (DesktopEntryExists(DesktopFile)) return;
         var exe = Environment.ProcessPath ?? "explorer3000";

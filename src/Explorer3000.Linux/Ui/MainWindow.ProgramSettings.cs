@@ -71,7 +71,7 @@ public partial class MainWindow
         hotkey = Option(w, L.T("Super+E otwiera Explorer3000"), Hotkey.IsSupported && Hotkey.IsEnabled,
             Hotkey.IsSupported
                 ? L.T("Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca.")
-                : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
+                : L.T("Skrót umiemy ustawić tylko w Cinnamonie, GNOME i KDE Plasma."));
         hotkey.IsEnabled = Hotkey.IsSupported;
         hotkey.Click += (_, _) =>
         {

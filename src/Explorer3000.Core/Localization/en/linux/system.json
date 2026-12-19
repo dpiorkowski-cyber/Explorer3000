@@ -92,5 +92,9 @@
   "Taildrop: odbieranie…": "Taildrop: receiving…",
   "Taildrop: nie udało się odebrać plików:\n{0}": "Taildrop: could not receive files:\n{0}",
   "Taildrop: odebrano {0} plik(ów)": "Taildrop: received {0} file(s)",
-  "Taildrop: brak czekających plików": "Taildrop: no files waiting"
+  "Taildrop: brak czekających plików": "Taildrop: no files waiting",
+  "Ten pulpit nie jest obsługiwany (tylko Cinnamon, GNOME i KDE Plasma).": "This desktop is not supported (only Cinnamon, GNOME and KDE Plasma).",
+  "Nie udało się zapisać skrótu KDE (kwriteconfig6).": "Could not save the KDE shortcut (kwriteconfig6).",
+  "Super+E: zapisane w skrótach KDE - zacznie otwierać Explorer3000 po ponownym zalogowaniu.": "Super+E: saved in KDE shortcuts - it will open Explorer3000 after you log in again.",
+  "Super+E: oddane Dolphinowi - po ponownym zalogowaniu.": "Super+E: given back to Dolphin - after you log in again."
 }

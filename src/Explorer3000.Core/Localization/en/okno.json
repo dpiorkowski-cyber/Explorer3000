@@ -20,7 +20,6 @@
   "Usługa portalu uruchomiona ponownie: okna otwierania i zapisu są znowu systemowe.": "Portal service restarted: open and save dialogs are the system ones again.",
   "Uruchom ponownie usługę: {0} ({1})": "Restart the service: {0} ({1})",
   "Explorer3000 w tle (ikona w zasobniku, Super+E)": "Explorer3000 in the background (tray icon, Super+E)",
-  "Ten pulpit nie jest obsługiwany (tylko Cinnamon i GNOME).": "This desktop isn't supported (Cinnamon and GNOME only).",
   "gsettings set {0} {1} nie powiodło się.": "gsettings set {0} {1} failed.",
   "gio zakończył się kodem {0}": "gio exited with code {0}",
   "Nie udało się uruchomić gio (pakiet gvfs): {0}": "Could not start gio (gvfs package): {0}",
@@ -55,7 +54,6 @@
   "Foldery otwierane z pulpitu, menu i innych programów (xdg-open) otwierają się w Explorer3000. Wyłączysz to w ustawieniach albo poleceniem: explorer3000 --przywroc-menedzer": "Folders opened from the desktop, menus and other programs (xdg-open) open in Explorer3000. Turn it off in settings or with the command: explorer3000 --przywroc-menedzer",
   "Super+E otwiera Explorer3000": "Super+E opens Explorer3000",
   "Skrót w ustawieniach pulpitu; Super+E przestaje otwierać folder domowy w poprzednim menedżerze. Po wyłączeniu wraca.": "A shortcut in the desktop settings; Super+E no longer opens the home folder in the previous file manager. Turning it off restores it.",
-  "Skrót umiemy ustawić tylko w Cinnamonie i GNOME.": "The shortcut can only be set in Cinnamon and GNOME.",
   "Działaj w tle (start z systemem, ikona w zasobniku)": "Run in background (start with the system, tray icon)",
   "Zamknięcie okna chowa je do ikony w zasobniku, więc foldery i Super+E otwierają się od razu. W GNOME ikona wymaga rozszerzenia AppIndicator.": "Closing the window hides it to the tray icon, so folders and Super+E open instantly. In GNOME the icon needs the AppIndicator extension.",
   "Explorer3000 jako okno otwierania i zapisu plików": "Explorer3000 as the open and save dialog",
@@ -283,5 +281,6 @@
   "Kopiowanie i menu kontekstowe": "Copying and context menu",
   "Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.": "Folders from the desktop, other programs and Win+E open in Explorer3000. “Open / Save as” dialogs, the desktop and the taskbar stay Windows ones.",
   "Serwer wymaga logowania - podaj użytkownika i hasło.": "The server requires sign-in - enter a user name and password.",
-  "Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.": "The server rejected the user name or password. Windows share: that computer's Windows account (for a Microsoft account, the email address and account password, not the PIN) or the separate share account from Explorer3000 (the share details on Windows show and copy it). After 10 wrong attempts Windows locks the account for about 10 minutes - then even the right password does not get in."
+  "Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.": "The server rejected the user name or password. Windows share: that computer's Windows account (for a Microsoft account, the email address and account password, not the PIN) or the separate share account from Explorer3000 (the share details on Windows show and copy it). After 10 wrong attempts Windows locks the account for about 10 minutes - then even the right password does not get in.",
+  "Skrót umiemy ustawić tylko w Cinnamonie, GNOME i KDE Plasma.": "The shortcut can only be set in Cinnamon, GNOME and KDE Plasma."
 }

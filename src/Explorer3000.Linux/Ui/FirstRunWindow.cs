@@ -72,7 +72,7 @@ public sealed class FirstRunWindow : DialogWindow
         _hotkey = Option(L.T("Super+E otwiera Explorer3000"),
             L.T("Skrót w ustawieniach pulpitu; Super+E przestaje otwierać folder domowy w poprzednim menedżerze. Po wyłączeniu wraca."),
             hotkeySupported && Hotkey.IsEnabled,
-            hotkeySupported ? null : L.T("Skrót umiemy ustawić tylko w Cinnamonie i GNOME."));
+            hotkeySupported ? null : L.T("Skrót umiemy ustawić tylko w Cinnamonie, GNOME i KDE Plasma."));
         _background = Option(L.T("Działaj w tle (start z systemem, ikona w zasobniku)"),
             L.T("Zamknięcie okna chowa je do ikony w zasobniku, więc foldery i Super+E otwierają się od razu. W GNOME ikona wymaga rozszerzenia AppIndicator."),
             cfg.RunInBackground);
