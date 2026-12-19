@@ -73,6 +73,7 @@ public sealed class RecoveredSharingTests : SyncTestBase
     public void Certificate_is_created_with_password_in_store_and_reloads()
     {
         var store = new MemSecretStore();
+        ShareCertificate.Reset(store); // certyfikat w pamięci z innego testu (inny folder ustawień)
         var c1 = ShareCertificate.Get(store);
         Assert.True(c1.HasPrivateKey);
         Assert.True(File.Exists(ShareCertificate.FilePath));
