@@ -2062,6 +2062,17 @@ public sealed partial class FilePane : UserControl
             var linkPath = single.FullPath;
             Add(cm, L.T("Udostępnij link…"), () => ShareUi.ShowLinks(linkPath));
         }
+        // Taildrop (Tailscale): zaznaczone pliki na inne urządzenie; w tle folderu - odbiór czekających plików.
+        if (!AdminMode.Active && !IsRemote && !IsArchive && TaildropLinux.Available)
+        {
+            if (!background && selected.Count > 0 && selected.All(i => !i.IsDirectory))
+                cm.Items.Add(TaildropMenu(selected.Select(i => i.FullPath).ToList()));
+            else if (background && Directory.Exists(State.CurrentPath))
+            {
+                var here = State.CurrentPath;
+                Add(cm, L.T("Odbierz pliki z Taildrop tutaj"), () => _ = ReceiveTaildropAsync(here));
+            }
+        }
 
         if (singleFile)
         {
@@ -2162,6 +2173,58 @@ public sealed partial class FilePane : UserControl
             return;
         }
         if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+    }
+
+    /// <summary>Podmenu „Wyślij przez Taildrop”: urządzenia wczytywane przy otwarciu (tailscale file cp --targets).</summary>
+    MenuItem TaildropMenu(IReadOnlyList<string> files)
+    {
+        var menu = new MenuItem { Header = L.T("Wyślij przez Taildrop") };
+        menu.Items.Add(new MenuItem { Header = L.T("Wczytywanie urządzeń…"), IsEnabled = false });
+        bool loaded = false;
+        menu.SubmenuOpened += async (_, _) =>
+        {
+            if (loaded) return;
+            loaded = true;
+            var (targets, error) = await TaildropLinux.TargetsAsync();
+            menu.Items.Clear();
+            if (error != null)
+            {
+                menu.Items.Add(new MenuItem { Header = L.T("Taildrop niedostępny"), IsEnabled = false });
+                var why = new MenuItem { Header = L.T("Dlaczego?…") };
+                why.Click += (_, _) => App.Ops.Warn(error);
+                menu.Items.Add(why);
+                return;
+            }
+            if (targets.Count == 0) menu.Items.Add(new MenuItem { Header = L.T("Brak urządzeń, które mogą odebrać pliki"), IsEnabled = false });
+            foreach (var t in targets)
+            {
+                var item = new MenuItem { Header = t.Online ? t.Name : L.T($"{t.Name} (offline)") };
+                ToolTip.SetTip(item, $"{t.Address}{(t.Detail.Length > 0 ? "\n" + t.Detail : "")}");
+                var target = t;
+                item.Click += (_, _) => _ = SendTaildropAsync(files, target);
+                menu.Items.Add(item);
+            }
+        };
+        return menu;
+    }
+
+    static async Task SendTaildropAsync(IReadOnlyList<string> files, TaildropTarget target)
+    {
+        App.Ops.Status(L.T($"Taildrop: wysyłanie do {target.Name}…"));
+        if (await TaildropLinux.SendAsync(files, target) is { } error) App.Ops.Warn(L.T($"Taildrop do {target.Name} nie powiódł się:\n{error}"));
+        else App.Ops.Status(L.T($"Taildrop: wysłano {files.Count} plik(ów) do {target.Name}"));
+    }
+
+    async Task ReceiveTaildropAsync(string folder)
+    {
+        App.Ops.Status(L.T("Taildrop: odbieranie…"));
+        var (count, error) = await TaildropLinux.ReceiveAsync(folder);
+        if (error != null) App.Ops.Warn(L.T($"Taildrop: nie udało się odebrać plików:\n{error}"));
+        else
+        {
+            App.Ops.Status(count > 0 ? L.T($"Taildrop: odebrano {count} plik(ów)") : L.T("Taildrop: brak czekających plików"));
+            Refresh();
+        }
     }
 
     /// <summary>Niezamontowana partycja w „Ten komputer”: zamontuj (udisks) i wejdź.</summary>

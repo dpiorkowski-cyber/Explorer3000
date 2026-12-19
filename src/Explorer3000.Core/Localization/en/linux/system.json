@@ -75,5 +75,22 @@
   "Nie udało się podłączyć {0}:\n{1}": "Could not connect {0}:\n{1}",
   "Podłączono {0} w {1}": "Connected {0} at {1}",
   "Nie udało się odłączyć {0}:\n{1}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które rclone jeszcze wysyła, mogą się nie dokończyć.": "Could not disconnect {0}:\n{1}\n\nDisconnect once programs close their files? Writes rclone is still uploading may not complete.",
-  "Odłącz po zamknięciu plików": "Disconnect after files close"
+  "Odłącz po zamknięciu plików": "Disconnect after files close",
+  "Tailscale nie pozwala temu użytkownikowi na Taildrop. Raz, w terminalu:\n{0}": "Tailscale does not allow this user to use Taildrop. Once, in a terminal:\n{0}",
+  "tailscale nie odpowiedział na czas.": "tailscale did not respond in time.",
+  "tailscale zakończył się kodem {0}.": "tailscale exited with code {0}.",
+  "Odbierz pliki z Taildrop tutaj": "Receive Taildrop files here",
+  "Wyślij przez Taildrop": "Send with Taildrop",
+  "Wczytywanie urządzeń…": "Loading devices…",
+  "Taildrop niedostępny": "Taildrop unavailable",
+  "Dlaczego?…": "Why?…",
+  "Brak urządzeń, które mogą odebrać pliki": "No devices that can receive files",
+  "{0} (offline)": "{0} (offline)",
+  "Taildrop: wysyłanie do {0}…": "Taildrop: sending to {0}…",
+  "Taildrop do {0} nie powiódł się:\n{1}": "Taildrop to {0} failed:\n{1}",
+  "Taildrop: wysłano {0} plik(ów) do {1}": "Taildrop: sent {0} file(s) to {1}",
+  "Taildrop: odbieranie…": "Taildrop: receiving…",
+  "Taildrop: nie udało się odebrać plików:\n{0}": "Taildrop: could not receive files:\n{0}",
+  "Taildrop: odebrano {0} plik(ów)": "Taildrop: received {0} file(s)",
+  "Taildrop: brak czekających plików": "Taildrop: no files waiting"
 }
