@@ -17,9 +17,9 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
     - udisks (obraz z GPT przez `udisksctl loop-setup`: `PEN DRIVE` vfat, `kopie` ext4): lista niezamontowanych, montowanie, zajęty = odmowa z opisem, odmontowanie. „Uruchom, gdy podłączę dysk celu” w działającym programie (wirtualny KWin): podłączenie → kopia w 2-4 s, inny dysk nic nie uruchamia, ponowne podłączenie - znowu; `--sync` przy odłączonym dysku = „wstrzymano”, nic nie powstaje w `/run/media`. Poprawka: `DesktopNotify` czekał bez limitu (synchroniczne czytanie wyjścia) - bez demona powiadomień przebieg z harmonogramu wisiał > 60 s, teraz najwyżej 2 × 10 s.
     - Taildrop bez logowania (tailscaled nie działa; tailscaled użytkownika w trybie userspace bez `up`): surowe komunikaty CLI zastąpione opisem (`Taildrop.Classify`: usługa nie działa → `sudo systemctl enable --now tailscaled`, brak połączenia z tailnetem, brak folderu odbioru, urządzenie spoza sieci), oryginał pod spodem.
     - Klikanie w UI niemożliwe: xdotool w XWayland wirtualnego KWin wywołuje okno zgody „Remote Control” (też wymaga kliknięcia), ydotool pisze do `/dev/uinput`, którego wirtualny KWin nie czyta. Zrzuty ekranu działają.
-- **Do decyzji właściciela (z testów na żywo):**
-  - ext4 na pendrive / dysku na kopie zamontowany przez udisks: katalog główny należy do roota, użytkownik nie może zapisać (Dolphin tak samo). Czy program ma proponować „Przejmij dysk” (`pkexec chown $USER` katalogu głównego) przy braku zapisu?
-  - Testy klikania w VM: zgoda „Remote Control” dla xdotool w KWin (jednorazowe „Always allow” w prawdziwej sesji VM) albo zostajemy przy testach logiki + zrzutach.
+- **Po testach na żywo (decyzje właściciela 2026-12-19):**
+  - „Przejmij dysk…” (zrobione): ext4 / btrfs / xfs… zamontowany pod `/run/media/<ja>`, `/media`, `/mnt` z katalogiem głównym bez prawa zapisu - pozycja w menu dysku w pasku bocznym i przycisk w komunikacie o braku uprawnień (`Ops.Warn`, ścieżka z treści wyjątku); `pkexec chown uid:gid -- <punkt>`, tylko katalog główny. Wykrywanie sprawdzone na żywo (ext4 tak, FAT nie, `/home` nie); samo `pkexec` - test ręczny (agent nie uruchamia pkexec).
+  - Testy klikania: właściciel zgadza się na zgodę KWin dla xdotool. Skrypt `~/OD_MASTERA/vm-testy/zgoda-xdotool.sh` (w sesji graficznej VM: zagnieżdżony KWin, „Always allow”, lista zmienionych plików) - czekamy na wynik, potem sprawdzić, czy zgoda działa też w `kwin_wayland --virtual`.
 - **Odstępstwa:**
   - tar systemowy bez „Cofnij”;
   - kolumn „Uprawnienia” i „Właściciel” nie da się sortować;
@@ -29,6 +29,7 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - sshfs: profil z `~/.ssh/config` nie sprawdzony na żywo (agent nie zapisuje w `~/.ssh`), ta sama diagnoza co host z bazy;
   - rclone bisync z aliasem (`type = alias`): plik stanu nosi ścieżkę docelową aliasu, nie nazwę - taki folder nie pojawi się pod lokalizacją (zwykłe chmury bez zmian).
 - **Do testu ręcznego (CachyOS):**
+  - „Przejmij dysk…”: pendrive ext4 sformatowany jako root - menu w pasku i przycisk po nieudanym „Nowy folder”, okno hasła, potem zapis.
   - Okno „Wersje” (Linux i Windows): przywracanie, jako kopia, stan na dzień; weryfikacja SHA-256 w prawdziwej synchronizacji.
   - „Z systemu”: Twoje timery `etc-backup` / `rclone-*`, dziennik systemowy, „Kopiuj”. „Uruchom, gdy podłączę dysk celu” z pendrive'em i z dyskiem LUKS.
   - „Ten komputer”: montowanie kliknięciem, „Zamontuj na stałe” i restart, LUKS.
