@@ -92,7 +92,10 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 - **D25:** montowanie na stałe przez wpis w `/etc/fstab` (UUID, `nofail,x-systemd.automount`), podgląd wiersza, kopia fstab, pkexec.
 - **D26:** rclone - lista zdalnych + montowanie na klik.
 - **D27 (otwarte):** sshfs - rekomendacja: profile z `~/.ssh/config` przez systemowy `known_hosts`, hosty z bazy programu przez zapamiętany odcisk wpisany do prywatnego `known_hosts` (zawsze `StrictHostKeyChecking=yes`).
-- Pytania z briefu kopii (sekcja 9) - przy etapie C.
+- **D28:** dysk zewnętrzny na kopie: btrfs w LUKS (odblokowanie systemowe, udisks; program nie zna hasła).
+- **D29:** lista źródeł Rumiana - właściciel ustawi ręcznie (bez gotowego zestawu w programie).
+- **D30:** cel chmurowy: zamontowane dyski rclone to zwykłe foldery celu (bez osobnej obsługi); restic jako opcja w etapie E.
+- **D31:** istniejące timery systemowe (`etc-backup`, `rclone-*`) pokazywane w osobnej kategorii, tylko podgląd (stan, ostatni przebieg, dziennik) - bez przejmowania.
 
 ### Postęp (gałąź `feat/v1.5`, lokalnie)
 - **0:** zrobione (projekt testów, krok w CI; odzyskane stare testy silników leżą w `~/OD_MASTERA/odzysk-testow` - do przeniesienia).
