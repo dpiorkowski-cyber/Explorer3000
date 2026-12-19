@@ -107,6 +107,13 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? MarkTargets { get; set; }
 
+    /// <summary>
+    /// Uruchom, gdy podłączę dysk celu (4.9): gdy program działa (także w tle), zamontowanie dysku zapamiętanego
+    /// w <see cref="SyncPair.RightTarget"/> / <see cref="SyncPair.LeftTarget"/> (UUID) uruchamia zadanie jak harmonogram.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RunOnTargetMount { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));

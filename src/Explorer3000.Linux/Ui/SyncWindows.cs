@@ -16,7 +16,7 @@ namespace Explorer3000.Linux.Ui;
 /// Kreator i edycja zadania synchronizacji (jak na Windows): nazwa, rodzaj, pary folderów, wykluczenia i dowolnie
 /// wiele terminów automatycznego uruchamiania. Zmienia zadanie dopiero po „Zapisz”.
 /// </summary>
-public sealed class SyncJobWindow : DialogWindow
+public sealed partial class SyncJobWindow : DialogWindow
 {
     public SyncJob Result { get; private set; }
 
@@ -227,6 +227,7 @@ public sealed class SyncJobWindow : DialogWindow
         Body.Children.Add(addSchedule);
         _scheduleWarn.Foreground = Look.Alert;
         Body.Children.Add(_scheduleWarn);
+        AddMountOption(src);
 
         // Historia tego zadania (z tych samych wpisów co okno „Historia synchronizacji”).
         if (!isNew) AddHistory(src);
@@ -584,6 +585,7 @@ public sealed class SyncJobWindow : DialogWindow
             StaleAfterDays = staleDays,
             // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
             MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
+            RunOnTargetMount = _onMount.IsChecked == true,
         };
         SyncTargets.CarryOver(Result, job);
         if (SyncVersions.Problem(job) is { } vErr)

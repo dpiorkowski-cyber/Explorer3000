@@ -19,6 +19,7 @@ public sealed partial class MainWindow
         ApplyBackgroundMode();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
         StartFileManagerBus(); // „Pokaż w folderze” z przeglądarek zaznacza plik u nas
+        SyncMountWatcher.Start(() => Cfg.SyncJobs); // „Uruchom, gdy podłączę dysk celu” (także w tle)
     }
 
     void ApplyBackgroundMode()
@@ -91,6 +92,7 @@ public sealed partial class MainWindow
     {
         RemoveTray();
         StopFileManagerBus();
+        SyncMountWatcher.Stop();
     }
 
     /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>
