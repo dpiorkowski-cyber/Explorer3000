@@ -1,0 +1,287 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services.Sync;
+
+/// <summary>
+/// E6: kopia maszyny wirtualnej libvirt - tylko wyłączonej (<c>virsh domstate</c> = shut off; działającej nie
+/// kopiujemy, bo obraz dysku byłby niespójny). Do <c>&lt;cel&gt;/&lt;maszyna&gt;/&lt;czas&gt;/</c> trafia definicja
+/// (<c>virsh dumpxml --inactive</c>), dyski plikowe i NVRAM, kopiowane z zachowaniem dziur (<c>cp --sparse=always</c>).
+/// Folder powstaje jako „.czesciowa” i dostaje nazwę dopiero po udanej kopii. Potem retencja 7/4/6.
+/// </summary>
+public static partial class LibvirtBackup
+{
+    public const string PartialSuffix = ".czesciowa";
+
+    public static void Run(SyncJob job, SyncResult result, CancellationToken ct, IProgress<string>? progress)
+    {
+        var b = job.Backup!;
+        string virsh = ExternalTool.Exe("virsh"), dom = b.Source.Trim(), conn = string.IsNullOrWhiteSpace(b.Connection) ? SyncBackupSettings.DefaultLibvirtConnection : b.Connection.Trim();
+        string[] V(params string[] a) => new[] { "-c", conn }.Concat(a).ToArray();
+
+        progress?.Report(L.T("Stan maszyny…"));
+        var state = ExternalTool.Check(virsh, V("domstate", dom), ct).Trim();
+        if (state != "shut off")
+        {
+            var msg = L.F("Maszyna {0} nie jest wyłączona ({1}) - kopiowana jest tylko wyłączona maszyna (dysk działającej byłby niespójny). Wyłącz ją albo dodaj polecenie „przed”, np. virsh shutdown.", dom, state);
+            result.SafetyMessages.Add(msg);
+            SyncBackups.Fail(result, L.T("Wstrzymano (zabezpieczenie)"), dom, msg);
+            return;
+        }
+        var xml = ExternalTool.Check(virsh, V("dumpxml", "--inactive", dom), ct);
+        var disks = ParseDisks(ExternalTool.Check(virsh, V("domblklist", dom, "--details"), ct));
+        var nvram = Nvram(xml);
+
+        var root = Path.Combine(b.Target, SafeName(dom));
+        Directory.CreateDirectory(root);
+        foreach (var old in Directory.GetDirectories(root, "*" + PartialSuffix))
+            try { Directory.Delete(old, true); } catch { } // pozostałość przerwanej kopii
+        var stamp = DateTime.Now.ToString(SyncBackups.StampFormat);
+        var dest = Path.Combine(root, stamp);
+        var tmp = dest + PartialSuffix;
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            File.WriteAllText(Path.Combine(tmp, SafeName(dom) + ".xml"), xml);
+            SyncBackups.Log(result, L.T("Zapisano definicję maszyny"), Path.Combine(dest, SafeName(dom) + ".xml"));
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var src in disks.Concat(nvram is null ? Array.Empty<string>() : new[] { nvram }))
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(src);
+                for (int i = 2; !names.Add(name); i++) name = $"{i}-{Path.GetFileName(src)}";
+                progress?.Report(L.F("Kopiowanie {0}…", src));
+                try { using (File.OpenRead(src)) { } }
+                catch (UnauthorizedAccessException)
+                {
+                    throw new IOException(L.F("Brak dostępu do {0}. Obrazy qemu:///system należą do roota - nadaj odczyt (np. sudo setfacl -m u:{1}:r '{0}') albo użyj maszyn qemu:///session.", src, Environment.UserName));
+                }
+                ExternalTool.Check(ExternalTool.Exe("cp"), new[] { "--sparse=always", "--reflink=auto", "--", src, Path.Combine(tmp, name) }, ct);
+                long size = new FileInfo(src).Length;
+                result.Copied++;
+                result.Bytes += size;
+                SyncBackups.Log(result, L.T("Skopiowano dysk"), src, size);
+            }
+            Directory.Move(tmp, dest);
+            result.CreatedDirs++;
+        }
+        catch
+        {
+            try { Directory.Delete(tmp, true); } catch { }
+            throw;
+        }
+
+        var items = Directory.GetDirectories(root)
+            .Select(d => (Id: Path.GetFileName(d), Ok: SyncBackups.TryStamp(Path.GetFileName(d), out var t), Time: t))
+            .Where(x => x.Ok).Select(x => (x.Id, x.Time)).ToList();
+        foreach (var id in SyncBackups.Gfs(items, b.KeepDaily, b.KeepWeekly, b.KeepMonthly, DateTime.Now))
+        {
+            try
+            {
+                Directory.Delete(Path.Combine(root, id), true);
+                result.Deleted++;
+                SyncBackups.Log(result, L.T("Usunięto starą kopię (retencja)"), Path.Combine(root, id));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SyncBackups.Fail(result, L.T("Retencja"), Path.Combine(root, id), ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>virsh domblklist --details</c>: „Type Device Target Source”. Dyski plikowe (bez CD-ROM-ów, bez pustych).
+    /// </summary>
+    public static List<string> ParseDisks(string output)
+    {
+        var list = new List<string>();
+        foreach (var raw in output.Split('\n'))
+        {
+            var parts = raw.Trim().Split((char[]?)null, 4, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 4 || parts[0] != "file" || parts[1] != "disk") continue;
+            var src = parts[3].Trim();
+            if (src != "-" && src.StartsWith('/')) list.Add(src);
+        }
+        return list;
+    }
+
+    /// <summary>Plik NVRAM (UEFI) z definicji albo null.</summary>
+    public static string? Nvram(string xml)
+    {
+        var m = NvramRx().Match(xml);
+        return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value.Trim()) : null;
+    }
+
+    [GeneratedRegex(@"<nvram[^>]*>([^<]+)</nvram>")]
+    private static partial Regex NvramRx();
+
+    static string SafeName(string s) => string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c == '/' ? '_' : c));
+
+    /// <summary>Maszyny z połączenia (lista w edytorze); pusta, gdy virsh nie działa.</summary>
+    public static List<string> Domains(string connection, CancellationToken ct = default)
+    {
+        try
+        {
+            return ExternalTool.Check(ExternalTool.Exe("virsh"), new[] { "-c", connection, "list", "--all", "--name" }, ct, timeout: TimeSpan.FromSeconds(20))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        }
+        catch { return new(); }
+    }
+}
+
+/// <summary>Migawka repozytorium restic (lista do przywracania).</summary>
+public sealed record ResticSnapshot(string Id, DateTime Time, string Host, IReadOnlyList<string> Paths);
+
+/// <summary>
+/// E7: kopia do repozytorium restic. Hasło repozytorium w magazynie haseł systemu (Secret Service / Menedżer
+/// poświadczeń) pod nazwą <see cref="PasswordTarget"/>, przekazywane przez zmienną środowiska (nie w argumentach).
+/// Brak repozytorium = <c>restic init</c>. Po kopii <c>forget --prune</c> według 7/4/6 i opcjonalnie <c>check</c>.
+/// </summary>
+public static class ResticBackup
+{
+    public static string PasswordTarget(SyncJob job) => SavedPasswords.Prefix + "restic/" + job.Id;
+
+    static Dictionary<string, string> Env(SyncJob job)
+    {
+        var pass = SyncBackups.Secrets?.Get(PasswordTarget(job));
+        if (string.IsNullOrEmpty(pass))
+            throw new InvalidOperationException(L.T("Brak hasła repozytorium restic w magazynie haseł systemu - ustaw je w edytorze zadania."));
+        return new() { ["RESTIC_REPOSITORY"] = job.Backup!.Target.Trim(), ["RESTIC_PASSWORD"] = pass };
+    }
+
+    public static void Run(SyncJob job, SyncResult result, CancellationToken ct, IProgress<string>? progress)
+    {
+        var b = job.Backup!;
+        var restic = ExternalTool.Exe("restic");
+        var env = Env(job);
+
+        progress?.Report(L.T("Sprawdzanie repozytorium…"));
+        var (code, _, err) = ExternalTool.Run(restic, new[] { "cat", "config" }, ct, env, timeout: TimeSpan.FromMinutes(10));
+        if (code != 0)
+        {
+            if (code == 10 || err.Contains("does not exist", StringComparison.OrdinalIgnoreCase) || err.Contains("Is there a repository", StringComparison.OrdinalIgnoreCase))
+            {
+                ExternalTool.Check(restic, new[] { "init" }, ct, env, timeout: TimeSpan.FromMinutes(10));
+                SyncBackups.Log(result, L.T("Utworzono repozytorium"), b.Target);
+            }
+            else if (code == 12 || err.Contains("wrong password", StringComparison.OrdinalIgnoreCase))
+                throw new IOException(L.T("Złe hasło repozytorium restic."));
+            else throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
+        }
+
+        var args = new List<string> { "backup", "--json", "--exclude-caches" };
+        if (OperatingSystem.IsWindows()) args.Add("--use-fs-snapshot"); // VSS: spójne pliki otwarte w innych programach (wymaga uprawnień administratora - bez nich restic zgłosi błąd)
+        args.Add("--");
+        args.AddRange(b.Sources);
+        Summary? summary = null;
+        (code, _, err) = ExternalTool.Run(restic, args, ct, env, line =>
+        {
+            if (ParseLine(line) is { } m)
+            {
+                if (m.Summary != null) summary = m.Summary;
+                else if (m.Percent is { } pc) progress?.Report(L.F("Kopia… {0:P0}", pc) + (m.Current is { } f ? " · " + f : ""));
+            }
+        });
+        if (code == 3 && OperatingSystem.IsWindows() && err.Contains("VSS", StringComparison.OrdinalIgnoreCase))
+            err += "\n" + L.T("Migawka VSS wymaga uruchomienia programu jako administrator.");
+        if (code is not (0 or 3)) throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
+        if (summary != null)
+        {
+            result.Copied = summary.FilesNew;
+            result.Overwritten = summary.FilesChanged;
+            result.Bytes = summary.DataAdded;
+            SyncBackups.Log(result, L.F("Migawka {0}: nowe pliki {1}, zmienione {2}, bez zmian {3}", summary.SnapshotId, summary.FilesNew, summary.FilesChanged, summary.FilesUnmodified), b.Target, summary.DataAdded);
+        }
+        if (code == 3)
+            SyncBackups.Fail(result, L.T("Odczyt"), "", L.T("Migawka powstała, ale części plików nie udało się odczytać: ") + LastLine(err));
+
+        progress?.Report(L.T("Retencja (forget --prune)…"));
+        var forget = ExternalTool.Run(restic, new[] { "forget", "--prune", "--json",
+            "--keep-daily", b.KeepDaily.ToString(), "--keep-weekly", b.KeepWeekly.ToString(), "--keep-monthly", b.KeepMonthly.ToString() }, ct, env);
+        if (forget.Code != 0) SyncBackups.Fail(result, L.T("Retencja"), b.Target, LastLine(forget.Stderr));
+        else
+        {
+            int removed = CountRemoved(forget.Stdout);
+            result.Deleted += removed;
+            if (removed > 0) SyncBackups.Log(result, L.F("Usunięto stare migawki (retencja): {0}", removed), b.Target);
+        }
+
+        if (b.Check)
+        {
+            progress?.Report(L.T("Sprawdzanie repozytorium (check)…"));
+            var check = ExternalTool.Run(restic, new[] { "check" }, ct, env);
+            if (check.Code != 0) SyncBackups.Fail(result, L.T("Sprawdzanie repozytorium"), b.Target, LastLine(check.Stderr + "\n" + check.Stdout));
+            else SyncBackups.Log(result, L.T("Repozytorium sprawdzone - bez błędów"), b.Target);
+        }
+    }
+
+    public static List<ResticSnapshot> Snapshots(SyncJob job, CancellationToken ct = default) =>
+        ParseSnapshots(ExternalTool.Check(ExternalTool.Exe("restic"), new[] { "snapshots", "--json" }, ct, Env(job), timeout: TimeSpan.FromMinutes(10)));
+
+    /// <summary>Przywraca migawkę do folderu (pełne ścieżki odtworzone wewnątrz folderu, jak w restic).</summary>
+    public static void Restore(SyncJob job, string snapshotId, string targetFolder, CancellationToken ct = default, IProgress<string>? progress = null)
+    {
+        if (!Regex.IsMatch(snapshotId, "^[0-9a-f]{8,64}$")) throw new ArgumentException(snapshotId);
+        ExternalTool.Check(ExternalTool.Exe("restic"), new[] { "restore", snapshotId, "--target", targetFolder, "--json" }, ct, Env(job), line =>
+        {
+            if (ParseLine(line) is { Percent: { } pc }) progress?.Report(L.F("Przywracanie… {0:P0}", pc));
+        });
+    }
+
+    public sealed record Summary(string SnapshotId, int FilesNew, int FilesChanged, int FilesUnmodified, long DataAdded);
+    public sealed record Line(double? Percent, string? Current, Summary? Summary);
+
+    /// <summary>Linia <c>restic backup --json</c> (status albo summary); inne - null.</summary>
+    public static Line? ParseLine(string line)
+    {
+        if (!line.StartsWith('{')) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var r = doc.RootElement;
+            var type = r.TryGetProperty("message_type", out var t) ? t.GetString() : null;
+            if (type == "summary")
+                return new Line(1, null, new Summary(
+                    r.TryGetProperty("snapshot_id", out var id) ? id.GetString() is { Length: > 8 } s ? s[..8] : id.GetString() ?? "" : "",
+                    Int(r, "files_new"), Int(r, "files_changed"), Int(r, "files_unmodified"),
+                    r.TryGetProperty("data_added", out var da) && da.TryGetInt64(out var d) ? d : 0));
+            if (type == "status")
+                return new Line(r.TryGetProperty("percent_done", out var p) ? p.GetDouble() : null,
+                    r.TryGetProperty("current_files", out var cf) && cf.ValueKind == JsonValueKind.Array && cf.GetArrayLength() > 0 ? cf[0].GetString() : null, null);
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    static int Int(JsonElement r, string name) => r.TryGetProperty(name, out var v) && v.TryGetInt32(out var i) ? i : 0;
+
+    /// <summary><c>forget --json</c>: tablica grup z listą „remove”.</summary>
+    public static int CountRemoved(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json.Trim().Split('\n').LastOrDefault(l => l.TrimStart().StartsWith('[')) ?? "[]");
+            return doc.RootElement.EnumerateArray().Sum(g => g.TryGetProperty("remove", out var rm) && rm.ValueKind == JsonValueKind.Array ? rm.GetArrayLength() : 0);
+        }
+        catch (JsonException) { return 0; }
+    }
+
+    public static List<ResticSnapshot> ParseSnapshots(string json)
+    {
+        var list = new List<ResticSnapshot>();
+        using var doc = JsonDocument.Parse(json.Trim().Length == 0 ? "[]" : json);
+        foreach (var s in doc.RootElement.EnumerateArray())
+        {
+            var id = s.TryGetProperty("id", out var i) ? i.GetString() ?? "" : "";
+            var time = s.TryGetProperty("time", out var t) && t.TryGetDateTime(out var dt) ? dt.ToLocalTime() : DateTime.MinValue;
+            var host = s.TryGetProperty("hostname", out var h) ? h.GetString() ?? "" : "";
+            var paths = s.TryGetProperty("paths", out var p) && p.ValueKind == JsonValueKind.Array
+                ? p.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new List<string>();
+            list.Add(new ResticSnapshot(id, time, host, paths));
+        }
+        return list.OrderByDescending(s => s.Time).ToList();
+    }
+
+    static string LastLine(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
+}

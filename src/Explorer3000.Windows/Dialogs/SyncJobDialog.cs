@@ -76,6 +76,8 @@ public sealed partial class SyncJobDialog : DialogBase
         body.Children.Add(Header(L.T("Nazwa")));
         _name.Text = src.Name;
         body.Children.Add(_name);
+        AddKindSelector(body, src);
+        int folderFrom = body.Children.Count;
 
         // --- rodzaj
         body.Children.Add(Header(L.T("Rodzaj synchronizacji")));
@@ -271,6 +273,7 @@ public sealed partial class SyncJobDialog : DialogBase
 
         body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        MarkFolderControls(body, folderFrom);
         AddHooksSection(body, src);
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
@@ -318,9 +321,10 @@ public sealed partial class SyncJobDialog : DialogBase
 
         SetBody(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         UpdateHelp();
+        UpdateKind();
         Loaded += (_, _) =>
         {
-            if (isNew && _pairBoxes[0].Left.Text.Length == 0) _pairBoxes[0].Left.Focus();
+            if (isNew && !IsBackupKind && _pairBoxes[0].Left.Text.Length == 0) _pairBoxes[0].Left.Focus();
             else _name.Focus();
         };
     }
@@ -608,8 +612,11 @@ public sealed partial class SyncJobDialog : DialogBase
             .Select(p => new SyncPair { Left = p.Left.Text.Trim().Trim('"'), Right = p.Right.Text.Trim().Trim('"') })
             .Where(p => p.Left.Length > 0 || p.Right.Length > 0)
             .ToList();
-        string? error = SyncRunner.PairsError(pairs,
+        if (IsBackupKind) pairs.Clear(); // kopia innego rodzaju: bez par folderów
+        string? error = IsBackupKind ? null : SyncRunner.PairsError(pairs,
             L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty), adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie) albo remote rclone (np. rclone:proton:Kopie)."));
+        var (backup, backupError) = ReadBackup();
+        error ??= backupError;
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)
@@ -682,7 +689,7 @@ public sealed partial class SyncJobDialog : DialogBase
         }
 
         var name = _name.Text.Trim();
-        if (name.Length == 0) name = SyncRunner.FolderName(pairs[0].Left);
+        if (name.Length == 0) name = backup != null ? SyncBackups.KindName(SelectedKind) : SyncRunner.FolderName(pairs[0].Left);
         var folder = _versionsFolder.Text.Trim().Trim('"');
         var job = new SyncJob
         {
@@ -714,8 +721,16 @@ public sealed partial class SyncJobDialog : DialogBase
             Sensitive = _sensitive.IsChecked == true,
             RcloneTpsLimit = tps,
             RcloneCheckers = checkers,
+            Kind = SelectedKind,
+            Backup = backup,
+            SnapshotSource = Result.SnapshotSource, // opcja tylko na Linuksie - Windows jej nie gubi
         };
         SyncTargets.CarryOver(Result, job);
+        if ((SyncBackups.SettingsError(job) ?? SaveBackupSecret(job)) is { } backupProblem)
+        {
+            _error.Text = backupProblem;
+            return;
+        }
         if (SensitiveError(job) is { } leak)
         {
             _optionsExp.IsExpanded = true;

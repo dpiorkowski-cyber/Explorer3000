@@ -162,6 +162,7 @@ public partial class App : Application
     void SetupRemote()
     {
         Remote.Secrets = HostsVaultUi.Install(new CredentialStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
+        Explorer3000.Services.Sync.SyncBackups.Secrets = new CredentialStore(); // hasła repozytoriów restic: zawsze magazyn systemu (harmonogram nie zna hasła głównego)
         HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
         // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
         Services.Sharing.ShareManager.Secrets = Remote.Secrets;

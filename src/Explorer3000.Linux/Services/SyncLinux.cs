@@ -441,6 +441,7 @@ public static class SyncHeadless
             return 2;
         }
         if (SyncRemoteUnattended.Needs(job)) SyncRemoteUnattended.Install(cfg, new SecretToolStore());
+        SyncBackups.Secrets = new SecretToolStore();
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {

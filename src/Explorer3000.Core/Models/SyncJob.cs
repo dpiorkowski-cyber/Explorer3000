@@ -19,6 +19,42 @@ public enum SyncMode
     Merge,
 }
 
+/// <summary>
+/// Czym jest zadanie (E5-E7): synchronizacja folderów albo kopia innego rodzaju. Kopie korzystają z tego samego
+/// harmonogramu, historii, raportu i poleceń przed / po; ich ustawienia są w <see cref="SyncJob.Backup"/>.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SyncJobKind
+{
+    Folders,
+    /// <summary>Migawki snappera wysyłane przez btrfs send / receive na dysk kopii (Linux, pomocnik roota).</summary>
+    BtrfsSend,
+    /// <summary>Kopia wyłączonej maszyny wirtualnej libvirt: definicja XML i dyski (Linux).</summary>
+    Libvirt,
+    /// <summary>Repozytorium restic: kopie przyrostowe z deduplikacją i szyfrowaniem.</summary>
+    Restic,
+}
+
+/// <summary>Ustawienia kopii innego rodzaju niż foldery (pola zależne od <see cref="SyncJob.Kind"/>).</summary>
+public sealed class SyncBackupSettings
+{
+    /// <summary>btrfs: podwolumen ze snapperem (np. <c>/</c>); libvirt: nazwa maszyny; restic: nieużywane (foldery w Sources).</summary>
+    public string Source { get; set; } = "";
+    /// <summary>restic: foldery do kopii.</summary>
+    public List<string> Sources { get; set; } = new();
+    /// <summary>btrfs i libvirt: folder kopii; restic: repozytorium (folder, <c>sftp:</c>, <c>rclone:</c>, <c>s3:</c>…).</summary>
+    public string Target { get; set; } = "";
+    /// <summary>libvirt: połączenie (<c>qemu:///system</c> albo <c>qemu:///session</c>).</summary>
+    public string Connection { get; set; } = DefaultLibvirtConnection;
+    public const string DefaultLibvirtConnection = "qemu:///system";
+    /// <summary>restic: sprawdzanie repozytorium (<c>restic check</c>) po kopii.</summary>
+    public bool Check { get; set; }
+    /// <summary>Retencja: dzienne / tygodniowe / miesięczne (jak wersje plików, D24).</summary>
+    public int KeepDaily { get; set; } = 7;
+    public int KeepWeekly { get; set; } = 4;
+    public int KeepMonthly { get; set; } = 6;
+}
+
 /// <summary>Zadanie synchronizacji: jedna lub więcej par folderów, rodzaj, wykluczenia i harmonogram.</summary>
 public sealed class SyncJob
 {
@@ -26,6 +62,24 @@ public sealed class SyncJob
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
 
     public string Name { get; set; } = "";
+
+    /// <summary>Foldery albo kopia innego rodzaju (E5-E7); stare konfiguracje: foldery.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public SyncJobKind Kind { get; set; }
+
+    /// <summary>Ustawienia kopii (rodzaj inny niż foldery); null przy folderach.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncBackupSettings? Backup { get; set; }
+
+    public bool IsFolders => Kind == SyncJobKind.Folders;
+
+    /// <summary>
+    /// Folderowe, jednokierunkowe (E5, Linux): źródło czytane z migawki btrfs zrobionej tuż przed analizą (spójny stan
+    /// plików, także otwartych baz), migawka usuwana po przebiegu. Wymaga pomocnika roota.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SnapshotSource { get; set; }
+
     public SyncMode Mode { get; set; } = SyncMode.Mirror;
     public List<SyncPair> Pairs { get; set; } = new();
 

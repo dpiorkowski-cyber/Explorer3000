@@ -415,7 +415,7 @@ public sealed partial class FavoritesPanel
         var dock = new DockPanel();
         var glyph = new TextBlock
         {
-            Text = SyncRunner.ModeGlyph(job.Mode),
+            Text = job.IsFolders ? SyncRunner.ModeGlyph(job.Mode) : SyncBackups.KindGlyph(job.Kind),
             FontSize = 15,
             Width = 16,
             TextAlignment = TextAlignment.Center,
@@ -486,8 +486,9 @@ public sealed partial class FavoritesPanel
             };
         dock.Children.Add(label);
 
-        var tip = new List<string> { $"{job.Name} - {SyncRunner.ModeName(job.Mode)}" + (job.Group != null ? L.T($" (grupa „{SyncGroupText(job.Group)}”)") : "") };
-        tip.AddRange(job.Pairs.Select(p => $"{p.Left}  {SyncRunner.PairArrow(job.Mode)}  {p.Right}"));
+        var tip = new List<string> { $"{job.Name} - {(job.IsFolders ? SyncRunner.ModeName(job.Mode) : SyncBackups.KindName(job.Kind))}" + (job.Group != null ? L.T($" (grupa „{SyncGroupText(job.Group)}”)") : "") };
+        if (job.IsFolders) tip.AddRange(job.Pairs.Select(p => $"{p.Left}  {SyncRunner.PairArrow(job.Mode)}  {p.Right}"));
+        else tip.Add(SyncBackups.Describe(job));
         tip.Add(job.IsScheduled ? L.T($"Automatycznie: {job.DescribeSchedules()}") : L.T("Tylko ręcznie"));
         if (status != null)
             tip.Add(status.Scheduled
@@ -712,8 +713,13 @@ public sealed partial class FavoritesPanel
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        Add(L.T("Synchronizuj (z podglądem)…"), () => RunJob(job, skipPreview: false));
-        Add(L.T("Synchronizuj od razu"), () => RunJob(job, skipPreview: true));
+        if (job.IsFolders)
+        {
+            Add(L.T("Synchronizuj (z podglądem)…"), () => RunJob(job, skipPreview: false));
+            Add(L.T("Synchronizuj od razu"), () => RunJob(job, skipPreview: true));
+        }
+        else Add(L.T("Uruchom kopię"), () => RunJob(job, skipPreview: true));
+        if (job.Kind == SyncJobKind.Restic) Add(L.T("Przywróć z restic…"), () => new ResticRestoreWindow(job).Show());
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj…"), () => EditJob(job));
         Add(L.T("Pokaż log"), () =>
@@ -723,7 +729,7 @@ public sealed partial class FavoritesPanel
                 new ReportWindow(L.T($"Log: {job.Name}"), text, SyncRunner.LogFile(job)).Show();
         }, SyncRunner.HasLog(job));
         Add(L.T("Historia tego zadania…"), () => SyncHistoryWindow.ShowSingle(job.Id));
-        Add(L.T("Wersje…"), () => SyncVersionsWindow.ShowFor(job));
+        if (job.IsFolders) Add(L.T("Wersje…"), () => SyncVersionsWindow.ShowFor(job));
         if (job.Pairs.Count > 0)
         {
             Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));

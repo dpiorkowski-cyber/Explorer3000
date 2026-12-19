@@ -250,6 +250,7 @@ public sealed class App : Application
     static void SetupRemote(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
         Remote.Secrets = HostsVaultUi.Install(new SecretToolStore()); // przy haśle głównym hasła w zaszyfrowanej bazie hostów
+        Explorer3000.Services.Sync.SyncBackups.Secrets = new SecretToolStore(); // hasła repozytoriów restic: zawsze magazyn systemu (harmonogram nie zna hasła głównego)
         HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
         // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
         Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;

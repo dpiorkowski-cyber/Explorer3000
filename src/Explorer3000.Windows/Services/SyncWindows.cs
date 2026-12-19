@@ -292,6 +292,7 @@ public static class SyncHeadless
         var job = cfg.SyncJobs.FirstOrDefault(j => j.Id.Equals(jobId, StringComparison.OrdinalIgnoreCase));
         if (job == null) return 2;
         if (SyncRemoteUnattended.Needs(job)) SyncRemoteUnattended.Install(cfg, new CredentialStore());
+        SyncBackups.Secrets = new CredentialStore();
 
         using var icon = new Forms.NotifyIcon
         {

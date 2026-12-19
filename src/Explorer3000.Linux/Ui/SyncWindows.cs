@@ -73,6 +73,8 @@ public sealed partial class SyncJobWindow : DialogWindow
         Body.Children.Add(Header(L.T("Nazwa")));
         _name.Text = src.Name;
         Body.Children.Add(_name);
+        AddKindSelector(src);
+        int folderFrom = Body.Children.Count;
 
         Body.Children.Add(Header(L.T("Rodzaj synchronizacji")));
         var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
@@ -216,9 +218,11 @@ public sealed partial class SyncJobWindow : DialogWindow
         verifyHelp.TextWrapping = TextWrapping.Wrap;
         options.Children.Add(verifyHelp);
         AddRcloneOptions(options, src);
+        AddSnapshotOption(options, src);
 
         Body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         Body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
+        MarkFolderControls(folderFrom);
         AddHooksSection(src);
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
@@ -257,9 +261,10 @@ public sealed partial class SyncJobWindow : DialogWindow
         AddButton(isNew ? L.T("Utwórz") : L.T("Zapisz"), Save, primary: true);
         AddButton(L.T("Anuluj"), () => Close(false));
         UpdateHelp();
+        UpdateKind();
         Opened += (_, _) =>
         {
-            if (isNew && string.IsNullOrEmpty(_pairBoxes[0].Left.Text)) _pairBoxes[0].Left.Focus();
+            if (isNew && !IsBackupKind && string.IsNullOrEmpty(_pairBoxes[0].Left.Text)) _pairBoxes[0].Left.Focus();
             else _name.Focus();
         };
     }
@@ -518,8 +523,11 @@ public sealed partial class SyncJobWindow : DialogWindow
             if (p.Left.StartsWith('~')) p.Left = KnownPaths.Profile + p.Left[1..];
             if (p.Right.StartsWith('~')) p.Right = KnownPaths.Profile + p.Right[1..];
         }
-        string? error = SyncRunner.PairsError(pairs,
+        if (IsBackupKind) pairs.Clear(); // kopia innego rodzaju: bez par folderów
+        string? error = IsBackupKind ? null : SyncRunner.PairsError(pairs,
             L.T("Podaj pełne ścieżki (np. /home/ja/Dokumenty), adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie) albo remote rclone (np. rclone:proton:Kopie)."));
+        var (backup, backupError) = ReadBackup();
+        error ??= backupError;
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)
@@ -592,7 +600,7 @@ public sealed partial class SyncJobWindow : DialogWindow
         }
 
         var name = (_name.Text ?? "").Trim();
-        if (name.Length == 0) name = SyncRunner.FolderName(pairs[0].Left);
+        if (name.Length == 0) name = backup != null ? SyncBackups.KindName(SelectedKind) + (backup.Source.Length > 0 ? " " + SyncRunner.FolderName(backup.Source) : "") : SyncRunner.FolderName(pairs[0].Left);
         var folder = (_versionsFolder.Text ?? "").Trim().Trim('"', '\'');
         if (folder.StartsWith('~')) folder = KnownPaths.Profile + folder[1..];
         var job = new SyncJob
@@ -625,8 +633,17 @@ public sealed partial class SyncJobWindow : DialogWindow
             Sensitive = _sensitive.IsChecked == true,
             RcloneTpsLimit = tps,
             RcloneCheckers = checkers,
+            Kind = SelectedKind,
+            Backup = backup,
+            SnapshotSource = !IsBackupKind && _snapshotSource.IsChecked == true,
         };
         SyncTargets.CarryOver(Result, job);
+        if ((SyncBackups.SettingsError(job) ?? BtrfsSourceSnapshot.Problem(job) ?? SaveBackupSecret(job)) is { } backupProblem)
+        {
+            if (job.SnapshotSource) _optionsExp.IsExpanded = true;
+            _error.Text = backupProblem;
+            return;
+        }
         if (SensitiveError(job) is { } leak)
         {
             _optionsExp.IsExpanded = true;
@@ -755,6 +772,15 @@ public sealed class SyncRunWindow : DialogWindow
     /// <summary>D35: „przed” raz na okno (także po ponownej analizie), „po” raz - gdy „przed” się udało albo go nie ma.</summary>
     readonly List<SyncLogItem> _hookLog = new();
     bool _beforeDone, _afterDone;
+    /// <summary>E5: migawka źródła na czas tego okna (usuwana po wykonaniu, przy ponownej analizie i przy zamknięciu).</summary>
+    BtrfsSourceSnapshot? _snap;
+
+    void ReleaseSnapshot()
+    {
+        if (_snap is not { } s) return;
+        _snap = null;
+        _ = Task.Run(s.Release);
+    }
 
     public SyncResult? Result { get; private set; }
 
@@ -793,7 +819,9 @@ public sealed class SyncRunWindow : DialogWindow
         // Okno nie blokuje programu (otwierane przez Show), więc ma własny przycisk na pasku zadań.
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        _info = Look.Text($"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")), 13, muted: true);
+        _info = Look.Text(job.IsFolders ? $"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}"))
+            : $"{SyncBackups.KindName(job.Kind)}: {SyncBackups.Describe(job)}", 13, muted: true);
+        if (!job.IsFolders) _title.Text = L.T("Kopia…");
         Body.Children.Add(_title);
         Body.Children.Add(_info);
         Body.Children.Add(_bar);
@@ -832,6 +860,7 @@ public sealed class SyncRunWindow : DialogWindow
         Closed += (_, _) =>
         {
             _progress.Stop();
+            ReleaseSnapshot();
             RunAfterDetached("cancelled"); // zamknięte bez wykonania (podgląd anulowany, błąd analizy)
             _lock?.Dispose();
             Finish(success: false);
@@ -907,10 +936,24 @@ public sealed class SyncRunWindow : DialogWindow
             }
         }
         _beforeDone = true;
+        if (!_job.IsFolders)
+        {
+            await RunBackupAsync();
+            return;
+        }
         try
         {
             _running = true;
             _cancel.Content = L.T("Przerwij");
+            var runJob = _job;
+            if (_job.SnapshotSource)
+            {
+                ReleaseSnapshot(); // ponowna analiza: nowa migawka
+                _title.Text = L.T("Migawka źródła (btrfs)…");
+                var taken = await Task.Run(() => BtrfsSourceSnapshot.Take(_job, _cts.Token));
+                _snap = taken.Snapshot;
+                runJob = taken.Job;
+            }
             var started = System.Diagnostics.Stopwatch.StartNew();
             var last = SyncRunner.LoadScanStats(_job);
             var scan = new Progress<SyncScanProgress>(p =>
@@ -929,7 +972,7 @@ public sealed class SyncRunWindow : DialogWindow
             });
             // Kolejka (bez podglądu) działa jak harmonogram: brakującego folderu celu nie tworzy.
             var options = new SyncPlanOptions(Interactive: !_skipPreview, _overrides);
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, options, _cts.Token, scan));
+            _plan = await Task.Run(() => SyncEngine.Plan(runJob, options, _cts.Token, scan));
             SyncRunner.SaveScanStats(_job, _plan);
             _info.Text = $"{SyncRunner.ModeName(_job.Mode)}: " + string.Join(", ", _job.Pairs.Select(p => $"{p.Left} → {p.Right}"));
         }
@@ -942,6 +985,7 @@ public sealed class SyncRunWindow : DialogWindow
         catch (Exception ex)
         {
             _running = false;
+            ReleaseSnapshot();
             RunAfterDetached("errors");
             Done(L.T("Analiza się nie udała"), new[] { ex.Message });
             return;
@@ -976,6 +1020,7 @@ public sealed class SyncRunWindow : DialogWindow
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await ReleaseSnapshotInto(result);
         await AfterHookAsync(result);
         _running = false;
         Result = result;
@@ -1072,6 +1117,7 @@ public sealed class SyncRunWindow : DialogWindow
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        await ReleaseSnapshotInto(result);
         await AfterHookAsync(result);
         _running = false;
         Result = result;
@@ -1082,6 +1128,36 @@ public sealed class SyncRunWindow : DialogWindow
             : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
         await AfterSuccessAsync(result);
+    }
+
+    /// <summary>Migawka źródła usuwana po wykonaniu; błąd usunięcia trafia do wyniku.</summary>
+    async Task ReleaseSnapshotInto(SyncResult result)
+    {
+        if (_snap is not { } s) return;
+        _snap = null;
+        if (await Task.Run(s.Release) is { } err) result.Errors.Add(err);
+    }
+
+    /// <summary>E5-E7: kopia innego rodzaju - bez podglądu, z postępem w opisie i raportem po zakończeniu.</summary>
+    async Task RunBackupAsync()
+    {
+        _running = true;
+        _cancel.Content = L.T("Przerwij");
+        _title.Text = L.T("Kopia…");
+        var progress = new Progress<string>(t =>
+        {
+            if (_running) _info.Text = t;
+        });
+        var job = _job;
+        var result = await Task.Run(() => SyncBackups.Run(job, _cts.Token, progress));
+        await AfterHookAsync(result);
+        _running = false;
+        Result = result;
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
+        Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
+            : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
+            : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
     }
 
     /// <summary>„Po” na końcu wykonania (dopisuje do wyniku dziennik „przed” i „po”).</summary>

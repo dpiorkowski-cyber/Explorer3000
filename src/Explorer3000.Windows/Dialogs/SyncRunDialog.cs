@@ -103,7 +103,8 @@ public sealed class SyncRunDialog : DialogBase
         _title = Label(L.T("Analiza folderów…"));
         _title.FontWeight = FontWeights.SemiBold;
         _title.FontSize = 15;
-        _info = Label($"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")), secondary: true, size: 13);
+        _info = Label(job.IsFolders ? $"{SyncRunner.ModeName(job.Mode)}: " + string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}"))
+            : $"{SyncBackups.KindName(job.Kind)}: {SyncBackups.Describe(job)}", secondary: true, size: 13);
         _info.Margin = new Thickness(0, 6, 0, 0);
         _bar.IsIndeterminate = true;
 
@@ -224,6 +225,11 @@ public sealed class SyncRunDialog : DialogBase
             }
         }
         _beforeDone = true;
+        if (!_job.IsFolders)
+        {
+            await RunBackupAsync();
+            return;
+        }
         try
         {
             _running = true;
@@ -420,6 +426,28 @@ public sealed class SyncRunDialog : DialogBase
             : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
         AfterSuccess(result);
+    }
+
+    /// <summary>E7: kopia innego rodzaju - bez podglądu, z postępem w opisie i raportem po zakończeniu.</summary>
+    async Task RunBackupAsync()
+    {
+        _running = true;
+        _cancel.Content = L.T("Przerwij");
+        _title.Text = L.T("Kopia…");
+        var progress = new Progress<string>(t =>
+        {
+            if (_running) _info.Text = t;
+        });
+        var job = _job;
+        var result = await Task.Run(() => SyncBackups.Run(job, _cts.Token, progress));
+        await AfterHookAsync(result);
+        _running = false;
+        Result = result;
+        _entry = SyncRunner.Record(_job, result, scheduled: false);
+        Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
+            : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
+            : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
     }
 
     /// <summary>„Po” na końcu wykonania (dopisuje do wyniku dziennik „przed” i „po”).</summary>

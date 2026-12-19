@@ -242,5 +242,8 @@ public static class SyncDialogs
         Sensitive = j.Sensitive,
         RcloneTpsLimit = j.RcloneTpsLimit,
         RcloneCheckers = j.RcloneCheckers,
+        Kind = j.Kind, // kopie z komputera (btrfs, libvirt, restic) - telefon ich nie uruchamia, ale nie gubi
+        Backup = j.Backup,
+        SnapshotSource = j.SnapshotSource,
     };
 }

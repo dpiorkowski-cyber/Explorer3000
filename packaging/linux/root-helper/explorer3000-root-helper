@@ -141,7 +141,8 @@ case "$op" in
     [[ $# -eq 1 ]] || die "użycie: snapshot <źródło>"
     src=$(allowed_source "$1")
     enter_dir "$src"
-    if [[ ! -e "$OWN_DIR" && ! -L "$OWN_DIR" ]]; then run mkdir -m 0750 -- "$OWN_DIR"; fi
+    # 0755: migawka ma te same uprawnienia plików co źródło, a program czyta z niej jako użytkownik (źródło z migawki).
+    if [[ ! -e "$OWN_DIR" && ! -L "$OWN_DIR" ]]; then run mkdir -m 0755 -- "$OWN_DIR"; fi
     [[ $DRYRUN == 1 ]] || real_dir "$OWN_DIR" || die "$OWN_DIR nie jest folderem"
     name=$(date +%Y%m%d-%H%M%S)
     [[ ! -e "$OWN_DIR/$name" && ! -L "$OWN_DIR/$name" ]] || die "migawka $name już istnieje"

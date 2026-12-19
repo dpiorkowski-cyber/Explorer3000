@@ -109,9 +109,9 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 2. **E2** raport zadań do Markdown. - zrobione.
 3. **E3** remote rclone jako cel (`RcloneSide`) + „wrażliwe” → tylko `crypt`, oba sposoby w oknie zadania. - zrobione.
 4. **E4** pomocnik roota + polkit (Linux) - pliki do instalacji, skrypt do przejrzenia. - zrobione.
-5. **E5** migawka btrfs jako źródło + wysyłka migawek snappera (`send` przyrostowo / `receive`, retencja).
-6. **E6** kopia maszyn libvirt.
-7. **E7** restic jako rodzaj celu.
+5. **E5** migawka btrfs jako źródło + wysyłka migawek snappera (`send` przyrostowo / `receive`, retencja). - zrobione.
+6. **E6** kopia maszyn libvirt. - zrobione.
+7. **E7** restic jako rodzaj celu. - zrobione.
 8. **E8** pomoc, README, `experimental.2`.
 
 Testy w VM: libvirt (`qemu:///session`, bez roota), qemu-img, restic - do doinstalowania skryptem do przejrzenia (`~/OD_MASTERA/vm-testy`).

@@ -38,7 +38,7 @@ public static class SyncReport
         sb.Append("## ").Append(r.Started.ToString("yyyy-MM-dd HH:mm:ss")).Append(" · ").Append(Escape(job.Name))
           .Append(": ").AppendLine(StatusLabel(StatusWord(r)));
         sb.AppendLine();
-        sb.AppendLine(L.T($"Tryb: {SyncRunner.ModeName(job.Mode)} · {(scheduled ? L.T("z harmonogramu") : L.T("uruchomione ręcznie"))} · {Duration(r.Duration)}"));
+        sb.AppendLine(L.T($"Tryb: {(job.IsFolders ? SyncRunner.ModeName(job.Mode) : SyncBackups.KindName(job.Kind))} · {(scheduled ? L.T("z harmonogramu") : L.T("uruchomione ręcznie"))} · {Duration(r.Duration)}"));
         sb.AppendLine();
 
         sb.AppendLine(L.T("| Podsumowanie | |"));
@@ -55,10 +55,19 @@ public static class SyncReport
         sb.AppendLine(L.T($"| Czas trwania | {Duration(r.Duration)} |"));
         sb.AppendLine();
 
-        sb.AppendLine(L.T("**Pary folderów**"));
-        sb.AppendLine();
-        foreach (var p in job.Pairs)
-            sb.AppendLine($"- {Code(p.Left)} {SyncRunner.PairArrow(job.Mode)} {Code(p.Right)}");
+        if (job.IsFolders)
+        {
+            sb.AppendLine(L.T("**Pary folderów**"));
+            sb.AppendLine();
+            foreach (var p in job.Pairs)
+                sb.AppendLine($"- {Code(p.Left)} {SyncRunner.PairArrow(job.Mode)} {Code(p.Right)}");
+        }
+        else
+        {
+            sb.AppendLine($"**{SyncBackups.KindName(job.Kind)}**");
+            sb.AppendLine();
+            sb.AppendLine($"- {Escape(SyncBackups.Describe(job))}");
+        }
         sb.AppendLine();
 
         // Dziennik albo (gdy wynik nie ma dziennika, np. błąd analizy) same błędy.

@@ -46,7 +46,7 @@ public static class SyncJobsReport
             var s = states[j];
             sb.Append("| ").Append(Cell(j.Name))
               .Append(" | ").Append(Cell(GroupText(j)))
-              .Append(" | ").Append(Cell(SyncRunner.ModeName(j.Mode)))
+              .Append(" | ").Append(Cell(j.IsFolders ? SyncRunner.ModeName(j.Mode) : SyncBackups.KindName(j.Kind)))
               .Append(" | ").Append(Cell(ScheduleText(j)))
               .Append(" | ").Append(Cell(LastSuccessText(j, s, nowUtc)))
               .Append(" | ").Append(Cell(OutcomeText(s)))
@@ -64,10 +64,16 @@ public static class SyncJobsReport
         sb.AppendLine();
         sb.AppendLine(L.T($"- Identyfikator: {SyncReport.Code(j.Id)}"));
         if (!string.IsNullOrEmpty(j.Group)) sb.AppendLine(L.T($"- Grupa: {SyncReport.Escape(GroupText(j))}"));
-        sb.AppendLine(L.T($"- Rodzaj: {SyncRunner.ModeName(j.Mode)}"));
+        sb.AppendLine(L.T($"- Rodzaj: {(j.IsFolders ? SyncRunner.ModeName(j.Mode) : SyncBackups.KindName(j.Kind))}"));
         sb.AppendLine(L.T($"- Harmonogram: {SyncReport.Escape(ScheduleText(j))}"));
         if (j.RunOnTargetMount) sb.AppendLine(L.T("- Uruchamiane także po podłączeniu dysku celu"));
         sb.AppendLine();
+        if (!j.IsFolders)
+        {
+            AppendBackup(sb, j);
+            AppendState(sb, j, s, nowUtc);
+            return;
+        }
 
         sb.AppendLine(L.T("**Pary folderów**"));
         sb.AppendLine();
@@ -95,8 +101,40 @@ public static class SyncJobsReport
         if (j.Includes.Count > 0) sb.AppendLine(L.T($"- Tylko: {string.Join(", ", j.Includes.Select(SyncReport.Code))}"));
         if (j.Before is { IsSet: true } before) sb.AppendLine(L.T($"- Polecenie przed: {HookText(before)}"));
         if (j.After is { IsSet: true } after) sb.AppendLine(L.T($"- Polecenie po: {HookText(after)}"));
+        if (j.SnapshotSource) sb.AppendLine(L.T("- Źródło czytane z migawki btrfs"));
         sb.AppendLine();
+        AppendState(sb, j, s, nowUtc);
+    }
 
+    static void AppendBackup(StringBuilder sb, SyncJob j)
+    {
+        var b = j.Backup ?? new SyncBackupSettings();
+        sb.AppendLine(L.T("**Kopia**"));
+        sb.AppendLine();
+        switch (j.Kind)
+        {
+            case SyncJobKind.BtrfsSend:
+                sb.AppendLine(L.T($"- Podwolumen: {SyncReport.Code(b.Source)}"));
+                sb.AppendLine(L.T($"- Folder kopii: {SyncReport.Code(b.Target)}"));
+                break;
+            case SyncJobKind.Libvirt:
+                sb.AppendLine(L.T($"- Maszyna: {SyncReport.Code(b.Source)} ({SyncReport.Code(b.Connection)})"));
+                sb.AppendLine(L.T($"- Folder kopii: {SyncReport.Code(b.Target)}"));
+                break;
+            case SyncJobKind.Restic:
+                sb.AppendLine(L.T($"- Foldery: {string.Join(", ", b.Sources.Select(SyncReport.Code))}"));
+                sb.AppendLine(L.T($"- Repozytorium: {SyncReport.Code(b.Target)}"));
+                if (b.Check) sb.AppendLine(L.T("- Sprawdzanie repozytorium po kopii"));
+                break;
+        }
+        sb.AppendLine(L.T($"- Retencja: {b.KeepDaily} dziennych, {b.KeepWeekly} tygodniowe, {b.KeepMonthly} miesięcznych"));
+        if (j.Before is { IsSet: true } before) sb.AppendLine(L.T($"- Polecenie przed: {HookText(before)}"));
+        if (j.After is { IsSet: true } after) sb.AppendLine(L.T($"- Polecenie po: {HookText(after)}"));
+        sb.AppendLine();
+    }
+
+    static void AppendState(StringBuilder sb, SyncJob j, SyncStatus? s, DateTime nowUtc)
+    {
         sb.AppendLine(L.T("**Stan**"));
         sb.AppendLine();
         if (s == null) sb.AppendLine(L.T("- Jeszcze nie uruchamiane"));

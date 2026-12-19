@@ -183,7 +183,7 @@ public static class SyncRunner
         using var lk = TryLock(job);
         if (lk == null) return null;
         SyncResult result;
-        if (SyncFreshness.NeedsFirstPreview(LoadStatus(job)))
+        if (job.IsFolders && SyncFreshness.NeedsFirstPreview(LoadStatus(job)))
         {
             // 4.3: pierwszy przebieg tylko z okna, z listą zmian - harmonogram czeka (wynik „wstrzymano”).
             result = new SyncResult();
@@ -200,11 +200,18 @@ public static class SyncRunner
             Record(job, held, scheduled: true);
             return held;
         }
+        BtrfsSourceSnapshot? snap = null;
         try
         {
-            var plan = SyncEngine.Plan(job, SyncPlanOptions.Unattended, ct);
-            SaveScanStats(job, plan);
-            result = SyncEngine.Execute(plan, trash, null, ct);
+            if (!job.IsFolders) result = SyncBackups.Run(job, ct); // E5-E7: kopie innego rodzaju
+            else
+            {
+                var run = job;
+                if (job.SnapshotSource) (snap, run) = BtrfsSourceSnapshot.Take(job, ct); // E5: spójne źródło
+                var plan = SyncEngine.Plan(run, SyncPlanOptions.Unattended, ct);
+                SaveScanStats(job, plan);
+                result = SyncEngine.Execute(plan, trash, null, ct);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -215,6 +222,7 @@ public static class SyncRunner
             result = new SyncResult();
             result.Errors.Add(ex.Message);
         }
+        if (snap?.Release() is { } leftover) result.Errors.Add(leftover);
         SyncHooks.RunAfter(job, result, hookLog);
         Record(job, result, scheduled: true);
         return result;

@@ -173,7 +173,7 @@ public sealed class SyncPlanDialog : DialogBase
         {
             if (e.Row.Item is SyncPlanRow r)
                 e.Row.ToolTip = string.Join("\n", new[] { $"{r.Name} - {r.ModeText}" }
-                    .Concat(r.Job.Pairs.Select(p => $"{p.Left}  {SyncRunner.PairArrow(r.Job.Mode)}  {p.Right}"))
+                    .Concat(r.Job.IsFolders ? r.Job.Pairs.Select(p => $"{p.Left}  {SyncRunner.PairArrow(r.Job.Mode)}  {p.Right}") : new[] { SyncBackups.Describe(r.Job) })
                     .Concat(r.LastSummary.Length > 0 ? new[] { L.T($"Ostatnio: {r.LastSummary}") } : Array.Empty<string>()));
         };
         _grid.MouseDoubleClick += (_, e) =>
