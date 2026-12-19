@@ -29,7 +29,13 @@ This way is convenient, but it can be slow with a large number of files. For syn
 
 ### Step 1. Installation
 
-The rclone in the system repository is often old, and Proton Drive and iCloud Drive work only in newer versions. It is best to install it from the rclone website, with one command:
+On Arch / CachyOS / Manjaro the repository rclone is current:
+
+```bash
+sudo pacman -S rclone fuse3
+```
+
+On Debian / Ubuntu / Mint the rclone in the system repository is often old, and Proton Drive and iCloud Drive work only in newer versions. It is best to install it from the rclone website, with one command:
 
 ```bash
 sudo apt install curl fuse3
@@ -63,7 +69,9 @@ The wizard asks its questions one by one. Answer with a letter or a name and pre
 
 ### Step 3. Mounting as a folder
 
-Create an empty folder and mount the cloud into it. Example for Google Drive named `gdrive`:
+**Easiest from Explorer3000:** every connection from `rclone config` appears by itself in the **Cloud** section of the sidebar (greyed out when not connected). A click mounts it at `~/Chmura/<name>` and opens it; right-click a connected one → **Disconnect**. Folders synced with `rclone bisync` appear under the connection as “<folder> (bisync)”. Encrypted rclone configuration: start Explorer3000 with `RCLONE_PASSWORD_COMMAND` set (e.g. in `~/.config/environment.d/`); the program never asks for that password.
+
+Manually, in a terminal: create an empty folder and mount the cloud into it. Example for Google Drive named `gdrive`:
 
 ```bash
 mkdir -p ~/Cloud/GoogleDrive

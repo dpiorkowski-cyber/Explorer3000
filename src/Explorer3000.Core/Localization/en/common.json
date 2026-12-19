@@ -250,5 +250,6 @@
   "Automatycznie: w KDE konsole, w innych pulpitach domyślny terminal systemu (x-terminal-emulator) albo pierwszy znaleziony.": "Automatic: konsole on KDE, on other desktops the system default terminal (x-terminal-emulator) or the first one found.",
   "Dysk {0} ({1})": "Disk {0} ({1})",
   "Ten dysk jest już w /etc/fstab (punkt {0}).": "This disk is already in /etc/fstab (mount point {0}).",
-  "Punkt montowania {0} jest już w /etc/fstab.": "The mount point {0} is already in /etc/fstab."
+  "Punkt montowania {0} jest już w /etc/fstab.": "The mount point {0} is already in /etc/fstab.",
+  "zaszyfrowana (crypt)": "encrypted (crypt)"
 }

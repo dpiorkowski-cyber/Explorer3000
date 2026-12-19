@@ -31,6 +31,9 @@ public sealed partial class Sidebar : UserControl
     List<MountInfo> _mounts = new();
     List<GvfsMount> _gvfs = new();
     List<BlockDevice> _unmounted = new();
+    CloudRemotesState _cloud = CloudRemotesState.None;
+    DateTime _cloudLoaded = DateTime.MinValue;
+    bool _cloudLoading;
     string _mountsSignature = "";
 
     /// <summary>
@@ -208,6 +211,7 @@ public sealed partial class Sidebar : UserControl
     /// <summary>Wczytuje punkty montowania w tle. Zwraca true, gdy lista się zmieniła (np. podłączono pendrive).</summary>
     public async void RefreshMounts()
     {
+        if (DateTime.UtcNow - _cloudLoaded > TimeSpan.FromMinutes(1)) RefreshCloud();
         try
         {
             var (mounts, gvfs, unmounted) = await Task.Run(() => (Mounts.List(), Gvfs.List(), Drives.Unmounted()));
@@ -224,6 +228,25 @@ public sealed partial class Sidebar : UserControl
     }
 
     public event Action? MountsChanged;
+
+    /// <summary>Lista rclone w tle (do kilku sekund; co minutę i po montowaniu). Przebudowa tylko po zmianie.</summary>
+    async void RefreshCloud()
+    {
+        if (_cloudLoading) return;
+        _cloudLoading = true;
+        try
+        {
+            var state = await Task.Run(CloudRemotes.Load);
+            _cloudLoaded = DateTime.UtcNow;
+            static string Sig(CloudRemotesState c) =>
+                $"{c.Installed}|{c.Error}|{string.Join(",", c.Remotes)}|{string.Join(",", c.Bisync)}";
+            if (Sig(state) == Sig(_cloud)) return;
+            _cloud = state;
+            Rebuild();
+        }
+        catch { }
+        finally { _cloudLoading = false; }
+    }
 
     // ---------------------------------------------------------- budowanie
 
@@ -390,7 +413,14 @@ public sealed partial class Sidebar : UserControl
             _rows.Children.Add(cloud);
             if (open)
             {
-                var items = _mounts.Where(m => m.Cloud).Select(m => (m.Root, (Func<Border>)(() =>
+                // rclone: zdalne lokalizacje z konfiguracji (zamontowane albo do zamontowania kliknięciem), pod nimi
+                // foldery bisync. Montowania rclone spoza listy i inne chmury FUSE - jak dotąd.
+                var remoteMounts = new Dictionary<string, MountInfo>(StringComparer.Ordinal);
+                foreach (var r in _cloud.Remotes)
+                    if (_mounts.FirstOrDefault(m => m.Cloud && (m.Source == r.Name + ":" || m.Source.StartsWith(r.Name + ":", StringComparison.Ordinal))) is { } mounted)
+                        remoteMounts[r.Name] = mounted;
+                var rcloneItems = _cloud.Remotes.Select(r => ("rclone:" + r.Name, (Func<Border>)(() => RemoteRow(r, remoteMounts.GetValueOrDefault(r.Name)))));
+                var items = rcloneItems.Concat(_mounts.Where(m => m.Cloud && !remoteMounts.ContainsValue(m)).Select(m => (m.Root, (Func<Border>)(() =>
                 {
                     var tip = $"{m.Root}\n{(m.Source.Length > 0 ? "rclone: " + m.Source : m.Type)}"
                         + (m.Total > 0 ? L.T($"\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}") : "");
@@ -404,8 +434,14 @@ public sealed partial class Sidebar : UserControl
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
                     return row;
-                }))));
+                })))));
                 AddSection("cloud", items);
+                if (_cloud.Error != null)
+                {
+                    var err = MakeRow(1, L.T("rclone: błąd listy"), Look.Symbol(Look.Sym.CloudOff, 16, Look.Muted), null, null, _cloud.Error);
+                    err.Opacity = 0.75;
+                    _rows.Children.Add(err);
+                }
                 var guide = MakeRow(1, L.T("Jak podłączyć chmurę…"), Look.Icon(Look.CloudGeo, Look.Muted), null, null,
                     L.T("Google Drive, Proton Drive, iCloud Drive, OneDrive na Linuksie - krótki poradnik"));
                 guide.Opacity = 0.75;
@@ -723,6 +759,84 @@ public sealed partial class Sidebar : UserControl
         return row;
     }
 
+    /// <summary>
+    /// Zdalna lokalizacja rclone. Zamontowana: zwykły wiersz folderu (menu z „Odłącz”). Niezamontowana: wyszarzona,
+    /// klik montuje w ~/Chmura/&lt;nazwa&gt; i otwiera. Foldery bisync tej lokalizacji jako wiersze pod spodem.
+    /// </summary>
+    Border RemoteRow(RcloneRemote r, MountInfo? mount)
+    {
+        var type = Rclone.TypeLabel(r.Type);
+        var folders = _cloud.Bisync.Where(b => b.Remote == r.Name).ToList();
+        Border row;
+        if (mount != null)
+        {
+            var tip = $"rclone: {r.Name}: ({type})\n{mount.Root}" + (mount.Total > 0 ? L.T($"\n{Fmt.Size(mount.Free)} wolne z {Fmt.Size(mount.Total)}") : "");
+            row = MakeRow(1, r.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
+            AttachNavigation(row, mount.Root, pinnable: true, rcloneMount: mount.Root);
+            AttachFileDrop(row, mount.Root, r.Name);
+        }
+        else
+        {
+            var dir = CloudRemotes.MountPoint(r.Name);
+            row = MakeRow(1, r.Name, Look.Icon(Look.CloudGeo, Look.Muted), null, null,
+                L.T($"rclone: {r.Name}: ({type})\nNiepodłączona - kliknij, aby zamontować w {dir}"));
+            row.Opacity = 0.75;
+            bool pressed = false;
+            row.PointerPressed += (_, e) =>
+            {
+                var props = e.GetCurrentPoint(row).Properties;
+                if (props.IsRightButtonPressed)
+                {
+                    e.Handled = true;
+                    var cm = new ContextMenu();
+                    var mi = new MenuItem { Header = L.T("Podłącz") };
+                    mi.Click += (_, _) => _ = MountRemoteAsync(r.Name, dir);
+                    cm.Items.Add(mi);
+                    AddOrderMenu(cm, row);
+                    cm.Open(row);
+                    return;
+                }
+                pressed = props.IsLeftButtonPressed;
+            };
+            row.PointerReleased += (_, e) =>
+            {
+                if (!pressed) return;
+                pressed = false;
+                e.Handled = true;
+                _ = MountRemoteAsync(r.Name, dir);
+            };
+        }
+        if (folders.Count == 0) return row;
+        // Wiersz lokalizacji z folderami bisync: jeden blok (kolejność w sekcji przesuwa całość).
+        var stack = new StackPanel();
+        stack.Children.Add(row);
+        _orderOf[row] = ("cloud", "rclone:" + r.Name); // „Przesuń wyżej / niżej” z menu wiersza lokalizacji
+        foreach (var f in folders)
+        {
+            var sub = MakeRow(2, L.T($"{Path.GetFileName(f.LocalPath)} (bisync)"), Look.Symbol(Look.Sym.Sync, 14, Look.Accent), null, null,
+                L.T($"{f.LocalPath}\nFolder synchronizowany z {f.Remote}: (rclone bisync)"));
+            AttachNavigation(sub, f.LocalPath, pinnable: true);
+            AttachFileDrop(sub, f.LocalPath, Path.GetFileName(f.LocalPath));
+            stack.Children.Add(sub);
+        }
+        return new Border { Child = stack };
+    }
+
+    async Task MountRemoteAsync(string remote, string dir)
+    {
+        App.Ops.Status(L.T($"Podłączanie {remote}…"));
+        var error = await CloudRemotes.MountAsync(remote, dir);
+        if (error != null)
+        {
+            App.Ops.Warn(L.T($"Nie udało się podłączyć {remote}:\n{error}"));
+            return;
+        }
+        App.Ops.Status(L.T($"Podłączono {remote} w {dir}"));
+        _mountsSignature = "";
+        RefreshMounts();
+        NavigateRequested?.Invoke(dir);
+    }
+
     /// <summary>Niezamontowana partycja: wyszarzona; klik = zamontuj (udisks) i otwórz, prawy klik = menu montowania.</summary>
     Border UnmountedRow(BlockDevice d)
     {
@@ -784,7 +898,7 @@ public sealed partial class Sidebar : UserControl
         if (root != null) NavigateRequested?.Invoke(root);
     }
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null, MountInfo? drive = null)
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null, MountInfo? drive = null, string? rcloneMount = null)
     {
         bool pressed = false;
         row.PointerPressed += (_, e) =>
@@ -793,7 +907,7 @@ public sealed partial class Sidebar : UserControl
             if (props.IsRightButtonPressed)
             {
                 e.Handled = true;
-                ShowMenu(row, path, pinnable, pin, gvfs, drive);
+                ShowMenu(row, path, pinnable, pin, gvfs, drive, rcloneMount);
                 return;
             }
             pressed = props.IsLeftButtonPressed;
@@ -812,7 +926,7 @@ public sealed partial class Sidebar : UserControl
         };
     }
 
-    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null)
+    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null, string? rcloneMount = null)
     {
         var cm = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -869,6 +983,23 @@ public sealed partial class Sidebar : UserControl
             Add(L.T("Zamontuj na stałe…"), async () =>
             {
                 if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
+            });
+        }
+        if (rcloneMount != null)
+        {
+            cm.Items.Add(new Separator());
+            Add(L.T("Odłącz"), async () =>
+            {
+                if (await CloudRemotes.UnmountAsync(rcloneMount, lazy: false) is { } error)
+                {
+                    if (TopLevel.GetTopLevel(this) is Window owner && await Dialogs.Confirm(owner, L.T("Odłącz"),
+                            L.T($"Nie udało się odłączyć {rcloneMount}:\n{error}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które rclone jeszcze wysyła, mogą się nie dokończyć."),
+                            L.T("Odłącz po zamknięciu plików"), L.T("Anuluj"))
+                        && await CloudRemotes.UnmountAsync(rcloneMount, lazy: true) is { } again)
+                        App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{again}"));
+                }
+                _mountsSignature = "";
+                RefreshMounts();
             });
         }
         if (gvfs != null)

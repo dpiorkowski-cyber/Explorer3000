@@ -29,7 +29,13 @@ Ta droga jest wygodna, ale przy dużej liczbie plików bywa wolna. Do synchroniz
 
 ### Krok 1. Instalacja
 
-rclone w repozytorium systemu bywa stary, a Proton Drive i iCloud Drive działają dopiero w nowszych wersjach. Najlepiej zainstalować go ze strony rclone, jednym poleceniem:
+Na Arch / CachyOS / Manjaro rclone z repozytorium jest aktualny:
+
+```bash
+sudo pacman -S rclone fuse3
+```
+
+Na Debianie / Ubuntu / Mincie rclone w repozytorium systemu bywa stary, a Proton Drive i iCloud Drive działają dopiero w nowszych wersjach. Najlepiej zainstalować go ze strony rclone, jednym poleceniem:
 
 ```bash
 sudo apt install curl fuse3
@@ -63,7 +69,9 @@ Kreator zadaje pytania po kolei. Odpowiadasz literą albo nazwą i Enterem:
 
 ### Krok 3. Podłączenie jako folder
 
-Utwórz pusty folder i podłącz do niego chmurę. Przykład dla Google Drive o nazwie `gdrive`:
+**Najprościej z Explorer3000:** każde połączenie z `rclone config` pojawia się samo w sekcji **Chmura** paska bocznego (wyszarzone, gdy nie jest podłączone). Kliknięcie podłącza je w `~/Chmura/<nazwa>` i otwiera; prawy klik na podłączonym → **Odłącz**. Foldery synchronizowane przez `rclone bisync` widać pod połączeniem jako „<folder> (bisync)”. Zaszyfrowana konfiguracja rclone: uruchom Explorer3000 z ustawionym `RCLONE_PASSWORD_COMMAND` (np. w `~/.config/environment.d/`), program o hasło nie pyta.
+
+Ręcznie, w terminalu: utwórz pusty folder i podłącz do niego chmurę. Przykład dla Google Drive o nazwie `gdrive`:
 
 ```bash
 mkdir -p ~/Chmura/GoogleDrive
