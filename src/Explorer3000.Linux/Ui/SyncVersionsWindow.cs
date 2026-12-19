@@ -134,7 +134,7 @@ public sealed class SyncVersionsWindow : Window
             RowHeight = 28,
             Margin = new Thickness(6, 8, 20, 0),
         };
-        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Data wersji"), Binding = new Binding(nameof(Row.StampText)), Width = new DataGridLength(190), SortMemberPath = nameof(Row.Stamp) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Data wersji"), Binding = new Binding(nameof(Row.StampText)), Width = new DataGridLength(215), SortMemberPath = nameof(Row.Stamp) });
         _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Plik"), Binding = new Binding(nameof(Row.File)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         _grid.Columns.Add(new DataGridTemplateColumn
         {
