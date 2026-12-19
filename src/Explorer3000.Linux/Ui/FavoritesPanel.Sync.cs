@@ -752,6 +752,7 @@ public sealed partial class FavoritesPanel
         }
         var dlg = new SyncRunWindow(job, skipPreview) { AutoCloseOnSuccess = inBatch };
         _running[job.Id] = dlg;
+        dlg.JobChanged += () => ConfigChanged?.Invoke(); // oznaczone foldery celu
         dlg.Closed += (_, _) =>
         {
             _running.Remove(job.Id);

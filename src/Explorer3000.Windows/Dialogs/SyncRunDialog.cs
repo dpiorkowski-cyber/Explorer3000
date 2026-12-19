@@ -17,7 +17,10 @@ namespace Explorer3000.Dialogs;
 public sealed class SyncRunDialog : DialogBase
 {
     readonly SyncJob _job;
-    readonly bool _skipPreview;
+    /// <summary>Bez podglądu (kolejka). Po świadomym pominięciu zabezpieczenia okno przechodzi w tryb z podglądem.</summary>
+    bool _skipPreview;
+    /// <summary>Zabezpieczenia świadomie pominięte w tym oknie („Synchronizuj mimo to”).</summary>
+    SyncOverride _overrides;
     readonly TextBlock _title;
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0) };
@@ -31,7 +34,15 @@ public sealed class SyncRunDialog : DialogBase
         MinWidth = 130,
         Margin = new Thickness(0, 0, 8, 0),
         Visibility = Visibility.Collapsed,
-        ToolTip = L.T("Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia"),
+        ToolTip = L.T("Pusta strona albo inny folder celu jest zamierzony - przeanalizuj jeszcze raz bez tego zabezpieczenia"),
+    };
+    readonly Button _deleteAnyway = new()
+    {
+        Content = L.T("Usuń mimo to"),
+        MinWidth = 120,
+        Margin = new Thickness(0, 0, 8, 0),
+        Visibility = Visibility.Collapsed,
+        ToolTip = L.T("Usunięcia są zamierzone - pokaż listę zmian razem z nimi"),
     };
     static readonly Brush AlertBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
     readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
@@ -43,6 +54,9 @@ public sealed class SyncRunDialog : DialogBase
 
     /// <summary>Wynik do odświeżenia panelu (null = nic nie zrobiono).</summary>
     public SyncResult? Result { get; private set; }
+
+    /// <summary>Zadanie się zmieniło (oznaczone cele) - właściciel zapisuje konfigurację.</summary>
+    public event Action? JobChanged;
     /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
     SyncHistoryEntry? _entry;
 
@@ -101,11 +115,20 @@ public sealed class SyncRunDialog : DialogBase
 
         _override.Click += async (_, _) =>
         {
+            if (_plan == null) return;
+            var why = new List<string>();
+            if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.EmptySide))
+                why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza)."));
+            if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.TargetIdentity))
+                why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo folder celu nie wygląda na zapamiętany cel (brak znacznika, inny dysk albo brak folderu). Tak bywa, gdy dysk nie jest podłączony albo zamontowany - wtedy kopia trafiłaby na dysk systemowy. Jeśli to właściwy folder (np. nowy dysk kopii), po udanej synchronizacji zostanie zapamiętany jako cel."));
             if (MessageBox.Show(this,
-                    L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian."),
+                    string.Join("\n\n", why) + "\n\n" + L.T("Kontynuować, bo to zamierzone? Przed wykonaniem zobaczysz listę zmian."),
                     L.T("Synchronizuj mimo to"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
+            _overrides = _plan.Overrides(_overrides);
+            _skipPreview = false; // po pominięciu zabezpieczenia zawsze lista zmian przed wykonaniem
             _override.Visibility = Visibility.Collapsed;
+            _deleteAnyway.Visibility = Visibility.Collapsed;
             _title.ClearValue(TextBlock.ForegroundProperty);
             _title.Text = L.T("Analiza folderów…");
             _list.Visibility = Visibility.Collapsed;
@@ -114,7 +137,23 @@ public sealed class SyncRunDialog : DialogBase
             _bar.IsIndeterminate = true;
             _lock?.Dispose();
             _lock = null;
-            await AnalyzeAsync(allowEmptySide: true);
+            await AnalyzeAsync();
+        };
+
+        // „Usuń mimo to”: zmiany par wstrzymanych limitem usuwania wracają do planu (bez ponownej analizy).
+        _deleteAnyway.Click += (_, _) =>
+        {
+            if (_plan == null || _running) return;
+            var held = _plan.Pairs.Where(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold).ToList();
+            int del = held.Sum(p => p.DeleteFiles), total = held.Sum(p => p.TargetFiles);
+            if (MessageBox.Show(this,
+                    L.T($"Synchronizacja usunie {del} z {total} plików w celu ({100.0 * del / Math.Max(1, total):0.#}%), a limit zadania to {_job.MaxDeletePercent}%. Tak bywa, gdy pliki w źródle zostały usunięte przez pomyłkę albo zaszyfrowane.")
+                    + "\n\n" + (_job.Versioning ? L.T("Usunięte pliki trafią do folderu wersji.") : L.T("Usunięte pliki trafią do Kosza."))
+                    + " " + L.T("Pokazać listę zmian razem z usunięciami? Synchronizacja zacznie się dopiero po „Synchronizuj”."),
+                    L.T("Usuń mimo to"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _plan.ReleaseDeleteLimit();
+            ShowPreview();
         };
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -125,6 +164,7 @@ public sealed class SyncRunDialog : DialogBase
         };
         buttons.Children.Add(_report);
         buttons.Children.Add(_override);
+        buttons.Children.Add(_deleteAnyway);
         buttons.Children.Add(_primary);
         buttons.Children.Add(_cancel);
 
@@ -155,7 +195,7 @@ public sealed class SyncRunDialog : DialogBase
         };
     }
 
-    async Task AnalyzeAsync(bool allowEmptySide = false)
+    async Task AnalyzeAsync()
     {
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
@@ -184,7 +224,9 @@ public sealed class SyncRunDialog : DialogBase
                 }
                 _info.Text = L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}");
             });
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
+            // Kolejka (bez podglądu) działa jak harmonogram: brakującego folderu celu nie tworzy.
+            var options = new SyncPlanOptions(Interactive: !_skipPreview, _overrides);
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, options, _cts.Token, scan));
             SyncRunner.SaveScanStats(_job, _plan);
             _info.Text = $"{SyncRunner.ModeName(_job.Mode)}: " + string.Join(", ", _job.Pairs.Select(p => $"{p.Left} → {p.Right}"));
         }
@@ -231,6 +273,32 @@ public sealed class SyncRunDialog : DialogBase
         Result = result;
         _entry = SyncRunner.Record(_job, result, scheduled: false);
         _report.Visibility = Visibility.Visible;
+        AfterSuccess(result);
+    }
+
+    /// <summary>
+    /// Po udanej synchronizacji: pytanie o oznaczenie folderów celu (raz na zadanie, tylko z podglądem) albo ciche
+    /// oznaczenie, gdy użytkownik już się zgodził; po świadomie pominiętym zabezpieczeniu - nowy znacznik.
+    /// </summary>
+    void AfterSuccess(SyncResult result)
+    {
+        if (!result.Ok) return;
+        bool? consent = null;
+        if (!_skipPreview && SyncTargets.ShouldAsk(_job))
+        {
+            var roots = SyncTargets.Unmarked(_job).Select(u => u.Root).ToList();
+            consent = MessageBox.Show(this, SyncRunner.MarkQuestion(roots) + "\n\n" + L.T("Tak - oznacz.  Nie - nie pytaj więcej.  Anuluj - zapytaj następnym razem."),
+                L.T("Oznaczyć folder celu?"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+            {
+                MessageBoxResult.Yes => true,
+                MessageBoxResult.No => false,
+                _ => null,
+            };
+        }
+        if (!SyncTargets.AfterRun(_job, consent, out var errors)) return;
+        JobChanged?.Invoke();
+        if (errors.Count > 0)
+            MessageBox.Show(this, L.T("Nie udało się zapisać znacznika celu:\n") + string.Join("\n", errors), L.T("Znacznik celu"), MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     void ShowPreview()
@@ -255,6 +323,7 @@ public sealed class SyncRunDialog : DialogBase
         if (skipped > 0) _title.Foreground = AlertBrush;
         else _title.ClearValue(TextBlock.ForegroundProperty);
         _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
+        _deleteAnyway.Visibility = plan.DeleteLimitHit ? Visibility.Visible : Visibility.Collapsed;
 
         // Podsumowanie po ludzku (z wstrzymanymi parami, konfliktami i błędami odczytu), filtr i lista zmian.
         _list.Visibility = Visibility.Collapsed;
@@ -284,6 +353,8 @@ public sealed class SyncRunDialog : DialogBase
 
         _running = true;
         _primary.Visibility = Visibility.Collapsed;
+        _override.Visibility = Visibility.Collapsed;
+        _deleteAnyway.Visibility = Visibility.Collapsed;
         _cancel.Content = L.T("Przerwij");
         _list.Visibility = Visibility.Collapsed;
         _preview.Visibility = Visibility.Collapsed;
@@ -318,7 +389,9 @@ public sealed class SyncRunDialog : DialogBase
         _entry = SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
             : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
+        AfterSuccess(result);
     }
 
     void Done(string title, IEnumerable<string>? errors)
@@ -330,6 +403,8 @@ public sealed class SyncRunDialog : DialogBase
         foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
         _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _primary.Visibility = Visibility.Collapsed;
+        _override.Visibility = Visibility.Collapsed;
+        _deleteAnyway.Visibility = Visibility.Collapsed;
         _report.Visibility = Result != null ? Visibility.Visible : Visibility.Collapsed;
         _cancel.Content = L.T("Zamknij");
         _cancel.IsDefault = true;

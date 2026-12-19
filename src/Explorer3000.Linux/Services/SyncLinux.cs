@@ -455,7 +455,10 @@ public static class SyncHeadless
         }
         Console.WriteLine($"{job.Name}: {result.Summary()}");
         foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine("  ! " + e);
-        if (!result.Ok)
+        if (result.SafetyBlocks > 0 && !result.Cancelled)
+            DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”: wstrzymano (zabezpieczenie)"),
+                L.T($"{result.SafetyMessages[0]} Nic nie zostało zapisane w tej parze. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");
+        else if (!result.Ok)
             DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”"),
                 L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");
         return result.Ok ? 0 : 1;

@@ -30,6 +30,8 @@ public static class Look
     public static readonly IBrush Hover = HoverBrush;
     public static readonly IBrush Muted = MutedBrush;
     public static readonly IBrush Alert = new SolidColorBrush(Color.Parse("#E8590C"));
+    /// <summary>Wynik „wstrzymano (zabezpieczenie)” w historii i panelu synchronizacji - inny niż błąd.</summary>
+    public static readonly IBrush Held = new SolidColorBrush(Color.Parse("#B58900"));
 
     /// <summary>Barwy zależne od motywu (wartości z WPF-UI 3, motyw ciemny i jasny).</summary>
     public static void ApplyTheme(bool dark)

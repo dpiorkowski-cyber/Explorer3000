@@ -32,6 +32,8 @@ public sealed class SyncJobDialog : DialogBase
     readonly StackPanel _versionsPanel = new() { Margin = new Thickness(24, 0, 0, 0) };
     readonly TextBox _versionsFolder = new();
     readonly TextBox _keepDays = new() { Width = 60 };
+    readonly TextBox _maxDelete = new() { Width = 50 };
+    readonly CheckBox _markTargets = new();
     readonly Expander _filtersExp = new();
     readonly Expander _optionsExp = new();
     readonly TextBlock _filtersSummary = new();
@@ -45,6 +47,8 @@ public sealed class SyncJobDialog : DialogBase
     readonly IReadOnlyList<SyncJob> _otherJobs;
     readonly TextBlock _overlapWarn;
     static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x82, 0x2B));
+    /// <summary>Wynik „wstrzymano (zabezpieczenie)” - inny niż błąd.</summary>
+    internal static readonly Brush HeldBrush = new SolidColorBrush(Color.FromRgb(0xB5, 0x89, 0x00));
 
     sealed record ScheduleRow(Grid Row, ComboBox Kind, ComboBox Day, TextBlock At, TextBox Time, ComboBox Interval);
 
@@ -169,6 +173,33 @@ public sealed class SyncJobDialog : DialogBase
         _versionsPanel.Children.Add(vHelp);
         options.Children.Add(_versionsPanel);
 
+        // --- zabezpieczenia (4.2, 4.4): limit usuwania i znacznik folderu celu
+        options.Children.Add(Header(L.T("Zabezpieczenia")));
+        var maxRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var maxLabel = Label(L.T("Wstrzymaj, gdy synchronizacja usunęłaby więcej niż"), size: 13);
+        maxLabel.VerticalAlignment = VerticalAlignment.Center;
+        _maxDelete.Text = src.MaxDeletePercent.ToString();
+        _maxDelete.Margin = new Thickness(8, 0, 8, 0);
+        var maxUnit = Label(L.T("% plików w celu (0 = bez limitu)"), secondary: true, size: 13);
+        maxUnit.VerticalAlignment = VerticalAlignment.Center;
+        maxRow.Children.Add(maxLabel);
+        maxRow.Children.Add(_maxDelete);
+        maxRow.Children.Add(maxUnit);
+        options.Children.Add(maxRow);
+        var maxHelp = Label(L.T($"Chroni przed skasowaniem kopii, gdy w źródle zniknie dużo plików (pomyłka, zaszyfrowanie). Z okna synchronizacji można świadomie pominąć („Usuń mimo to”), z harmonogramu para jest wstrzymywana. Cele z mniej niż {SyncJob.DeleteLimitMinFiles} plikami nie są sprawdzane."), secondary: true, size: 12);
+        maxHelp.Margin = new Thickness(0, 4, 0, 0);
+        options.Children.Add(maxHelp);
+        _markTargets.IsChecked = src.MarkTargets == true;
+        _markTargets.Content = L.T($"Oznacz folder docelowy znacznikiem ({SyncTargets.MarkerName})");
+        _markTargets.ToolTip = L.T("Przed każdą synchronizacją program sprawdza, czy znacznik jest na miejscu. Niepodłączony albo niezamontowany dysk (pusty folder w jego miejscu) albo inny dysk wstrzymuje synchronizację zamiast kopiować wszystko na dysk systemowy.");
+        _markTargets.Margin = new Thickness(0, 8, 0, 0);
+        options.Children.Add(_markTargets);
+        int marked = src.Pairs.Count(p => p.LeftTarget?.Marker != null) + src.Pairs.Count(p => p.RightTarget?.Marker != null);
+        var markHelp = Label((marked > 0 ? L.T($"Oznaczone foldery: {marked}. ") : "")
+            + L.T("Znacznik powstaje w istniejących folderach celu przy zapisie, w nowych - po pierwszej udanej synchronizacji. Odznaczenie zapomina znaczniki (pliki zostają w folderach)."), secondary: true, size: 12);
+        markHelp.Margin = new Thickness(0, 4, 0, 0);
+        options.Children.Add(markHelp);
+
         // --- porównanie czasu
         _hourShift.IsChecked = src.IgnoreHourShift;
         _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
@@ -181,6 +212,7 @@ public sealed class SyncJobDialog : DialogBase
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
         _keepDays.TextChanged += (_, _) => UpdateSummaries();
+        _maxDelete.TextChanged += (_, _) => UpdateSummaries();
         _hourShift.Checked += (_, _) => UpdateSummaries();
         _hourShift.Unchecked += (_, _) => UpdateSummaries();
 
@@ -260,7 +292,7 @@ public sealed class SyncJobDialog : DialogBase
     void UpdateSummaries()
     {
         _filtersSummary.Text = SyncRunner.FiltersSummary(Lines(_excludes), Lines(_includes));
-        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text, _hourShift.IsChecked == true);
+        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text, _hourShift.IsChecked == true, _maxDelete.Text);
     }
 
     void UpdateHelp()
@@ -280,7 +312,7 @@ public sealed class SyncJobDialog : DialogBase
         bool on = _scheduleRows.Count > 0;
         _noSchedule.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         _scheduleWarn.Text = on && Mode is SyncMode.Mirror or SyncMode.TwoWay
-            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
+            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest wstrzymywana, gdy folder źródłowy nie istnieje, gdy jedna strona jest nagle pusta, gdy cel jest niedostępny (niepodłączony dysk, brak folderu celu) albo gdy usunięcie przekroczyłoby limit.")
             : "";
         _scheduleWarn.Visibility = _scheduleWarn.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateOverlap();
@@ -316,7 +348,7 @@ public sealed class SyncJobDialog : DialogBase
                 return t;
             }
             t.Inlines.Add(new System.Windows.Documents.Run(e.StartedText + " · "));
-            t.Inlines.Add(new System.Windows.Documents.Run(e.StatusText) { Foreground = e.Status == "OK" ? new SolidColorBrush(Color.FromRgb(0x3C, 0xA5, 0x5C)) : WarnBrush });
+            t.Inlines.Add(new System.Windows.Documents.Run(e.StatusText) { Foreground = e.Status == "OK" ? new SolidColorBrush(Color.FromRgb(0x3C, 0xA5, 0x5C)) : e.Status == SyncReport.Held ? HeldBrush : WarnBrush });
             t.Inlines.Add(new System.Windows.Documents.Run(" · " + L.T($"pliki: {e.FilesText}") + (e.SizeText.Length > 0 ? ", " + e.SizeText : "") + " · " + e.DurationText + "   "));
             AddLinks(t, e);
             return t;
@@ -544,6 +576,12 @@ public sealed class SyncJobDialog : DialogBase
             error = L.T("Liczba dni przechowywania wersji: liczba całkowita, 0 = bez limitu.");
             _optionsExp.IsExpanded = true;
         }
+        int? maxDelete = SyncRunner.ParseDeletePercent(_maxDelete.Text);
+        if (error == null && maxDelete == null)
+        {
+            error = L.T("Limit usuwania: liczba od 0 do 100 (0 = bez limitu).");
+            _optionsExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -567,13 +605,21 @@ public sealed class SyncJobDialog : DialogBase
             VersionKeepDays = versioning ? keepDays : Result.VersionKeepDays,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
+            MaxDeletePercent = maxDelete ?? SyncJob.DefaultMaxDeletePercent,
+            // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
+            MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
         };
+        SyncTargets.CarryOver(Result, job);
         if (SyncVersions.Problem(job) is { } vErr)
         {
             _optionsExp.IsExpanded = true;
             _error.Text = vErr;
             return;
         }
+        if (job.MarkTargets == false) SyncTargets.Forget(job);
+        else if (job.MarkTargets == true && SyncTargets.Mark(job) is { Count: > 0 } markErrors)
+            MessageBox.Show(this, L.T("Nie udało się zapisać znacznika celu (spróbuje ponownie przy synchronizacji):\n") + string.Join("\n", markErrors),
+                L.T("Znacznik celu"), MessageBoxButton.OK, MessageBoxImage.Warning);
         Result = job;
         DialogResult = true;
     }

@@ -20,7 +20,7 @@ namespace Explorer3000.Linux.Ui;
 public sealed class SyncHistoryWindow : Window
 {
     static readonly IBrush OkBrush = new SolidColorBrush(Color.Parse("#3CA55C"));
-    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush>(s => s == "OK" ? OkBrush : Look.Alert);
+    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush>(s => s == "OK" ? OkBrush : s == SyncReport.Held ? Look.Held : Look.Alert);
     static SyncHistoryWindow? _open;
 
     readonly DataGrid _grid;

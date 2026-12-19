@@ -22,7 +22,7 @@ namespace Explorer3000.Linux.Ui;
 public sealed class SyncPlanWindow : Window
 {
     static readonly IBrush OkBrush = new SolidColorBrush(Color.Parse("#3CA55C"));
-    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush?>(s => s == "OK" ? OkBrush : s == "ERR" ? Look.Alert : null);
+    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush?>(s => s == "OK" ? OkBrush : s == "ERR" ? Look.Alert : s == "HELD" ? Look.Held : null);
     static SyncPlanWindow? _open;
 
     readonly Func<IEnumerable<SyncJob>> _jobs;
@@ -117,7 +117,7 @@ public sealed class SyncPlanWindow : Window
         Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125));
         var status = new DataGridTemplateColumn
         {
-            Width = new DataGridLength(80),
+            Width = new DataGridLength(175),
             CellTemplate = new FuncDataTemplate<SyncPlanRow>((_, _) =>
             {
                 var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };

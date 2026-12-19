@@ -33,6 +33,8 @@ public sealed class SyncJobWindow : DialogWindow
     readonly StackPanel _versionsPanel = new() { Spacing = 6, Margin = new Thickness(24, 4, 0, 0) };
     readonly TextBox _versionsFolder = new();
     readonly TextBox _keepDays = new() { Width = 70 };
+    readonly TextBox _maxDelete = new() { Width = 60 };
+    readonly CheckBox _markTargets = new();
     readonly Expander _filtersExp = new();
     readonly Expander _optionsExp = new();
     readonly TextBlock _filtersSummary = Look.Text("", 13, muted: true);
@@ -143,6 +145,27 @@ public sealed class SyncJobWindow : DialogWindow
         _versionsPanel.Children.Add(vHelp);
         options.Children.Add(_versionsPanel);
 
+        // Zabezpieczenia (4.2, 4.4): limit usuwania i znacznik folderu celu.
+        options.Children.Add(Header(L.T("Zabezpieczenia")));
+        _maxDelete.Text = src.MaxDeletePercent.ToString();
+        var maxLabel = Look.Text(L.T("Wstrzymaj, gdy synchronizacja usunęłaby więcej niż"), 13);
+        maxLabel.VerticalAlignment = VerticalAlignment.Center;
+        var maxUnit = Look.Text(L.T("% plików w celu (0 = bez limitu)"), 13, muted: true);
+        maxUnit.VerticalAlignment = VerticalAlignment.Center;
+        options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { maxLabel, _maxDelete, maxUnit } });
+        var maxHelp = Look.Text(L.T($"Chroni przed skasowaniem kopii, gdy w źródle zniknie dużo plików (pomyłka, zaszyfrowanie). Z okna synchronizacji można świadomie pominąć („Usuń mimo to”), z harmonogramu para jest wstrzymywana. Cele z mniej niż {SyncJob.DeleteLimitMinFiles} plikami nie są sprawdzane."), 12, muted: true);
+        maxHelp.TextWrapping = TextWrapping.Wrap;
+        options.Children.Add(maxHelp);
+        _markTargets.IsChecked = src.MarkTargets == true;
+        _markTargets.Content = L.T($"Oznacz folder docelowy znacznikiem ({SyncTargets.MarkerName})");
+        ToolTip.SetTip(_markTargets, L.T("Przed każdą synchronizacją program sprawdza, czy znacznik jest na miejscu. Niepodłączony albo niezamontowany dysk (pusty folder w jego miejscu) albo inny dysk wstrzymuje synchronizację zamiast kopiować wszystko na dysk systemowy."));
+        options.Children.Add(_markTargets);
+        int marked = src.Pairs.Count(p => p.LeftTarget?.Marker != null) + src.Pairs.Count(p => p.RightTarget?.Marker != null);
+        var markHelp = Look.Text((marked > 0 ? L.T($"Oznaczone foldery: {marked}. ") : "")
+            + L.T("Znacznik powstaje w istniejących folderach celu przy zapisie, w nowych - po pierwszej udanej synchronizacji. Odznaczenie zapomina znaczniki (pliki zostają w folderach)."), 12, muted: true);
+        markHelp.TextWrapping = TextWrapping.Wrap;
+        options.Children.Add(markHelp);
+
         _hourShift.IsChecked = src.IgnoreHourShift;
         _hourShift.Content = L.T("Różnica dokładnie o godzinę to ten sam plik");
         ToolTip.SetTip(_hourShift, L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze."));
@@ -153,6 +176,7 @@ public sealed class SyncJobWindow : DialogWindow
         _excludes.TextChanged += (_, _) => UpdateSummaries();
         _includes.TextChanged += (_, _) => UpdateSummaries();
         _keepDays.TextChanged += (_, _) => UpdateSummaries();
+        _maxDelete.TextChanged += (_, _) => UpdateSummaries();
         _hourShift.IsCheckedChanged += (_, _) => UpdateSummaries();
 
         // Nagłówek mówi, czego program faktycznie użyje na tym komputerze (cron tylko bez systemd użytkownika).
@@ -220,7 +244,7 @@ public sealed class SyncJobWindow : DialogWindow
     void UpdateSummaries()
     {
         _filtersSummary.Text = SyncRunner.FiltersSummary(Lines(_excludes), Lines(_includes));
-        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text ?? "", _hourShift.IsChecked == true);
+        _optionsSummary.Text = SyncRunner.OptionsSummary(_toVersions.IsChecked == true, _keepDays.Text ?? "", _hourShift.IsChecked == true, _maxDelete.Text ?? "");
     }
 
     static SyncScheduleKind KindOf(ScheduleRow r) => Kinds[Math.Max(0, r.Kind.SelectedIndex)];
@@ -242,7 +266,7 @@ public sealed class SyncJobWindow : DialogWindow
         bool on = _scheduleRows.Count > 0;
         _noSchedule.IsVisible = !on;
         _scheduleWarn.Text = on && Mode is SyncMode.Mirror or SyncMode.TwoWay
-            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do kosza). Zabezpieczenia: para jest pomijana, gdy folder źródłowy nie istnieje albo gdy jedna strona jest nagle pusta.")
+            ? L.T("Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do kosza). Zabezpieczenia: para jest wstrzymywana, gdy folder źródłowy nie istnieje, gdy jedna strona jest nagle pusta, gdy cel jest niedostępny (niezamontowany dysk, brak folderu celu) albo gdy usunięcie przekroczyłoby limit.")
             : "";
         _scheduleWarn.IsVisible = _scheduleWarn.Text.Length > 0;
         UpdateOverlap();
@@ -277,7 +301,7 @@ public sealed class SyncJobWindow : DialogWindow
             }
             row.Children.Add(Look.Text(e.StartedText + " · ", bold ? 13 : 12));
             var status = Look.Text(e.StatusText, bold ? 13 : 12);
-            status.Foreground = e.Status == "OK" ? new SolidColorBrush(Color.Parse("#3CA55C")) : Look.Alert;
+            status.Foreground = e.Status == "OK" ? new SolidColorBrush(Color.Parse("#3CA55C")) : e.Status == SyncReport.Held ? Look.Held : Look.Alert;
             row.Children.Add(status);
             row.Children.Add(Look.Text(" · " + L.T($"pliki: {e.FilesText}") + (bold && e.SizeText.Length > 0 ? ", " + e.SizeText : "") + (bold ? " · " + e.DurationText : "") + "  ", bold ? 13 : 12));
             row.Children.Add(Link(L.T("Podsumowanie"), () => SyncHistoryWindow.ShowSummary(e), e.HasReport));
@@ -477,6 +501,12 @@ public sealed class SyncJobWindow : DialogWindow
             error = L.T("Liczba dni przechowywania wersji: liczba całkowita, 0 = bez limitu.");
             _optionsExp.IsExpanded = true;
         }
+        int? maxDelete = SyncRunner.ParseDeletePercent(_maxDelete.Text);
+        if (error == null && maxDelete == null)
+        {
+            error = L.T("Limit usuwania: liczba od 0 do 100 (0 = bez limitu).");
+            _optionsExp.IsExpanded = true;
+        }
         if (error != null)
         {
             _error.Text = error;
@@ -501,13 +531,20 @@ public sealed class SyncJobWindow : DialogWindow
             VersionKeepDays = versioning ? keepDays : Result.VersionKeepDays,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
+            MaxDeletePercent = maxDelete ?? SyncJob.DefaultMaxDeletePercent,
+            // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.
+            MarkTargets = _markTargets.IsChecked == true ? true : Result.MarkTargets == null ? null : false,
         };
+        SyncTargets.CarryOver(Result, job);
         if (SyncVersions.Problem(job) is { } vErr)
         {
             _optionsExp.IsExpanded = true;
             _error.Text = vErr;
             return;
         }
+        if (job.MarkTargets == false) SyncTargets.Forget(job);
+        else if (job.MarkTargets == true && SyncTargets.Mark(job) is { Count: > 0 } markErrors)
+            Dispatcher.UIThread.Post(() => App.Ops.Warn(L.T("Nie udało się zapisać znacznika celu (spróbuje ponownie przy synchronizacji):\n") + string.Join("\n", markErrors)));
         Result = job;
         Close(true);
     }
@@ -599,7 +636,8 @@ public sealed class SyncSettingsWindow : DialogWindow
 public sealed class SyncRunWindow : DialogWindow
 {
     readonly SyncJob _job;
-    readonly bool _skipPreview;
+    /// <summary>Bez podglądu (kolejka). Po świadomym pominięciu zabezpieczenia okno przechodzi w tryb z podglądem.</summary>
+    bool _skipPreview;
     readonly TextBlock _title = Look.Text(L.T("Analiza folderów…"), 15, bold: true);
     readonly TextBlock _info;
     readonly ProgressBar _bar = new() { Height = 6, IsIndeterminate = true, Minimum = 0, Maximum = 1000 };
@@ -607,6 +645,7 @@ public sealed class SyncRunWindow : DialogWindow
     readonly SyncProgressPanel _progress = new() { IsVisible = false };
     readonly SyncPreviewPanel _preview = new() { IsVisible = false };
     readonly Button _override;
+    readonly Button _deleteAnyway;
     readonly Button _report;
     readonly Button _primary;
     readonly Button _cancel;
@@ -614,8 +653,13 @@ public sealed class SyncRunWindow : DialogWindow
     IDisposable? _lock;
     SyncPlan? _plan;
     bool _running;
+    /// <summary>Zabezpieczenia świadomie pominięte w tym oknie („Synchronizuj mimo to”).</summary>
+    SyncOverride _overrides;
 
     public SyncResult? Result { get; private set; }
+
+    /// <summary>Zadanie się zmieniło (oznaczone cele) - właściciel zapisuje konfigurację.</summary>
+    public event Action? JobChanged;
     /// <summary>Wpis w historii z plikiem pełnego raportu.</summary>
     SyncHistoryEntry? _entry;
 
@@ -657,8 +701,11 @@ public sealed class SyncRunWindow : DialogWindow
         Body.Children.Add(_preview);
         Body.Children.Add(_list);
         _override = AddButton(L.T("Synchronizuj mimo to"), Override);
-        ToolTip.SetTip(_override, L.T("Pusta strona jest zamierzona (np. pliki celowo usunięte) - przeanalizuj jeszcze raz bez tego zabezpieczenia"));
+        ToolTip.SetTip(_override, L.T("Pusta strona albo inny folder celu jest zamierzony - przeanalizuj jeszcze raz bez tego zabezpieczenia"));
         _override.IsVisible = false;
+        _deleteAnyway = AddButton(L.T("Usuń mimo to"), DeleteAnyway);
+        ToolTip.SetTip(_deleteAnyway, L.T("Usunięcia są zamierzone - pokaż listę zmian razem z nimi"));
+        _deleteAnyway.IsVisible = false;
         _report = AddButton(L.T("Pokaż raport"), () =>
         {
             if (Result != null)
@@ -692,11 +739,20 @@ public sealed class SyncRunWindow : DialogWindow
 
     async void Override()
     {
+        if (_plan == null) return;
+        var why = new List<string>();
+        if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.EmptySide))
+            why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do kosza)."));
+        if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.TargetIdentity))
+            why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo folder celu nie wygląda na zapamiętany cel (brak znacznika, inny dysk albo brak folderu). Tak bywa, gdy dysk nie jest podłączony albo zamontowany - wtedy kopia trafiłaby na dysk systemowy. Jeśli to właściwy folder (np. nowy dysk kopii), po udanej synchronizacji zostanie zapamiętany jako cel."));
         if (!await Dialogs.Confirm(this, L.T("Synchronizuj mimo to"),
-                L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do kosza).\n\nKontynuować, bo pusta strona jest zamierzona? Przed wykonaniem zobaczysz listę zmian."),
+                string.Join("\n\n", why) + "\n\n" + L.T("Kontynuować, bo to zamierzone? Przed wykonaniem zobaczysz listę zmian."),
                 L.T("Kontynuuj"), L.T("Anuluj")))
             return;
+        _overrides = _plan.Overrides(_overrides);
+        _skipPreview = false; // po pominięciu zabezpieczenia zawsze lista zmian przed wykonaniem
         _override.IsVisible = false;
+        _deleteAnyway.IsVisible = false;
         _title.Foreground = null;
         _title.Text = L.T("Analiza folderów…");
         _info.Foreground = Look.Muted;
@@ -706,10 +762,26 @@ public sealed class SyncRunWindow : DialogWindow
         _bar.IsIndeterminate = true;
         _lock?.Dispose();
         _lock = null;
-        await AnalyzeAsync(allowEmptySide: true);
+        await AnalyzeAsync();
     }
 
-    async Task AnalyzeAsync(bool allowEmptySide = false)
+    /// <summary>„Usuń mimo to”: zmiany par wstrzymanych limitem usuwania wracają do planu (bez ponownej analizy).</summary>
+    async void DeleteAnyway()
+    {
+        if (_plan == null || _running) return;
+        var held = _plan.Pairs.Where(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold).ToList();
+        int del = held.Sum(p => p.DeleteFiles), total = held.Sum(p => p.TargetFiles);
+        if (!await Dialogs.Confirm(this, L.T("Usuń mimo to"),
+                L.T($"Synchronizacja usunie {del} z {total} plików w celu ({100.0 * del / Math.Max(1, total):0.#}%), a limit zadania to {_job.MaxDeletePercent}%. Tak bywa, gdy pliki w źródle zostały usunięte przez pomyłkę albo zaszyfrowane.")
+                + "\n\n" + (_job.Versioning ? L.T("Usunięte pliki trafią do folderu wersji.") : L.T("Usunięte pliki trafią do kosza."))
+                + " " + L.T("Pokazać listę zmian razem z usunięciami? Synchronizacja zacznie się dopiero po „Synchronizuj”."),
+                L.T("Usuń mimo to"), L.T("Anuluj")))
+            return;
+        _plan.ReleaseDeleteLimit();
+        ShowPreview();
+    }
+
+    async Task AnalyzeAsync()
     {
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
@@ -737,7 +809,9 @@ public sealed class SyncRunWindow : DialogWindow
                 }
                 _info.Text = L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}");
             });
-            _plan = await Task.Run(() => SyncEngine.Plan(_job, _cts.Token, allowEmptySide, scan));
+            // Kolejka (bez podglądu) działa jak harmonogram: brakującego folderu celu nie tworzy.
+            var options = new SyncPlanOptions(Interactive: !_skipPreview, _overrides);
+            _plan = await Task.Run(() => SyncEngine.Plan(_job, options, _cts.Token, scan));
             SyncRunner.SaveScanStats(_job, _plan);
             _info.Text = $"{SyncRunner.ModeName(_job.Mode)}: " + string.Join(", ", _job.Pairs.Select(p => $"{p.Left} → {p.Right}"));
         }
@@ -783,6 +857,28 @@ public sealed class SyncRunWindow : DialogWindow
         Result = result;
         _entry = SyncRunner.Record(_job, result, scheduled: false);
         _report.IsVisible = true;
+        await AfterSuccessAsync(result);
+    }
+
+    /// <summary>
+    /// Po udanej synchronizacji: pytanie o oznaczenie folderów celu (raz na zadanie, tylko z podglądem) albo ciche
+    /// oznaczenie, gdy użytkownik już się zgodził; po świadomie pominiętym zabezpieczeniu - nowy znacznik.
+    /// </summary>
+    async Task AfterSuccessAsync(SyncResult result)
+    {
+        if (!result.Ok) return;
+        bool? consent = null;
+        if (!_skipPreview && SyncTargets.ShouldAsk(_job))
+        {
+            var roots = SyncTargets.Unmarked(_job).Select(u => u.Root).ToList();
+            int choice = await Dialogs.Choose(this, L.T("Oznaczyć folder celu?"), SyncRunner.MarkQuestion(roots),
+                L.T("Oznacz"), L.T("Nie teraz"), L.T("Nie, nie pytaj więcej"));
+            consent = choice switch { 0 => true, 2 => false, _ => null };
+        }
+        if (!SyncTargets.AfterRun(_job, consent, out var errors)) return;
+        JobChanged?.Invoke();
+        if (errors.Count > 0)
+            await Dialogs.Info(this, L.T("Znacznik celu"), L.T("Nie udało się zapisać znacznika celu:\n") + string.Join("\n", errors));
     }
 
     void ShowPreview()
@@ -803,6 +899,7 @@ public sealed class SyncRunWindow : DialogWindow
             : plan.HasChanges ? L.T($"Zmiany: {string.Join(", ", parts)}") : L.T("Foldery są zsynchronizowane - nie ma nic do zrobienia");
         _title.Foreground = skipped > 0 ? Look.Alert : null;
         _override.IsVisible = plan.CanOverride;
+        _deleteAnyway.IsVisible = plan.DeleteLimitHit;
 
         // Podsumowanie po ludzku (z wstrzymanymi parami, konfliktami i błędami odczytu), filtr i lista zmian.
         _list.IsVisible = false;
@@ -820,6 +917,7 @@ public sealed class SyncRunWindow : DialogWindow
         _running = true;
         _primary.IsVisible = false;
         _override.IsVisible = false;
+        _deleteAnyway.IsVisible = false;
         _cancel.Content = L.T("Przerwij");
         _list.IsVisible = false;
         _preview.IsVisible = false;
@@ -856,7 +954,9 @@ public sealed class SyncRunWindow : DialogWindow
         _entry = SyncRunner.Record(_job, result, scheduled: false);
         Done(result.Cancelled ? L.T("Przerwano: ") + result.Summary()
             : result.Ok ? L.T("Gotowe: ") + result.Summary()
+            : result.SafetyBlocks > 0 ? L.T("Wstrzymano (zabezpieczenie): ") + result.Summary()
             : L.T("Zakończono z błędami: ") + result.Summary(), result.Errors);
+        await AfterSuccessAsync(result);
     }
 
     void Done(string title, IEnumerable<string>? errors)
@@ -870,6 +970,7 @@ public sealed class SyncRunWindow : DialogWindow
         _list.IsVisible = items.Count > 0;
         _primary.IsVisible = false;
         _override.IsVisible = false;
+        _deleteAnyway.IsVisible = false;
         _report.IsVisible = Result != null;
         _cancel.Content = L.T("Zamknij");
         _cancel.IsDefault = true;

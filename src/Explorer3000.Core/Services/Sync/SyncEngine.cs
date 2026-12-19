@@ -198,7 +198,10 @@ public sealed class SyncResult
     /// Ile par wstrzymały zabezpieczenia (pusta strona, tożsamość celu, limit usuwania). Komunikaty są też w
     /// <see cref="Errors"/>, więc <see cref="Ok"/> jest wtedy false.
     /// </summary>
-    public int SafetyBlocks { get; set; }
+    public int SafetyBlocks => SafetyMessages.Count;
+
+    /// <summary>Komunikaty zabezpieczeń, które wstrzymały pary (do powiadomienia).</summary>
+    public List<string> SafetyMessages { get; } = new();
 
     public bool Ok => Errors.Count == 0 && !Cancelled;
 
@@ -784,7 +787,7 @@ public static class SyncEngine
         {
             if (pp.IsSafetyBlock)
             {
-                result.SafetyBlocks++;
+                result.SafetyMessages.Add(pp.Fatal!);
                 Fail(L.T("Wstrzymano (zabezpieczenie)"), "", pp.Fatal!, pp.Fatal!);
             }
             else Fail(L.T("Wstrzymano"), "", pp.Fatal!, pp.Fatal!);
@@ -807,7 +810,7 @@ public static class SyncEngine
                 // tuż przed pierwszym zapisem.
                 if (CheckTargets(plan.Job, pp.Pair, ls, rs, pp.Options, SyncTargets.LoadLearned(plan.Job.Id)) is { } gone)
                 {
-                    result.SafetyBlocks++;
+                    result.SafetyMessages.Add(gone);
                     Fail(L.T("Wstrzymano (zabezpieczenie)"), "", gone, gone);
                     continue;
                 }

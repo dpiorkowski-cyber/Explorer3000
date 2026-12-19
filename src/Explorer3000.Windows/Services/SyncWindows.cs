@@ -315,8 +315,11 @@ public static class SyncHeadless
 
         if (!result.Ok)
         {
-            icon.ShowBalloonTip(10_000, L.T($"Synchronizacja „{job.Name}”"),
-                result.Cancelled ? L.T($"Przerwano. {result.Summary()}") : L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."),
+            bool held = result.SafetyBlocks > 0 && !result.Cancelled;
+            icon.ShowBalloonTip(10_000, held ? L.T($"Synchronizacja „{job.Name}”: wstrzymano (zabezpieczenie)") : L.T($"Synchronizacja „{job.Name}”"),
+                result.Cancelled ? L.T($"Przerwano. {result.Summary()}")
+                : held ? Balloon(L.T($"{result.SafetyMessages[0]} Nic nie zostało zapisane w tej parze. Szczegóły: panel ulubionych → Pokaż log."))
+                : L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."),
                 result.Cancelled ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning);
             var until = DateTime.UtcNow.AddSeconds(10);
             while (DateTime.UtcNow < until)
@@ -330,4 +333,7 @@ public static class SyncHeadless
     }
 
     static string Trim(string s) => s.Length > 63 ? s[..62] + "…" : s;
+
+    /// <summary>Tekst dymka: system przyjmuje najwyżej 255 znaków.</summary>
+    static string Balloon(string s) => s.Length > 250 ? s[..249] + "…" : s;
 }

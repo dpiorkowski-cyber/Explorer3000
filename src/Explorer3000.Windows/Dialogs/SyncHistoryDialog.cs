@@ -126,6 +126,9 @@ public sealed class SyncHistoryDialog : DialogBase
         var ok = new DataTrigger { Binding = new Binding(nameof(SyncHistoryEntry.Status)), Value = "OK" };
         ok.Setters.Add(new Setter(TextBlock.ForegroundProperty, OkBrush));
         status.Triggers.Add(ok);
+        var held = new DataTrigger { Binding = new Binding(nameof(SyncHistoryEntry.Status)), Value = SyncReport.Held };
+        held.Setters.Add(new Setter(TextBlock.ForegroundProperty, SyncJobDialog.HeldBrush));
+        status.Triggers.Add(held);
 
         DataGridTextColumn Col(string header, string binding, string sort, DataGridLength width, Style style) => new()
         {
