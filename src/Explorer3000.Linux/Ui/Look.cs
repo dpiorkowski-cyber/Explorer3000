@@ -71,7 +71,7 @@ public static class Look
     {
         public const char Share = '', FolderPeople = ''; // Share24, FolderPeople24 (udostępnianie)
         public const char ChevronLeft = ''; // ChevronLeft16 (para do ChevronRight)
-        public const char ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
+        public const char ArrowRight = '', ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
             Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',
             PinOff = '', Eye = '', Swap = '', DataPie = '', Add = '', ChevronDown = '',
             ChevronRight = '', History = '', CalendarClock = '', Folder = '', FolderOpen = '',

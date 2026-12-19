@@ -73,6 +73,7 @@ public sealed partial class FilePane : UserControl
 
     // --- dane
     readonly Stack<string> _back = new();
+    readonly Stack<string> _forward = new();
     List<FileItem> _items = new();
     List<FileItem> _folderItems = new();
     List<FileItem> _shown = new();
@@ -169,6 +170,7 @@ public sealed partial class FilePane : UserControl
         var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { _pathBox, header } };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
         left.Children.Add(IconButton(Look.Sym.ArrowLeft, L.T("Wstecz (Alt+←)"), GoBack));
+        left.Children.Add(IconButton(Look.Sym.ArrowRight, L.T("Dalej (Alt+→)"), GoForward));
         left.Children.Add(IconButton(Look.Sym.ArrowUp, L.T("W górę (Backspace)"), GoUp));
         var homeButton = IconButton(Look.Sym.Home, L.T("Folder domowy panelu"), GoHome);
         left.Children.Add(homeButton);
@@ -384,9 +386,10 @@ public sealed partial class FilePane : UserControl
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             Activate();
-            if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed)
+            var props = e.GetCurrentPoint(this).Properties;
+            if (props.IsXButton1Pressed || props.IsXButton2Pressed)
             {
-                GoBack();
+                if (props.IsXButton1Pressed) GoBack(); else GoForward();
                 e.Handled = true;
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -810,7 +813,10 @@ public sealed partial class FilePane : UserControl
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
+        {
             _back.Push(State.CurrentPath);
+            _forward.Clear();
+        }
 
         CloseSearch(reload: false);
         _deepCts?.Cancel();
@@ -832,10 +838,20 @@ public sealed partial class FilePane : UserControl
         return true;
     }
 
-    public void GoBack()
+    public void GoBack() => Step(_back, _forward);
+
+    public void GoForward() => Step(_forward, _back);
+
+    // Wstecz / Dalej: bieżący folder trafia na drugi stos dopiero, gdy przejście się udało (usunięte foldery pomijane).
+    void Step(Stack<string> from, Stack<string> to)
     {
-        while (_back.Count > 0)
-            if (NavigateTo(_back.Pop(), addHistory: false)) return;
+        var current = State.CurrentPath;
+        while (from.Count > 0)
+            if (NavigateTo(from.Pop(), addHistory: false))
+            {
+                if (!string.IsNullOrEmpty(current)) to.Push(current);
+                return;
+            }
     }
 
     public void GoUp()
@@ -1620,6 +1636,7 @@ public sealed partial class FilePane : UserControl
             case Key.Enter: OpenSelected(); break;
             case Key.Back: GoUp(); break;
             case Key.Left when alt: GoBack(); break;
+            case Key.Right when alt: GoForward(); break;
             case Key.Up when alt: GoUp(); break;
             case Key.F5: HardRefresh(); break;
             case Key.F9: AnalyzeSelectedNow(); break;

@@ -68,6 +68,9 @@
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Dalej (Alt+→, boczny przycisk myszy)'}" Click="Forward_Click">
+                    <ui:SymbolIcon Symbol="ArrowRight24" />
+                </Button>
                 <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'W górę (Backspace)'}" Click="Up_Click">
                     <ui:SymbolIcon Symbol="ArrowUp24" />
                 </Button>

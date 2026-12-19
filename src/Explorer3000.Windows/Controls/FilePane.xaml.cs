@@ -27,6 +27,7 @@ public partial class FilePane : UserControl
     public event Action<FilePane>? InfoChanged;
 
     readonly Stack<string> _back = new();
+    readonly Stack<string> _forward = new();
     readonly DispatcherTimer _refreshTimer;
     /// <summary>Źródło listy: zawartość folderu albo wyniki wyszukiwania.</summary>
     List<FileItem> _items = new();
@@ -96,9 +97,9 @@ public partial class FilePane : UserControl
         PreviewMouseDown += (_, e) =>
         {
             Activate();
-            if (e.ChangedButton == MouseButton.XButton1)
+            if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2)
             {
-                GoBack();
+                if (e.ChangedButton == MouseButton.XButton1) GoBack(); else GoForward();
                 e.Handled = true;
             }
         };
@@ -356,7 +357,10 @@ public partial class FilePane : UserControl
         }
 
         if (addHistory && !string.IsNullOrEmpty(State.CurrentPath) && !PathUtil.SamePath(State.CurrentPath, full))
+        {
             _back.Push(State.CurrentPath);
+            _forward.Clear();
+        }
 
         CloseSearch(reload: false);
         _deepCts?.Cancel();
@@ -381,13 +385,20 @@ public partial class FilePane : UserControl
         return true;
     }
 
-    public void GoBack()
+    public void GoBack() => Step(_back, _forward);
+
+    public void GoForward() => Step(_forward, _back);
+
+    // Wstecz / Dalej: bieżący folder trafia na drugi stos dopiero, gdy przejście się udało (usunięte foldery pomijane).
+    void Step(Stack<string> from, Stack<string> to)
     {
-        while (_back.Count > 0)
-        {
-            var previous = _back.Pop();
-            if (NavigateTo(previous, addHistory: false)) return;
-        }
+        var current = State.CurrentPath;
+        while (from.Count > 0)
+            if (NavigateTo(from.Pop(), addHistory: false))
+            {
+                if (!string.IsNullOrEmpty(current)) to.Push(current);
+                return;
+            }
     }
 
     string DisplayPath => IsThisPc ? L.T("Ten komputer") : State.CurrentPath;
@@ -430,6 +441,7 @@ public partial class FilePane : UserControl
     }
 
     void Back_Click(object sender, RoutedEventArgs e) => GoBack();
+    void Forward_Click(object sender, RoutedEventArgs e) => GoForward();
     void Up_Click(object sender, RoutedEventArgs e) => GoUp();
     void Home_Click(object sender, RoutedEventArgs e) => GoHome();
     void Refresh_Click(object sender, RoutedEventArgs e) => HardRefresh();
@@ -1326,6 +1338,9 @@ public partial class FilePane : UserControl
                 break;
             case Key.Left when mods == ModifierKeys.Alt:
                 GoBack();
+                break;
+            case Key.Right when mods == ModifierKeys.Alt:
+                GoForward();
                 break;
             case Key.Up when mods == ModifierKeys.Alt:
                 GoUp();

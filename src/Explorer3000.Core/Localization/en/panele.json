@@ -287,5 +287,7 @@
   "Za dużo elementów na miniatury ({0}, najwyżej {1}) - zostaje lista.": "Too many items for thumbnails ({0}, at most {1}) - staying with the list.",
   "Zaznacz pliki do skopiowania albo przeniesienia": "Select files to copy or move",
   "Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami": "There is no other pane - open a layout with at least two panes",
-  "Wpisz co najmniej 3 znaki albo naciśnij Enter": "Type at least 3 characters or press Enter"
+  "Wpisz co najmniej 3 znaki albo naciśnij Enter": "Type at least 3 characters or press Enter",
+  "Dalej (Alt+→)": "Forward (Alt+→)",
+  "Dalej (Alt+→, boczny przycisk myszy)": "Forward (Alt+→, mouse side button)"
 }
