@@ -47,14 +47,14 @@ public static class SyncVersions
     {
         if (!job.Versioning || string.IsNullOrWhiteSpace(job.VersioningFolder)) return null;
         var folder = job.VersioningFolder.Trim();
-        if (RemotePath.IsRemote(folder)) return L.T("Folder wersji musi być na dysku (na serwerze wersje trafiają do kosza synchronizacji w folderze pary).");
+        if (SyncSide.IsServerPath(folder)) return L.T("Folder wersji musi być na dysku (na serwerze wersje trafiają do kosza synchronizacji w folderze pary).");
         if (!Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(folder))) return L.T("Folder wersji: podaj pełną ścieżkę.");
         var norm = SyncSide.Normalize(folder);
         foreach (var p in job.Pairs)
         {
             foreach (var side in new[] { p.Left, p.Right })
             {
-                if (RemotePath.IsRemote(side)) continue;
+                if (SyncSide.IsServerPath(side)) continue;
                 var root = SyncSide.Normalize(side);
                 if (root.Length > 0 && (PathUtil.IsSameOrInside(norm, root) || PathUtil.IsSameOrInside(root, norm)))
                     return L.T($"Folder wersji nie może leżeć w synchronizowanym folderze ({side}) ani go zawierać - zostaw pole puste (wersje w {Name} w folderze pary) albo wybierz inny folder.");

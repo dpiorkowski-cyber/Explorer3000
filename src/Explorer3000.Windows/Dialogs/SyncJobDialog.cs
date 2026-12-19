@@ -237,7 +237,7 @@ public sealed partial class SyncJobDialog : DialogBase
         staleRow.Children.Add(staleUnit);
         options.Children.Add(staleRow);
         _markTargets.IsChecked = src.MarkTargets == true;
-        _markTargets.Content = L.T($"Oznacz folder docelowy znacznikiem ({SyncTargets.MarkerName})");
+        _markTargets.Content = L.F("Oznacz folder docelowy znacznikiem ({0})", SyncTargets.MarkerName); // stała w $"" dałaby gotowy napis bez klucza
         _markTargets.ToolTip = L.T("Przed każdą synchronizacją program sprawdza, czy znacznik jest na miejscu. Niepodłączony albo niezamontowany dysk (pusty folder w jego miejscu) albo inny dysk wstrzymuje synchronizację zamiast kopiować wszystko na dysk systemowy.");
         _markTargets.Margin = new Thickness(0, 8, 0, 0);
         options.Children.Add(_markTargets);
@@ -267,6 +267,7 @@ public sealed partial class SyncJobDialog : DialogBase
         var verifyHelp = Label(SyncVerification.Hint, secondary: true, size: 12);
         verifyHelp.Margin = new Thickness(0, 4, 0, 0);
         options.Children.Add(verifyHelp);
+        AddRcloneOptions(options, src);
 
         body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
@@ -564,10 +565,11 @@ public sealed partial class SyncJobDialog : DialogBase
             grid.Children.Add(e);
         }
         Put(l, 0);
-        Put(Browse(l), 1);
+        UIElement Pickers(TextBox target) => new StackPanel { Orientation = Orientation.Horizontal, Children = { Browse(target), RcloneButton(target) } };
+        Put(Pickers(l), 1);
         Put(arrow, 2);
         Put(r, 3);
-        Put(Browse(r), 4);
+        Put(Pickers(r), 4);
         Put(remove, 5);
 
         // Szybki wybór prawej strony: domyślne katalogi kopii z ustawień synchronizacji (⚙ w panelu).
@@ -607,7 +609,7 @@ public sealed partial class SyncJobDialog : DialogBase
             .Where(p => p.Left.Length > 0 || p.Right.Length > 0)
             .ToList();
         string? error = SyncRunner.PairsError(pairs,
-            L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty) albo adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie)."));
+            L.T("Podaj pełne ścieżki (np. C:\\Users\\...\\Dokumenty), adresy folderów na serwerze (np. sftp://ja@serwer:22/kopie) albo remote rclone (np. rclone:proton:Kopie)."));
 
         var schedules = new List<SyncSchedule>();
         foreach (var r in _scheduleRows)
@@ -660,6 +662,12 @@ public sealed partial class SyncJobDialog : DialogBase
             error = L.T("Limit usuwania: liczba od 0 do 100 (0 = bez limitu).");
             _optionsExp.IsExpanded = true;
         }
+        var (tps, checkers, rcloneError) = ReadRcloneOptions();
+        if (error == null && rcloneError != null)
+        {
+            error = rcloneError;
+            _optionsExp.IsExpanded = true;
+        }
         var (before, beforeError) = ReadHook(_before, L.T("Polecenie przed"));
         var (after, afterError) = ReadHook(_after, L.T("Polecenie po"));
         if (error == null && (beforeError ?? afterError) is { } hookError)
@@ -703,8 +711,17 @@ public sealed partial class SyncJobDialog : DialogBase
             RunOnTargetMount = Result.RunOnTargetMount, // opcja tylko na Linuksie - Windows jej nie gubi
             Before = before,
             After = after,
+            Sensitive = _sensitive.IsChecked == true,
+            RcloneTpsLimit = tps,
+            RcloneCheckers = checkers,
         };
         SyncTargets.CarryOver(Result, job);
+        if (SensitiveError(job) is { } leak)
+        {
+            _optionsExp.IsExpanded = true;
+            _error.Text = leak;
+            return;
+        }
         if (SyncVersions.Problem(job) is { } vErr)
         {
             _optionsExp.IsExpanded = true;

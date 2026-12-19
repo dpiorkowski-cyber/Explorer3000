@@ -1,0 +1,300 @@
+using System.Globalization;
+using System.Text.Json;
+using Explorer3000.Models;
+
+namespace Explorer3000.Services.Sync;
+
+/// <summary>
+/// Adres remote rclone jako strony pary (D32): <c>rclone:&lt;remote&gt;:&lt;ścieżka&gt;</c>, np. <c>rclone:proton:Kopie/Dom</c>.
+/// Ścieżka jak w rclone (bez „/” na początku - względem korzenia remote; z „/” - bezwzględna, np. dla sftp).
+/// </summary>
+public static class RclonePath
+{
+    public const string Prefix = "rclone:"; // i18n: bez tłumaczenia (schemat adresu)
+
+    public static bool IsRclone(string? path) =>
+        path != null && path.Trim().StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) && TryParse(path, out _, out _);
+
+    /// <summary>Remote i ścieżka; false, gdy to nie adres rclone albo nazwa remote jest pusta / niepoprawna.</summary>
+    public static bool TryParse(string? path, out string remote, out string subPath)
+    {
+        remote = subPath = "";
+        if (path == null) return false;
+        var t = path.Trim();
+        if (!t.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        t = t[Prefix.Length..];
+        int colon = t.IndexOf(':');
+        if (colon <= 0) return false;
+        remote = t[..colon].Trim();
+        if (remote.Length == 0 || remote.StartsWith('-') || remote.Any(c => c is '/' or '\\' or '\0' or '\n')) return false;
+        subPath = t[(colon + 1)..].Replace('\\', '/');
+        while (subPath.Length > 1 && subPath.EndsWith('/')) subPath = subPath[..^1];
+        return true;
+    }
+
+    /// <summary>Jedna postać adresu (do porównań, stanu obustronnej i dziennika).</summary>
+    public static string Canonical(string path) =>
+        TryParse(path, out var r, out var p) ? $"{Prefix}{r}:{p}" : "";
+
+    /// <summary>Argument dla rclone: <c>remote:ścieżka</c>.</summary>
+    public static string Arg(string path) => TryParse(path, out var r, out var p) ? $"{r}:{p}" : throw new ArgumentException(path);
+
+    public static string Remote(string path) => TryParse(path, out var r, out _) ? r : "";
+
+    public static string Combine(string root, string relative)
+    {
+        var rel = relative.Replace('\\', '/').Trim('/');
+        if (rel.Length == 0) return Canonical(root);
+        TryParse(root, out var r, out var p);
+        var sep = p.Length == 0 || p.EndsWith('/') ? "" : "/";
+        return $"{Prefix}{r}:{p}{sep}{rel}";
+    }
+
+    /// <summary>Czy <paramref name="inner"/> to ten sam adres albo leży w <paramref name="outer"/>.</summary>
+    public static bool IsSameOrInside(string inner, string outer)
+    {
+        var a = Canonical(inner);
+        var b = Canonical(outer);
+        if (a.Length == 0 || b.Length == 0) return false;
+        if (a == b) return true;
+        return a.StartsWith(b.EndsWith(':') || b.EndsWith('/') ? b : b + "/", StringComparison.Ordinal);
+    }
+}
+
+/// <summary>Strona serwerowa (SFTP / FTP / WebDAV albo remote rclone): to, czego silnik potrzebuje poza skanowaniem.</summary>
+internal interface IServerSide
+{
+    void Download(string relative, string localFile, Action<long>? progress, CancellationToken ct);
+    bool Upload(string localFile, string relative, DateTime? modifiedUtc, Action<long>? progress, CancellationToken ct);
+    string MoveToBin(string relative, CancellationToken ct, DateTime? now = null);
+    void CleanBin(DateTime? now = null);
+}
+
+/// <summary>
+/// Remote rclone jako strona pary (D32, sposób b): program woła rclone (<c>lsjson</c>, <c>copyto</c>, <c>moveto</c>,
+/// <c>mkdir</c>, <c>purge</c>) z limitami zadania (<c>--tpslimit</c>, <c>--checkers</c>). Usuwane i zastępowane pliki
+/// trafiają do kosza synchronizacji w folderze pary, jak na serwerze SFTP.
+/// </summary>
+internal sealed class RcloneSide : SyncSide, IServerSide
+{
+    readonly CancellationToken _ct;
+    readonly string[] _limits;
+    bool? _preserves;
+
+    public RcloneSide(string path, CancellationToken ct, int tpsLimit = SyncJob.DefaultRcloneTpsLimit, int checkers = SyncJob.DefaultRcloneCheckers)
+    {
+        Root = RclonePath.Canonical(path);
+        _ct = ct;
+        var l = new List<string>();
+        if (tpsLimit > 0) l.AddRange(["--tpslimit", tpsLimit.ToString(CultureInfo.InvariantCulture)]);
+        if (checkers > 0) l.AddRange(["--checkers", checkers.ToString(CultureInfo.InvariantCulture)]);
+        _limits = l.ToArray();
+    }
+
+    public override string Root { get; }
+    public override bool IsRemote => true;
+    public override string ScanKey => RclonePath.Prefix + RclonePath.Remote(Root);
+    public override bool CaseInsensitive => false;
+    public override bool IsFat => false;
+
+    /// <summary>Daty z dokładnością do 2 s i możliwość ich ustawienia (<c>rclone backend features</c>, pole Precision w ns).</summary>
+    public override bool PreservesTimes => _preserves ??= ReadPreservesTimes();
+
+    /// <summary>Backend bez dat podaje Precision ≈ 100 lat; daty co do sekundy wystarczą (porównanie ma tolerancję 2 s).</summary>
+    bool ReadPreservesTimes()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(Rc(["backend", "features", RclonePath.Remote(Root) + ":"], _ct));
+            return doc.RootElement.TryGetProperty("Precision", out var p) && p.TryGetInt64(out var ns) && ns <= 2_000_000_000;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return false; }
+    }
+
+    string Arg(string uri) => RclonePath.Arg(uri);
+
+    public string UriOf(string relative) => RclonePath.Combine(Root, relative);
+
+    public override string PathOf(string relative) => UriOf(relative);
+
+    string Rc(IEnumerable<string> args, CancellationToken ct) => RcloneCli.Run(args.Concat(_limits), ct);
+
+    /// <summary>Wpis pod adresem albo null (brak). Inne błędy (brak sieci, zła konfiguracja) - wyjątek.</summary>
+    JsonElement? Stat(string uri, CancellationToken ct)
+    {
+        try
+        {
+            var json = Rc(["lsjson", "--stat", "--no-mimetype", Arg(uri)], ct);
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        catch (RcloneException e) when (e.NotFound)
+        {
+            return null;
+        }
+    }
+
+    public override bool Exists() => Stat(Root, _ct) is { } e && e.TryGetProperty("IsDir", out var d) && d.GetBoolean();
+
+    public override bool CanCreate() => true;
+
+    public override void EnsureRoot() => Rc(["mkdir", Arg(Root)], _ct);
+
+    public override void CreateDirectory(string relative, CancellationToken ct) => Rc(["mkdir", Arg(UriOf(relative))], ct);
+
+    public override Dictionary<string, SyncEngine.Entry> Scan(SyncFilter filter, List<string> errors, CancellationToken ct,
+        SyncEngine.ScanCounter? counter = null, List<string>? skipped = null)
+    {
+        if (counter != null) counter.Current = Root;
+        var json = Rc(["lsjson", "-R", "--no-mimetype", Arg(Root)], ct);
+        var items = ParseListing(json);
+        return BuildEntries(items, filter, errors, counter);
+    }
+
+    internal sealed record Item(string Path, bool IsDir, long Size, DateTime ModifiedUtc);
+
+    internal static List<Item> ParseListing(string json)
+    {
+        var list = new List<Item>();
+        using var doc = JsonDocument.Parse(json);
+        foreach (var e in doc.RootElement.EnumerateArray())
+        {
+            var path = e.GetProperty("Path").GetString() ?? "";
+            bool dir = e.TryGetProperty("IsDir", out var d) && d.GetBoolean();
+            long size = e.TryGetProperty("Size", out var s) && s.TryGetInt64(out var n) ? Math.Max(0, n) : 0;
+            var mod = e.TryGetProperty("ModTime", out var m) && DateTimeOffset.TryParse(m.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
+                ? t.UtcDateTime : default;
+            if (path.Length > 0) list.Add(new Item(path, dir, size, mod));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Wpisy pary z płaskiej listy <c>lsjson -R</c>: te same pominięcia co na serwerze (foldery usługowe, znacznik celu,
+    /// pliki tymczasowe), wykluczenia z zawartością i ochrona folderów z wykluczonymi elementami.
+    /// </summary>
+    internal static Dictionary<string, SyncEngine.Entry> BuildEntries(List<Item> items, SyncFilter filter, List<string> errors, SyncEngine.ScanCounter? counter)
+    {
+        var result = new Dictionary<string, SyncEngine.Entry>(PathUtil.Comparer);
+        var protectedDirs = new HashSet<string>(PathUtil.Comparer);
+        var skippedDirs = new List<string>();
+        // Rodzic przed dziećmi: porządek porządkowy („a” < „a/b”).
+        foreach (var item in items.OrderBy(i => i.Path, StringComparer.Ordinal))
+        {
+            var slash = item.Path.LastIndexOf('/');
+            var name = slash < 0 ? item.Path : item.Path[(slash + 1)..];
+            var parent = slash < 0 ? "" : item.Path[..slash];
+            if (skippedDirs.Any(d => item.Path.StartsWith(d + "/", StringComparison.Ordinal))) continue;
+            bool top = parent.Length == 0;
+            if (name.EndsWith(SyncEngine.TempSuffix, StringComparison.OrdinalIgnoreCase)
+                || (item.IsDir && top && SyncVersions.IsServiceFolder(name))
+                || (!item.IsDir && top && name.Equals(SyncTargets.MarkerName, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (item.IsDir) skippedDirs.Add(item.Path);
+                continue;
+            }
+            var rel = item.Path.Replace('/', Path.DirectorySeparatorChar);
+            var relParent = parent.Replace('/', Path.DirectorySeparatorChar);
+            if (filter.IsExcluded(rel, item.IsDir))
+            {
+                if (relParent.Length > 0) protectedDirs.Add(relParent);
+                if (item.IsDir) skippedDirs.Add(item.Path);
+                continue;
+            }
+            if (result.ContainsKey(rel))
+            {
+                errors.Add(L.T($"{item.Path}: nazwa różni się od innej tylko wielkością liter - pominięto"));
+                continue;
+            }
+            result[rel] = item.IsDir ? new SyncEngine.Entry(true, 0, default) : new SyncEngine.Entry(false, item.Size, item.ModifiedUtc);
+            if (!item.IsDir) counter?.Add(item.Size);
+        }
+        filter.ApplyIncludes(result, protectedDirs);
+        SyncEngine.MarkProtected(result, protectedDirs);
+        return result;
+    }
+
+    // ---------------------------------------------------------------- kopie i kosz
+
+    public void Download(string relative, string localFile, Action<long>? progress, CancellationToken ct)
+    {
+        Rc(["copyto", Arg(UriOf(relative)), localFile], ct);
+        if (File.Exists(localFile)) progress?.Invoke(new FileInfo(localFile).Length);
+    }
+
+    /// <summary>
+    /// Wysyła plik. Stara wersja najpierw kopiowana po stronie serwera do kosza synchronizacji (gdy wysyłanie się nie
+    /// uda, plik na miejscu zostaje nietknięty), potem <c>copyto</c> - rclone podmienia obiekt dopiero po pełnym wysłaniu.
+    /// </summary>
+    public bool Upload(string localFile, string relative, DateTime? modifiedUtc, Action<long>? progress, CancellationToken ct)
+    {
+        var dst = UriOf(relative);
+        bool replaced = false;
+        if (Stat(dst, ct) is { } old && !(old.TryGetProperty("IsDir", out var d) && d.GetBoolean()))
+        {
+            Rc(["copyto", Arg(dst), Arg(BinTarget(relative, ct, null))], ct);
+            replaced = true;
+        }
+        Rc(["copyto", localFile, Arg(dst)], ct);
+        // Plik z innego serwera (przez plik tymczasowy) ma datę pobrania - ustawiamy datę źródła.
+        if (modifiedUtc is { } m && m != default && Math.Abs((File.GetLastWriteTimeUtc(localFile) - m).TotalSeconds) > 2)
+        {
+            try { Rc(["touch", "--no-create", "--timestamp", m.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), Arg(dst)], ct); }
+            catch (RcloneException) { } // backend bez zmiany daty: następne porównanie pokaże różnicę
+        }
+        progress?.Invoke(new FileInfo(localFile).Length);
+        return replaced;
+    }
+
+    /// <summary>Wolne miejsce w koszu: <c>.explorer3000-kosz/&lt;dzień&gt;/&lt;ścieżka&gt;</c>, z „ (2)” przy powtórce.</summary>
+    string BinTarget(string relative, CancellationToken ct, DateTime? now)
+    {
+        var day = (now ?? DateTime.Now).ToString("yyyy-MM-dd");
+        var target = RclonePath.Combine(Root, $"{SyncBin.Name}/{day}/{relative.Replace(Path.DirectorySeparatorChar, '/')}");
+        if (Stat(target, ct) == null) return target;
+        int slash = target.LastIndexOf('/');
+        var parent = target[..slash];
+        var name = target[(slash + 1)..];
+        var ext = Path.GetExtension(name);
+        var stem = name[..^ext.Length];
+        for (int i = 2; ; i++)
+        {
+            var candidate = $"{parent}/{stem} ({i}){ext}";
+            if (Stat(candidate, ct) == null) return candidate;
+        }
+    }
+
+    public string MoveToBin(string relative, CancellationToken ct, DateTime? now = null)
+    {
+        var target = BinTarget(relative, ct, now);
+        Rc(["moveto", Arg(UriOf(relative)), Arg(target)], ct);
+        return target;
+    }
+
+    public void CleanBin(DateTime? now = null)
+    {
+        try
+        {
+            var bin = RclonePath.Combine(Root, SyncBin.Name);
+            if (Stat(bin, _ct) == null) return;
+            var limit = (now ?? DateTime.Now).Date.AddDays(-SyncBin.KeepDays);
+            var days = ParseListing(Rc(["lsjson", "--dirs-only", "--no-mimetype", Arg(bin)], _ct));
+            int left = days.Count;
+            foreach (var d in days)
+            {
+                if (DateTime.TryParseExact(d.Path, "yyyy-MM-dd", null, DateTimeStyles.None, out var day) && day < limit)
+                {
+                    try
+                    {
+                        Rc(["purge", Arg(RclonePath.Combine(bin, d.Path))], _ct);
+                        left--;
+                    }
+                    catch { }
+                }
+            }
+            if (left == 0) Rc(["rmdirs", Arg(bin)], _ct);
+        }
+        catch { }
+    }
+}

@@ -47,6 +47,8 @@ public enum SyncBlock
     TargetIdentity,
     /// <summary>Zabezpieczenie „limit usuwania” (<see cref="SyncJob.MaxDeletePercent"/>).</summary>
     DeleteThreshold,
+    /// <summary>Zadanie wrażliwe, a cel to remote rclone bez szyfrowania (<see cref="SyncSensitive"/>). Nie do pominięcia.</summary>
+    Sensitive,
 }
 
 /// <summary>Zabezpieczenia, które użytkownik świadomie pomija (tylko z okna, nigdy z harmonogramu).</summary>
@@ -77,7 +79,7 @@ public sealed class SyncPairPlan
     public SyncBlock Block { get; set; }
 
     /// <summary>Zabezpieczenie (nie zwykły błąd): w historii wynik „wstrzymano (zabezpieczenie)”.</summary>
-    public bool IsSafetyBlock => Fatal != null && Block is SyncBlock.EmptySide or SyncBlock.TargetIdentity or SyncBlock.DeleteThreshold;
+    public bool IsSafetyBlock => Fatal != null && Block is SyncBlock.EmptySide or SyncBlock.TargetIdentity or SyncBlock.DeleteThreshold or SyncBlock.Sensitive;
 
     /// <summary>Blokada, którą z okna można świadomie pominąć ponowną analizą („Synchronizuj mimo to”).</summary>
     public bool Overridable => Fatal != null && Block is SyncBlock.EmptySide or SyncBlock.TargetIdentity;
@@ -348,6 +350,13 @@ public static class SyncEngine
         return (L, R);
     }
 
+    /// <summary>Zdalne rclone do sprawdzenia zadania wrażliwego; bez rclone - pusta lista (remote nieznany = wstrzymanie).</summary>
+    internal static Func<IReadOnlyList<RcloneRemote>> SensitiveRemotes = () =>
+    {
+        try { return RcloneCli.Remotes(); }
+        catch { return []; }
+    };
+
     /// <summary>Komunikat błędu połączenia z serwerem (bez powtórzeń „Połączenie nie powiodło się: …”).</summary>
     static string Reason(Exception ex) => (ex is AggregateException { InnerException: { } inner } ? inner : ex).Message;
 
@@ -364,11 +373,19 @@ public static class SyncEngine
             pp.Block = SyncBlock.Error;
             return pp;
         }
-        SyncSide ls = SyncSide.For(left, ct), rs = SyncSide.For(right, ct);
+        SyncSide ls = SyncSide.For(left, ct, job), rs = SyncSide.For(right, ct, job);
         if (SyncSide.Nested(ls, rs))
         {
             pp.Fatal = L.T($"Foldery leżą jeden w drugim: {left} ↔ {right}");
             pp.Block = SyncBlock.Error;
+            return pp;
+        }
+
+        // Dane wrażliwe tylko do zaszyfrowanej chmury - przed jakimkolwiek połączeniem.
+        if (SyncSensitive.Problem(job, pair, () => SensitiveRemotes(), () => OperatingSystem.IsLinux() ? MountTable.Read() : []) is { } leak)
+        {
+            pp.Fatal = leak;
+            pp.Block = SyncBlock.Sensitive;
             return pp;
         }
 
@@ -577,7 +594,8 @@ public static class SyncEngine
 
     /// <summary>Element pary: ścieżka względna (z separatorem systemu) w folderze na dysku albo na serwerze.</summary>
     public static string PathIn(string root, string relative) =>
-        RemotePath.IsRemote(root.Trim())
+        RclonePath.IsRclone(root) ? RclonePath.Combine(root, relative)
+        : RemotePath.IsRemote(root.Trim())
             ? RemotePath.Combine(root.Trim(), relative.Replace(Path.DirectorySeparatorChar, '/'))
             : Path.Combine(root, relative);
 
@@ -809,7 +827,7 @@ public static class SyncEngine
                 foreach (var s in pp.Skipped) Log(L.T("Pominięto (plik specjalny: FIFO, gniazdo lub urządzenie)"), s);
 
                 string left = Full(pp.Pair.Left), right = Full(pp.Pair.Right);
-                SyncSide ls = SyncSide.For(left, ct), rs = SyncSide.For(right, ct);
+                SyncSide ls = SyncSide.For(left, ct, plan.Job), rs = SyncSide.For(right, ct, plan.Job);
 
                 // Cel mógł zniknąć między analizą a wykonaniem (odmontowany dysk w czasie podglądu): jeszcze raz,
                 // tuż przed pierwszym zapisem.
@@ -835,7 +853,7 @@ public static class SyncEngine
 
                 // Kosz systemu odmówił (np. dysk bez prawa zapisu w katalogu głównym): kosz synchronizacji w folderze pary.
                 var binRoots = new HashSet<string>(PathUtil.Comparer);
-                var remoteBins = new HashSet<RemoteSide>();
+                var remoteBins = new HashSet<IServerSide>();
                 string? ToBin(SyncAction a, string trashError, out string? error)
                 {
                     var root = SideOf(a, true).Root;
@@ -869,8 +887,8 @@ public static class SyncEngine
                 foreach (var a in deletes.Where(a => SideOf(a, true).IsRemote))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var side = (RemoteSide)SideOf(a, true);
-                    var p = side.PathOf(a.Relative);
+                    var side = (IServerSide)SideOf(a, true);
+                    var p = SideOf(a, true).PathOf(a.Relative);
                     current = p;
                     target = "";
                     Report(true);
@@ -1009,14 +1027,14 @@ public static class SyncEngine
                             Report();
                         }
 
-                        if (dstSide is RemoteSide server)
+                        if (dstSide is IServerSide server)
                         {
                             string? temp = null;
                             try
                             {
                                 var local = src;
-                                bool twoHops = srcSide is RemoteSide;
-                                if (srcSide is RemoteSide from)
+                                bool twoHops = srcSide is IServerSide;
+                                if (srcSide is IServerSide from)
                                 {
                                     // Serwer → serwer: przez plik tymczasowy na dysku.
                                     temp = Path.Combine(Path.GetTempPath(), $"e3sync-{Guid.NewGuid():N}{TempSuffix}");
@@ -1044,7 +1062,7 @@ public static class SyncEngine
                             {
                                 var dir = Path.GetDirectoryName(dst);
                                 if (dir != null) Directory.CreateDirectory(dir);
-                                if (srcSide is RemoteSide from)
+                                if (srcSide is IServerSide from)
                                 {
                                     from.Download(a.Relative, tmp, Progress, ct);
                                     if (a.Modified is { } m && m != default) File.SetLastWriteTimeUtc(tmp, m);

@@ -239,5 +239,8 @@ public static class SyncDialogs
         RunOnTargetMount = j.RunOnTargetMount,
         Before = j.Before, // polecenia przed / po (desktop) - telefon ich nie uruchamia, ale nie gubi
         After = j.After,
+        Sensitive = j.Sensitive,
+        RcloneTpsLimit = j.RcloneTpsLimit,
+        RcloneCheckers = j.RcloneCheckers,
     };
 }

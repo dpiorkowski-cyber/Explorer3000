@@ -113,7 +113,7 @@ public static class SyncTargets
             {
                 if (!IsGuarded(job.Mode, right)) continue;
                 var path = right ? pair.Right : pair.Left;
-                if (RemotePath.IsRemote(path.Trim())) continue;
+                if (SyncSide.IsServerPath(path)) continue;
                 var root = SyncSide.Normalize(path);
                 if (root.Length == 0 || !Directory.Exists(root)) continue;
                 var rec = Recorded(pair, right);

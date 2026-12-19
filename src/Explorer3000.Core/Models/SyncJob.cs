@@ -114,6 +114,18 @@ public sealed class SyncJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RunOnTargetMount { get; set; }
 
+    /// <summary>
+    /// Zadanie z danymi wrażliwymi (D32): cel w chmurze tylko przez remote rclone typu <c>crypt</c> - adres
+    /// <c>rclone:</c> albo folder zamontowany przez rclone. Inny remote = para wstrzymana.
+    /// </summary>
+    public bool Sensitive { get; set; }
+
+    /// <summary>Limity rclone dla par z adresem <c>rclone:</c> (D32): zapytań na sekundę i równoległych sprawdzeń; 0 = bez limitu.</summary>
+    public int RcloneTpsLimit { get; set; } = DefaultRcloneTpsLimit;
+    public int RcloneCheckers { get; set; } = DefaultRcloneCheckers;
+    public const int DefaultRcloneTpsLimit = 4;
+    public const int DefaultRcloneCheckers = 3;
+
     /// <summary>Weryfikacja po kopiowaniu (SHA-256 źródła i celu): wyłączona, próbka albo pełna. Tylko pary dysk ↔ dysk.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Explorer3000.Services.Sync.SyncVerify Verify { get; set; }

@@ -86,6 +86,9 @@ public static class SyncJobsReport
         sb.AppendLine(L.T($"- Limit usuwania: {(j.MaxDeletePercent == 0 ? L.T("bez limitu") : $"{j.MaxDeletePercent}%")}"));
         sb.AppendLine(L.T($"- Weryfikacja po kopiowaniu: {SyncVerification.Label(j.Verify)}"));
         if (j.IgnoreHourShift) sb.AppendLine(L.T("- Godzina różnicy = ten sam plik"));
+        if (j.Sensitive) sb.AppendLine(L.T("- Dane wrażliwe: chmura tylko przez remote rclone typu crypt"));
+        if (j.Pairs.Any(p => RclonePath.IsRclone(p.Left) || RclonePath.IsRclone(p.Right)))
+            sb.AppendLine(L.T($"- Limity rclone: {j.RcloneTpsLimit} zapytań/s, {j.RcloneCheckers} równoległych sprawdzeń (0 = bez limitu)"));
         if (j.StaleAfterDays > 0) sb.AppendLine(L.T($"- Ostrzeżenie „nieaktualna” po {j.StaleAfterDays} dniach bez udanej kopii"));
         sb.AppendLine(L.T($"- Znaczniki celu: {(j.MarkTargets switch { true => L.T("tak"), false => L.T("nie"), null => L.T("jeszcze nie pytano") })}"));
         if (j.Excludes.Count > 0) sb.AppendLine(L.T($"- Wykluczenia: {string.Join(", ", j.Excludes.Select(SyncReport.Code))}"));

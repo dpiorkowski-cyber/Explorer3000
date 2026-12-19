@@ -38,13 +38,18 @@ internal abstract class SyncSide
 
     public abstract void CreateDirectory(string relative, CancellationToken ct);
 
-    public static SyncSide For(string path, CancellationToken ct = default) =>
-        RemotePath.IsRemote(path) ? new RemoteSide(path, ct) : new LocalSide(path);
+    public static SyncSide For(string path, CancellationToken ct = default, SyncJob? job = null) =>
+        RclonePath.IsRclone(path) ? new RcloneSide(path, ct, job?.RcloneTpsLimit ?? SyncJob.DefaultRcloneTpsLimit, job?.RcloneCheckers ?? SyncJob.DefaultRcloneCheckers)
+        : RemotePath.IsRemote(path) ? new RemoteSide(path, ct) : new LocalSide(path);
+
+    /// <summary>Folder na serwerze albo remote rclone (nie na dysku tego komputera).</summary>
+    public static bool IsServerPath(string? path) => path != null && (RclonePath.IsRclone(path) || RemotePath.IsRemote(path.Trim()));
 
     /// <summary>Folder (ścieżka albo adres) w jednej postaci; pusty napis, gdy niepoprawny.</summary>
     public static string Normalize(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return "";
+        if (RclonePath.IsRclone(path)) return RclonePath.Canonical(path);
         if (RemotePath.IsRemote(path.Trim())) return RemotePath.Canonical(path.Trim()) ?? "";
         try { return PathUtil.Normalize(Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim()))); }
         catch { return ""; }
@@ -54,6 +59,7 @@ internal abstract class SyncSide
     public static bool Nested(SyncSide a, SyncSide b)
     {
         if (a.IsRemote != b.IsRemote) return false;
+        if (a is RcloneSide || b is RcloneSide) return RclonePath.IsSameOrInside(a.Root, b.Root) || RclonePath.IsSameOrInside(b.Root, a.Root);
         if (!a.IsRemote) return PathUtil.IsSameOrInside(a.Root, b.Root) || PathUtil.IsSameOrInside(b.Root, a.Root);
         static bool Inside(string x, string y) => x == y || x.StartsWith(y.TrimEnd('/') + "/", StringComparison.Ordinal);
         return Inside(a.Root, b.Root) || Inside(b.Root, a.Root);
@@ -190,7 +196,7 @@ internal sealed class LocalSide(string root) : SyncSide
 /// Usuwane i nadpisywane pliki trafiają do <c>.explorer3000-kosz/&lt;rrrr-mm-dd&gt;/</c> w folderze pary na serwerze
 /// (decyzja właściciela), czyszczonego po <see cref="SyncBin.KeepDays"/> dniach.
 /// </summary>
-internal sealed class RemoteSide : SyncSide
+internal sealed class RemoteSide : SyncSide, IServerSide
 {
     readonly CancellationToken _ct;
     bool? _preserves;

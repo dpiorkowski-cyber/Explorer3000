@@ -295,7 +295,7 @@ public static class SyncRunner
     /// <summary>Pytanie o oznaczenie folderów celu (po pierwszej udanej synchronizacji z okna).</summary>
     public static string MarkQuestion(IEnumerable<string> roots) =>
         L.T("Oznaczyć folder docelowy jako cel tego zadania?") + "\n\n" + string.Join("\n", roots.Select(r => "• " + r)) + "\n\n" +
-        L.T($"W folderze powstanie mały plik {SyncTargets.MarkerName} (identyfikator, nazwa zadania i data - bez haseł). Przed każdą synchronizacją program sprawdzi, czy znacznik jest na miejscu. Gdy dysk nie jest podłączony albo zamontowany (a w jego miejscu jest pusty folder na dysku systemowym) albo podłączono inny dysk, synchronizacja zostanie wstrzymana, zamiast kopiować wszystko w złe miejsce i zapychać dysk systemowy.");
+        L.F("W folderze powstanie mały plik {0} (identyfikator, nazwa zadania i data - bez haseł). Przed każdą synchronizacją program sprawdzi, czy znacznik jest na miejscu. Gdy dysk nie jest podłączony albo zamontowany (a w jego miejscu jest pusty folder na dysku systemowym) albo podłączono inny dysk, synchronizacja zostanie wstrzymana, zamiast kopiować wszystko w złe miejsce i zapychać dysk systemowy.", SyncTargets.MarkerName); // L.F: stała w $"" dałaby napis bez klucza
 
     public static string ModeDescription(SyncMode mode) => mode switch
     {
@@ -313,7 +313,8 @@ public static class SyncRunner
 
     /// <summary>Folder na dysku musi istnieć; folder na serwerze sprawdzi dopiero panel (bez łączenia przy menu).</summary>
     public static bool CanShowFolder(string folder) =>
-        RemotePath.IsRemote(folder.Trim()) ? RemotePath.TryParse(folder.Trim(), out _) : Directory.Exists(folder);
+        RclonePath.IsRclone(folder) ? false // panel plików nie przegląda remote rclone (zamontuj go w „Chmura”)
+        : RemotePath.IsRemote(folder.Trim()) ? RemotePath.TryParse(folder.Trim(), out _) : Directory.Exists(folder);
 
     /// <summary>
     /// Sprawdzenie par z okna zadania: pełne ścieżki albo adresy serwera, foldery nie leżą jeden w drugim, lewy folder
@@ -321,12 +322,12 @@ public static class SyncRunner
     /// </summary>
     public static string? PairsError(IReadOnlyList<SyncPair> pairs, string fullPathHint)
     {
-        static bool Valid(string p) => RemotePath.IsRemote(p) ? RemotePath.TryParse(p, out _) : Path.IsPathFullyQualified(p);
+        static bool Valid(string p) => RclonePath.IsRclone(p) || (RemotePath.IsRemote(p) ? RemotePath.TryParse(p, out _) : Path.IsPathFullyQualified(p));
         if (pairs.Count == 0) return L.T("Podaj co najmniej jedną parę folderów.");
         if (pairs.Any(p => p.Left.Length == 0 || p.Right.Length == 0)) return L.T("Każda para potrzebuje lewego i prawego folderu.");
         if (pairs.Any(p => !Valid(p.Left) || !Valid(p.Right))) return fullPathHint;
         if (pairs.Any(p => SyncSide.Nested(SyncSide.For(p.Left), SyncSide.For(p.Right)))) return L.T("Foldery w parze nie mogą leżeć jeden w drugim.");
-        var missing = pairs.FirstOrDefault(p => !RemotePath.IsRemote(p.Left) && !Directory.Exists(p.Left));
+        var missing = pairs.FirstOrDefault(p => !SyncSide.IsServerPath(p.Left) && !Directory.Exists(p.Left));
         return missing != null ? L.T("Lewy folder nie istnieje: ") + missing.Left : null;
     }
 

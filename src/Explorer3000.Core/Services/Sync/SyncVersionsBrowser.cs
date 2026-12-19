@@ -125,7 +125,7 @@ public static class SyncVersionsBrowser
             foreach (var side in sides)
             {
                 if (string.IsNullOrWhiteSpace(side)) continue;
-                if (RemotePath.IsRemote(side))
+                if (SyncSide.IsServerPath(side))
                 {
                     remote.Add(side);
                     continue;
@@ -141,7 +141,7 @@ public static class SyncVersionsBrowser
                 }
                 foreach (var s in new[] { pair.Left, pair.Right })
                 {
-                    if (RemotePath.IsRemote(s)) continue;
+                    if (SyncSide.IsServerPath(s)) continue;
                     var r = SyncSide.Normalize(s);
                     if (r.Length > 0 && !entry.Targets.Contains(r, PathUtil.Comparer)) entry.Targets.Add(r);
                 }
@@ -150,7 +150,7 @@ public static class SyncVersionsBrowser
         foreach (var folder in order)
         {
             var (root, targets, pair) = byFolder[folder];
-            var left = RemotePath.IsRemote(pair.Left) ? "" : SyncSide.Normalize(pair.Left);
+            var left = SyncSide.IsServerPath(pair.Left) ? "" : SyncSide.Normalize(pair.Left);
             var def = oneWay && left.Length > 0 ? left : root;
             stores.Add(new SyncVersionStore { Folder = folder, Root = root, Targets = targets, DefaultTarget = def });
         }
