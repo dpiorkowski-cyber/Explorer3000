@@ -35,6 +35,36 @@ public sealed record SyncAction(SyncActionKind Kind, string Relative, bool IsDir
     public bool IsCopy => Kind is SyncActionKind.CopyToLeft or SyncActionKind.CopyToRight;
 }
 
+/// <summary>Dlaczego para jest wstrzymana (<see cref="SyncPairPlan.Fatal"/>).</summary>
+public enum SyncBlock
+{
+    None,
+    /// <summary>Zwykły błąd (para niepełna, źródło nie istnieje, serwer niedostępny…).</summary>
+    Error,
+    /// <summary>Zabezpieczenie „pusta strona” (odłączony dysk źródłowy).</summary>
+    EmptySide,
+    /// <summary>Zabezpieczenie „tożsamość celu” (niezamontowany dysk, inny dysk, brak folderu celu bez okna).</summary>
+    TargetIdentity,
+    /// <summary>Zabezpieczenie „limit usuwania” (<see cref="SyncJob.MaxDeletePercent"/>).</summary>
+    DeleteThreshold,
+}
+
+/// <summary>Zabezpieczenia, które użytkownik świadomie pomija (tylko z okna, nigdy z harmonogramu).</summary>
+[Flags]
+public enum SyncOverride
+{
+    None = 0,
+    EmptySide = 1,
+    TargetIdentity = 2,
+    DeleteThreshold = 4,
+}
+
+/// <summary>Jak planować: z okna (z podglądem) czy bez okna (harmonogram, kolejka) i które zabezpieczenia pominąć.</summary>
+public sealed record SyncPlanOptions(bool Interactive = false, SyncOverride Overrides = SyncOverride.None)
+{
+    public static readonly SyncPlanOptions Unattended = new();
+}
+
 public sealed class SyncPairPlan
 {
     public required SyncPair Pair { get; init; }
@@ -43,8 +73,30 @@ public sealed class SyncPairPlan
     /// <summary>Błąd, przez który para nie będzie synchronizowana (np. folder nie istnieje).</summary>
     public string? Fatal { get; set; }
 
-    /// <summary>Błąd z zabezpieczenia „pusta strona” - z panelu można go świadomie pominąć („Synchronizuj mimo to”).</summary>
-    public bool Overridable { get; set; }
+    /// <summary>Rodzaj blokady (gdy <see cref="Fatal"/> nie jest null).</summary>
+    public SyncBlock Block { get; set; }
+
+    /// <summary>Zabezpieczenie (nie zwykły błąd): w historii wynik „wstrzymano (zabezpieczenie)”.</summary>
+    public bool IsSafetyBlock => Fatal != null && Block is SyncBlock.EmptySide or SyncBlock.TargetIdentity or SyncBlock.DeleteThreshold;
+
+    /// <summary>Blokada, którą z okna można świadomie pominąć ponowną analizą („Synchronizuj mimo to”).</summary>
+    public bool Overridable => Fatal != null && Block is SyncBlock.EmptySide or SyncBlock.TargetIdentity;
+
+    /// <summary>Zmiany wstrzymane limitem usuwania - wracają do <see cref="Actions"/> po „Usuń mimo to”.</summary>
+    internal List<SyncAction> Held { get; } = new();
+
+    /// <summary>Ile plików usunęłaby para i ile jest w celu (do limitu usuwania i komunikatu).</summary>
+    public int DeleteFiles { get; set; }
+    public int TargetFiles { get; set; }
+
+    /// <summary>Folder celu nie istnieje i zostanie utworzony (z okna): punkt montowania, na którym powstanie.</summary>
+    public string? CreatesRootOn { get; set; }
+
+    /// <summary>Foldery celu, których dysk zapamiętać po udanej synchronizacji (<see cref="SyncTargets.Learn"/>).</summary>
+    internal List<string> LearnRoots { get; } = new();
+
+    /// <summary>Opcje planowania (ponowne sprawdzenie celu tuż przed zapisem).</summary>
+    internal SyncPlanOptions Options { get; init; } = SyncPlanOptions.Unattended;
 
     /// <summary>Elementy, których nie udało się odczytać przy skanowaniu.</summary>
     public List<string> ScanErrors { get; } = new();
@@ -85,8 +137,30 @@ public sealed class SyncPlan
     public bool HasChanges => All.Any(a => a.Kind != SyncActionKind.Conflict);
     public IEnumerable<string> Fatals => Pairs.Where(p => p.Fatal != null).Select(p => p.Fatal!);
 
-    /// <summary>Wszystkie blokady to zabezpieczenia „pusta strona”, które można świadomie pominąć.</summary>
-    public bool CanOverride => Pairs.Any(p => p.Fatal != null) && Pairs.Where(p => p.Fatal != null).All(p => p.Overridable);
+    /// <summary>Jest blokada, którą można świadomie pominąć ponowną analizą („pusta strona”, „tożsamość celu”).</summary>
+    public bool CanOverride => Pairs.Any(p => p.Overridable);
+
+    /// <summary>Zabezpieczenia do pominięcia przy ponownej analizie (te, które teraz blokują, i te już pominięte).</summary>
+    public SyncOverride Overrides(SyncOverride already = SyncOverride.None) => Pairs.Where(p => p.Overridable).Aggregate(already,
+        (o, p) => o | (p.Block == SyncBlock.EmptySide ? SyncOverride.EmptySide : SyncOverride.TargetIdentity));
+
+    /// <summary>Jest para wstrzymana limitem usuwania (z okna: „Usuń mimo to” bez ponownej analizy).</summary>
+    public bool DeleteLimitHit => Pairs.Any(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold);
+
+    /// <summary>Wstrzymane zabezpieczeniem (nie zwykłym błędem) - wynik „wstrzymano (zabezpieczenie)”.</summary>
+    public bool SafetyHeld => Pairs.Any(p => p.IsSafetyBlock);
+
+    /// <summary>„Usuń mimo to”: pary wstrzymane limitem usuwania dostają z powrotem swoje zmiany.</summary>
+    public void ReleaseDeleteLimit()
+    {
+        foreach (var p in Pairs.Where(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold))
+        {
+            p.Actions.AddRange(p.Held);
+            p.Held.Clear();
+            p.Fatal = null;
+            p.Block = SyncBlock.None;
+        }
+    }
 }
 
 public sealed record SyncProgress(long BytesDone, long BytesTotal, int ItemsDone, int ItemsTotal, string Current, string Target = "")
@@ -120,6 +194,12 @@ public sealed class SyncResult
     public bool Cancelled { get; set; }
     public TimeSpan Duration { get; set; }
 
+    /// <summary>
+    /// Ile par wstrzymały zabezpieczenia (pusta strona, tożsamość celu, limit usuwania). Komunikaty są też w
+    /// <see cref="Errors"/>, więc <see cref="Ok"/> jest wtedy false.
+    /// </summary>
+    public int SafetyBlocks { get; set; }
+
     public bool Ok => Errors.Count == 0 && !Cancelled;
 
     public string Summary()
@@ -132,7 +212,9 @@ public sealed class SyncResult
         if (parts.Count == 0) parts.Add(L.T("bez zmian"));
         if (Bytes > 0) parts.Add(Fmt.Size(Bytes));
         if (Conflicts > 0) parts.Add(L.T($"pominięto konfliktów {Conflicts}"));
-        if (Errors.Count > 0) parts.Add(L.T($"błędów {Errors.Count}"));
+        if (SafetyBlocks > 0) parts.Add(L.T($"wstrzymano par (zabezpieczenie): {SafetyBlocks}"));
+        int errors = Errors.Count - SafetyBlocks;
+        if (errors > 0) parts.Add(L.T($"błędów {errors}"));
         if (Cancelled) parts.Add(L.T("przerwano"));
         return string.Join(", ", parts);
     }
@@ -163,12 +245,19 @@ public static class SyncEngine
     // Plan
     // =====================================================================
 
+    /// <summary>Plan bez okna (harmonogram): brakującego folderu celu nie tworzy, zabezpieczeń nie pomija (poza „pustą stroną” na życzenie).</summary>
     /// <param name="allowEmptySide">Pomiń zabezpieczenie „pusta strona” (tylko na wyraźne życzenie z panelu, nigdy z harmonogramu).</param>
     /// <param name="progress">Postęp analizy (ile plików i bajtów policzono po każdej stronie), mniej więcej co 200 ms.</param>
-    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false, IProgress<SyncScanProgress>? progress = null)
+    public static SyncPlan Plan(SyncJob job, CancellationToken ct = default, bool allowEmptySide = false, IProgress<SyncScanProgress>? progress = null) =>
+        Plan(job, new SyncPlanOptions(false, allowEmptySide ? SyncOverride.EmptySide : SyncOverride.None), ct, progress);
+
+    /// <param name="options">Z okna czy bez okna i które zabezpieczenia świadomie pominąć.</param>
+    /// <param name="progress">Postęp analizy (ile plików i bajtów policzono po każdej stronie), mniej więcej co 200 ms.</param>
+    public static SyncPlan Plan(SyncJob job, SyncPlanOptions options, CancellationToken ct = default, IProgress<SyncScanProgress>? progress = null)
     {
         var plan = new SyncPlan { Job = job };
         var filter = SyncFilter.For(job);
+        var learned = SyncTargets.LoadLearned(job.Id);
         var sw = Stopwatch.StartNew();
         long before = 0;
         for (int i = 0; i < job.Pairs.Count; i++)
@@ -180,7 +269,7 @@ public static class SyncEngine
             var sideProgress = new Action<ScanCounter, ScanCounter>((l, r) =>
                 progress?.Report(new SyncScanProgress(number, job.Pairs.Count, l.Files, l.Bytes, r.Files, r.Bytes, r.Current ?? l.Current ?? "")
                     { TotalFiles = prev + l.Files + r.Files }));
-            var pp = PlanPair(job, pair, filter, ct, allowEmptySide, sideProgress);
+            var pp = PlanPair(job, pair, filter, ct, options, learned, sideProgress);
             plan.Pairs.Add(pp);
             before += pp.ScannedFiles;
         }
@@ -256,21 +345,32 @@ public static class SyncEngine
     /// <summary>Komunikat błędu połączenia z serwerem (bez powtórzeń „Połączenie nie powiodło się: …”).</summary>
     static string Reason(Exception ex) => (ex is AggregateException { InnerException: { } inner } ? inner : ex).Message;
 
-    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct, bool allowEmptySide,
-        Action<ScanCounter, ScanCounter>? report)
+    static SyncPairPlan PlanPair(SyncJob job, SyncPair pair, SyncFilter filter, CancellationToken ct, SyncPlanOptions options,
+        Dictionary<string, VolumeInfo> learned, Action<ScanCounter, ScanCounter>? report)
     {
-        var pp = new SyncPairPlan { Pair = pair, StateFile = job.Mode == SyncMode.TwoWay ? StateFileFor(job, pair) : null };
+        var pp = new SyncPairPlan { Pair = pair, StateFile = job.Mode == SyncMode.TwoWay ? StateFileFor(job, pair) : null, Options = options };
+        bool allowEmptySide = options.Overrides.HasFlag(SyncOverride.EmptySide);
         string left = Full(pair.Left), right = Full(pair.Right);
 
         if (left.Length == 0 || right.Length == 0)
         {
             pp.Fatal = L.T("Para folderów jest niepełna.");
+            pp.Block = SyncBlock.Error;
             return pp;
         }
         SyncSide ls = SyncSide.For(left, ct), rs = SyncSide.For(right, ct);
         if (SyncSide.Nested(ls, rs))
         {
             pp.Fatal = L.T($"Foldery leżą jeden w drugim: {left} ↔ {right}");
+            pp.Block = SyncBlock.Error;
+            return pp;
+        }
+
+        // Tożsamość celu - przed czymkolwiek innym, nic nie tworzy i nic nie zapisuje.
+        if (CheckTargets(job, pair, ls, rs, options, learned) is { } blocked)
+        {
+            pp.Fatal = blocked;
+            pp.Block = SyncBlock.TargetIdentity;
             return pp;
         }
 
@@ -280,19 +380,24 @@ public static class SyncEngine
             if (!ls.Exists())
             {
                 pp.Fatal = L.T($"Folder nie istnieje: {left}");
+                pp.Block = SyncBlock.Error;
                 return pp;
             }
             bool rightExists = rs.Exists();
             if (!rightExists && job.Mode == SyncMode.TwoWay)
             {
                 pp.Fatal = L.T($"Folder nie istnieje: {right}");
+                pp.Block = SyncBlock.Error;
                 return pp;
             }
             if (!rightExists && !rs.CanCreate())
             {
                 pp.Fatal = L.T($"Nie da się utworzyć folderu docelowego (dysk odłączony?): {right}");
+                pp.Block = SyncBlock.Error;
                 return pp;
             }
+            if (!rightExists && !rs.IsRemote)
+                pp.CreatesRootOn = SyncTargets.Volumes.Probe(SyncTargets.ExistingDir(right))?.Mount ?? Path.GetPathRoot(right);
 
             (leftItems, rightItems) = ScanBoth(ls, rightExists ? rs : null, filter, pp.ScanErrors, ct, report, pp.Skipped);
             pp.HourShift = job.IgnoreHourShift || ls.IsFat || rs.IsFat;
@@ -307,6 +412,7 @@ public static class SyncEngine
         {
             // Serwer niedostępny, brak zapamiętanego hasła w harmonogramie, niezaufany klucz…: para wstrzymana.
             pp.Fatal = L.T($"Nie udało się połączyć z serwerem ({(ls.IsRemote ? left : right)}): {Reason(ex)}");
+            pp.Block = SyncBlock.Error;
             return pp;
         }
         pp.ScannedFiles = leftItems.Values.Count(e => !e.IsDir) + rightItems.Values.Count(e => !e.IsDir);
@@ -317,7 +423,7 @@ public static class SyncEngine
                 if (leftItems.Count == 0 && rightItems.Count > 0 && !allowEmptySide)
                 {
                     pp.Fatal = L.T($"Folder źródłowy jest pusty, a cel nie - synchronizacja usunęłaby wszystko z celu (odłączony dysk?). Pominięto: {left}");
-                    pp.Overridable = true;
+                    pp.Block = SyncBlock.EmptySide;
                     return pp;
                 }
                 PlanOneWay(pp, leftItems, rightItems, mirror: true);
@@ -335,7 +441,7 @@ public static class SyncEngine
                 if (db.Count > 0 && (leftItems.Count == 0) != (rightItems.Count == 0) && !allowEmptySide)
                 {
                     pp.Fatal = L.T($"Folder jest pusty, a przy poprzedniej synchronizacji nie był (odłączony dysk?) - synchronizacja usunęłaby wszystko po drugiej stronie. Pominięto: {(leftItems.Count == 0 ? left : right)}");
-                    pp.Overridable = true;
+                    pp.Block = SyncBlock.EmptySide;
                     return pp;
                 }
                 PlanTwoWay(pp, leftItems, rightItems, db);
@@ -362,7 +468,67 @@ public static class SyncEngine
             if (side.TryGetValue(a.Relative, out var e) && e.Modified != default)
                 pp.Actions[i] = a with { Modified = e.Modified };
         }
+
+        // Dysk celów zapamiętujemy tylko po synchronizacji do niepustego celu (pusty punkt montowania niepodłączonego
+        // dysku nie może zostać „wyuczony” jako właściwy cel) albo po świadomym pominięciu zabezpieczenia.
+        foreach (var (side, items, isRight) in new[] { (ls, leftItems, false), (rs, rightItems, true) })
+        {
+            if (side.IsRemote || !SyncTargets.IsGuarded(job.Mode, isRight)) continue;
+            if (items.Count > 0 || options.Overrides.HasFlag(SyncOverride.TargetIdentity)) pp.LearnRoots.Add(side.Root);
+        }
+
+        ApplyDeleteLimit(job, pp, leftItems, rightItems, options);
         return pp;
+    }
+
+    /// <summary>Sprawdza tożsamość obu stron-celów pary (<see cref="SyncTargets.Check"/>). Null = w porządku.</summary>
+    static string? CheckTargets(SyncJob job, SyncPair pair, SyncSide ls, SyncSide rs, SyncPlanOptions options, Dictionary<string, VolumeInfo>? learned)
+    {
+        if (options.Overrides.HasFlag(SyncOverride.TargetIdentity)) return null;
+        foreach (var (side, isRight) in new[] { (rs, true), (ls, false) })
+        {
+            if (side.IsRemote || !SyncTargets.IsGuarded(job.Mode, isRight)) continue;
+            // Lewa strona obustronnej / scalania musi istnieć (sprawdza to dalej zwykły warunek źródła).
+            if (!isRight && !Directory.Exists(side.Root) && SyncTargets.Recorded(pair, false)?.Marker == null) continue;
+            var learnedVol = learned != null && learned.TryGetValue(side.Root, out var v) ? v : null;
+            if (SyncTargets.Check(side.Root, SyncTargets.Recorded(pair, isRight), learnedVol, options.Interactive) is { } msg) return msg;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Limit usuwania (<see cref="SyncJob.MaxDeletePercent"/>): liczone są pliki (usuwany folder = wszystkie pliki
+    /// w nim) usuwane z celu względem plików w celu; w obustronnej obie strony razem. Przekroczony limit wstrzymuje
+    /// parę, a jej zmiany czekają w <see cref="SyncPairPlan.Held"/> na „Usuń mimo to”.
+    /// </summary>
+    static void ApplyDeleteLimit(SyncJob job, SyncPairPlan pp, Dictionary<string, Entry> leftItems, Dictionary<string, Entry> rightItems, SyncPlanOptions options)
+    {
+        bool leftGuarded = SyncTargets.IsGuarded(job.Mode, false);
+        int target = rightItems.Values.Count(e => !e.IsDir) + (leftGuarded ? leftItems.Values.Count(e => !e.IsDir) : 0);
+        int deleted = 0;
+        foreach (var a in pp.Actions.Where(a => a.IsDelete))
+        {
+            var items = a.Kind == SyncActionKind.DeleteRight ? rightItems : leftItems;
+            deleted += a.IsDirectory ? FilesUnder(items, a.Relative) : 1;
+        }
+        pp.TargetFiles = target;
+        pp.DeleteFiles = deleted;
+        if (!DeleteLimitExceeded(job.MaxDeletePercent, deleted, target) || options.Overrides.HasFlag(SyncOverride.DeleteThreshold)) return;
+        double pct = 100.0 * deleted / target;
+        pp.Fatal = L.T($"Synchronizacja usunęłaby {deleted} z {target} plików w celu ({pct:0.#}%), a limit zadania to {job.MaxDeletePercent}% (np. pliki usunięte przez pomyłkę albo zaszyfrowane). Pominięto: {pp.Pair.Left} {SyncRunner.PairArrow(job.Mode)} {pp.Pair.Right}");
+        pp.Block = SyncBlock.DeleteThreshold;
+        pp.Held.AddRange(pp.Actions);
+        pp.Actions.Clear();
+    }
+
+    /// <summary>Czy usunięcie <paramref name="deleted"/> z <paramref name="targetFiles"/> plików przekracza limit (0 = bez limitu; mały cel - bez sprawdzania).</summary>
+    public static bool DeleteLimitExceeded(int maxPercent, int deleted, int targetFiles) =>
+        maxPercent > 0 && targetFiles >= SyncJob.DeleteLimitMinFiles && deleted * 100L > (long)maxPercent * targetFiles;
+
+    static int FilesUnder(Dictionary<string, Entry> items, string dir)
+    {
+        var prefix = dir + Path.DirectorySeparatorChar;
+        return items.Count(kv => !kv.Value.IsDir && kv.Key.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -614,7 +780,15 @@ public static class SyncEngine
             result.Log.Add(new SyncLogItem(DateTime.Now, action, path, 0, message));
         }
 
-        foreach (var fatal in plan.Fatals) Fail(L.T("Wstrzymano"), "", fatal, fatal);
+        foreach (var pp in plan.Pairs.Where(p => p.Fatal != null))
+        {
+            if (pp.IsSafetyBlock)
+            {
+                result.SafetyBlocks++;
+                Fail(L.T("Wstrzymano (zabezpieczenie)"), "", pp.Fatal!, pp.Fatal!);
+            }
+            else Fail(L.T("Wstrzymano"), "", pp.Fatal!, pp.Fatal!);
+        }
 
         try
         {
@@ -628,6 +802,16 @@ public static class SyncEngine
 
                 string left = Full(pp.Pair.Left), right = Full(pp.Pair.Right);
                 SyncSide ls = SyncSide.For(left, ct), rs = SyncSide.For(right, ct);
+
+                // Cel mógł zniknąć między analizą a wykonaniem (odmontowany dysk w czasie podglądu): jeszcze raz,
+                // tuż przed pierwszym zapisem.
+                if (CheckTargets(plan.Job, pp.Pair, ls, rs, pp.Options, SyncTargets.LoadLearned(plan.Job.Id)) is { } gone)
+                {
+                    result.SafetyBlocks++;
+                    Fail(L.T("Wstrzymano (zabezpieczenie)"), "", gone, gone);
+                    continue;
+                }
+                int errorsBefore = result.Errors.Count;
                 static bool ToRight(SyncAction a) =>
                     a.Kind is SyncActionKind.CopyToRight or SyncActionKind.CreateDirRight or SyncActionKind.DeleteRight;
                 SyncSide SideOf(SyncAction a, bool target) => ToRight(a) == target ? rs : ls;
@@ -887,6 +1071,7 @@ public static class SyncEngine
                     foreach (var (_, folder) in versionSides)
                         SyncVersions.Clean(folder, plan.Job.VersionKeepDays, removeEmptyRoot: string.IsNullOrWhiteSpace(plan.Job.VersioningFolder), now: runStamp);
                 foreach (var bin in remoteBins) bin.CleanBin();
+                if (result.Errors.Count == errorsBefore && pp.LearnRoots.Count > 0) SyncTargets.Learn(plan.Job.Id, pp.LearnRoots);
                 if (pp.StateFile != null)
                 {
                     try

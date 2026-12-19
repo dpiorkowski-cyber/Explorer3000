@@ -70,6 +70,24 @@ public sealed class SyncJob
     /// <summary>Ile dni trzymać wersje; 0 = bez limitu.</summary>
     public int VersionKeepDays { get; set; } = 30;
 
+    /// <summary>
+    /// Limit usuwania (4.4): para jest wstrzymywana, gdy synchronizacja usunęłaby (do kosza albo folderu wersji) więcej
+    /// niż tyle procent plików w celu (w obustronnej - po obu stronach razem). 0 = bez limitu. Cel z mniej niż
+    /// <see cref="DeleteLimitMinFiles"/> plikami nie jest sprawdzany (tam kilka usunięć to od razu duży procent).
+    /// Z okna można świadomie pominąć („Usuń mimo to”), z harmonogramu para zostaje wstrzymana.
+    /// </summary>
+    public int MaxDeletePercent { get; set; } = DefaultMaxDeletePercent;
+
+    public const int DefaultMaxDeletePercent = 20;
+    public const int DeleteLimitMinFiles = 10;
+
+    /// <summary>
+    /// Znaczniki celu (<c>.explorer3000-target</c>): null = jeszcze nie pytano (pytanie po pierwszej udanej
+    /// synchronizacji z okna), true = oznaczaj cele, false = użytkownik nie chce znaczników.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? MarkTargets { get; set; }
+
     public bool IsScheduled => Schedules.Count > 0;
 
     public string DescribeSchedules() => string.Join("; ", Schedules.Select(s => s.Describe()));
@@ -97,6 +115,32 @@ public sealed class SyncPair
 
     /// <summary>Prawa strona (cel w trybie lustrzanym i „Uaktualnij”).</summary>
     public string Right { get; set; } = "";
+
+    /// <summary>Zapamiętany cel po lewej (obustronna, scalanie): znacznik i dysk. Null = brak.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncTargetIdentity? LeftTarget { get; set; }
+
+    /// <summary>Zapamiętany cel po prawej: znacznik i dysk. Null = brak.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncTargetIdentity? RightTarget { get; set; }
+}
+
+/// <summary>
+/// Tożsamość folderu celu: id ze znacznika <c>.explorer3000-target</c> w tym folderze i dysk, na którym leżał przy
+/// oznaczeniu (Linux: UUID systemu plików i punkt montowania; Windows: GUID woluminu i jego ścieżka).
+/// </summary>
+public sealed class SyncTargetIdentity
+{
+    public string? Marker { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FsUuid { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Mount { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? MarkedUtc { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

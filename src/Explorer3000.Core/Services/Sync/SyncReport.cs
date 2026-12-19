@@ -14,16 +14,21 @@ public static class SyncReport
     public const int LogEntriesOnScreen = 20000;
 
     /// <summary>
-    /// Kod wyniku zapisywany w historii (<see cref="SyncHistoryEntry.Status"/>): „OK”, „błędy” albo „przerwano”.
+    /// Kod wyniku zapisywany w historii (<see cref="SyncHistoryEntry.Status"/>): „OK”, „błędy”, „przerwano” albo
+    /// „wstrzymano” (zabezpieczenie: pusta strona, tożsamość celu, limit usuwania - ma pierwszeństwo przed błędami).
     /// Zawsze po polsku, niezależnie od języka interfejsu - do wyświetlenia służy <see cref="StatusLabel"/>.
     /// </summary>
-    public static string StatusWord(SyncResult r) => r.Cancelled ? "przerwano" : r.Ok ? "OK" : "błędy"; // i18n: bez tłumaczenia
+    public static string StatusWord(SyncResult r) => r.Cancelled ? "przerwano" : r.SafetyBlocks > 0 ? Held : r.Ok ? "OK" : "błędy"; // i18n: bez tłumaczenia
+
+    /// <summary>Kod wyniku „wstrzymano (zabezpieczenie)”.</summary>
+    public const string Held = "wstrzymano"; // i18n: bez tłumaczenia (kod w historii)
 
     /// <summary>Kod wyniku (<see cref="StatusWord"/>) w języku interfejsu.</summary>
     public static string StatusLabel(string status) => status switch
     {
         "OK" => "OK",
         "przerwano" => L.T("przerwano"),
+        Held => L.T("wstrzymano (zabezpieczenie)"),
         _ => L.T("błędy"),
     };
 
@@ -38,7 +43,7 @@ public static class SyncReport
 
         sb.AppendLine(L.T("| Podsumowanie | |"));
         sb.AppendLine("|---|---:|");
-        sb.AppendLine(L.T($"| Wynik | {(r.Cancelled ? L.T("przerwano") : r.Ok ? L.T("bez błędów") : L.T("zakończono z błędami"))} |"));
+        sb.AppendLine(L.T($"| Wynik | {(r.Cancelled ? L.T("przerwano") : r.SafetyBlocks > 0 ? L.T("wstrzymano (zabezpieczenie)") : r.Ok ? L.T("bez błędów") : L.T("zakończono z błędami"))} |"));
         if (r.Copied > 0) sb.AppendLine(L.T($"| Skopiowano | {r.Copied} |"));
         if (r.Overwritten > 0) sb.AppendLine(L.T($"| Zaktualizowano | {r.Overwritten} |"));
         if (r.Deleted > 0) sb.AppendLine(L.T($"| Usunięto (do kosza) | {r.Deleted} |"));

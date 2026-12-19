@@ -33,6 +33,9 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
     /// <summary>Ostatnie uruchomienie dowolnego rodzaju - jego wynik pokazuje kolumna „Wynik”.</summary>
     public DateTime? LastRun { get; init; }
     public bool? LastOk { get; init; }
+    /// <summary>Kod wyniku ostatniego uruchomienia (<see cref="SyncReport.StatusWord"/>); null w starszym statusie.</summary>
+    public string? LastOutcome { get; init; }
+    bool Held => LastOutcome == SyncReport.Held;
     public string LastSummary { get; init; } = "";
     /// <summary>Ostatnie uruchomienie ręczne (z panelu) i automatyczne (z harmonogramu), czas lokalny.</summary>
     public DateTime? LastManual { get; init; }
@@ -50,13 +53,14 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
     public string LastScheduledText => LastScheduled is { } t ? Relative(t) : L.T("jeszcze nie");
     public string NextRunText => NextRun is { } t ? Relative(t)
         : Job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon) ? L.T("przy logowaniu") : "";
-    public string StatusText => LastOk switch
+    public string StatusText => Held ? L.T("wstrzymano (zabezpieczenie)") : LastOk switch
     {
         true => "OK",
         false => L.T("błędy"),
         null => "",
     };
-    public string StatusKey => LastOk switch { true => "OK", false => "ERR", null => "" };
+    /// <summary>Do koloru i sortowania: „OK”, „ERR”, „HELD” (wstrzymano przez zabezpieczenie) albo pusty.</summary>
+    public string StatusKey => Held ? "HELD" : LastOk switch { true => "OK", false => "ERR", null => "" };
 
     public static List<SyncPlanRow> For(IEnumerable<SyncJob> jobs, DateTime now)
     {
@@ -83,6 +87,7 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
                 Job = j,
                 LastRun = s?.LastRunUtc.ToLocalTime(),
                 LastOk = s?.Ok,
+                LastOutcome = s?.Outcome,
                 LastSummary = s?.Summary ?? "",
                 LastManual = manual,
                 LastScheduled = auto,

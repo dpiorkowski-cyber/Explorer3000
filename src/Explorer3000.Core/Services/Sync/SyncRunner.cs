@@ -18,11 +18,14 @@ public sealed class SyncStatus
     public DateTime? LastScheduledUtc { get; set; }
     public bool? LastScheduledOk { get; set; }
 
+    /// <summary>Kod wyniku ostatniego uruchomienia (<see cref="SyncReport.StatusWord"/>); null w statusie sprzed 1.5.</summary>
+    public string? Outcome { get; set; }
+
     /// <summary>
     /// Status po nowym uruchomieniu. Data drugiego rodzaju uruchomień (ręczne / z harmonogramu) przechodzi
     /// z poprzedniego statusu; status sprzed tego podziału zna tylko ostatnie uruchomienie i jego rodzaj.
     /// </summary>
-    public static SyncStatus Next(SyncStatus? prev, DateTime nowUtc, bool ok, string summary, bool scheduled)
+    public static SyncStatus Next(SyncStatus? prev, DateTime nowUtc, bool ok, string summary, bool scheduled, string? outcome = null)
     {
         DateTime? prevManual = prev?.LastManualUtc ?? (prev is { Scheduled: false, LastManualUtc: null, LastScheduledUtc: null } ? prev.LastRunUtc : null);
         bool? prevManualOk = prev?.LastManualOk ?? (prev is { Scheduled: false, LastManualUtc: null, LastScheduledUtc: null } ? prev.Ok : null);
@@ -34,6 +37,7 @@ public sealed class SyncStatus
             Ok = ok,
             Summary = summary,
             Scheduled = scheduled,
+            Outcome = outcome,
             LastManualUtc = scheduled ? prevManual : nowUtc,
             LastManualOk = scheduled ? prevManualOk : ok,
             LastScheduledUtc = scheduled ? nowUtc : prevAuto,
@@ -137,7 +141,7 @@ public static class SyncRunner
         try
         {
             Directory.CreateDirectory(SyncEngine.StateDir);
-            var status = SyncStatus.Next(LoadStatus(job), DateTime.UtcNow, result.Ok, result.Summary(), scheduled);
+            var status = SyncStatus.Next(LoadStatus(job), DateTime.UtcNow, result.Ok, result.Summary(), scheduled, SyncReport.StatusWord(result));
             File.WriteAllText(StatusFile(job), JsonSerializer.Serialize(status));
 
             var log = LogFile(job);
@@ -177,7 +181,7 @@ public static class SyncRunner
         SyncResult result;
         try
         {
-            var plan = SyncEngine.Plan(job, ct);
+            var plan = SyncEngine.Plan(job, SyncPlanOptions.Unattended, ct);
             SaveScanStats(job, plan);
             result = SyncEngine.Execute(plan, trash, null, ct);
         }
@@ -198,6 +202,7 @@ public static class SyncRunner
     public static void Forget(SyncJob job)
     {
         SyncEngine.ForgetState(job);
+        SyncTargets.ForgetLearned(job.Id);
         foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job), ScanFile(job) })
         {
             try { if (File.Exists(f)) File.Delete(f); } catch { }
@@ -240,13 +245,24 @@ public static class SyncRunner
         (includes == 0 ? L.T("uwzględnij: wszystko") : L.T($"uwzględnij: {includes}"));
 
     /// <summary>Nagłówek zwiniętej sekcji „Usuwanie i porównanie”, np. „do kosza” albo „do folderu wersji, 30 dni”.</summary>
-    public static string OptionsSummary(bool versioning, string keepDays, bool hourShift)
+    public static string OptionsSummary(bool versioning, string keepDays, bool hourShift, string? maxDeletePercent = null)
     {
         var s = !versioning ? L.T("usunięte i zastąpione do kosza")
             : keepDays.Trim() == "0" ? L.T("do folderu wersji, bez limitu")
             : L.T($"do folderu wersji, {keepDays.Trim()} dni");
+        if (maxDeletePercent != null)
+            s += " · " + (maxDeletePercent.Trim() == "0" ? L.T("bez limitu usuwania") : L.T($"limit usuwania {maxDeletePercent.Trim()}%"));
         return hourShift ? s + " · " + L.T("godzina różnicy = ten sam plik") : s;
     }
+
+    /// <summary>Limit usuwania z pola okna zadania: liczba 0-100. Null = niepoprawna.</summary>
+    public static int? ParseDeletePercent(string? text) =>
+        int.TryParse((text ?? "").Trim().TrimEnd('%').Trim(), out var v) && v is >= 0 and <= 100 ? v : null;
+
+    /// <summary>Pytanie o oznaczenie folderów celu (po pierwszej udanej synchronizacji z okna).</summary>
+    public static string MarkQuestion(IEnumerable<string> roots) =>
+        L.T("Oznaczyć folder docelowy jako cel tego zadania?") + "\n\n" + string.Join("\n", roots.Select(r => "• " + r)) + "\n\n" +
+        L.T($"W folderze powstanie mały plik {SyncTargets.MarkerName} (identyfikator, nazwa zadania i data - bez haseł). Przed każdą synchronizacją program sprawdzi, czy znacznik jest na miejscu. Gdy dysk nie jest podłączony albo zamontowany (a w jego miejscu jest pusty folder na dysku systemowym) albo podłączono inny dysk, synchronizacja zostanie wstrzymana, zamiast kopiować wszystko w złe miejsce i zapychać dysk systemowy.");
 
     public static string ModeDescription(SyncMode mode) => mode switch
     {

@@ -144,6 +144,8 @@ internal sealed class LocalSide(string root) : SyncSide
                     bool isDir = item is DirectoryInfo;
                     // Kosz synchronizacji w folderze pary nie jest częścią synchronizowanych danych.
                     if (isDir && prefix.Length == 0 && SyncVersions.IsServiceFolder(item.Name)) continue;
+                    // Znacznik celu należy do folderu, nie do danych: nie jest kopiowany ani usuwany.
+                    if (!isDir && prefix.Length == 0 && item.Name.Equals(SyncTargets.MarkerName, StringComparison.OrdinalIgnoreCase)) continue;
                     // FIFO, gniazda i urządzenia (Linux) mają rozmiar 0 - tylko te sprawdzamy stat-em. Otwarcie FIFO
                     // przy kopiowaniu czekałoby w nieskończoność na drugą stronę potoku.
                     if (!isDir && UnixNative.Supported && ((FileInfo)item).Length == 0 &&
@@ -282,6 +284,7 @@ internal sealed class RemoteSide : SyncSide
                 if (item.IsLink) continue; // dowiązania pomijamy jak lokalnie
                 if (item.Name.EndsWith(SyncEngine.TempSuffix, StringComparison.OrdinalIgnoreCase)) continue;
                 if (item.IsDirectory && prefix.Length == 0 && SyncVersions.IsServiceFolder(item.Name)) continue;
+                if (!item.IsDirectory && prefix.Length == 0 && item.Name.Equals(SyncTargets.MarkerName, StringComparison.OrdinalIgnoreCase)) continue;
                 var rel = prefix.Length == 0 ? item.Name : prefix + Path.DirectorySeparatorChar + item.Name;
                 if (filter.IsExcluded(rel, item.IsDirectory))
                 {

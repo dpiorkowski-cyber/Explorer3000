@@ -13,7 +13,7 @@ public sealed class SyncHistoryEntry
     /// <summary>Początek uruchomienia (czas lokalny).</summary>
     public DateTime Started { get; set; }
     public double Seconds { get; set; }
-    /// <summary>Kod wyniku: „OK”, „błędy” albo „przerwano” (<see cref="SyncReport.StatusWord"/>), zawsze po polsku.</summary>
+    /// <summary>Kod wyniku: „OK”, „błędy”, „przerwano” albo „wstrzymano” (<see cref="SyncReport.StatusWord"/>), zawsze po polsku.</summary>
     public string Status { get; set; } = "";
     public bool Scheduled { get; set; }
     /// <summary>Pliki skopiowane, zaktualizowane i usunięte.</summary>
@@ -35,6 +35,7 @@ public sealed class SyncHistoryEntry
     {
         "OK" => L.T("bez błędów"),
         "przerwano" => L.T("przerwano"),
+        SyncReport.Held => L.T("wstrzymano (zabezpieczenie)"),
         _ => Errors > 0 ? L.T($"błędy ({Errors})") : L.T("błędy"),
     } + (Scheduled ? L.T(" · harmonogram") : "");
 }
@@ -58,8 +59,11 @@ public static class SyncHistoryFilter
 {
     /// <summary>Okresy w kolejności listy w oknie: wszystko, dzisiaj, 7 dni, 30 dni.</summary>
     public static string[] Periods => new[] { L.T("Cały okres"), L.T("Dzisiaj"), L.T("Ostatnie 7 dni"), L.T("Ostatnie 30 dni") };
-    /// <summary>Wyniki w kolejności listy: wszystkie, udane (bez błędów), nieudane (błędy albo przerwane).</summary>
-    public static string[] Outcomes => new[] { L.T("Wszystkie wyniki"), L.T("Udane"), L.T("Nieudane") };
+    /// <summary>
+    /// Wyniki w kolejności listy: wszystkie, udane (bez błędów), nieudane (błędy, przerwane albo wstrzymane),
+    /// wstrzymane przez zabezpieczenie.
+    /// </summary>
+    public static string[] Outcomes => new[] { L.T("Wszystkie wyniki"), L.T("Udane"), L.T("Nieudane"), L.T("Wstrzymane (zabezpieczenie)") };
 
     /// <param name="jobId">Tylko uruchomienia tego zadania; null = wszystkich.</param>
     public static List<SyncHistoryEntry> Apply(IEnumerable<SyncHistoryEntry> entries, int period, int outcome, DateTime now, string? jobId = null) =>
@@ -78,7 +82,13 @@ public static class SyncHistoryFilter
         return entries.Where(e =>
             (jobIds == null || jobIds.Contains(e.JobId)) &&
             (from == null || e.Started >= from) &&
-            (outcome == 0 || (e.Status == "OK") == (outcome == 1))).ToList();
+            (outcome switch
+            {
+                1 => e.Status == "OK",
+                2 => e.Status != "OK",
+                3 => e.Status == SyncReport.Held,
+                _ => true,
+            })).ToList();
     }
 
     /// <summary>Pierwsza pozycja listy zadań w oknie historii.</summary>
