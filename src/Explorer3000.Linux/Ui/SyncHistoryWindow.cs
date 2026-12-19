@@ -131,7 +131,7 @@ public sealed class SyncHistoryWindow : Window
         Col(L.T("Zadanie"), nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star));
         var status = new DataGridTemplateColumn
         {
-            Width = new DataGridLength(180),
+            Width = new DataGridLength(250),
             CellTemplate = new FuncDataTemplate<SyncHistoryEntry>((_, _) =>
             {
                 var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };

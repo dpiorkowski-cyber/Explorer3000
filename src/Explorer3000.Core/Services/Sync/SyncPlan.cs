@@ -53,7 +53,8 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
     public string LastScheduledText => LastScheduled is { } t ? Relative(t) : L.T("jeszcze nie");
     public string NextRunText => NextRun is { } t ? Relative(t)
         : Job.Schedules.Any(s => s.Kind == SyncScheduleKind.AtLogon) ? L.T("przy logowaniu") : "";
-    public string StatusText => Held ? L.T("wstrzymano (zabezpieczenie)") : LastOk switch
+    /// <summary>Wąska kolumna „Wynik”: „wstrzymano” (pełne „wstrzymano (zabezpieczenie)” - historia i podpowiedź koloru).</summary>
+    public string StatusText => Held ? L.T("wstrzymano") : LastOk switch
     {
         true => "OK",
         false => L.T("błędy"),

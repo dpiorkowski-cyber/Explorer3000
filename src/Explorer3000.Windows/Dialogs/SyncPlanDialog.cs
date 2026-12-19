@@ -133,7 +133,7 @@ public sealed class SyncPlanDialog : DialogBase
         // Nagłówki w dwóch wierszach, żeby kolumny z datami zostały wąskie.
         _grid.Columns.Add(Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125), plain));
         _grid.Columns.Add(Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125), plain));
-        _grid.Columns.Add(Col(L.T("Wynik"), nameof(SyncPlanRow.StatusText), nameof(SyncPlanRow.StatusKey), new DataGridLength(170), status));
+        _grid.Columns.Add(Col(L.T("Wynik"), nameof(SyncPlanRow.StatusText), nameof(SyncPlanRow.StatusKey), new DataGridLength(100), status));
         _next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125), plain);
         _grid.Columns.Add(_next);
         // Historia synchronizacji z filtrem na to jedno zadanie.

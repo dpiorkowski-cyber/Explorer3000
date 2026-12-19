@@ -140,7 +140,7 @@ public sealed class SyncHistoryDialog : DialogBase
         };
         var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(150), plain);
         _grid.Columns.Add(Col(L.T("Zadanie"), nameof(SyncHistoryEntry.JobName), nameof(SyncHistoryEntry.JobName), new DataGridLength(1, DataGridLengthUnitType.Star), plain));
-        _grid.Columns.Add(Col(L.T("Status"), nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(170), status));
+        _grid.Columns.Add(Col(L.T("Status"), nameof(SyncHistoryEntry.StatusText), nameof(SyncHistoryEntry.Status), new DataGridLength(240), status));
         _grid.Columns.Add(started);
         _grid.Columns.Add(Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(85), right));
         _grid.Columns.Add(Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right));

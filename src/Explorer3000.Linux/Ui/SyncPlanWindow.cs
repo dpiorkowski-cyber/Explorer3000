@@ -117,7 +117,7 @@ public sealed class SyncPlanWindow : Window
         Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125));
         var status = new DataGridTemplateColumn
         {
-            Width = new DataGridLength(175),
+            Width = new DataGridLength(110),
             CellTemplate = new FuncDataTemplate<SyncPlanRow>((_, _) =>
             {
                 var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };

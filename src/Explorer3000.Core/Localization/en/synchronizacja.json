@@ -503,5 +503,6 @@
   "Uwaga: z harmonogramu synchronizacja biegnie bez podglądu i bez pytania, a usuwa pliki (do Kosza). Zabezpieczenia: para jest wstrzymywana, gdy folder źródłowy nie istnieje, gdy jedna strona jest nagle pusta, gdy cel jest niedostępny (niepodłączony dysk, brak folderu celu) albo gdy usunięcie przekroczyłoby limit.": "Note: scheduled sync runs without a preview and without asking, and it deletes files (to the Recycle Bin). Safeguards: a pair is held when the source folder does not exist, when one side is suddenly empty, when the destination is unavailable (disconnected drive, missing destination folder) or when the deletions would exceed the limit.",
   "Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza).": "A safeguard stopped the sync because one side is empty. This happens with a disconnected drive - then the sync would delete everything on the other side (to the Recycle Bin).",
   "Usunięte pliki trafią do Kosza.": "Deleted files will go to the Recycle Bin.",
-  "Tak - oznacz.  Nie - nie pytaj więcej.  Anuluj - zapytaj następnym razem.": "Yes - mark it.  No - don't ask again.  Cancel - ask next time."
+  "Tak - oznacz.  Nie - nie pytaj więcej.  Anuluj - zapytaj następnym razem.": "Yes - mark it.  No - don't ask again.  Cancel - ask next time.",
+  "wstrzymano": "held"
 }
