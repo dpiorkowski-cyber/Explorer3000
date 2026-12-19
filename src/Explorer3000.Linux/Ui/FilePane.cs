@@ -94,7 +94,7 @@ public sealed partial class FilePane : UserControl
     bool _dragCandidate;
     object? _pendingSelectOnly;
 
-    static readonly string[] LinuxColumns = { "Modified", "Created", "Type", "Size", "Attributes", "Sha256", "Sha1", "Md5", "Motw", "Ads", "Entropy" };
+    static readonly string[] LinuxColumns = { "Modified", "Created", "Type", "Size", "Attributes", "Owner", "Sha256", "Sha1", "Md5", "Motw", "Ads", "Entropy" };
     static readonly string[] LinuxAnalystDefault = { "Size", "Sha256", "Motw", "Ads", "Entropy" };
 
     public bool IsShown { get; private set; } = true;
@@ -137,6 +137,12 @@ public sealed partial class FilePane : UserControl
         State = state;
         State.AnalystColumns ??= LinuxAnalystDefault.ToList();
         State.NormalColumns ??= PaneState.DefaultNormalColumns.ToList();
+        // Uprawnienia widoczne od razu (prośba właściciela z CachyOS): raz dopisane także do zapisanych układów.
+        if (!State.PermissionsShown)
+        {
+            if (!State.NormalColumns.Contains("Attributes")) State.NormalColumns.Add("Attributes");
+            State.PermissionsShown = true;
+        }
 
         Margin = new Thickness(3);
 
@@ -446,6 +452,8 @@ public sealed partial class FilePane : UserControl
     static readonly IValueConverter BrushConv = new FuncValueConverter<object?, IBrush?>(o => Look.BrushFor(o as FileItem));
     static readonly IValueConverter PermConv = new FuncValueConverter<object?, string?>(o =>
         o is FileItem { IsDrive: false } f ? Desktop.Permissions(f.FullPath) : "");
+    static readonly IValueConverter OwnerConv = new FuncValueConverter<object?, string?>(o =>
+        o is FileItem { IsDrive: false } f && !RemotePath.IsRemote(f.FullPath) ? UnixOwner.Of(f.FullPath) : "");
 
     void BuildColumns()
     {
@@ -517,6 +525,20 @@ public sealed partial class FilePane : UserControl
             }, supportsRecycling: true),
         };
         Add(perms, "Attributes", L.T("Uprawnienia"));
+        var owner = new DataGridTemplateColumn
+        {
+            Header = L.T("Właściciel"),
+            Width = new DataGridLength(130),
+            CanUserSort = false,
+            IsVisible = false,
+            CellTemplate = new FuncDataTemplate<FileItem>((_, _) =>
+            {
+                var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) };
+                t.Bind(TextBlock.TextProperty, new Binding { Converter = OwnerConv });
+                return t;
+            }, supportsRecycling: true),
+        };
+        Add(owner, "Owner", L.T("Właściciel"));
 
         Text("Sha256", "SHA-256", "A.Sha256Text", 150, mono: true);
         Text("Sha1", "SHA-1", "A.Sha1Text", 300, mono: true);
@@ -1253,7 +1275,7 @@ public sealed partial class FilePane : UserControl
     void Grid_Sorting(object? sender, DataGridColumnEventArgs e)
     {
         e.Handled = true;
-        if (IsThisPc || !_keys.TryGetValue(e.Column, out var key) || key == "Attributes") return;
+        if (IsThisPc || !_keys.TryGetValue(e.Column, out var key) || key is "Attributes" or "Owner") return;
         if (State.SortBy == key) State.SortDescending = !State.SortDescending;
         else
         {

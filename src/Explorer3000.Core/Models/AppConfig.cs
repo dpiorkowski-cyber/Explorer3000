@@ -431,6 +431,9 @@ public sealed class PaneState
     public List<string>? NormalColumns { get; set; }
     public List<string>? AnalystColumns { get; set; }
 
+    /// <summary>Linux: kolumna „Uprawnienia” dopisana raz do widocznych kolumn (zmiana domyślnych w 1.5).</summary>
+    public bool PermissionsShown { get; set; }
+
     public static readonly string[] DefaultNormalColumns = { "Modified", "Type", "Size" };
     public static readonly string[] DefaultAnalystColumns = { "Size", "Sha256", "Signature", "Motw", "Company", "OrigName" };
 
