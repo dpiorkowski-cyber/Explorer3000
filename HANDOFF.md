@@ -10,7 +10,7 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - B: niezamontowane partycje w „Ten komputer” i pasku (udisks; LUKS w terminalu), „Odmontuj”, „Zamontuj na stałe…” (fstab przez pkexec, D25); Chmura: połączenia rclone, klik montuje w `~/Chmura/<nazwa>`, „Odłącz”, foldery bisync (D26).
   - C (część): tożsamość celu (znacznik `.explorer3000-target`, dysk), limit usuwania, wynik „wstrzymano (zabezpieczenie)”; retencja wersji 7/4/6 i limit GB; ostatni sukces, ostrzeżenie „nieaktualna” (kolumna, plakietka, powiadomienie raz dziennie); harmonogram czeka na pierwszy przebieg z okna; priorytety w `journalctl --user`.
   - C (reszta): okno „Wersje” (oba systemy; przywracanie wersji, jako kopia, stan folderu na dzień; domyślnie do źródła w lustrzanej) i weryfikacja SHA-256 po kopiowaniu (wyłączona / próbka 5% / pełna); kategoria „Z systemu” z timerami kopii spoza programu (D31, Linux, tylko podgląd i dziennik); „Uruchom, gdy podłączę dysk celu” (Linux, gdy program działa); uwaga o NTFS / FAT w podglądzie (D28).
-  - D (część): Taildrop w menu plików (wysyłanie, odbiór).
+  - D: Taildrop w menu plików (wysyłanie, odbiór); „Podłącz jako dysk (sshfs)” dla hostów SFTP (D27, `~/Serwery/<nazwa>`, prywatny `known_hosts` w `~/.local/share/Explorer3000/ssh`, sprawdzone z lokalnym sshd: klucz zgodny z ssh-keyscan, zły klucz = odmowa; samo sshfs niesprawdzone - brak pakietu w VM). Windows (SSHFS-Win) - nie robione.
 - **Odstępstwa:**
   - tar systemowy bez „Cofnij”;
   - kolumn „Uprawnienia” i „Właściciel” nie da się sortować;
@@ -25,11 +25,11 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
   - Kopia na pendrive z harmonogramu: oznacz, odmontuj, `--sync`. Ma przyjść powiadomienie, a na `/` nic nie może przybyć.
   - Retencja 7/4/6; ostrzeżenie „nieaktualna”; pierwszy przebieg z harmonogramu przed ręcznym ma zostać wstrzymany.
   - Taildrop: operator tailscale, wysyłanie, odbiór.
+  - sshfs: host z bazy programu (hasło i klucz), profil z ~/.ssh/config (także nieznany klucz → „Zweryfikuj hosta w terminalu”), Odłącz w „Sieć”, zerwanie sieci.
   - Super+E w KDE: włączenie, ponowne zalogowanie, wyłączenie (Dolphin ma odzyskać Meta+E).
   - AppImage, skrypt w terminalu, „Edytuj w”, kursor, strzałka „Dalej”.
   - Panel skryptów: kliknięcia w ulubionych, „działa” i „Zatrzymaj”, okno „Argumenty…”, powiadomienia, ustawienie terminala, „Otwórz terminal tutaj”.
 - **Dalej:**
-  - D: sshfs „Podłącz jako dysk” (D27 do potwierdzenia).
   - E: kopie, etap 2.
   - Pomoc i README, `experimental.2`.
 
