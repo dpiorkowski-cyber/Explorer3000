@@ -37,6 +37,7 @@ public sealed class SyncJobDialog : DialogBase
     readonly TextBox _maxDelete = new() { Width = 50 };
     readonly TextBox _staleDays = new() { Width = 50 };
     readonly CheckBox _markTargets = new();
+    readonly ComboBox _verify = new() { MinWidth = 160 };
     readonly Expander _filtersExp = new();
     readonly Expander _optionsExp = new();
     readonly TextBlock _filtersSummary = new();
@@ -200,6 +201,12 @@ public sealed class SyncJobDialog : DialogBase
         _versionsPanel.Children.Add(vMaxRow);
         _versionsPanel.Children.Add(vHelp);
         options.Children.Add(_versionsPanel);
+        if (!isNew)
+        {
+            var versionsBtn = new Button { Content = L.T("Wersje…"), Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Przeglądanie i przywracanie wersji plików tego zadania (zapisane ustawienia)") };
+            versionsBtn.Click += (_, _) => SyncVersionsDialog.ShowFor(src);
+            options.Children.Add(versionsBtn);
+        }
 
         // --- zabezpieczenia (4.2, 4.4): limit usuwania i znacznik folderu celu
         options.Children.Add(Header(L.T("Zabezpieczenia")));
@@ -246,6 +253,20 @@ public sealed class SyncJobDialog : DialogBase
         _hourShift.ToolTip = L.T("Pendrive FAT/exFAT używany na komputerach w różnych strefach albo po zmianie czasu: bez tego wszystkie pliki wyglądają na zmienione. Dla dysków FAT/exFAT działa zawsze.");
         _hourShift.Margin = new Thickness(0, 10, 0, 0);
         options.Children.Add(_hourShift);
+
+        // --- weryfikacja po kopiowaniu (4.8)
+        var verifyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        var verifyLabel = Label(L.T("Weryfikacja po kopiowaniu:"), size: 13);
+        verifyLabel.VerticalAlignment = VerticalAlignment.Center;
+        verifyLabel.Margin = new Thickness(0, 0, 8, 0);
+        _verify.ItemsSource = SyncVerification.Choices.Select(SyncVerification.Label).ToList();
+        _verify.SelectedIndex = Array.IndexOf(SyncVerification.Choices, src.Verify);
+        verifyRow.Children.Add(verifyLabel);
+        verifyRow.Children.Add(_verify);
+        options.Children.Add(verifyRow);
+        var verifyHelp = Label(SyncVerification.Hint, secondary: true, size: 12);
+        verifyHelp.Margin = new Thickness(0, 4, 0, 0);
+        options.Children.Add(verifyHelp);
 
         body.Children.Add(Section(_filtersExp, L.T("Filtry"), _filtersSummary, filters));
         body.Children.Add(Section(_optionsExp, L.T("Usuwanie i porównanie"), _optionsSummary, options));
@@ -666,6 +687,7 @@ public sealed class SyncJobDialog : DialogBase
             VersionMaxMB = versioning ? maxMb ?? 0 : Result.VersionMaxMB,
             Schedules = schedules,
             IgnoreHourShift = _hourShift.IsChecked == true,
+            Verify = SyncVerification.Choices[Math.Max(0, _verify.SelectedIndex)],
             MaxDeletePercent = maxDelete ?? SyncJob.DefaultMaxDeletePercent,
             StaleAfterDays = staleDays,
             // Niezaznaczone pole przy zadaniu, o które jeszcze nie pytano, zostawia pytanie po pierwszej synchronizacji.

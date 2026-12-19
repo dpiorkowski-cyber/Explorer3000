@@ -734,6 +734,7 @@ public sealed partial class FavoritesPanel
         Add(L.T("Edytuj…"), () => EditJob(job));
         Add(L.T("Pokaż log"), () => ShowLog(job), SyncRunner.HasLog(job));
         Add(L.T("Historia tego zadania…"), () => SyncHistoryDialog.ShowSingle(job.Id));
+        Add(L.T("Wersje…"), () => SyncVersionsDialog.ShowFor(job));
         if (job.Pairs.Count > 0)
         {
             Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));
