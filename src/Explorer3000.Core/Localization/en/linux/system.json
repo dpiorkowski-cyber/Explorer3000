@@ -6,5 +6,19 @@
   "Brak programu pkexec (pakiet policykit-1 / pkexec), więc nie da się otworzyć okna administratora.": "pkexec is not installed (package policykit-1 / pkexec), so the administrator window cannot be opened.",
   "Otwórz jako administrator": "Open as administrator",
   "Explorer3000 - administrator": "Explorer3000 - administrator",
-  "Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj. Ustawienia zmienione w tym oknie nie są zapamiętywane.": "Administrator mode: file changes are made as root. Be careful. Settings changed in this window are not kept."
+  "Tryb administratora: zmiany w plikach są wykonywane jako root. Uważaj. Ustawienia zmienione w tym oknie nie są zapamiętywane.": "Administrator mode: file changes are made as root. Be careful. Settings changed in this window are not kept.",
+  "systemd-run zakończył się kodem {0}.": "systemd-run exited with code {0}.",
+  "Program zakończył się od razu z kodem {0}.": "The program exited immediately with code {0}.",
+  "Nie udało się uruchomić programu.": "Could not start the program.",
+  "Skrypt": "Script",
+  "„{0}” to skrypt z prawem wykonywania. Co zrobić?": "“{0}” is an executable script. What do you want to do?",
+  "Otwórz w edytorze": "Open in editor",
+  "Nie znaleziono programu terminala (np. konsole, gnome-terminal, xterm).": "No terminal program found (e.g. konsole, gnome-terminal, xterm).",
+  "program": "a program",
+  "„{0}” to {1}, ale nie ma prawa wykonywania.\n\nNadać prawo wykonywania (chmod +x) i uruchomić? Uruchamiaj tylko programy z zaufanego źródła.": "“{0}” is {1}, but it is not executable.\n\nMake it executable (chmod +x) and run it? Only run programs from a trusted source.",
+  "Nadaj prawo i uruchom": "Make executable and run",
+  "Nie udało się nadać prawa wykonywania:\n{0}": "Could not make the file executable:\n{0}",
+  "Uruchamianie: {0}": "Starting: {0}",
+  "Nie udało się uruchomić „{0}”.": "Could not start “{0}”.",
+  "AppImage potrzebuje biblioteki FUSE 2. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.": "AppImages need the FUSE 2 library. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2."
 }

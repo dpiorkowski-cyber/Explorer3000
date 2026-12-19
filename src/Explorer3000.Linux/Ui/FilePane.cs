@@ -2113,7 +2113,70 @@ public sealed partial class FilePane : UserControl
             if (!NavigateTo(item.FullPath)) Refresh();
             return;
         }
+        // Programy, AppImage i skrypty z prawem wykonywania: xdg-open w KDE / GNOME ich nie uruchamia.
+        if (Executables.Detect(item.FullPath) is var kind && kind != ExecKind.None
+            && (kind != ExecKind.Script || Executables.IsExecutable(item.FullPath)))
+        {
+            _ = OpenExecutableAsync(item.FullPath, kind);
+            return;
+        }
         if (!Desktop.Open(item.FullPath)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+    }
+
+    /// <summary>
+    /// Dwuklik na programie: uruchomienie (AppImage / ELF bez prawa wykonywania - najpierw pytanie o nadanie prawa),
+    /// skrypt - wybór: w terminalu, bez terminala, otwórz w edytorze.
+    /// </summary>
+    async Task OpenExecutableAsync(string path, ExecKind kind)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var name = Path.GetFileName(path);
+        if (kind == ExecKind.Script)
+        {
+            int choice = await Dialogs.Choose(owner, L.T("Skrypt"),
+                L.T($"„{name}” to skrypt z prawem wykonywania. Co zrobić?"),
+                L.T("Uruchom w terminalu"), L.T("Uruchom"), L.T("Otwórz w edytorze"), L.T("Anuluj"));
+            switch (choice)
+            {
+                case 0:
+                    if (!Desktop.RunInTerminal("'" + path.Replace("'", "'\\''") + "'", Path.GetDirectoryName(path)!))
+                        App.Ops.Warn(L.T("Nie znaleziono programu terminala (np. konsole, gnome-terminal, xterm)."));
+                    return;
+                case 1:
+                    break;
+                case 2:
+                    if (!Desktop.Open(path)) App.Ops.Warn(L.T("Nie udało się otworzyć pliku (brak xdg-open?)."));
+                    return;
+                default:
+                    return;
+            }
+        }
+        else if (!Executables.IsExecutable(path))
+        {
+            var what = kind == ExecKind.AppImage ? "AppImage" : L.T("program");
+            if (!await Dialogs.Confirm(owner, L.T("Uruchomić program?"),
+                    L.T($"„{name}” to {what}, ale nie ma prawa wykonywania.\n\nNadać prawo wykonywania (chmod +x) i uruchomić? Uruchamiaj tylko programy z zaufanego źródła."),
+                    L.T("Nadaj prawo i uruchom"), L.T("Anuluj")))
+                return;
+            try { Executables.MakeExecutable(path); }
+            catch (Exception ex)
+            {
+                App.Ops.Warn(L.T($"Nie udało się nadać prawa wykonywania:\n{ex.Message}"));
+                return;
+            }
+        }
+
+        App.Ops.Status(L.T($"Uruchamianie: {name}"));
+        var result = await Launcher.StartAsync(path, [], Path.GetDirectoryName(path));
+        if (result.Error == null)
+        {
+            App.Ops.Status(L.T($"Uruchomiono: {name}"));
+            return;
+        }
+        var text = L.T($"Nie udało się uruchomić „{name}”.") + "\n\n" + result.Error;
+        if (result.Hint == "fuse2")
+            text += "\n\n" + L.T("AppImage potrzebuje biblioteki FUSE 2. CachyOS / Arch: sudo pacman -S fuse2, Debian / Mint: sudo apt install libfuse2.");
+        App.Ops.Warn(text);
     }
 
     /// <summary>Archiwum na serwerze: kopia w folderze tymczasowym (pytanie przy dużym pliku), potem wejście do niej.</summary>
