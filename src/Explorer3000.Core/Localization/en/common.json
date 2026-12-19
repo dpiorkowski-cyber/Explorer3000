@@ -251,5 +251,10 @@
   "Dysk {0} ({1})": "Disk {0} ({1})",
   "Ten dysk jest już w /etc/fstab (punkt {0}).": "This disk is already in /etc/fstab (mount point {0}).",
   "Punkt montowania {0} jest już w /etc/fstab.": "The mount point {0} is already in /etc/fstab.",
-  "zaszyfrowana (crypt)": "encrypted (crypt)"
+  "zaszyfrowana (crypt)": "encrypted (crypt)",
+  "Adres serwera dla sshfs nie może zaczynać się od „-” ani zawierać spacji, „@” ani znaków nowej linii.": "The server address for sshfs must not start with “-” or contain spaces, “@” or line breaks.",
+  "Nazwa użytkownika dla sshfs nie może zaczynać się od „-” ani zawierać spacji, „@”, „:” ani znaków nowej linii.": "The user name for sshfs must not start with “-” or contain spaces, “@”, “:” or line breaks.",
+  "Niepoprawny port.": "Invalid port.",
+  "Ścieżka na serwerze nie może zawierać znaków nowej linii.": "The server path must not contain line breaks.",
+  "Ścieżka klucza dla sshfs nie może być pusta ani zawierać przecinka i znaków nowej linii.": "The key path for sshfs must not be empty or contain commas or line breaks."
 }

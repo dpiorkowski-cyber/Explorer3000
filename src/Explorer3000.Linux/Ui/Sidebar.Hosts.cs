@@ -227,6 +227,10 @@ public sealed partial class Sidebar
             }, Remote.IsConnected(c));
         if (m.Kind == HostMethodKind.Files && m.Connection is { } dav && WebDavDrive.Supported(dav))
             Add(L.T("Podłącz jako dysk"), () => _ = WebDavDriveUi.MountAsync(dav, p => NavigateRequested?.Invoke(p)));
+        // SFTP: folder ~/Serwery/<nazwa> przez sshfs (D27), widoczny w innych programach.
+        if (m.Kind == HostMethodKind.Files && m.Connection is { Protocol: RemoteProtocol.Sftp } sftp)
+            Add(SshfsUi.Available ? L.T("Podłącz jako dysk (sshfs)") : L.T("Podłącz jako dysk (sshfs) - zainstaluj sshfs"),
+                () => _ = SshfsUi.MountAsync(sftp, p => NavigateRequested?.Invoke(p)));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
             Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), await HostActions.CanForgetPasswordAsync(h, m));
         cm.Items.Add(new Separator());

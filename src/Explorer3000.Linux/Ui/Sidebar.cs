@@ -479,8 +479,10 @@ public sealed partial class Sidebar : UserControl
                 // Klucz udziału gvfs i dodanego adresu to adres bez użytkownika - podłączony i odłączony trzymają miejsce.
                 var items = _mounts.Where(m => m.Network).Select(m => (m.Root, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, m.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null, L.T($"{m.Root}\nUdział sieciowy"));
-                    AttachNavigation(row, m.Root, pinnable: true);
+                    bool sshfs = m.FsType == "fuse.sshfs";
+                    var row = MakeRow(1, m.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null,
+                        sshfs ? L.T($"{m.Root}\nsshfs: {m.Source}") : L.T($"{m.Root}\nUdział sieciowy"));
+                    AttachNavigation(row, m.Root, pinnable: true, fuseMount: sshfs ? m.Root : null); // „Odłącz” = fusermount3 -u
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
                 }))).Concat(_gvfs.Where(g => !g.Cloud).Select(g => (g.Uri.Length > 0 ? Gvfs.WithoutUser(g.Uri) : g.Path, (Func<Border>)(() =>
@@ -772,7 +774,7 @@ public sealed partial class Sidebar : UserControl
         {
             var tip = $"rclone: {r.Name}: ({type})\n{mount.Root}" + (mount.Total > 0 ? L.T($"\n{Fmt.Size(mount.Free)} wolne z {Fmt.Size(mount.Total)}") : "");
             row = MakeRow(1, r.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
-            AttachNavigation(row, mount.Root, pinnable: true, rcloneMount: mount.Root);
+            AttachNavigation(row, mount.Root, pinnable: true, fuseMount: mount.Root);
             AttachFileDrop(row, mount.Root, r.Name);
         }
         else
@@ -898,7 +900,7 @@ public sealed partial class Sidebar : UserControl
         if (root != null) NavigateRequested?.Invoke(root);
     }
 
-    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null, MountInfo? drive = null, string? rcloneMount = null)
+    void AttachNavigation(Border row, string path, bool pinnable, PinnedFolder? pin = null, GvfsMount? gvfs = null, MountInfo? drive = null, string? fuseMount = null)
     {
         bool pressed = false;
         row.PointerPressed += (_, e) =>
@@ -907,7 +909,7 @@ public sealed partial class Sidebar : UserControl
             if (props.IsRightButtonPressed)
             {
                 e.Handled = true;
-                ShowMenu(row, path, pinnable, pin, gvfs, drive, rcloneMount);
+                ShowMenu(row, path, pinnable, pin, gvfs, drive, fuseMount);
                 return;
             }
             pressed = props.IsLeftButtonPressed;
@@ -926,7 +928,7 @@ public sealed partial class Sidebar : UserControl
         };
     }
 
-    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null, string? rcloneMount = null)
+    void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null, string? fuseMount = null)
     {
         var cm = new ContextMenu();
         void Add(string header, Action action, bool enabled = true)
@@ -985,17 +987,17 @@ public sealed partial class Sidebar : UserControl
                 if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
             });
         }
-        if (rcloneMount != null)
+        if (fuseMount != null)
         {
             cm.Items.Add(new Separator());
             Add(L.T("Odłącz"), async () =>
             {
-                if (await CloudRemotes.UnmountAsync(rcloneMount, lazy: false) is { } error)
+                if (await CloudRemotes.UnmountAsync(fuseMount, lazy: false) is { } error)
                 {
                     if (TopLevel.GetTopLevel(this) is Window owner && await Dialogs.Confirm(owner, L.T("Odłącz"),
-                            L.T($"Nie udało się odłączyć {rcloneMount}:\n{error}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które rclone jeszcze wysyła, mogą się nie dokończyć."),
+                            L.T($"Nie udało się odłączyć {fuseMount}:\n{error}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które jeszcze trwają, mogą się nie dokończyć."),
                             L.T("Odłącz po zamknięciu plików"), L.T("Anuluj"))
-                        && await CloudRemotes.UnmountAsync(rcloneMount, lazy: true) is { } again)
+                        && await CloudRemotes.UnmountAsync(fuseMount, lazy: true) is { } again)
                         App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{again}"));
                 }
                 _mountsSignature = "";

@@ -9,7 +9,7 @@ namespace Explorer3000.Linux.Services;
 /// <summary>Punkt montowania widoczny w "Ten komputer" i na pasku bocznym.</summary>
 /// <param name="Cloud">Dysk w chmurze zamontowany przez rclone (albo google-drive-ocamlfuse, onedriver) - trafia do „Chmura”.</param>
 /// <param name="Source">Źródło z /proc/mounts, np. <c>gdrive:</c> (zdalny dysk rclone).</param>
-public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "");
+public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "", string FsType = "");
 
 /// <summary>
 /// Udział podłączony przez gvfs (menedżer plików Minta, <c>gio mount</c>): katalog w
@@ -391,7 +391,7 @@ public static class Mounts
                     total = d.TotalSize;
                 }
                 catch { }
-                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, entry?.Source ?? ""));
+                list.Add(new MountInfo(name, root, type, free, total, removable, network, cloud, entry?.Source ?? "", format));
             }
             catch
             {
