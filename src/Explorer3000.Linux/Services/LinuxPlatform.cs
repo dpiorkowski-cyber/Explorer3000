@@ -523,29 +523,94 @@ public static class Desktop
 
     public static void OpenUrl(string url) => Run("xdg-open", new[] { url });
 
-    static readonly string[] Terminals =
+    /// <summary>
+    /// Terminal: pierwszy znaleziony w kolejności <see cref="ScriptLaunch.TerminalOrder"/> (wybrany w ustawieniach,
+    /// w KDE konsole, potem <see cref="SshCommand.LinuxTerminals"/>). x-terminal-emulator jest rozpoznawany po pliku,
+    /// na który wskazuje (na Mincie gnome-terminal.wrapper → gnome-terminal), żeby użyć właściwej składni.
+    /// </summary>
+    public static (string Program, string Kind)? Terminal()
     {
-        "x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "mate-terminal", "tilix", "kitty", "alacritty", "xterm",
-    };
+        foreach (var t in ScriptLaunch.TerminalOrder(Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP"), App.Config?.PreferredTerminal))
+        {
+            var path = Which(t);
+            if (path == null) continue;
+            if (t != "x-terminal-emulator") return (path, t);
+            try
+            {
+                var target = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true);
+                if (target != null && SshCommand.KnownTerminal(Path.GetFileName(target.FullName)) is { } known && Which(known) is { } real)
+                    return (real, known);
+            }
+            catch { }
+            return (path, t);
+        }
+        return null;
+    }
 
-    public static string? TerminalName => Terminals.FirstOrDefault(t => Which(t) != null);
+    public static string? TerminalName => Terminal()?.Kind;
+
+    /// <summary>Terminale z listy znane w tym systemie (do wyboru w ustawieniach).</summary>
+    public static List<string> InstalledTerminals() =>
+        SshCommand.LinuxTerminals.Skip(1).Where(t => Which(t) != null).ToList();
+
+    /// <summary>
+    /// Czy da się uruchomić proces we własnej jednostce systemd użytkownika (systemd-run i działający menedżer
+    /// użytkownika). Bez tego zostaje samo setsid.
+    /// </summary>
+    static bool UserSystemd
+    {
+        get
+        {
+            if (Which("systemd-run") == null) return false;
+            var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            return !string.IsNullOrEmpty(runtime) && File.Exists(Path.Combine(runtime, "systemd", "private"));
+        }
+    }
+
+    /// <summary>
+    /// Uruchamia program niezależnie od Explorer3000 (<see cref="ScriptLaunch.Detached"/>): własna jednostka systemd
+    /// (gdy jest), nowa sesja, stdin z /dev/null, wyjście do <paramref name="log"/> albo /dev/null. Zamknięcie
+    /// Explorer3000 (i terminala, z którego ruszył) nie zamyka takiego procesu. Zwrócony proces to sam program
+    /// (wszystkie pośrednie robią exec). <paramref name="unit"/> - nazwa jednostki, gdy użyto systemd.
+    /// </summary>
+    public static Process StartDetached(IReadOnlyList<string> command, string? workingDirectory, string? log, string unitHint, out string? unit)
+    {
+        unit = UserSystemd ? ScriptLaunch.UnitName(unitHint, Guid.NewGuid().ToString("N")[..8]) : null;
+        var argv = ScriptLaunch.Detached(command, unit, log);
+        var psi = new ProcessStartInfo(argv[0]) { UseShellExecute = false };
+        foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
+        if (workingDirectory != null && Directory.Exists(workingDirectory)) psi.WorkingDirectory = workingDirectory;
+        return Process.Start(psi) ?? throw new InvalidOperationException(argv[0]);
+    }
+
+    /// <summary>Jak <see cref="StartDetached"/>, bez śledzenia; false = nie wystartował.</summary>
+    public static bool RunDetached(IReadOnlyList<string> command, string? workingDirectory, string unitHint)
+    {
+        try
+        {
+            using var p = StartDetached(command, workingDirectory, null, unitHint, out _);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>Otwiera terminal w folderze. Zwraca null albo powód, dla którego się nie udało (do pokazania).</summary>
     public static string? OpenTerminal(string dir)
     {
-        var t = TerminalName;
-        if (t == null) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
+        if (Terminal() is not { } t) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
         // Terminal startuje w tym folderze: bez prawa wejścia (x) proces w ogóle by nie ruszył.
         if (!CanEnter(dir)) return L.T($"Brak uprawnień do folderu:\n{dir}");
         try
         {
-            var psi = new ProcessStartInfo(t) { UseShellExecute = false, WorkingDirectory = dir };
-            Process.Start(psi);
+            using var p = StartDetached([t.Program], dir, null, t.Kind, out _);
             return null;
         }
         catch (Exception ex)
         {
-            return L.T($"Nie udało się uruchomić terminala ({t}):\n{ex.Message}");
+            return L.T($"Nie udało się uruchomić terminala ({t.Kind}):\n{ex.Message}");
         }
     }
 
@@ -559,29 +624,26 @@ public static class Desktop
     [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
     static extern int access(string path, int mode);
 
-    /// <summary>Uruchamia polecenie powłoki w terminalu; każdy emulator ma trochę inną składnię.</summary>
-    public static bool RunInTerminal(string command, string dir)
+    /// <summary>
+    /// Uruchamia polecenie (program i argumenty, bez powłoki) w nowym oknie terminala, niezależnym od Explorer3000.
+    /// Z <paramref name="pause"/> okno po zakończeniu pokazuje kod wyjścia i czeka na Enter. Zwraca null albo
+    /// powód, dla którego się nie udało.
+    /// </summary>
+    public static string? RunInTerminal(IReadOnlyList<string> command, string dir, string title, bool pause = true)
     {
-        var t = TerminalName;
-        if (t == null) return false;
-        var real = t;
-        if (t == "x-terminal-emulator")
+        if (Terminal() is not { } t) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
+        var inner = pause ? ScriptLaunch.WithPauseAtEnd(command) : command.ToList();
+        var argv = new List<string> { t.Program };
+        argv.AddRange(SshCommand.TerminalArgs(t.Kind, title, inner));
+        try
         {
-            try
-            {
-                var target = new FileInfo(Which(t)!).ResolveLinkTarget(returnFinalTarget: true);
-                if (target != null) real = Path.GetFileName(target.FullName);
-            }
-            catch { }
+            using var p = StartDetached(argv, dir, null, t.Kind, out _);
+            return null;
         }
-        string[] args = real switch
+        catch (Exception ex)
         {
-            var n when n.StartsWith("gnome-terminal") => new[] { "--", "bash", "-c", command },
-            var n when n.StartsWith("xfce4-terminal") => new[] { "-x", "bash", "-c", command },
-            var n when n.StartsWith("kitty") => new[] { "bash", "-c", command },
-            _ => new[] { "-e", "bash", "-c", command },
-        };
-        return Run(Which(real) ?? t, args, dir);
+            return L.T($"Nie udało się uruchomić terminala ({t.Kind}):\n{ex.Message}");
+        }
     }
 
     static readonly string[] FileManagers = { "nemo", "nautilus", "dolphin", "thunar", "caja", "pcmanfm" };

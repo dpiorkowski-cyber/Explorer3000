@@ -813,8 +813,9 @@ public sealed class Ops
                 if (!a.HideWindow && Desktop.TerminalName != null)
                 {
                     // W terminalu, z pauzą na końcu, żeby było widać wynik.
+                    // Argumenty własnej akcji to z założenia tekst dla powłoki ({paths} w cudzysłowach), więc bash -c.
                     var command = $"{QuoteSh(program)} {args}; echo; read -n1 -r -p {QuoteSh(L.T("Naciśnij dowolny klawisz…"))}";
-                    Desktop.RunInTerminal(command, wd);
+                    if (Desktop.RunInTerminal(["bash", "-c", command], wd, a.Name, pause: false) is { } problem) throw new InvalidOperationException(problem);
                 }
                 else
                 {

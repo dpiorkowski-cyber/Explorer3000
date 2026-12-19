@@ -127,7 +127,17 @@ public sealed partial class FavoritesPanel : UserControl
             _rebuildAfterClick = false;
             Avalonia.Threading.Dispatcher.UIThread.Post(Rebuild);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        // Skrypt uruchomiony bez terminala ruszył albo się skończył: znacznik „działa” i „Zatrzymaj” w menu.
+        AttachedToVisualTree += (_, _) => ScriptRunner.Changed += OnRunningChanged;
+        DetachedFromVisualTree += (_, _) => ScriptRunner.Changed -= OnRunningChanged;
         Rebuild();
+    }
+
+    void OnRunningChanged()
+    {
+        if (Signature() == _signature) return;
+        if (_pointerDown) _rebuildAfterClick = true;
+        else Rebuild();
     }
 
     /// <summary>Rozwinięta: podział według belki. Zwinięta: tylko nagłówek „Synchronizacja” na dole panelu.</summary>
@@ -201,7 +211,7 @@ public sealed partial class FavoritesPanel : UserControl
 
     /// <summary>Wszystko, co widać w wierszach - porównywane, żeby nie przebudowywać panelu bez potrzeby.</summary>
     string Signature() => string.Join("\n", _cfg.Favorites.Select(f =>
-        $"{f.Path}|{f.Name}|{f.Group}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"))
+        $"{f.Path}|{f.Name}|{f.Group}|{f.KeepCopy}|{f.RunInTerminal}|{f.Arguments}|{ScriptRunner.IsRunning(f.Path)}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"))
         + "\n#groups\n" + string.Join("|", _cfg.FavoriteGroups) + "\n#collapsed\n" + string.Join("|", _cfg.FavoriteGroupsCollapsed)
         + "\n#sync\n" + SyncSignature();
 
@@ -371,6 +381,8 @@ public sealed partial class FavoritesPanel : UserControl
         var play = Badge("▶", null, null);
         ((TextBlock)play.Child!).FontSize = 14; // tej samej wielkości co ▶ przy zadaniach synchronizacji
         if (!(runnable && source == FavoriteSource.Original)) play.Opacity = 0;
+        bool running = ScriptRunner.IsRunning(fav.Path);
+        if (running) ToolTip.SetTip(Badge(L.T("działa"), Look.Accent, null), L.T("Działa w tle. Prawy przycisk → „Zatrzymaj”."));
 
         switch (source)
         {
@@ -399,7 +411,9 @@ public sealed partial class FavoritesPanel : UserControl
         {
             FavoriteSource.Backup => L.T($"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}"),
             FavoriteSource.Missing => fav.KeepCopy ? L.T($"{fav.Path}\nPlik niedostępny, brak też kopii") : L.T($"{fav.Path}\nPlik niedostępny"),
-            _ => fav.Path + (runnable ? (UseTerminal(fav, kind) ? L.T("\nKliknięcie uruchamia w terminalu") : L.T("\nKliknięcie uruchamia")) : "") + (fav.KeepCopy ? L.T("\nMa kopię zapasową") : ""),
+            _ => fav.Path + (runnable ? (UseTerminal(fav, kind) ? L.T("\nKliknięcie uruchamia w terminalu") : L.T("\nKliknięcie uruchamia")) : "")
+                 + (runnable && !string.IsNullOrWhiteSpace(fav.Arguments) ? L.T($"\nArgumenty: {fav.Arguments}") : "")
+                 + (fav.KeepCopy ? L.T("\nMa kopię zapasową") : ""),
         });
         row.PointerEntered += (_, _) => row.Background = Look.Hover;
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
@@ -430,16 +444,44 @@ public sealed partial class FavoritesPanel : UserControl
 
         var kind = KindOf(path);
         bool run = kind != RunKind.None;
-        bool ok;
+        var name = FavoritesStore.DisplayName(fav);
+        bool ok = true;
         if (!run)
             ok = Desktop.Open(path);
-        else if (terminal ?? UseTerminal(fav, kind))
-            ok = Desktop.RunInTerminal(ShellQuote(path), dir);
         else
-            ok = Desktop.Run(path, Array.Empty<string>(), dir);
+        {
+            // Argumenty jako lista (bez powłoki); program, terminal i skrypt działają niezależnie od Explorer3000.
+            if (!ScriptLaunch.TrySplitArgs(fav.Arguments, out var args, out var argError))
+            {
+                App.Ops.Warn(L.T($"Nieprawidłowe argumenty „{name}”:\n{argError}"));
+                return;
+            }
+            var command = new List<string> { path };
+            command.AddRange(args);
+            if (terminal ?? UseTerminal(fav, kind))
+            {
+                if (Desktop.RunInTerminal(command, dir, name) is { } problem)
+                {
+                    App.Ops.Warn(L.T($"Nie udało się uruchomić:\n{path}\n\n{problem}"));
+                    return;
+                }
+            }
+            else
+            {
+                try
+                {
+                    // Skrypt: powiadomienie po każdym zakończeniu; program z oknem: tylko przy błędzie.
+                    ScriptRunner.Start(fav.Path, name, command, dir, notifySuccess: kind == RunKind.Script);
+                }
+                catch (Exception ex)
+                {
+                    App.Ops.Warn(L.T($"Nie udało się uruchomić:\n{path}\n\n{ex.Message}"));
+                    return;
+                }
+            }
+        }
 
-        var name = FavoritesStore.DisplayName(fav);
-        if (!ok) App.Ops.Warn(run ? L.T($"Nie udało się uruchomić:\n{path}") : L.T($"Nie udało się otworzyć:\n{path}"));
+        if (!ok) App.Ops.Warn(L.T($"Nie udało się otworzyć:\n{path}"));
         else if (source == FavoriteSource.Backup)
             App.Ops.Status(run ? L.T($"Uruchomiono kopię zapasową: {name} (oryginał zniknął)") : L.T($"Otwarto kopię zapasową: {name} (oryginał zniknął)"));
         else App.Ops.Status(run ? L.T($"Uruchomiono: {name}") : L.T($"Otwarto: {name}"));
@@ -474,8 +516,6 @@ public sealed partial class FavoritesPanel : UserControl
         }
     }
 
-    static string ShellQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
-
     // ---------------------------------------------------------- menu
 
     void ShowMenu(Control anchor, FavoriteFile fav)
@@ -502,6 +542,12 @@ public sealed partial class FavoritesPanel : UserControl
         Add(runnable ? (terminal ? L.T("Uruchom w terminalu") : L.T("Uruchom")) : L.T("Otwórz"), () => Open(fav), source != FavoriteSource.Missing);
         if (runnable)
             Add(terminal ? L.T("Uruchom bez terminala") : L.T("Uruchom w terminalu"), () => Open(fav, terminal: !terminal));
+        if (ScriptRunner.IsRunning(fav.Path))
+            Add(L.T("Zatrzymaj"), () =>
+            {
+                var key = fav.Path;
+                _ = Task.Run(() => ScriptRunner.Stop(key));
+            });
         Add(L.T("Pokaż w folderze"), () => ShowInFolderRequested?.Invoke(fav.Path), Directory.Exists(Path.GetDirectoryName(fav.Path)));
         if (source == FavoriteSource.Backup && resolved != null)
             Add(L.T("Pokaż kopię zapasową"), () => ShowInFolderRequested?.Invoke(resolved));
@@ -517,6 +563,7 @@ public sealed partial class FavoritesPanel : UserControl
                 Rebuild();
                 ConfigChanged?.Invoke();
             }, isChecked: terminal);
+        if (runnable) Add(L.T("Argumenty…"), () => EditArguments(fav));
         Add(L.T("Zmień nazwę wyświetlaną…"), () => Rename(fav));
         Add(L.T("Przesuń wyżej"), () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
         Add(L.T("Przesuń niżej"), () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
@@ -554,6 +601,24 @@ public sealed partial class FavoritesPanel : UserControl
         fav.Name = name.Length == 0 || name == fileName ? null : name;
         Rebuild();
         ConfigChanged?.Invoke();
+    }
+
+    /// <summary>Argumenty skryptu / programu: jeden wiersz, dzielony jak w powłoce, ale bez niej (zmienne, * i ; to zwykły tekst).</summary>
+    async void EditArguments(FavoriteFile fav)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window w) return;
+        var text = fav.Arguments ?? "";
+        while (true)
+        {
+            var input = await Dialogs.Input(w, L.T("Argumenty"),
+                L.T($"Argumenty dla „{FavoritesStore.DisplayName(fav)}” (oddzielone spacjami, z odstępem w cudzysłowie: \"a b\" albo 'a b'):"), text);
+            if (input == null) return;
+            text = input.Trim();
+            if (ScriptLaunch.TrySplitArgs(text, out _, out var error)) break;
+            if (!await Dialogs.Confirm(w, L.T("Argumenty"), error!, L.T("Popraw"), L.T("Anuluj"))) return;
+        }
+        fav.Arguments = text.Length == 0 ? null : text;
+        Changed();
     }
 
     void MoveWithin(FavoriteFile fav, int delta)

@@ -232,7 +232,7 @@ public sealed partial class FavoritesPanel : UserControl
 
     /// <summary>Wszystko, co widać w wierszach - porównywane, żeby nie przebudowywać panelu bez potrzeby.</summary>
     string Signature() => string.Join("\n", _cfg.Favorites.Select(f =>
-        $"{f.Path}|{f.Name}|{f.Group}|{f.KeepCopy}|{f.RunInTerminal}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"))
+        $"{f.Path}|{f.Name}|{f.Group}|{f.KeepCopy}|{f.RunInTerminal}|{f.Arguments}|{FavoritesStore.SourceOf(f)}|{f.CopiedFromUtc?.Ticks}"))
         + "\n#groups\n" + string.Join("|", _cfg.FavoriteGroups) + "\n#collapsed\n" + string.Join("|", _cfg.FavoriteGroupsCollapsed)
         + "\n#sync\n" + SyncSignature();
 
@@ -453,6 +453,7 @@ public sealed partial class FavoritesPanel : UserControl
                 FavoriteSource.Backup => L.T($"{fav.Path}\nOryginał zniknął - otworzy się kopia zapasowa z {fav.CopiedFromUtc?.ToLocalTime():g}"),
                 FavoriteSource.Missing => fav.KeepCopy ? L.T($"{fav.Path}\nPlik niedostępny, brak też kopii") : L.T($"{fav.Path}\nPlik niedostępny"),
                 _ => fav.Path + (runnable ? (UseTerminal(fav, kind) ? L.T("\nKliknięcie uruchamia w terminalu") : L.T("\nKliknięcie uruchamia")) : "")
+                     + (runnable && !string.IsNullOrWhiteSpace(fav.Arguments) ? L.T($"\nArgumenty: {fav.Arguments}") : "")
                      + (fav.KeepCopy ? L.T("\nMa kopię zapasową") : ""),
             },
         };
@@ -503,9 +504,15 @@ public sealed partial class FavoritesPanel : UserControl
 
         var kind = KindOf(path);
         bool run = kind != RunKind.None;
+        var args = new List<string>();
+        if (run && !ScriptLaunch.TrySplitArgs(fav.Arguments, out args, out var argError, backslashEscapes: false))
+        {
+            App.Ops.Warn(L.T($"Nieprawidłowe argumenty „{FavoritesStore.DisplayName(fav)}”:\n{argError}"));
+            return;
+        }
         try
         {
-            Process.Start(StartInfo(path, kind, run && (terminal ?? UseTerminal(fav, kind)), dir));
+            Process.Start(StartInfo(path, kind, run && (terminal ?? UseTerminal(fav, kind)), dir, args));
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -523,7 +530,7 @@ public sealed partial class FavoritesPanel : UserControl
             : (run ? L.T($"Uruchomiono: {name}") : L.T($"Otwarto: {name}")));
     }
 
-    static ProcessStartInfo StartInfo(string path, RunKind kind, bool terminal, string dir)
+    static ProcessStartInfo StartInfo(string path, RunKind kind, bool terminal, string dir, IReadOnlyList<string> args)
     {
         bool ps1 = Path.GetExtension(path).Equals(".ps1", StringComparison.OrdinalIgnoreCase);
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
@@ -536,19 +543,25 @@ public sealed partial class FavoritesPanel : UserControl
             if (terminal) psi.ArgumentList.Add("-NoExit");
             psi.ArgumentList.Add("-File");
             psi.ArgumentList.Add(path);
+            foreach (var a in args) psi.ArgumentList.Add(a);
         }
         else if (terminal)
         {
             // cmd /k zostawia okno po zakończeniu. Cudzysłowy: cmd zdejmuje zewnętrzną parę z całej reszty.
+            // cmd ma własne zasady cudzysłowów (nie ArgumentList), więc każdy argument w "…"; cudzysłowu
+            // w środku nie da się przekazać, a %ZMIENNA% cmd i tak rozwinie.
+            if (args.Any(a => a.Contains('"'))) throw new ArgumentException(L.T("Argument z cudzysłowem (\") nie może iść przez cmd."));
+            var tail = string.Concat(args.Select(a => $" \"{a}\""));
             psi = new ProcessStartInfo(Path.Combine(system, "cmd.exe"))
             {
                 UseShellExecute = false,
-                Arguments = $"/k \"\"{path}\"\"",
+                Arguments = $"/k \"\"{path}\"{tail}\"",
             };
         }
         else
         {
             psi = new ProcessStartInfo(path) { UseShellExecute = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
         }
         psi.WorkingDirectory = dir;
         return psi;
@@ -598,6 +611,7 @@ public sealed partial class FavoritesPanel : UserControl
                 Rebuild();
                 ConfigChanged?.Invoke();
             }, isChecked: terminal);
+        if (runnable) Add(L.T("Argumenty…"), () => EditArguments(fav));
         Add(L.T("Zmień nazwę wyświetlaną…"), () => Rename(fav));
         Add(L.T("Przesuń wyżej"), () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
         Add(L.T("Przesuń niżej"), () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
@@ -638,6 +652,27 @@ public sealed partial class FavoritesPanel : UserControl
         fav.Name = name.Length == 0 || name == Path.GetFileName(fav.Path) ? null : name;
         Rebuild();
         ConfigChanged?.Invoke();
+    }
+
+    /// <summary>Argumenty skryptu / programu: jeden wiersz, z odstępem w cudzysłowie („"a b"”), bez interpretacji powłoki.</summary>
+    void EditArguments(FavoriteFile fav)
+    {
+        var text = fav.Arguments ?? "";
+        while (true)
+        {
+            var dlg = new InputDialog(L.T("Argumenty"),
+                L.T($"Argumenty dla „{FavoritesStore.DisplayName(fav)}” (oddzielone spacjami, z odstępem w cudzysłowie: \"a b\" albo 'a b'):"), text)
+            {
+                Owner = Window.GetWindow(this),
+            };
+            if (dlg.ShowDialog() != true) return;
+            text = dlg.Value.Trim();
+            if (ScriptLaunch.TrySplitArgs(text, out _, out var error, backslashEscapes: false)) break;
+            if (MessageBox.Show(Window.GetWindow(this), error + L.T("\n\nPoprawić?"), L.T("Argumenty"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+        }
+        fav.Arguments = text.Length == 0 ? null : text;
+        Changed();
     }
 
     void MoveWithin(FavoriteFile fav, int delta)

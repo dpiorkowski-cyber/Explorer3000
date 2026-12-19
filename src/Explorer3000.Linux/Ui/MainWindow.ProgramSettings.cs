@@ -7,7 +7,7 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// ⚙ → „Ustawienia programu…”: motyw, język, integracja z pulpitem (domyślny menedżer plików, praca w tle, Super+E),
+/// ⚙ → „Ustawienia programu…”: motyw, język, integracja z pulpitem (domyślny menedżer plików, praca w tle, Super+E, terminal),
 /// okna otwierania i zapisu, okno postępu kopiowania i własne akcje menu - w jednym oknie zamiast długiego menu
 /// (jak w wersji Windows). Zmiany działają od razu, „Zamknij” tylko zamyka okno.
 /// </summary>
@@ -80,6 +80,20 @@ public partial class MainWindow
                 SetStatus(enable ? L.T("Super+E otwiera teraz Explorer3000") : L.T("Super+E wróciło do poprzedniej akcji"));
             hotkey.IsChecked = Hotkey.IsEnabled;
         };
+        // Terminal dla „Otwórz terminal tutaj”, skryptów z ulubionych, własnych akcji i SSH.
+        var terminals = Desktop.InstalledTerminals();
+        if (Cfg.PreferredTerminal is { Length: > 0 } chosen && !terminals.Contains(chosen)) terminals.Add(chosen);
+        var terminal = new ComboBox { ItemsSource = new[] { L.T("Automatycznie") }.Concat(terminals).ToList(), MinWidth = 220 };
+        terminal.SelectedIndex = Cfg.PreferredTerminal is { Length: > 0 } pt ? terminals.IndexOf(pt) + 1 : 0;
+        ToolTip.SetTip(terminal, L.T("Automatycznie: w KDE konsole, w innych pulpitach domyślny terminal systemu (x-terminal-emulator) albo pierwszy znaleziony."));
+        terminal.SelectionChanged += (_, _) =>
+        {
+            var value = terminal.SelectedIndex > 0 ? terminals[terminal.SelectedIndex - 1] : null;
+            if (value == Cfg.PreferredTerminal) return;
+            Cfg.PreferredTerminal = value;
+            ScheduleSave();
+        };
+        w.Body.Children.Add(Row(L.T("Terminal"), terminal));
         // --- Klawiatura ---
         w.Body.Children.Add(Section(L.T("Klawiatura")));
         var tc = Option(w, L.T("Skróty w stylu Total Commandera"), Cfg.TotalCommanderKeys,

@@ -173,6 +173,9 @@ public sealed class AppConfig
     /// <summary>Linux: skróty akcji „Folder domowy” (tekst GVariant, np. "['&lt;Super&gt;e']") zabrane dla Super+E, do przywrócenia.</summary>
     public string? PreviousHomeKeybinding { get; set; }
 
+    /// <summary>Linux: terminal do skryptów, „Otwórz terminal tutaj” i SSH (nazwa programu, np. konsole); null = automatycznie.</summary>
+    public string? PreferredTerminal { get; set; }
+
     /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem (Windows i Linux).</summary>
     public bool RunInBackground { get; set; }
 
@@ -515,6 +518,10 @@ public sealed class FavoriteFile
 
     /// <summary>Linux: uruchamianie w terminalu. null = automatycznie (skrypty w terminalu, programy bez).</summary>
     public bool? RunInTerminal { get; set; }
+
+    /// <summary>Argumenty skryptu / programu, dzielone jak w powłoce (<c>ScriptLaunch.SplitArgs</c>), bez jej interpretacji.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Arguments { get; set; }
 
     /// <summary>Grupa w panelu („Skrypty/Serwery”); puste = bez grupy.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

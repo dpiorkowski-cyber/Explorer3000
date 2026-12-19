@@ -108,29 +108,6 @@ public static class HostActions
         return HostEdit.FromAddress(uri);
     }
 
-    /// <summary>
-    /// Terminal: pierwszy znaleziony z <see cref="SshCommand.LinuxTerminals"/>. x-terminal-emulator jest rozpoznawany
-    /// po pliku, na który wskazuje (na Mincie gnome-terminal.wrapper → gnome-terminal), żeby użyć właściwej składni.
-    /// </summary>
-    static (string Program, string Kind)? Terminal()
-    {
-        foreach (var t in SshCommand.LinuxTerminals)
-        {
-            var path = Desktop.Which(t);
-            if (path == null) continue;
-            if (t != "x-terminal-emulator") return (path, t);
-            try
-            {
-                var target = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true);
-                if (target != null && SshCommand.KnownTerminal(Path.GetFileName(target.FullName)) is { } known && Desktop.Which(known) is { } real)
-                    return (real, known);
-            }
-            catch { }
-            return (path, t);
-        }
-        return null;
-    }
-
     /// <summary>Terminal SSH dla sposobu połączenia hosta (port i użytkownik sposobu, klucz hosta).</summary>
     public static void OpenSsh(HostEntry host, HostMethod? method)
     {
@@ -168,18 +145,18 @@ public static class HostActions
             App.Ops.Warn(L.T("Nie znaleziono programu ssh. Zainstaluj pakiet openssh-client."));
             return;
         }
-        if (Terminal() is not { } term)
+        if (Desktop.Terminal() is not { } term)
         {
             App.Ops.Warn(L.T("Nie znaleziono emulatora terminala (gnome-terminal, konsole, xfce4-terminal, xterm…)."));
             return;
         }
         var sshArgs = SshCommand.Args(host, port, user, key, cdPath == null ? null : SshCommand.CdCommand(cdPath), passwordLogin);
-        var args = SshCommand.TerminalArgs(term.Kind, title, SshCommand.WithPauseOnError("ssh", sshArgs));
+        var args = new List<string> { term.Program };
+        args.AddRange(SshCommand.TerminalArgs(term.Kind, title, SshCommand.WithPauseOnError("ssh", sshArgs)));
         try
         {
-            var psi = new ProcessStartInfo(term.Program) { UseShellExecute = false };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi);
+            // Niezależnie od Explorer3000: zamknięcie programu nie zamyka sesji SSH.
+            using var p = Desktop.StartDetached(args, null, null, "ssh", out _);
         }
         catch (Exception ex)
         {
