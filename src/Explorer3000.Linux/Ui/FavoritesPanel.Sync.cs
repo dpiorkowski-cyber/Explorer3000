@@ -723,6 +723,7 @@ public sealed partial class FavoritesPanel
                 new ReportWindow(L.T($"Log: {job.Name}"), text, SyncRunner.LogFile(job)).Show();
         }, SyncRunner.HasLog(job));
         Add(L.T("Historia tego zadania…"), () => SyncHistoryWindow.ShowSingle(job.Id));
+        Add(L.T("Wersje…"), () => SyncVersionsWindow.ShowFor(job));
         if (job.Pairs.Count > 0)
         {
             Add(L.T("Pokaż lewy folder"), () => ShowInFolderRequested?.Invoke(SyncRunner.FolderTarget(job.Pairs[0].Left)), SyncRunner.CanShowFolder(job.Pairs[0].Left));
