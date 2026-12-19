@@ -5,7 +5,7 @@
 Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwszeństwo**. Źródła: 4 briefy w `~/OD_MASTERA` (kopie zapasowe, panel skryptów, SFTP przez sshfs, lista błędów z testów na CachyOS). Kroki 0, A-E i decyzje D25-D31: `docs/PLAN-1.5.md` („Seria 2”). Środowisko: .NET 8 w `~/.dotnet`, testy xUnit `tests/Explorer3000.Core.Tests` (krok w CI), zrzuty ekranu przez wirtualny KWin (`kwin_wayland --virtual --xwayland` + `spectacle -b`), bez symulowania wejścia. Commity lokalne, push po „ok” właściciela.
 
 - **Zrobione:**
-  - Krok 0: projekt testów xUnit (dziś ponad 110 testów Core).
+  - Krok 0: projekt testów xUnit (dziś 295 testów Core, w tym odzyskane stare testy silników).
   - A: strzałka „Dalej” (oba systemy, Alt+→, przycisk myszy); dyski z `/proc/mounts` bez duplikatów podwoluminów btrfs i z ikonami; programy / AppImage / skrypty z listy (bit wykonywania, podpowiedź fuse2, skrypt w terminalu z pauzą); `.tar.zst`, prawa Uniksa i bezpieczne dowiązania przy wypakowaniu, tar systemowym `tar`; „Edytuj” / „Edytuj w” i edytor dla rozszerzenia (Ustawienia programu → Edytory, F4 w trybie TC); kolumna „Uprawnienia” od razu i nowa „Właściciel”; motyw kursora z KDE / GNOME; panel skryptów (terminal z pauzą i kodem wyjścia, argumenty, okno niezależne od programu, „Zatrzymaj”); Super+E w KDE (kglobalshortcutsrc, po ponownym zalogowaniu).
   - B: niezamontowane partycje w „Ten komputer” i pasku (udisks; LUKS w terminalu), „Odmontuj”, „Zamontuj na stałe…” (fstab przez pkexec, D25); Chmura: połączenia rclone, klik montuje w `~/Chmura/<nazwa>`, „Odłącz”, foldery bisync (D26).
   - C (część): tożsamość celu (znacznik `.explorer3000-target`, dysk), limit usuwania, wynik „wstrzymano (zabezpieczenie)”; retencja wersji 7/4/6 i limit GB; ostatni sukces, ostrzeżenie „nieaktualna” (kolumna, plakietka, powiadomienie raz dziennie); harmonogram czeka na pierwszy przebieg z okna; priorytety w `journalctl --user`.
@@ -31,7 +31,6 @@ Właściciel przeszedł na CachyOS (KDE Plasma 6, Wayland); **Linux ma pierwsze�
 - **Dalej:**
   - D: sshfs „Podłącz jako dysk” (D27 do potwierdzenia).
   - E: kopie, etap 2.
-  - Przeniesienie odzyskanych starych testów (`~/OD_MASTERA/odzysk-testow`, agent).
   - Pomoc i README, `experimental.2`.
 
 ## Plan: faza 1.5 (desktop) i Android - równolegle (decyzje właściciela 2026-12-17)
