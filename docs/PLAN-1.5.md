@@ -91,7 +91,7 @@ E. **Kopie - etap 2:** cel chmurowy rclone (`crypt`), migawka btrfs jako źród�
 ### Decyzje
 - **D25:** montowanie na stałe przez wpis w `/etc/fstab` (UUID, `nofail,x-systemd.automount`), podgląd wiersza, kopia fstab, pkexec.
 - **D26:** rclone - lista zdalnych + montowanie na klik.
-- **D27 (otwarte):** sshfs - rekomendacja: profile z `~/.ssh/config` przez systemowy `known_hosts`, hosty z bazy programu przez zapamiętany odcisk wpisany do prywatnego `known_hosts` (zawsze `StrictHostKeyChecking=yes`).
+- **D27 (potwierdzone 2026-12-19):** sshfs - profile z `~/.ssh/config` przez systemowy `known_hosts`, hosty z bazy programu przez zapamiętany odcisk wpisany do prywatnego `known_hosts` (zawsze `StrictHostKeyChecking=yes`).
 - **D28:** dysk kopii wewnątrz PC: btrfs w LUKS (odblokowanie systemowe; program nie zna hasła). Dysk zewnętrzny na kopie: dziś NTFS (właściciel może zmienić) - kopia na NTFS nie zachowuje praw Uniksa i dowiązań, program ma to pokazać w podglądzie.
 - **D29:** lista źródeł Rumiana - właściciel ustawi ręcznie (bez gotowego zestawu w programie).
 - **D30:** cel chmurowy: zamontowane dyski rclone to zwykłe foldery celu (bez osobnej obsługi); restic jako opcja w etapie E.
