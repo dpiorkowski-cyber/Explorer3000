@@ -1,0 +1,73 @@
+# Pakiet RPM z gotowego archiwum wydania (jak explorer3000-bin w AUR): bez kompilacji, więc COPR nie potrzebuje
+# sieci ani .NET. Szablon wypełnia packaging/rpm/build-rpm.sh (@VERSION@, @RPM_VERSION@, @DATE@).
+
+# Pojedynczy plik .NET (self-contained) - strip i reszta brp uszkodziłyby dołączone dane, debuginfo nie ma.
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+%global _missing_build_ids_terminate_build 0
+
+Name:           explorer3000
+Version:        @RPM_VERSION@
+Release:        1%{?dist}
+Summary:        File explorer with workspaces and multiple panes (English and Polish)
+License:        MIT
+URL:            https://github.com/dpiorkowski-cyber/Explorer3000
+Source0:        %{url}/releases/download/v@VERSION@/Explorer3000-@VERSION@-linux-x64.tar.gz
+ExclusiveArch:  x86_64
+
+# Zależności wypisane ręcznie (jak w .deb i PKGBUILD) - automatyczne z pliku .NET byłyby przypadkowe.
+# Biblioteki X11 przez sonamy, a secret-tool przez ścieżkę: Fedora i openSUSE nazywają te pakiety inaczej
+# (libICE / libICE6, libsecret / libsecret-tools). „libicu” udostępniają obie (openSUSE: libicuNN).
+AutoReqProv:    no
+Requires:       libicu
+Requires:       fontconfig
+# Czcionka: fontconfig na openSUSE jej nie dociąga, a bez niej okno się nie otworzy. Nie „font(:lang=en)” - zypper
+# spełnia to przypadkową czcionką (IBM 3270). DejaVu: dejavu-sans-fonts (Fedora / RHEL), dejavu-fonts (openSUSE).
+Requires:       (dejavu-sans-fonts or dejavu-fonts)
+Requires:       libX11.so.6()(64bit)
+Requires:       libICE.so.6()(64bit)
+Requires:       libSM.so.6()(64bit)
+Requires:       gnutls
+# .NET 8 obsługuje OpenSSL 1.1 i 3 (nie 4).
+Requires:       (libssl.so.3()(64bit) or libssl.so.1.1()(64bit))
+Requires:       xdg-utils
+Requires:       /usr/bin/secret-tool
+Recommends:     libXtst.so.6()(64bit)
+Recommends:     plocate
+# Aktualizacja z programu (⚙ → Aktualizacje) instaluje pobrany pakiet przez pkexec.
+Recommends:     /usr/bin/pkexec
+
+%description
+Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,
+trash with undo, search (also plocate), sync jobs, SFTP/FTP/FTPS hosts
+and an analyst view: hashes, entropy, file origin from xattr.
+
+%prep
+%setup -q -n explorer3000
+
+%build
+
+%install
+install -d %{buildroot}/opt/explorer3000
+cp -a . %{buildroot}/opt/explorer3000/
+install -d %{buildroot}%{_bindir}
+ln -s /opt/explorer3000/explorer3000 %{buildroot}%{_bindir}/explorer3000
+install -Dm644 explorer3000.desktop %{buildroot}%{_datadir}/applications/explorer3000.desktop
+install -Dm644 explorer3000.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/explorer3000.png
+install -Dm644 portal/explorer3000.portal %{buildroot}%{_datadir}/xdg-desktop-portal/portals/explorer3000.portal
+install -Dm644 portal/org.freedesktop.impl.portal.desktop.explorer3000.service \
+  %{buildroot}%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service
+
+%files
+%license LICENSE
+/opt/explorer3000
+%{_bindir}/explorer3000
+%{_datadir}/applications/explorer3000.desktop
+%{_datadir}/icons/hicolor/512x512/apps/explorer3000.png
+%{_datadir}/xdg-desktop-portal/portals/explorer3000.portal
+%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service
+
+%changelog
+* @DATE@ dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com> - @RPM_VERSION@-1
+- Explorer3000 @VERSION@

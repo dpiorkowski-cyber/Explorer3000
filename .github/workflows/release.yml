@@ -1,0 +1,148 @@
+# Wydanie wersji: wypchnij tag, np.
+#   git tag v0.2.0
+#   git push origin v0.2.0
+# GitHub zbuduje instalator i opublikuje go w zakładce Releases. W repozytorium prywatnym budują się tylko wersje
+# testowe (wydanie trafia do tego samego, prywatnego repozytorium), a tag wydania pełnego niczego nie buduje.
+#
+# Wersja testowa: tag z dopiskiem, np. v1.2.0-experimental.1 (kolejne: .2, .3 …). Wydanie jest oznaczone jako
+# „pre-release” z tytułem „Explorer3000 experimental_v1.2.0 #1”; program pokazuje je tylko z włączonym kanałem
+# testowym (Ustawienia → Aktualizacje → Pobierz wersję testową). <Version> w projektach to 1.2.0.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  # Tag musi wyglądać jak v1.2.3 i zgadzać się z <Version> w obu projektach. Inaczej nic nie jest budowane
+  # (tag „v.1.0.1” dał pusty release; tag na starym commicie opublikowałby starą wersję pod nowym numerem).
+  check:
+    if: ${{ !github.event.repository.private || contains(github.ref_name, '-experimental.') }} # pozostałe zadania czekają na to, więc też są pomijane
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sprawdzenie taga i wersji w projektach
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-experimental\.[0-9]+)?$ ]]; then
+            echo "::error::Tag '$tag' nie wygląda jak v1.2.3 ani v1.2.3-experimental.1. Usuń go i wypchnij poprawny."
+            exit 1
+          fi
+          v="${tag#v}"
+          v="${v%%-*}"
+          for p in src/Explorer3000.Windows/Explorer3000.csproj src/Explorer3000.Linux/Explorer3000.Linux.csproj; do
+            pv=$(grep -oP '(?<=<Version>)[^<]+' "$p")
+            if [ "$pv" != "$v" ]; then
+              echo "::error::$p ma wersję $pv, a tag $tag. Tag jest na złym commicie albo wersja nie została podbita."
+              exit 1
+            fi
+          done
+          echo "Tag $tag zgodny z wersją w projektach."
+
+  linux:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Testy (Core)
+        run: dotnet test tests/Explorer3000.Core.Tests/Explorer3000.Core.Tests.csproj -c Release
+
+      - name: rpmbuild (pakiet .rpm)
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm
+
+      - name: Pakiety Linux (tar.gz, .deb, .rpm, PKGBUILD)
+        run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Nazwa wydania
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if [[ "$v" == *-experimental.* ]]; then
+            echo "RELEASE_NAME=Explorer3000 experimental_v${v%%-*} #${v##*.}" >> "$GITHUB_ENV"
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_NAME=Explorer3000 $v" >> "$GITHUB_ENV"
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publikacja w Releases
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
+          files: |
+            dist/Explorer3000-*-linux-x64.tar.gz
+            dist/explorer3000_*_amd64.deb
+            dist/explorer3000-*.x86_64.rpm
+            dist/explorer3000-bin-aur-*.tar.gz
+
+  # Wydanie pełne idzie też do AUR i Fedora COPR (wersje testowe nie). Szczegóły: publish-repos.yml.
+  repos:
+    needs: linux
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/publish-repos.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
+
+  release:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Wersja z taga
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($v -match '^([0-9.]+)-experimental\.([0-9]+)$') {
+            "RELEASE_NAME=Explorer3000 experimental_v$($Matches[1]) #$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "PRERELEASE=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            "RELEASE_NAME=Explorer3000 $v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "PRERELEASE=false" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Publikacja aplikacji
+        shell: pwsh
+        run: |
+          dotnet publish src/Explorer3000.Windows/Explorer3000.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=$env:APP_VERSION -o publish
+
+      - name: Instalacja Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Budowanie instalatora
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" "installer\Explorer3000.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Wersja przenośna (zip)
+        shell: pwsh
+        run: Compress-Archive -Path publish\* -DestinationPath "dist\Explorer3000-$env:APP_VERSION-portable-win-x64.zip"
+
+      - name: Publikacja w Releases
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          prerelease: ${{ env.PRERELEASE }}
+          generate_release_notes: true
+          files: |
+            dist/Explorer3000-Setup-*.exe
+            dist/Explorer3000-*-portable-win-x64.zip

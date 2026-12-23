@@ -1,0 +1,44 @@
+# Used only when someone opens an issue on GitHub by hand. The program (⚙ → "Report a bug…") opens a blank issue with the
+# title and text already filled in, so blank issues have to stay enabled in this repository.
+name: Bug report / Zgłoszenie błędu
+description: Something does not work as it should / Coś nie działa tak, jak powinno
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Easier:** in the program choose **⚙ → Report a bug…**. It fills in the version, the system and the last errors, and replaces file, user and server names with numbers.
+        This page is public: please do not paste passwords, private file names or addresses.
+
+        **Łatwiej:** w programie wybierz **⚙ → Zgłoś błąd…**. Program sam wpisze wersję, system i ostatnie błędy, a nazwy plików, użytkownika i serwerów zamieni na numery.
+        Ta strona jest publiczna: nie wklejaj haseł, prywatnych nazw plików ani adresów. Możesz pisać po polsku.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / Co się stało
+      description: What were you doing, what should have happened, and what happened instead? / Co było robione, co miało się stać, a co się stało?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Explorer3000 version / Wersja programu
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Windows version, or Linux distribution and desktop / Wersja Windows albo dystrybucja Linuksa i pulpit
+      placeholder: "Windows 11 / Fedora, KDE Plasma, Wayland"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log / Dziennik błędów
+      description: >-
+        Optional. ⚙ → Report a bug… → Copy gives the errors without private names. /
+        Nieobowiązkowe. ⚙ → Zgłoś błąd… → Kopiuj daje błędy bez prywatnych nazw.
+      render: text

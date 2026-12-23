@@ -1,0 +1,27 @@
+pkgbase = explorer3000-bin
+	pkgdesc = File explorer with workspaces, multiple panes and an analyst view
+	pkgver = @VERSION@
+	pkgrel = 1
+	url = https://github.com/dpiorkowski-cyber/Explorer3000
+	arch = x86_64
+	license = MIT
+	depends = icu
+	depends = fontconfig
+	depends = ttf-font
+	depends = libx11
+	depends = libice
+	depends = libsm
+	depends = gnutls
+	depends = openssl
+	depends = libsecret
+	depends = xdg-utils
+	optdepends = plocate: wyszukiwanie na całym komputerze
+	optdepends = libxtst: pasek folderów przy oknach otwierania i zapisu (X11)
+	provides = explorer3000
+	conflicts = explorer3000
+	options = !strip
+	options = !debug
+	source = Explorer3000-@RELEASE@-linux-x64.tar.gz::https://github.com/dpiorkowski-cyber/Explorer3000/releases/download/v@RELEASE@/Explorer3000-@RELEASE@-linux-x64.tar.gz
+	sha256sums = @SHA256@
+
+pkgname = explorer3000-bin

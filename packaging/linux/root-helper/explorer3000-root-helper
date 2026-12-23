@@ -1,0 +1,290 @@
+#!/bin/bash
+# Explorer3000 - pomocnik operacji roota (D33). Uruchamiany przez pkexec (akcja polkit org.explorer3000.root-helper).
+#
+# Stała lista operacji na migawkach btrfs. Dozwolone podwolumeny źródłowe i cele odbioru są TYLKO w pliku
+# /etc/explorer3000/root-helper.conf (właściciel root, tworzy go install-root-helper.sh). Argumenty od użytkownika są
+# sprawdzane i przekazywane do btrfs jako osobne argumenty - nigdy przez eval, sh -c ani rozwijanie w poleceniu.
+#
+# Operacje:
+#   version                                   wersja protokołu
+#   config                                    dozwolone źródła i cele (source=..., target=...)
+#   snapshot <źródło>                         migawka tylko do odczytu: <źródło>/.explorer3000-migawki/<RRRRMMDD-GGMMSS>
+#   delete-snapshot <ścieżka>                 usuwa migawkę utworzoną przez snapshot
+#   list <źródło>                             migawki snappera (<źródło>/.snapshots/<N>/snapshot) i własne
+#   received <cel>                            migawki odebrane w celu (<cel>/<id>/<nazwa>)
+#   send <migawka> <rodzic|-> <cel>           btrfs send [-p rodzic] | btrfs receive <cel>/<id>
+#   delete-received <cel> <id>                usuwa odebraną migawkę <cel>/<id>
+#
+# Testy (tylko bez roota): E3K_HELPER_TEST_CONF - inny plik konfiguracji, E3K_HELPER_DRYRUN=1 - wypisuje polecenia
+# btrfs zamiast je wykonywać. Uruchomiony jako root ignoruje obie zmienne.
+set -euo pipefail
+export LC_ALL=C
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+PROTOCOL=1
+CONF=/etc/explorer3000/root-helper.conf
+DRYRUN=0
+if [[ $EUID -ne 0 ]]; then
+  [[ -n "${E3K_HELPER_TEST_CONF:-}" ]] && CONF="$E3K_HELPER_TEST_CONF"
+  [[ "${E3K_HELPER_DRYRUN:-0}" == 1 ]] && DRYRUN=1
+fi
+OWN_DIR=.explorer3000-migawki
+
+die() { echo "błąd: $*" >&2; exit 2; }
+
+# Polecenie btrfs (albo jego opis w trybie testowym).
+run() {
+  if [[ $DRYRUN == 1 ]]; then printf 'RUN'; printf ' %q' "$@"; printf '\n'; else "$@"; fi
+}
+
+# Ścieżka bez znaków nowej linii, bezwzględna, bez „..”; wynik: postać kanoniczna (realpath -e = musi istnieć).
+canon() {
+  local p="$1"
+  [[ "$p" == /* ]] || die "ścieżka musi być bezwzględna: $p"
+  [[ "$p" != *$'\n'* && "$p" != *$'\r'* ]] || die "niedozwolony znak w ścieżce"
+  case "/$p/" in */../*|*/./*) die "niedozwolona ścieżka: $p";; esac
+  realpath -e -- "$p" 2>/dev/null || die "nie istnieje: $p"
+}
+
+[[ -f "$CONF" ]] || die "brak pliku $CONF (uruchom install-root-helper.sh)"
+if [[ $EUID -eq 0 ]]; then
+  owner=$(stat -c %u -- "$CONF")
+  mode=$(stat -c %a -- "$CONF")
+  [[ "$owner" == 0 ]] || die "$CONF musi należeć do roota"
+  (( (8#$mode & 8#022) == 0 )) || die "$CONF nie może być zapisywalny dla grupy ani innych"
+fi
+
+SOURCES=()
+TARGETS=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line#"${line%%[![:space:]]*}"}"
+  [[ "$line" == \#* ]] && continue
+  line="${line%%[[:space:]]\#*}" # komentarz na końcu wiersza tylko po spacji: „#” bywa częścią ścieżki
+  line="${line%"${line##*[![:space:]]}"}"
+  [[ -z "$line" ]] && continue
+  case "$line" in
+    source=/*) SOURCES+=("${line#source=}") ;;
+    target=/*) TARGETS+=("${line#target=}") ;;
+    *) die "niezrozumiały wiersz w $CONF: $line" ;;
+  esac
+done < "$CONF"
+
+# Źródło z konfiguracji (porównanie postaci kanonicznych). Wynik: postać kanoniczna.
+allowed_source() {
+  local c s cs
+  c=$(canon "$1")
+  for s in "${SOURCES[@]}"; do
+    cs=$(realpath -e -- "$s" 2>/dev/null) || continue
+    [[ "$c" == "$cs" ]] && { echo "$c"; return 0; }
+  done
+  die "źródło spoza konfiguracji: $1"
+}
+
+allowed_target() {
+  local c t ct
+  c=$(canon "$1")
+  for t in "${TARGETS[@]}"; do
+    ct=$(realpath -e -- "$t" 2>/dev/null) || continue
+    [[ "$c" == "$ct" ]] && { echo "$c"; return 0; }
+  done
+  die "cel spoza konfiguracji: $1"
+}
+
+# Migawka do wysłania: <źródło>/.snapshots/<N>/snapshot (snapper) albo <źródło>/.explorer3000-migawki/<RRRRMMDD-GGMMSS>.
+# Wynik: „<ścieżka kanoniczna>\t<id>”.
+allowed_snapshot() {
+  local c s cs rest
+  c=$(canon "$1")
+  for s in "${SOURCES[@]}"; do
+    cs=$(realpath -e -- "$s" 2>/dev/null) || continue
+    [[ "$cs" == / ]] && cs=""
+    rest="${c#"$cs"/}"
+    [[ "$rest" == "$c" ]] && continue
+    if [[ "$rest" =~ ^\.snapshots/([0-9]{1,9})/snapshot$ ]]; then printf '%s\t%s\n' "$c" "${BASH_REMATCH[1]}"; return 0; fi
+    if [[ "$rest" =~ ^$OWN_DIR/([0-9]{8}-[0-9]{6})$ ]]; then printf '%s\t%s\n' "$c" "${BASH_REMATCH[1]}"; return 0; fi
+  done
+  die "migawka spoza dozwolonych miejsc: $1"
+}
+
+# Wejście do folderu źródła / celu: pwd -P musi być tą samą ścieżką, folder należy do roota i nikt poza nim nie może
+# w nim zapisywać. Dalej tylko nazwy względne - podmiana folderów nadrzędnych (np. na dysku użytkownika) albo wpisów
+# na dowiązania po sprawdzeniu nie przekieruje operacji roota gdzie indziej.
+enter_dir() {
+  cd -P -- "$1" 2>/dev/null || die "nie można wejść do $1"
+  [[ "$(pwd -P)" == "$1" ]] || die "ścieżka zmieniła się w trakcie: $1"
+  if [[ $EUID -eq 0 ]]; then
+    local o m
+    o=$(stat -c %u -- .)
+    m=$(stat -c %a -- .)
+    [[ "$o" == 0 ]] || die "$1 musi należeć do roota (sudo chown root:root '$1')"
+    (( (8#$m & 8#022) == 0 )) || die "$1 nie może być zapisywalny dla grupy ani innych (sudo chmod 755 '$1')"
+  fi
+}
+
+# Wpis w bieżącym folderze: istniejący folder, nie dowiązanie.
+real_dir() { [[ -d "$1" && ! -L "$1" ]]; }
+
+valid_id() { [[ "$1" =~ ^([0-9]{1,9}|[0-9]{8}-[0-9]{6})$ ]] || die "niepoprawny identyfikator migawki: $1"; }
+
+op="${1:-}"
+shift || true
+case "$op" in
+  version)
+    echo "explorer3000-root-helper $PROTOCOL"
+    ;;
+
+  config)
+    for s in "${SOURCES[@]}"; do echo "source=$s"; done
+    for t in "${TARGETS[@]}"; do echo "target=$t"; done
+    ;;
+
+  snapshot)
+    [[ $# -eq 1 ]] || die "użycie: snapshot <źródło>"
+    src=$(allowed_source "$1")
+    enter_dir "$src"
+    # 0755: migawka ma te same uprawnienia plików co źródło, a program czyta z niej jako użytkownik (źródło z migawki).
+    if [[ ! -e "$OWN_DIR" && ! -L "$OWN_DIR" ]]; then run mkdir -m 0755 -- "$OWN_DIR"; fi
+    [[ $DRYRUN == 1 ]] || real_dir "$OWN_DIR" || die "$OWN_DIR nie jest folderem"
+    name=$(date +%Y%m%d-%H%M%S)
+    [[ ! -e "$OWN_DIR/$name" && ! -L "$OWN_DIR/$name" ]] || die "migawka $name już istnieje"
+    run btrfs subvolume snapshot -r -- . "$OWN_DIR/$name" >&2
+    echo "${src%/}/$OWN_DIR/$name"
+    ;;
+
+  delete-snapshot)
+    [[ $# -eq 1 ]] || die "użycie: delete-snapshot <ścieżka>"
+    found=$(allowed_snapshot "$1")
+    snap="${found%%$'\t'*}"
+    name="${found##*$'\t'}"
+    [[ "$snap" == */$OWN_DIR/* ]] || die "usuwać można tylko migawki programu (nie snappera)"
+    base="${snap%/$OWN_DIR/*}"
+    enter_dir "${base:-/}"
+    real_dir "$OWN_DIR" || die "$OWN_DIR nie jest folderem"
+    cd -P -- "$OWN_DIR"
+    real_dir "$name" || die "brak migawki $name"
+    run btrfs subvolume delete -- "$name" >&2
+    ;;
+
+  list)
+    [[ $# -eq 1 ]] || die "użycie: list <źródło>"
+    src=$(allowed_source "$1")
+    base="${src%/}"
+    if [[ -d "$base/.snapshots" ]]; then
+      for d in "$base"/.snapshots/*/; do
+        n=$(basename -- "$d")
+        [[ "$n" =~ ^[0-9]{1,9}$ && -d "$d/snapshot" ]] || continue
+        when=""
+        if [[ -f "$d/info.xml" ]]; then
+          when=$(sed -n 's:.*<date>\([0-9: -]*\)</date>.*:\1:p' -- "$d/info.xml" | head -n 1)
+        fi
+        printf 'snapper\t%s\t%s\t%s\n' "$n" "$when" "${d%/}/snapshot"
+      done
+    fi
+    if [[ -d "$base/$OWN_DIR" ]]; then
+      for d in "$base/$OWN_DIR"/*; do
+        n=$(basename -- "$d")
+        [[ "$n" =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
+        printf 'own\t%s\t\t%s\n' "$n" "$d"
+      done
+    fi
+    ;;
+
+  received)
+    [[ $# -eq 1 ]] || die "użycie: received <cel>"
+    tgt=$(allowed_target "$1")
+    for d in "${tgt%/}"/*/; do
+      n=$(basename -- "$d")
+      [[ "$n" =~ ^([0-9]{1,9}|[0-9]{8}-[0-9]{6})$ ]] || continue
+      for v in "$d"*; do
+        [[ -d "$v" ]] || continue
+        printf 'received\t%s\t%s\n' "$n" "$v"
+      done
+    done
+    ;;
+
+  send)
+    [[ $# -eq 3 ]] || die "użycie: send <migawka> <rodzic|-> <cel>"
+    found=$(allowed_snapshot "$1")
+    snap="${found%%$'\t'*}"
+    id="${found##*$'\t'}"
+    parent=""
+    if [[ "$2" != "-" ]]; then
+      found=$(allowed_snapshot "$2")
+      parent="${found%%$'\t'*}"
+    fi
+    tgt=$(allowed_target "$3")
+    dest="${tgt%/}/$id"
+    enter_dir "$tgt"
+    [[ ! -e "$id" && ! -L "$id" ]] || die "w celu jest już $id"
+    run mkdir -m 0750 -- "$id"
+    if [[ $DRYRUN == 1 ]]; then
+      if [[ -n "$parent" ]]; then run btrfs send -p "$parent" -- "$snap"; else run btrfs send -- "$snap"; fi
+      run btrfs receive -- "$id"
+    else
+      # Przerwanie: program (zwykły użytkownik) nie może zabić procesu roota, więc pisze na wejście „cancel”.
+      # Brak wejścia albo jego koniec (harmonogram) nic nie przerywa.
+      set +e
+      transfer() {
+        if [[ -n "$parent" ]]; then btrfs send -q -p "$parent" -- "$snap"; else btrfs send -q -- "$snap"; fi | btrfs receive -- "$id"
+        local codes=("${PIPESTATUS[@]}")
+        [[ ${codes[0]} -eq 0 && ${codes[1]} -eq 0 ]] && return 0
+        echo "kody send/receive: ${codes[0]}/${codes[1]}" >&2
+        return 1
+      }
+      set -m # osobna grupa procesów: przerwanie zatrzymuje oba btrfs naraz
+      transfer </dev/null &
+      job=$!
+      set +m
+      cancelled=0
+      partial=""
+      while kill -0 "$job" 2>/dev/null; do
+        if IFS= read -r -t 0.5 command; then
+          [[ "$partial$command" == cancel ]] && cancelled=1
+          partial=""
+        elif (( $? > 128 )); then
+          partial+="$command" # limit czasu w połowie wiersza: reszta przyjdzie za chwilę
+        else
+          sleep 0.5
+        fi
+        # Powtarzane, aż grupa zniknie: btrfs uruchomiony tuż po pierwszym sygnale inaczej działałby dalej.
+        if (( cancelled )); then
+          kill -TERM -- "-$job" 2>/dev/null
+          (( ++cancelled > 10 )) && kill -KILL -- "-$job" 2>/dev/null
+        fi
+      done
+      wait "$job"
+      status=$?
+      (( cancelled )) && kill -KILL -- "-$job" 2>/dev/null # to, co z grupy jeszcze zostało
+      set -e
+      if [[ $status -ne 0 || $cancelled -eq 1 ]]; then
+        # Nieudany odbiór zostawia niepełny podwolumen - sprzątamy, żeby nie udawał kopii.
+        if real_dir "$id"; then
+          for v in "$id"/*; do real_dir "$v" && btrfs subvolume delete -- "$v" >/dev/null 2>&1; done
+          rmdir -- "$id" 2>/dev/null || true
+        fi
+        [[ $cancelled -eq 1 ]] && die "przerwano"
+        die "btrfs send/receive nie powiodło się"
+      fi
+    fi
+    echo "$dest"
+    ;;
+
+  delete-received)
+    [[ $# -eq 2 ]] || die "użycie: delete-received <cel> <id>"
+    tgt=$(allowed_target "$1")
+    valid_id "$2"
+    enter_dir "$tgt"
+    real_dir "$2" || die "brak ${tgt%/}/$2"
+    cd -P -- "$2"
+    for v in *; do
+      real_dir "$v" || continue
+      run btrfs subvolume delete -- "$v" >&2
+    done
+    cd -P .. # „cd ..” bez -P idzie po zapamiętanym napisie ścieżki, który mógł się w międzyczasie zmienić
+    run rmdir -- "$2"
+    ;;
+
+  *)
+    die "nieznana operacja: ${op:-<brak>}"
+    ;;
+esac

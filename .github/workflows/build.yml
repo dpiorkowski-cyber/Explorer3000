@@ -1,0 +1,124 @@
+# Sprawdza program i pakiety przy wydaniu (tag v*), nie przy commitach ani pull requestach: minuty GitHub Actions
+# w prywatnym repozytorium są płatne. Przed pull requestem te same testy uruchamia się lokalnie (tools/test-core.sh).
+# Przy tagu idą tylko zadania, których nie ma w release.yml; ręcznie (Actions → Build → Run workflow) idą wszystkie.
+# Warunek repozytorium jak w release.yml: w prywatnym tylko wersje testowe, bo wydanie pełne powstaje w publicznym.
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Przy tagu to samo robi release.yml (zadanie release).
+  windows:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # Publikacja kompiluje cały projekt, więc osobne „dotnet build” przed nią robiłoby to samo drugi raz.
+      - name: Build i publikacja (Windows, WPF)
+        run: dotnet publish src/Explorer3000.Windows/Explorer3000.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+      # Skrypt instalatora też musi się kompilować, zanim trafi do taga z wydaniem.
+      - name: Instalator (kontrola kompilacji)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.0.0 "installer\Explorer3000.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # Testy, uruchomienie i pakowanie nie zależą od siebie, więc idą naraz, każde na własnej maszynie.
+  # Przy tagu testy uruchamia release.yml (zadanie linux, przed pakowaniem).
+  testy:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # Testy w kontenerach (EXPLORER3000_CONTAINER_TESTS) i test wydania (EXPLORER3000_RELEASE_TAG) uruchamia się lokalnie.
+      - name: Testy (Core)
+        run: dotnet test tests/Explorer3000.Core.Tests/Explorer3000.Core.Tests.csproj -c Release
+
+  linux:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private || contains(github.ref_name, '-experimental.') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Build i publikacja (Linux, Avalonia)
+        run: dotnet publish src/Explorer3000.Linux/Explorer3000.Linux.csproj -c Release -r linux-x64 --self-contained true -o out
+
+      - name: Test uruchomienia (xvfb) + zrzut ekranu
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick xdotool > /dev/null
+          export HOME="$RUNNER_TEMP/home"
+          unset XDG_CONFIG_HOME
+          mkdir -p "$HOME/Pobrane" "$HOME/Dokumenty" "$HOME/Pulpit" "$HOME/.config"
+          printf 'XDG_DOWNLOAD_DIR="$HOME/Pobrane"\nXDG_DOCUMENTS_DIR="$HOME/Dokumenty"\nXDG_DESKTOP_DIR="$HOME/Pulpit"\n' > "$HOME/.config/user-dirs.dirs"
+          for i in 1 2 3 4 5; do echo "plik $i" > "$HOME/Pobrane/raport-$i.txt"; done
+          cp Assets/icon-512.png "$HOME/Pobrane/obraz.png"
+          mkdir -p "$HOME/Pobrane/Projekty" "$HOME/Dokumenty/Faktury"
+          cat "$HOME/.config/user-dirs.dirs"; ./out/explorer3000 --diag
+          xvfb-run -a -s "-screen 0 1600x1000x24" bash -c '
+            ./out/explorer3000 > app.log 2>&1 &
+            PID=$!
+            sleep 15
+            if ! kill -0 $PID 2>/dev/null; then echo "Aplikacja zakończyła się przedwcześnie:"; cat app.log; exit 1; fi
+            import -window root shot-1.png
+            WID=$(xdotool search --name Explorer3000 | head -1 || true)
+            if [ -n "$WID" ]; then xdotool windowfocus $WID; xdotool key --window $WID ctrl+shift+Right; sleep 2; import -window root shot-2.png; fi
+            ./out/explorer3000 "$HOME/Pobrane"; echo "druga instancja: kod $?"
+            sleep 3
+            import -window root shot-3.png
+            kill $PID; wait $PID 2>/dev/null || true
+            cat app.log
+          '
+          for f in shot-*.png; do echo "===SHOT $f"; convert "$f" -resize 1200x -quality 70 jpg:- | base64 -w 0; echo; echo "===END"; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux-screenshots
+          path: |
+            shot-*.png
+            app.log
+
+  pakiety:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private || contains(github.ref_name, '-experimental.') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Test pakowania (.deb, .rpm, tar.gz, PKGBUILD)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm > /dev/null
+          packaging/linux/build-linux.sh 2.0.0
+          dpkg-deb -I dist/explorer3000_2.0.0_amd64.deb
+          dpkg-deb -c dist/explorer3000_2.0.0_amd64.deb | grep -E "usr/bin|applications|icons|opt/explorer3000/explorer3000$"
+          cat dist/aur/PKGBUILD | grep -E "pkgver|sha256"
+          rpm -qip dist/explorer3000-2.0.0-1.x86_64.rpm
+          rpm -qp --requires dist/explorer3000-2.0.0-1.x86_64.rpm
+          rpm -qlp dist/explorer3000-2.0.0-1.x86_64.rpm | grep -E "usr/bin|applications|icons|portal|opt/explorer3000/explorer3000$"
+          # Ten sam plik programu co w tar.gz (rpmbuild nie może go ruszyć - strip uszkodziłby pojedynczy plik .NET).
+          mkdir -p /tmp/rpmcheck && (cd /tmp/rpmcheck && rpm2cpio "$GITHUB_WORKSPACE/dist/explorer3000-2.0.0-1.x86_64.rpm" | cpio -idm --quiet)
+          tar -xzf dist/Explorer3000-2.0.0-linux-x64.tar.gz -C /tmp/rpmcheck explorer3000/explorer3000
+          cmp /tmp/rpmcheck/opt/explorer3000/explorer3000 /tmp/rpmcheck/explorer3000/explorer3000
+          # Wersja testowa: „~” w Version, „-” w nazwie pliku, oraz .src.rpm dla COPR.
+          # Tu sprawdzane są tylko nazwy i wersje, więc szybka kompresja (pakiet 2.0.0 wyżej ma taką jak w wydaniu).
+          echo '%_binary_payload w1.zstdio' > ~/.rpmmacros
+          packaging/rpm/build-rpm.sh 2.0.0-experimental.1 dist/Explorer3000-2.0.0-linux-x64.tar.gz /tmp/rpmtest all
+          rpm -qp --qf '%{VERSION}\n' /tmp/rpmtest/explorer3000-2.0.0-experimental.1-1.x86_64.rpm | grep -Fx '2.0.0~experimental.1'
+          rpm -qpl /tmp/rpmtest/explorer3000-2.0.0-experimental.1-1.src.rpm
