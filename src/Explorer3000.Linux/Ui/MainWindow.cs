@@ -415,13 +415,6 @@ public sealed partial class MainWindow : Window
         layers.Children.Add(_background);
         layers.Children.Add(root);
         Content = layers;
-        // Okno administratora nie wczytuje plików użytkownika, których nie potrzebuje.
-        if (!AdminMode.Active)
-        {
-            _background.Dim = Cfg.BackgroundDim;
-            _background.Tiled = Cfg.BackgroundTiled;
-            _ = _background.ShowAsync(Cfg.BackgroundPicture);
-        }
 
         ApplySidebarVisibility();
         ApplyFavoritesVisibility();
@@ -448,8 +441,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
             OnClosingSave();
+            StartPendingRestart(); // przed zatrzymaniem usług: nowy proces przejmuje od nas „Pokaż w folderze”
             StopBackgroundServices();
-            StartPendingRestart();
         };
         // Powrót do okna: plik mógł zniknąć albo się zmienić (kopia zapasowa do odświeżenia).
         Activated += (_, _) =>

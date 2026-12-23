@@ -77,6 +77,20 @@ public sealed class BlockDevicesTests
         Assert.False(BlockDevices.IsNotReadyYet("Error mounting /dev/sdd1: GDBus.Error:org.freedesktop.UDisks2.Error.NotAuthorized: Not authorized to perform operation\n"));
     }
 
+    [Theory]
+    [InlineData("/dev/sdb1", "ntfsclone|--force|/dev/disk/by-id/usb-Dysk-part1", "ntfsclone")]
+    [InlineData("/dev/sdb1", "/usr/bin/dd|if=/dev/sdb|of=/tmp/a", "dd")]
+    [InlineData("/dev/nvme0n1p2", "dd|if=/dev/nvme0n1", "dd")]
+    [InlineData("/dev/sdb12", "dd|if=/dev/sdb1", null)]
+    [InlineData("/dev/sdc1", "dd|if=/dev/sdb", null)]
+    [InlineData("/dev/sdb1", "udisksctl|mount|-b|/dev/sdb1", null)]
+    [InlineData("/dev/sdb1", "/usr/sbin/mount.ntfs-3g|/dev/sdb1|/media/u/D", null)]
+    [InlineData("/dev/sdb1", "cat|/kopie/dev/sdb1", null)]
+    [InlineData("/dev/sdb1", "/dev/sdb1", null)]
+    public void UsedBy_FindsProgramReadingTheDrive(string device, string command, string? expected) =>
+        Assert.Equal(expected, BlockDevices.UsedBy(device, [command.Split('|')],
+            p => p == "/dev/disk/by-id/usb-Dysk-part1" ? "/dev/sdb1" : p));
+
     [Fact]
     public void Detects_fstab_conflicts()
     {

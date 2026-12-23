@@ -175,9 +175,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Loaded += (_, _) =>
         {
             ThemeService.Apply(Cfg.ThemeMode);
-            BackgroundPictureLayer.Dim = Cfg.BackgroundDim;
-            BackgroundPictureLayer.Tiled = Cfg.BackgroundTiled;
-            _ = BackgroundPictureLayer.ShowAsync(Cfg.BackgroundPicture);
             CurrentView?.Active?.FocusList();
             var args = Environment.GetCommandLineArgs();
             bool requested = args.Any(a => a.Equals("--polecane", StringComparison.OrdinalIgnoreCase));

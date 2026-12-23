@@ -168,12 +168,15 @@ public static class SingleInstance
     }
 
     /// <summary>Uruchamia ten program od nowa (nowy proces poczeka na koniec bieżącego); bieżący ma się potem zakończyć.</summary>
-    public static void StartReplacement()
+    /// <param name="program">Inny plik programu (po aktualizacji); null: ten sam.</param>
+    /// <param name="flags">Dodatkowe opcje dla nowego procesu.</param>
+    public static void StartReplacement(string? program = null, params IEnumerable<string> flags)
     {
-        var psi = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu.")))
+        var psi = new System.Diagnostics.ProcessStartInfo(program ?? Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Nie znam ścieżki programu.")))
         { UseShellExecute = false };
         psi.ArgumentList.Add(RestartFlag);
         psi.ArgumentList.Add(Environment.ProcessId.ToString());
+        foreach (var flag in flags) psi.ArgumentList.Add(flag);
         System.Diagnostics.Process.Start(psi);
     }
 

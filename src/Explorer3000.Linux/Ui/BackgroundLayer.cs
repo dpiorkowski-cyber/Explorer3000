@@ -4,24 +4,23 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Threading;
 using Explorer3000.Services;
 using SkiaSharp;
 
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// Tło głównego okna: obrazek użytkownika, przykryty kolorem tła z motywu tak mocno, jak wybrano w ustawieniach, a bez
-/// obrazka wzór z motywu (<see cref="WindowPattern"/>), jeśli motyw go ma.
+/// Tło głównego okna (<see cref="App.Background"/>): obrazek użytkownika albo z motywu, przykryty kolorem tła z motywu tak
+/// mocno, jak wybrano w ustawieniach, albo wzór z motywu (<see cref="WindowPattern"/>).
 /// </summary>
 sealed class BackgroundLayer : Panel
 {
     readonly Image _image = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
     readonly Border _dim = new() { Background = Look.Of(ThemeSlot.Window) };
     readonly Border _tiles = new();
+    object? _source; // skąd jest _picture: ścieżka pliku albo dane z motywu
     Bitmap? _picture;
     (WindowPattern Pattern, Argb Color, double Scale) _drawn;
-    int _load;
 
     public BackgroundLayer()
     {
@@ -31,48 +30,62 @@ sealed class BackgroundLayer : Panel
         Children.Add(_image);
         Children.Add(_tiles);
         Children.Add(_dim);
-        Look.Changed += Arrange;
-        Arrange();
+        Look.Changed += Refresh;
+        Refresh();
     }
-
-    /// <summary>Obrazek użytkownika jest wczytany (wzór z motywu się nie liczy).</summary>
-    public bool HasPicture => _picture != null;
-
-    bool _tiled;
-    /// <summary>Obrazek powtarzany w swoim rozmiarze zamiast jednego na całe okno.</summary>
-    public bool Tiled { set { _tiled = value; Arrange(); } }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (TopLevel.GetTopLevel(this) is { } window) window.ScalingChanged += (_, _) => Arrange();
-        Arrange();
+        if (TopLevel.GetTopLevel(this) is { } window) window.ScalingChanged += (_, _) => Refresh();
+        Refresh();
     }
 
-    void Arrange()
+    /// <summary>Wczytuje obrazek od nowa: użytkownik wybrał plik, który mógł się od ostatniego razu zmienić.</summary>
+    public void Reload()
     {
-        var pattern = _picture == null ? Look.Palette.Pattern : WindowPattern.None;
-        _image.IsVisible = _picture != null && !_tiled;
-        _tiles.IsVisible = _picture != null && _tiled || pattern != WindowPattern.None;
+        _source = null;
+        Refresh();
+    }
+
+    /// <summary>Doprowadza tło do tego, co jest w <see cref="App.Background"/>. Nowy obrazek wczytuje się w tle.</summary>
+    public void Refresh()
+    {
+        var background = App.Background;
+        object? source = background.IsOwn ? background.Path : background.Picture?.Data;
+        if (!Equals(_source, source))
+        {
+            _source = source;
+            _picture = null; // poprzedniego nie zwalniamy ręcznie: może być jeszcze rysowany
+            if (source != null) _ = LoadAsync(source);
+        }
+        bool tiled = background.Tiled;
+        _image.Source = _picture;
+        _image.IsVisible = _picture != null && !tiled;
+        _tiles.IsVisible = _picture != null && tiled || background.Pattern != WindowPattern.None;
         _dim.IsVisible = _picture != null;
-        IsVisible = _picture != null || pattern != WindowPattern.None;
-        if (_picture != null)
+        _dim.Opacity = background.Dim / 100.0;
+        IsVisible = _picture != null || background.Pattern != WindowPattern.None;
+        if (background.Pattern == WindowPattern.None)
         {
             _drawn = default;
-            _tiles.Background = _tiled ? Repeat(_picture, _picture.PixelSize.Width, _picture.PixelSize.Height) : null;
+            _tiles.Background = _picture != null && tiled ? Repeat(_picture, _picture.PixelSize.Width, _picture.PixelSize.Height) : null;
             return;
         }
-        if (pattern == WindowPattern.None)
-        {
-            _drawn = default;
-            _tiles.Background = null;
-            return;
-        }
-        var wanted = (Pattern: pattern, Color: Look.Palette[ThemeSlot.Accent], Scale: TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        var wanted = (background.Pattern, Color: Look.Palette[ThemeSlot.Accent], Scale: TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         if (_drawn == wanted) return;
         _drawn = wanted;
         var tile = WindowPatterns.Render(wanted.Pattern, wanted.Color, wanted.Scale);
         _tiles.Background = Repeat(ToBitmap(tile), tile.Width / wanted.Scale, tile.Height / wanted.Scale);
+    }
+
+    async Task LoadAsync(object source)
+    {
+        var bitmap = await Task.Run(() => Load(source));
+        if (!ReferenceEquals(source, _source)) return; // w trakcie wczytywania wybrano inny
+        _picture = bitmap;
+        if (source is string path) App.SetUnreadablePicture(bitmap == null ? path : null);
+        Refresh();
     }
 
     static ImageBrush Repeat(Bitmap bitmap, double width, double height) => new(bitmap)
@@ -91,28 +104,15 @@ sealed class BackgroundLayer : Panel
         return bitmap;
     }
 
-    /// <summary>Pokazuje obrazek z ustawień. Zwraca false, gdy pliku nie da się wczytać: tło jest wtedy takie jak bez niego.</summary>
-    public async Task<bool> ShowAsync(string path)
-    {
-        int load = ++_load;
-        var bitmap = path.Length == 0 ? null : await Task.Run(() => Load(path));
-        if (load != _load) return true; // w trakcie wczytywania wybrano inny
-        // Poprzedniego nie zwalniamy ręcznie: może być jeszcze rysowany.
-        _image.Source = _picture = bitmap;
-        App.SetPictureShown(bitmap != null);
-        Arrange();
-        return bitmap != null || path.Length == 0;
-    }
-
-    public int Dim { set => _dim.Opacity = value / 100.0; }
-
-    static Bitmap? Load(string path)
+    static Bitmap? Load(object source)
     {
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using Stream file = source is string path
+                ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+                : new MemoryStream((byte[])source, writable: false);
             using var codec = SKCodec.Create(new SKManagedStream(file, disposeManagedStream: false));
-            if (codec == null) return null;
+            if (codec == null || source is byte[] && (long)codec.Info.Width * codec.Info.Height > BackgroundPicture.MaxPixelsInTheme) return null;
             var shrink = BackgroundPicture.Shrink(codec.Info.Width, codec.Info.Height);
             file.Position = 0;
             return shrink is { } size ? Bitmap.DecodeToWidth(file, size.Width, BitmapInterpolationMode.HighQuality) : new Bitmap(file);

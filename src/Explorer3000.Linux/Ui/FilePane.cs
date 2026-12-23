@@ -594,12 +594,13 @@ public sealed partial class FilePane : UserControl
         };
         Add(owner, "Owner", L.T("Właściciel"));
 
-        Text("Sha256", "SHA-256", "A.Sha256Text", 150, mono: true);
-        Text("Sha1", "SHA-1", "A.Sha1Text", 300, mono: true);
-        Text("Md5", "MD5", "A.Md5Text", 250, mono: true);
-        Text("Motw", L.T("Pochodzenie"), "A.MotwText", 200);
-        Text("Ads", "xattr", "A.AdsText", 60);
-        Text("Entropy", L.T("Entropia"), "A.EntropyText", 80);
+        // „?.”: bez analizy pliku (A = null) każda komórka zgłaszałaby błąd wiązania do dziennika systemu.
+        Text("Sha256", "SHA-256", "A?.Sha256Text", 150, mono: true);
+        Text("Sha1", "SHA-1", "A?.Sha1Text", 300, mono: true);
+        Text("Md5", "MD5", "A?.Md5Text", 250, mono: true);
+        Text("Motw", L.T("Pochodzenie"), "A?.MotwText", 200);
+        Text("Ads", "xattr", "A?.AdsText", 60);
+        Text("Entropy", L.T("Entropia"), "A?.EntropyText", 80);
 
         void Add(DataGridColumn c, string key, string header)
         {

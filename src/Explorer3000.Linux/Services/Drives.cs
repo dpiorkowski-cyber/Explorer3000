@@ -47,16 +47,59 @@ public static partial class Drives
     public static Task<string?> MountAsync(Window owner, BlockDevice d)
     {
         // Dwuklik i drugi panel: czekamy na trwające montowanie, zamiast zlecać drugie, które udisks odrzuci.
-        if (Mounting.TryGetValue(d.Path, out var running)) return running;
+        if (Mounting.TryGetValue(d.Path, out var running))
+        {
+            App.Ops.Status(L.T($"Montowanie: {BlockDevices.DisplayName(d, Fmt.Size)}…")); // napis mógł już zniknąć
+            return running;
+        }
         var task = Run();
         if (!task.IsCompleted) Mounting[d.Path] = task;
         return task;
 
         async Task<string?> Run()
         {
-            try { return await MountOnceAsync(owner, d); }
-            finally { Mounting.Remove(d.Path); }
+            using var waiting = new CancellationTokenSource();
+            try
+            {
+                if (d.IsLocked) return await MountOnceAsync(owner, d);
+                if (!await ConfirmBusyAsync(owner, d)) return null;
+                _ = ShowWaitingAsync(d, waiting.Token);
+                return await MountOnceAsync(owner, d);
+            }
+            finally
+            {
+                waiting.Cancel();
+                if (!d.IsLocked) App.Ops.Status("");
+                Mounting.Remove(d.Path);
+            }
         }
+    }
+
+    /// <summary>
+    /// Dysk właśnie kopiowany albo sprawdzany przez inny program (ntfsclone, dd): montowanie potrafi wtedy wisieć bez
+    /// końca i ruszyć dopiero po nim, a zapis w trakcie psuje kopię dysku. Najpierw pytanie.
+    /// </summary>
+    static async Task<bool> ConfirmBusyAsync(Window owner, BlockDevice d)
+    {
+        // Zamontowany przed chwilą przez kogoś innego nie jest „zajęty”: MountOnceAsync tylko zwróci jego punkt.
+        var program = await Task.Run(() => Find(d.Path) is { IsMounted: true } ? null : BlockDevices.UsedBy(d.Path, BlockDevices.CommandLines()));
+        if (program == null) return true;
+        return await Dialogs.Confirm(owner, L.T("Dysk jest zajęty"),
+            L.T($"Dysku {BlockDevices.DisplayName(d, Fmt.Size)} używa teraz inny program ({program}).\n\nMontowanie może czekać, aż skończy, albo się nie udać. Jeśli to kopiowanie całego dysku, zamontowanie go w trakcie może zepsuć kopię."),
+            L.T("Zamontuj mimo to"), L.T("Anuluj"));
+    }
+
+    /// <summary>
+    /// Pasek stanu od pierwszej chwili: zajęty albo rozkręcający się dysk montuje się nawet kilkadziesiąt sekund
+    /// i bez tego kliknięcie wyglądało, jakby nic nie zrobiło.
+    /// </summary>
+    static async Task ShowWaitingAsync(BlockDevice d, CancellationToken done)
+    {
+        var name = BlockDevices.DisplayName(d, Fmt.Size);
+        App.Ops.Status(L.T($"Montowanie: {name}…"));
+        try { await Task.Delay(5000, done); }
+        catch (OperationCanceledException) { return; }
+        App.Ops.Status(L.T($"Montowanie: {name} trwa dłużej niż zwykle. Dysk się rozkręca albo używa go inny program."));
     }
 
     /// <summary>Trwające montowania (ścieżka urządzenia). Tylko w wątku okna.</summary>
@@ -90,9 +133,12 @@ public static partial class Drives
             await Task.Delay(700);
             now = await Task.Run(() => Find(d.Path));
             if (now is { IsMounted: true }) return now.MountPoints[0];
+            var user = now == null ? null : await Task.Run(() => BlockDevices.UsedBy(d.Path, BlockDevices.CommandLines()));
             App.Ops.Warn(now == null
                 ? L.T($"Dysk {d.Name} został odłączony.")
-                : L.T($"Nie udało się zamontować {d.Name}:\n{output.Trim()}"));
+                : user != null
+                    ? L.T($"Dysku {BlockDevices.DisplayName(d, Fmt.Size)} używa teraz inny program ({user}). Spróbuj ponownie, gdy skończy.\n\n{output.Trim()}")
+                    : L.T($"Nie udało się zamontować {d.Name}:\n{output.Trim()}"));
             return null;
         }
     }

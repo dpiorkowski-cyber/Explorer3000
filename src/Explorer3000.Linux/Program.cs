@@ -121,7 +121,8 @@ public static class Program
             return StartUi(args);
         }
 
-        args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
+        if (Has(FileManagerBus.TakeOverFlag)) FileManagerBus.TakeOver(); // stary proces czeka z końcem, aż to zrobimy
+        args = SingleInstance.WaitForPreviousInstance(args); // aktualizacja, zmiana języka: poprzedni proces jeszcze się zamyka
         // Start przez D-Bus („Pokaż w folderze”, gdy program nie działał): jak start w tle - okno pokaże samo wywołanie.
         BackgroundStart = Has(AppFlags.Background) || Has(FileManagerBus.ActivationFlag);
         StartupPath = SingleInstance.ExtractPath(args);

@@ -1,6 +1,6 @@
 namespace Explorer3000.Services;
 
-/// <summary>Wzór w tle głównego okna, który należy do gotowego motywu (<see cref="BuiltInThemes.PatternOf"/>).</summary>
+/// <summary>Rysowany wzór w tle głównego okna, który należy do gotowego motywu (<see cref="BuiltInThemes.PatternOf"/>).</summary>
 public enum WindowPattern { None, Paws }
 
 /// <summary>

@@ -43,6 +43,9 @@
   "Odblokowanie dysku": "Unlocking the disk",
   "Dysk {0} został odłączony.": "Disk {0} was unplugged.",
   "Nie udało się zamontować {0}:\n{1}": "Could not mount {0}:\n{1}",
+  "Montowanie: {0}…": "Mounting: {0}…",
+  "Montowanie: {0} trwa dłużej niż zwykle. Dysk się rozkręca albo używa go inny program.": "Mounting: {0} is taking longer than usual. The drive is spinning up or another program is using it.",
+  "Dysku {0} używa teraz inny program ({1}). Spróbuj ponownie, gdy skończy.\n\n{2}": "Another program ({1}) is using drive {0}. Try again when it finishes.\n\n{2}",
   "Zaszyfrowany dysk najpierw odblokuj (prawy klik → Zamontuj). Montowanie LUKS na stałe wymaga też wpisu w /etc/crypttab - tego Explorer3000 nie zmienia.": "Unlock the encrypted disk first (right-click → Mount). Mounting LUKS permanently also needs an /etc/crypttab entry - Explorer3000 does not change that file.",
   "Brak pkexec (polkit) - nie da się zmienić /etc/fstab z programu.": "pkexec (polkit) is missing - /etc/fstab cannot be changed from the program.",
   "Zamontuj na stałe": "Mount permanently",
@@ -197,5 +200,9 @@
   "Uruchomić jako administrator?": "Run as administrator?",
   "„{0}” zadziała jako root:\n\n{1}\n\nMoże zmienić każdy plik w systemie, a nowe pliki będą należeć do roota.": "“{0}” will run as root:\n\n{1}\n\nIt can change any file on the system, and new files will belong to root.",
   "Uruchom jako root": "Run as root",
-  "Zadania zmień w zwykłym oknie Explorer3000.\n\nOkno administratora ma tylko kopię Twoich ustawień, więc zmiana zniknęłaby po jego zamknięciu.": "Change jobs in the regular Explorer3000 window.\n\nThe administrator window only has a copy of your settings, so the change would be gone once it closes."
+  "Zadania zmień w zwykłym oknie Explorer3000.\n\nOkno administratora ma tylko kopię Twoich ustawień, więc zmiana zniknęłaby po jego zamknięciu.": "Change jobs in the regular Explorer3000 window.\n\nThe administrator window only has a copy of your settings, so the change would be gone once it closes.",
+  "Dysk jest zajęty": "The disk is in use",
+  "Dysku {0} używa teraz inny program ({1}).\n\nMontowanie może czekać, aż skończy, albo się nie udać. Jeśli to kopiowanie całego dysku, zamontowanie go w trakcie może zepsuć kopię.": "The disk {0} is being used by another program ({1}).\n\nMounting may wait until it finishes, or fail. If the whole disk is being copied, mounting it now may damage the copy.",
+  "Zamontuj mimo to": "Mount anyway",
+  "„Pokaż w folderze” z przeglądarki i innych programów otwiera teraz {0}, bo był uruchomiony wcześniej. Zamknij wszystkie jego okna, a wróci do Explorer3000.": "\"Show in folder\" from your browser and other programs now opens {0}, because it was started earlier. Close all its windows and it will come back to Explorer3000."
 }

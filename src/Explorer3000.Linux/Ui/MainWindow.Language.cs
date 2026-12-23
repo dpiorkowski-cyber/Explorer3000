@@ -46,8 +46,29 @@ public sealed partial class MainWindow
     void StartPendingRestart()
     {
         if (!_restartPending) return;
-        try { SingleInstance.StartReplacement(); }
+        // Closing przychodzi drugi raz z desktop.Shutdown() w Closed. Drugi nowy proces odebrałby pierwszemu okno i „Pokaż w folderze”.
+        _restartPending = false;
+        try { StartReplacement(); }
         catch (Exception ex) { DesktopNotify.Send("Explorer3000", L.T($"Nie udało się uruchomić programu ponownie: {ex.Message}")); }
+    }
+
+    /// <summary>Nowy proces (ten sam program albo świeżo zainstalowany) czeka na koniec tego i przejmuje „Pokaż w folderze”.</summary>
+    void StartReplacement(string? program = null)
+    {
+        _handOverFileManagerBus = _fileManagerBus != null;
+        SingleInstance.StartReplacement(program, _handOverFileManagerBus ? [FileManagerBus.TakeOverFlag] : []);
+    }
+
+    bool TryStartReplacement(string? program)
+    {
+        if (program == null) return false;
+        try { StartReplacement(program); }
+        catch (Exception ex)
+        {
+            ErrorLog.Write(ex, "restart");
+            return false;
+        }
+        return true;
     }
 
     /// <summary>Użytkownik został w programie: po przywróceniu kopii zmiany ustawień nie będą już zapisywane.</summary>

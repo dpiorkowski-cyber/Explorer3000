@@ -77,26 +77,33 @@ public sealed class App : Application
     /// Motyw kolorów w całym programie, także w otwartych oknach (null = domyślny). Nie zapisuje ustawień:
     /// okno „Kolory programu” pokazuje tak zmiany na próbę.
     /// </summary>
-    public static void ApplyColors(ColorTheme? theme)
+    public static void ApplyColors(ColorTheme? theme, WindowBackground? background = null)
     {
         if (Current is not App app) return;
         app._colors = theme;
+        Background = background ?? WindowBackground.Of(theme);
         ColorsChanging?.Invoke();
         FluentColors.Apply(app, app._fluent, PaletteOf(theme, dark: true), PaletteOf(theme, dark: false));
         Look.ApplyTheme(PaletteOf(theme, IsDark));
     }
 
-    static bool _picture;
+    static ThemePalette PaletteOf(ColorTheme? theme, bool dark) => ThemeColors.Palette(theme, dark, Style, Background);
 
-    static ThemePalette PaletteOf(ColorTheme? theme, bool dark) => ThemeColors.Palette(theme, dark, Style, _picture);
+    /// <summary>Co jest teraz w tle głównego okna. Rysuje je <see cref="BackgroundLayer"/>.</summary>
+    internal static WindowBackground Background { get; private set; } = WindowBackground.Empty;
 
-    /// <summary>Główne okno pokazało albo schowało obrazek w tle: panele robią się półprzezroczyste albo wracają do koloru z motywu.</summary>
-    internal static void SetPictureShown(bool shown)
+    /// <summary>Własny obrazek użytkownika, którego nie udało się wczytać: okno wygląda tak, jakby go nie wybrano.</summary>
+    internal static string? UnreadablePicture { get; private set; }
+
+    internal static void SetUnreadablePicture(string? path)
     {
-        if (_picture == shown) return;
-        _picture = shown;
-        ApplyColors((Current as App)?._colors);
+        if (UnreadablePicture == path) return;
+        UnreadablePicture = path;
+        ApplyColors();
     }
+
+    /// <summary>Zmienił się tylko układ albo przyciemnienie: kolorów nie trzeba nakładać od nowa.</summary>
+    internal static void UpdateBackground() => Background = WindowBackground.Of(Config, ThemeColors.Find(Config, Config.ColorTheme), UnreadablePicture);
 
     /// <summary>Plik style.css z kolorami użytkownika. Null w oknie administratora: root nie bierze niczego z plików użytkownika.</summary>
     public static UserStyleFile? StyleFile { get; private set; }
@@ -109,13 +116,18 @@ public sealed class App : Application
     /// <summary>Kolory z ustawień i ze style.css, odświeżane po zmianie tego pliku.</summary>
     static void InitColors()
     {
-        if (!AdminMode.Active) StyleFile = new UserStyleFile(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyColors((Current as App)?._colors)));
+        if (!AdminMode.Active) StyleFile = new UserStyleFile(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyColors((Current as App)?._colors, Background)));
         ApplyColors();
         ApplyTheme(Config.ThemeMode);
     }
 
     /// <summary>Kolory wybrane w ustawieniach.</summary>
-    public static void ApplyColors() => ApplyColors(ThemeColors.Find(Config, Config.ColorTheme));
+    public static void ApplyColors()
+    {
+        var theme = ThemeColors.Find(Config, Config.ColorTheme);
+        // Okno administratora nie wczytuje plików użytkownika, których nie potrzebuje.
+        ApplyColors(theme, AdminMode.Active ? WindowBackground.Of(theme) : WindowBackground.Of(Config, theme, UnreadablePicture));
+    }
 
     public static void ApplyTheme(string mode)
     {
@@ -171,6 +183,7 @@ public sealed class App : Application
             return;
         }
         Config = ConfigService.Load();
+        if (ThemeStore.TakeOver(Config)) ConfigService.Save(Config);
         Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
         InitColors();

@@ -11,14 +11,17 @@ namespace Explorer3000.Services;
 /// Motyw kolorów w osobnym pliku (*.e3ktheme): do przeniesienia na inny komputer albo wysłania komuś. To zwykły JSON,
 /// można go poprawić w edytorze albo wygenerować innym programem:
 /// <code>{ "Format": "explorer3000-theme", "Version": 1, "Name": "…", "BasedOn": "", "Dark": { "Window": "#13251B" }, "Light": { … } }</code>
-/// Nazwy kolorów: <see cref="ThemeSlot"/>, wartości „#RRGGBB” albo „#AARRGGBB”, każdy można pominąć. Plik może być od
-/// kogoś obcego, więc odczyt bierze z niego tylko nazwę i kolory, resztę pomija, a uszkodzony odrzuca w całości.
+/// Nazwy kolorów: <see cref="ThemeSlot"/>, wartości „#RRGGBB” albo „#AARRGGBB”, każdy można pominąć. Motyw może mieć obrazek
+/// w tle okna, w całości w tym samym pliku (wersja 2.0.0 go pomija):
+/// <code>"Background": { "Layout": "Window" albo "Tiles", "Dim": 60, "Picture": "plik PNG, JPEG, WebP, GIF albo BMP w base64" }</code>
+/// Plik może być od kogoś obcego, więc odczyt bierze z niego tylko to, co wyżej, a uszkodzony odrzuca w całości.
 /// </summary>
 public static class ThemeFile
 {
     public const string Extension = ".e3ktheme";
     const string FormatId = "explorer3000-theme";
-    const int Version = 1, MaxBytes = 256 * 1024, MaxName = 80;
+    const int Version = 1, MaxBytes = BackgroundPicture.MaxFileInTheme / 3 * 4 + 256 * 1024, MaxName = 80;
+    const string Tiles = "Tiles", Whole = "Window";
 
     public static byte[] Export(ColorTheme theme)
     {
@@ -39,6 +42,8 @@ public static class ThemeFile
             ["Dark"] = Colors(theme, dark: true),
             ["Light"] = Colors(theme, dark: false),
         };
+        if (theme.Picture is { } picture)
+            file["Background"] = new JsonObject { ["Layout"] = picture.Tiled ? Tiles : Whole, ["Dim"] = picture.Dim, ["Picture"] = Convert.ToBase64String(picture.Data) };
         return Encoding.UTF8.GetBytes(file.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) }) + "\n");
     }
 
@@ -49,17 +54,40 @@ public static class ThemeFile
         return (name.Length > 0 ? name : "explorer3000") + Extension;
     }
 
-    /// <summary>Motyw z pliku, jeszcze bez miejsca w ustawieniach. Plik, z którego nie da się go odczytać = <see cref="InvalidDataException"/>.</summary>
-    public static ColorTheme Read(string path)
+    /// <summary>
+    /// Motyw do eksportu razem z tym, co widać w tle okna: z własnym obrazkiem użytkownika albo z przyciemnieniem, które ustawił
+    /// przy obrazku z motywu. Obrazka, którego nie da się dołączyć, dotyczy <see cref="InvalidDataException"/>.
+    /// </summary>
+    public static ColorTheme WithBackground(ColorTheme theme, WindowBackground background)
     {
-        using var file = File.OpenRead(path);
-        var data = new byte[MaxBytes + 1];
-        int length = file.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
-        if (length > MaxBytes) throw NotTheme(L.T("Plik jest za duży na motyw kolorów."));
-        return Import(data.AsMemory(0, length));
+        var copy = theme.Copy();
+        if (background.IsOwn)
+        {
+            using var file = new FileStream(background.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length > BackgroundPicture.MaxFileInTheme)
+                throw NotTheme(L.T($"Obrazek jest za duży, żeby dołączyć go do motywu. Limit to {BackgroundPicture.MaxFileInTheme / 1024 / 1024} MB."));
+            var data = new byte[file.Length];
+            file.ReadExactly(data);
+            if (!BackgroundPicture.IsPicture(data)) throw NotTheme(L.T("Tego obrazka nie da się dołączyć do motywu."));
+            copy.Picture = new ThemePicture(data, background.Tiled, background.Dim);
+        }
+        // Obrazek z gotowego motywu wystarczy wskazać (BasedOn), chyba że ma inne przyciemnienie.
+        else if (background.Picture is { } picture && picture.Dim != background.Dim) copy.Picture = picture with { Dim = background.Dim };
+        return copy;
     }
 
-    public static ColorTheme Import(ReadOnlyMemory<byte> data)
+    /// <summary>Motyw z pliku, jeszcze bez miejsca w ustawieniach. Plik, z którego nie da się go odczytać = <see cref="InvalidDataException"/>.</summary>
+    /// <param name="stored">Plik z katalogu motywów: może nie mieć żadnego koloru, gdy użytkownik zapisał domyślne pod swoją nazwą.</param>
+    public static ColorTheme Read(string path, bool stored = false)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var data = new byte[Math.Min(file.Length, MaxBytes) + 1];
+        int length = file.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
+        if (length == data.Length) throw NotTheme(L.T("Plik jest za duży na motyw kolorów."));
+        return Import(data.AsMemory(0, length), stored);
+    }
+
+    public static ColorTheme Import(ReadOnlyMemory<byte> data, bool stored = false)
     {
         if (data.Span.StartsWith(Encoding.UTF8.Preamble)) data = data[Encoding.UTF8.Preamble.Length..];
         try
@@ -79,8 +107,9 @@ public static class ThemeFile
                 BasedOn = ThemeColors.IsBuiltIn(basis) ? basis : "",
                 Dark = Colors(root, "Dark"),
                 Light = Colors(root, "Light"),
+                Picture = Picture(root),
             };
-            if (theme.Dark.Count + theme.Light.Count == 0) throw NotTheme(L.T("W pliku nie ma żadnego koloru."));
+            if (theme.Dark.Count + theme.Light.Count == 0 && theme.Picture == null && !stored) throw NotTheme(L.T("W pliku nie ma żadnego koloru."));
             return theme;
         }
         catch (JsonException) { throw NotTheme(L.T("Plik jest uszkodzony albo to nie jest motyw kolorów.")); }
@@ -107,6 +136,17 @@ public static class ThemeFile
             colors[name] = color.ToString();
         }
         return colors;
+    }
+
+    static ThemePicture? Picture(JsonElement root)
+    {
+        if (!root.TryGetProperty("Background", out var part) || part.ValueKind != JsonValueKind.Object || Text(part, "Picture") is not { Length: > 0 } text) return null;
+        if (text.Length > (BackgroundPicture.MaxFileInTheme + 2L) / 3 * 4) throw NotTheme(L.T("Obrazek w pliku motywu jest za duży."));
+        var data = new byte[text.Length / 4 * 3 + 3];
+        if (!Convert.TryFromBase64String(text, data, out int length) || !BackgroundPicture.IsPicture(data.AsSpan(0, length)))
+            throw NotTheme(L.T("Obrazek w pliku motywu jest uszkodzony."));
+        int dim = part.TryGetProperty("Dim", out var d) && d.ValueKind == JsonValueKind.Number && d.TryGetInt32(out int value) ? value : BackgroundPicture.DefaultDim;
+        return new ThemePicture(data[..length], Text(part, "Layout") == Tiles, Math.Clamp(dim, 0, BackgroundPicture.MaxDim));
     }
 
     /// <summary>Nazwa jest tylko do pokazania: w jednej linii, bez znaków sterujących i odwracających kierunek pisma.</summary>

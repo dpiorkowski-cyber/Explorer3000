@@ -62,4 +62,14 @@ public sealed class DesktopAppsTests
     [InlineData("skrypt.SH", ".sh")]
     [InlineData("Makefile", "makefile")]
     public void Editor_key(string name, string key) => Assert.Equal(key, DesktopApps.EditorKey(name));
+
+    [Fact]
+    public void WindowKeys_IncludeStartupWMClass()
+    {
+        // Zgłoszenie użytkownika: Obsidian 1.16 nazwał okno „md.obsidian.Obsidian” i przestało wychodzić na wierzch.
+        var obsidian = DesktopApps.Parse("[Desktop Entry]\nName=Obsidian\nExec=/usr/bin/obsidian %U\nStartupWMClass=md.obsidian.Obsidian".Split('\n'), "obsidian.desktop")!;
+        Assert.Equal(["obsidian", "md.obsidian.obsidian"], DesktopApps.WindowKeys(obsidian));
+        var kate = DesktopApps.Parse("[Desktop Entry]\nName=Kate\nExec=kate -b %U".Split('\n'), "org.kde.kate.desktop")!;
+        Assert.Equal(["org.kde.kate", "kate"], DesktopApps.WindowKeys(kate));
+    }
 }

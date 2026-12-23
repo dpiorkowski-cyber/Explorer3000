@@ -43,6 +43,7 @@ public partial class MainWindow
         };
         w.Body.Children.Add(Row(L.T("Tryb"), theme));
         var colors = new ComboBox { MinWidth = 220 };
+        var export = Look.Button(L.T("Eksportuj…"), () => _ = ColorThemeWindow.ExportAsync(w, ThemeColors.Find(Cfg, Cfg.ColorTheme) ?? BuiltInThemes.All[0], App.Background), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"));
         bool filling = false;
         void FillColors()
         {
@@ -53,12 +54,18 @@ public partial class MainWindow
             filling = false;
         }
         FillColors();
+        // Domyślny nie ma własnych kolorów: bez obrazka w tle plik byłby pusty.
+        void UpdateExport() => export.IsEnabled = Cfg.ColorTheme.Length > 0 || App.Background.IsOwn;
+        UpdateExport();
+        Look.Changed += UpdateExport;
+        w.Closed += (_, _) => Look.Changed -= UpdateExport;
         colors.SelectionChanged += (_, _) =>
         {
             if (filling || colors.SelectedIndex < 0) return;
-            var id = ThemeColors.All(Cfg)[colors.SelectedIndex].Id;
-            if (id == Cfg.ColorTheme) return;
-            Cfg.ColorTheme = id;
+            var chosen = ThemeColors.All(Cfg)[colors.SelectedIndex];
+            if (chosen.Id == Cfg.ColorTheme) return;
+            Cfg.ColorTheme = chosen.Id;
+            WindowBackground.ThemeChosen(Cfg, chosen);
             App.ApplyColors();
             ScheduleSave();
         };
@@ -73,6 +80,19 @@ public partial class MainWindow
             ScheduleSave();
         }));
         w.Body.Children.Add(Row(L.T("Motyw kolorów"), colorRow));
+        var fileRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        fileRow.Children.Add(Look.Button(L.T("Importuj…"), async () =>
+        {
+            if (await ColorThemeWindow.ImportAsync(w) is not { } theme) return;
+            var draft = new ThemeDraft(Cfg);
+            draft.Import(theme);
+            if (!await ColorThemeWindow.SaveAsync(w, draft, Cfg)) return;
+            FillColors();
+            App.ApplyColors();
+            ScheduleSave();
+        }, L.T("Dodaje motyw z pliku. Obecne motywy zostają.")));
+        fileRow.Children.Add(export);
+        w.Body.Children.Add(Row(L.T("Motyw w pliku"), fileRow));
         AddBackground(w);
         var languages = LanguageChoices();
         var language = new ComboBox { ItemsSource = languages.Select(l => l.Label).ToList(), MinWidth = 220 };
@@ -95,6 +115,7 @@ public partial class MainWindow
             asDefault.IsChecked = DefaultFileManager.IsEnabled;
             hotkey!.IsChecked = Hotkey.IsSupported && Hotkey.IsEnabled; // włączenie menedżera ustawia też Super+E
         };
+        AddFileManagerHolder(w);
         var background = Option(w, L.T("Działaj w tle (start z systemem, ikona w zasobniku)"), Cfg.RunInBackground,
             L.T("Zamknięcie okna chowa je do ikony w zasobniku. Explorer3000 startuje razem z pulpitem, więc foldery i Super+E otwierają się od razu.\nW GNOME ikona wymaga rozszerzenia AppIndicator."));
         background.Click += (_, _) =>
@@ -212,55 +233,78 @@ public partial class MainWindow
         return t;
     }
 
-    /// <summary>Obrazek w tle okna: plik i przyciemnienie. Działa od razu, jak reszta tego okna.</summary>
+    /// <summary>Tło okna: z motywu, własny obrazek albo żadne, do tego układ i przyciemnienie. Działa od razu, jak reszta tego okna.</summary>
     void AddBackground(DialogWindow w)
     {
-        var name = Look.Text("", 13);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        name.MaxWidth = 210;
-        name.TextWrapping = TextWrapping.NoWrap;
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        var source = new ComboBox { MinWidth = 220, MaxWidth = 260 };
+        var sources = new List<string>();
         var percent = Look.Text("", 13);
         percent.VerticalAlignment = VerticalAlignment.Center;
-        var dim = new Slider { Minimum = 0, Maximum = BackgroundPicture.MaxDim, Value = Cfg.BackgroundDim, Width = 220 };
+        var dim = new Slider { Minimum = 0, Maximum = BackgroundPicture.MaxDim, Width = 220, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(dim, L.T("Przyciemnienie"));
         var dimRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         dimRow.Children.Add(dim);
         dimRow.Children.Add(percent);
         var dimLine = Row(L.T("Przyciemnienie"), dimRow);
         var layout = new ComboBox { ItemsSource = new[] { L.T("Jeden na całe okno"), L.T("Powtarzany w kafelkach") }, SelectedIndex = Cfg.BackgroundTiled ? 1 : 0, MinWidth = 220 };
-        layout.SelectionChanged += (_, _) =>
+        var layoutLine = Row(L.T("Układ obrazka"), layout);
+        bool filling = false;
+
+        void Refresh()
         {
-            _background.Tiled = Cfg.BackgroundTiled = layout.SelectedIndex == 1;
+            filling = true;
+            var theme = ThemeColors.Find(Cfg, Cfg.ColorTheme);
+            bool own = WindowBackground.UsesOwn(Cfg), themed = WindowBackground.HasOwn(theme);
+            var labels = new List<string>();
+            sources.Clear();
+            void Add(string value, string label)
+            {
+                sources.Add(value);
+                labels.Add(label);
+            }
+            if (themed) Add(WindowBackground.FromTheme, L.T("Z motywu"));
+            if (Cfg.BackgroundPicture.Length > 0)
+            {
+                var file = Path.GetFileName(Cfg.BackgroundPicture);
+                Add("", App.UnreadablePicture == Cfg.BackgroundPicture ? L.T($"{file}: nie da się wczytać") : file);
+            }
+            Add(WindowBackground.Off, L.T("Bez obrazka"));
+            source.ItemsSource = labels;
+            source.SelectedIndex = sources.IndexOf(own ? "" : themed && Cfg.BackgroundSource != WindowBackground.Off ? WindowBackground.FromTheme : WindowBackground.Off);
+            ToolTip.SetTip(source, own ? Cfg.BackgroundPicture : null);
+            layoutLine.IsVisible = own;
+            dimLine.IsVisible = own || App.Background.HasPicture;
+            dim.Value = own ? Cfg.BackgroundDim : App.Background.Dim;
+            percent.Text = $"{(int)dim.Value}%";
+            filling = false;
+        }
+        source.SelectionChanged += (_, _) =>
+        {
+            if (filling || source.SelectedIndex < 0) return;
+            Cfg.BackgroundSource = sources[source.SelectedIndex];
+            App.ApplyColors();
             ScheduleSave();
         };
-        var layoutLine = Row(L.T("Układ obrazka"), layout);
-        Button remove = null!;
-        remove = Look.Button(L.T("Usuń"), () => _ = SetAsync(""), L.T("Okno bez obrazka. Plik zostaje na dysku."));
-        async Task SetAsync(string path)
+        layout.SelectionChanged += (_, _) =>
         {
-            Cfg.BackgroundPicture = path;
+            Cfg.BackgroundTiled = layout.SelectedIndex == 1;
+            App.UpdateBackground();
+            _background.Refresh();
             ScheduleSave();
-            Describe(await _background.ShowAsync(path));
-        }
-        void Describe(bool loaded)
-        {
-            bool any = Cfg.BackgroundPicture.Length > 0;
-            name.Text = !any ? L.T("Brak") : loaded ? Path.GetFileName(Cfg.BackgroundPicture) : L.T($"{Path.GetFileName(Cfg.BackgroundPicture)}: nie da się wczytać");
-            ToolTip.SetTip(name, any ? Cfg.BackgroundPicture : null);
-            percent.Text = $"{Cfg.BackgroundDim}%";
-            remove.IsVisible = layoutLine.IsVisible = dimLine.IsVisible = any;
-        }
+        };
         dim.ValueChanged += (_, e) =>
         {
+            if (filling) return;
             int value = (int)Math.Round(e.NewValue);
-            if (value == Cfg.BackgroundDim) return;
-            _background.Dim = Cfg.BackgroundDim = value;
+            if (WindowBackground.UsesOwn(Cfg)) Cfg.BackgroundDim = value;
+            else Cfg.ThemeBackgroundDim = value;
+            App.UpdateBackground();
+            _background.Refresh();
             percent.Text = $"{value}%";
             ScheduleSave();
         };
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        line.Children.Add(name);
+        line.Children.Add(source);
         line.Children.Add(Look.Button(L.T("Wybierz obrazek…"), async () =>
         {
             var files = await w.StorageProvider.OpenAsync(new FilePickerOpenOptions
@@ -268,13 +312,19 @@ public partial class MainWindow
                 Title = L.T("Obrazek w tle okna"),
                 FileTypeFilter = [new FilePickerFileType(L.T("Obrazki")) { Patterns = BackgroundPicture.Extensions.SelectMany(e => new[] { "*" + e, "*" + e.ToUpperInvariant() }).ToList() }, FilePickerFileTypes.All],
             });
-            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) await SetAsync(path);
+            if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+            (Cfg.BackgroundPicture, Cfg.BackgroundSource) = (path, "");
+            App.SetUnreadablePicture(null);
+            App.ApplyColors();
+            _background.Reload(); // ten sam plik mógł się od ostatniego razu zmienić
+            ScheduleSave();
         }));
-        line.Children.Add(remove);
         w.Body.Children.Add(Row(L.T("Obrazek w tle okna"), line));
         w.Body.Children.Add(layoutLine);
         w.Body.Children.Add(dimLine);
-        Describe(Cfg.BackgroundPicture.Length == 0 || _background.HasPicture);
+        Look.Changed += Refresh; // inny motyw może mieć własne tło, a pliku może nie dać się wczytać
+        w.Closed += (_, _) => Look.Changed -= Refresh;
+        Refresh();
     }
 
     static Control Row(string label, Control control)

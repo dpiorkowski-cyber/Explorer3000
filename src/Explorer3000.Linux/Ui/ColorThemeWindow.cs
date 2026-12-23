@@ -54,8 +54,14 @@ public sealed class ColorThemeWindow : DialogWindow
             FillThemes();
             Changed();
         }, L.T("Obecne kolory jako nowy motyw na liście"));
-        _export = Look.Button(L.T("Eksportuj…"), () => _ = ExportAsync(), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"));
-        var import = Look.Button(L.T("Importuj…"), () => _ = ImportAsync(), L.T("Dodaje motyw z pliku. Obecne motywy zostają."));
+        _export = Look.Button(L.T("Eksportuj…"), () => _ = ExportAsync(this, _draft.Current, _draft.Background(App.UnreadablePicture)), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"));
+        var import = Look.Button(L.T("Importuj…"), async () =>
+        {
+            if (await ImportAsync(this) is not { } theme) return;
+            _draft.Import(theme);
+            FillThemes();
+            Changed();
+        }, L.T("Dodaje motyw z pliku. Obecne motywy zostają."));
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         top.Children.Add(Look.Text(L.T("Motyw"), 13));
         top.Children.Add(_themes);
@@ -101,9 +107,9 @@ public sealed class ColorThemeWindow : DialogWindow
         if (App.StyleFile is { } style) AddStyleFile(style);
 
         AddButton(L.T("Anuluj"), () => Close(false));
-        AddButton(L.T("Zapisz"), () =>
+        AddButton(L.T("Zapisz"), async () =>
         {
-            _draft.SaveTo(_cfg);
+            if (!await SaveAsync(this, _draft, _cfg)) return;
             _saved = true;
             Close(true);
         }, primary: true);
@@ -111,7 +117,7 @@ public sealed class ColorThemeWindow : DialogWindow
         _apply.Tick += (_, _) =>
         {
             _apply.Stop();
-            App.ApplyColors(_draft.Current);
+            App.ApplyColors(_draft.Current, _draft.Background(App.UnreadablePicture));
         };
         void Refresh()
         {
@@ -145,37 +151,69 @@ public sealed class ColorThemeWindow : DialogWindow
     void UpdateButtons()
     {
         _rename.IsEnabled = _remove.IsEnabled = _draft.IsOwn;
-        _export.IsEnabled = _draft.Current.Id.Length > 0; // domyślny nie ma własnych kolorów, plik byłby pusty
+        // Domyślny nie ma własnych kolorów: bez obrazka w tle plik byłby pusty.
+        _export.IsEnabled = _draft.Current.Id.Length > 0 || _draft.Background(App.UnreadablePicture).IsOwn;
     }
 
-    async Task ExportAsync()
+    /// <summary>Zapisuje zmiany w motywach. Gdy się nie uda, mówi dlaczego i zwraca fałsz.</summary>
+    internal static async Task<bool> SaveAsync(Window owner, ThemeDraft draft, AppConfig cfg)
     {
-        var theme = _draft.Current;
-        var file = await StorageProvider.SaveAsync(new FilePickerSaveOptions
+        try
+        {
+            draft.SaveTo(cfg);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Dialogs.Info(owner, L.T("Kolory programu"), L.T($"Nie udało się zapisać motywu:\n{ex.Message}"));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Pyta o miejsce i zapisuje motyw do pliku razem z tym, co widać w tle okna. O własny obrazek użytkownika pyta: może
+    /// go nie chcieć nikomu wysyłać.
+    /// </summary>
+    internal static async Task ExportAsync(Window owner, ColorTheme theme, WindowBackground background)
+    {
+        if (background.IsOwn)
+        {
+            // Domyślny motyw nie ma własnych kolorów: bez obrazka plik byłby pusty.
+            string[] options = theme.Id.Length > 0 ? [L.T("Dołącz"), L.T("Anuluj"), L.T("Bez obrazka")] : [L.T("Dołącz"), L.T("Anuluj")];
+            int answer = await Dialogs.Choose(owner, L.T("Eksportuj motyw"), L.T($"Dołączyć do motywu obrazek z tła okna ({Path.GetFileName(background.Path)})?\n\nKto zaimportuje ten plik, zobaczy ten sam obrazek."), options);
+            if (answer == 2) background = WindowBackground.Of(theme);
+            else if (answer != 0) return;
+        }
+        try { theme = ThemeFile.WithBackground(theme, background); }
+        catch (Exception ex)
+        {
+            await Dialogs.Info(owner, L.T("Eksportuj motyw"), ex.Message);
+            return;
+        }
+        var file = await owner.StorageProvider.SaveAsync(new FilePickerSaveOptions
         {
             Title = L.T("Eksportuj motyw"), SuggestedFileName = ThemeFile.FileName(theme), DefaultExtension = ThemeFile.Extension[1..],
         });
         if (file?.TryGetLocalPath() is not { } path) return;
         try { SafeFile.Write(path, ThemeFile.Export(theme)); }
-        catch (Exception ex) { await Dialogs.Info(this, L.T("Eksportuj motyw"), L.T($"Nie udało się zapisać pliku:\n{ex.Message}")); }
+        catch (Exception ex) { await Dialogs.Info(owner, L.T("Eksportuj motyw"), L.T($"Nie udało się zapisać pliku:\n{ex.Message}")); }
     }
 
-    async Task ImportAsync()
+    /// <summary>Motyw z pliku wybranego przez użytkownika. Null, gdy zrezygnował albo pliku nie da się odczytać (wtedy z komunikatem).</summary>
+    internal static async Task<ColorTheme?> ImportAsync(Window owner)
     {
-        var files = await StorageProvider.OpenAsync(new FilePickerOpenOptions
+        var files = await owner.StorageProvider.OpenAsync(new FilePickerOpenOptions
         {
             Title = L.T("Importuj motyw"),
             FileTypeFilter = [new FilePickerFileType(L.T("Motyw Explorer3000")) { Patterns = ["*" + ThemeFile.Extension] }, FilePickerFileTypes.All],
         });
-        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
-        try { _draft.Import(ThemeFile.Read(path)); }
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return null;
+        try { return ThemeFile.Read(path); }
         catch (Exception ex)
         {
-            await Dialogs.Info(this, L.T("Importuj motyw"), L.T($"Nie udało się wczytać motywu:\n{ex.Message}"));
-            return;
+            await Dialogs.Info(owner, L.T("Importuj motyw"), L.T($"Nie udało się wczytać motywu:\n{ex.Message}"));
+            return null;
         }
-        FillThemes();
-        Changed();
     }
 
     /// <summary>Odświeża próbki i (z krótką zwłoką, bo przeciąganie po polu koloru daje wiele zmian) cały program.</summary>

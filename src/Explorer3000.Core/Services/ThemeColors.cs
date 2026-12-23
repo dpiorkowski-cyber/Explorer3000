@@ -24,19 +24,15 @@ public sealed class ThemePalette
 {
     readonly Dictionary<ThemeSlot, Argb> _own, _all = new();
 
-    internal ThemePalette(bool dark, Dictionary<ThemeSlot, Argb> own, bool windows, WindowPattern pattern = WindowPattern.None)
+    internal ThemePalette(bool dark, Dictionary<ThemeSlot, Argb> own, bool windows)
     {
         IsDark = dark;
-        Pattern = pattern;
         _own = own;
         foreach (var slot in Enum.GetValues<ThemeSlot>())
             _all[slot] = own.TryGetValue(slot, out var c) ? c : ThemeColors.Derive(slot, this, dark, windows) ?? ThemeColors.Default(slot, dark, windows);
     }
 
     public bool IsDark { get; }
-
-    /// <summary>Wzór w tle głównego okna: ma go część gotowych motywów i własne, które z nich powstały.</summary>
-    public WindowPattern Pattern { get; }
 
     /// <summary>Motyw domyślny: żaden kolor nie jest podmieniony, kontrolki zostają przy kolorach swojej biblioteki.</summary>
     public bool IsDefault => _own.Count == 0;
@@ -140,11 +136,11 @@ public static class ThemeColors
     public static ThemePalette Palette(AppConfig? config, bool dark) => Palette(Find(config, config?.ColorTheme), dark);
 
     /// <param name="style">Kolory z pliku style.css: mają pierwszeństwo przed kolorami motywu.</param>
-    /// <param name="picture">W tle okna jest obrazek (<see cref="BackgroundPicture"/>): panele przepuszczają go choć trochę.</param>
-    public static ThemePalette Palette(ColorTheme? theme, bool dark, UserStyle? style = null, bool picture = false) =>
-        Palette(theme, dark, OperatingSystem.IsWindows(), style, picture);
+    /// <param name="background">Co jest w tle okna: nad obrazkiem i wzorem panele przepuszczają je choć trochę. Null = tło z motywu.</param>
+    public static ThemePalette Palette(ColorTheme? theme, bool dark, UserStyle? style = null, WindowBackground? background = null) =>
+        Palette(theme, dark, OperatingSystem.IsWindows(), style, background);
 
-    internal static ThemePalette Palette(ColorTheme? theme, bool dark, bool windows, UserStyle? style = null, bool picture = false)
+    internal static ThemePalette Palette(ColorTheme? theme, bool dark, bool windows, UserStyle? style = null, WindowBackground? background = null)
     {
         var own = new Dictionary<ThemeSlot, Argb>();
         if (theme != null)
@@ -154,21 +150,24 @@ public static class ThemeColors
         if (style != null)
             foreach (var (slot, color) in style.Colors(dark)) own[slot] = color;
         foreach (var slot in own.Keys.Where(Opaque).ToList()) own[slot] = own[slot].WithAlpha(255);
-        var pattern = BuiltInThemes.PatternOf(theme);
-        byte most = picture ? BackgroundPicture.CardAlpha : pattern != WindowPattern.None ? WindowPatterns.CardAlpha : (byte)255;
+        background ??= WindowBackground.Of(theme);
+        byte most = background.HasPicture ? BackgroundPicture.CardAlpha : background.Pattern != WindowPattern.None ? WindowPatterns.CardAlpha : (byte)255;
         if (own.TryGetValue(ThemeSlot.Card, out var card)) own[ThemeSlot.Card] = card.WithAlpha(Math.Min(card.A, most));
-        return new ThemePalette(dark, own, windows, pattern);
+        return new ThemePalette(dark, own, windows);
     }
 
     /// <summary>Tło okna i menu nie może być przezroczyste: pod spodem nie ma nic, z czym można by je zmieszać.</summary>
     public static bool Opaque(ThemeSlot slot) => slot is ThemeSlot.Window or ThemeSlot.Menu;
 
     /// <summary>Gotowe motywy i własne użytkownika; pierwszy jest domyślny (pusty identyfikator).</summary>
-    public static List<ColorTheme> All(AppConfig config) => BuiltInThemes.All.Concat(config.ColorThemes).ToList();
+    public static List<ColorTheme> All(AppConfig config) => BuiltInThemes.All.Concat(Own(config)).ToList();
+
+    /// <summary>Własne motywy: z katalogu motywów i te, których nie udało się tam przenieść z ustawień.</summary>
+    public static IEnumerable<ColorTheme> Own(AppConfig config) => config.ColorThemes.Concat(ThemeStore.All());
 
     public static ColorTheme? Find(AppConfig? config, string? id) =>
         string.IsNullOrEmpty(id) ? null
-        : BuiltInThemes.All.FirstOrDefault(t => t.Id == id) ?? config?.ColorThemes.FirstOrDefault(t => t.Id == id);
+        : BuiltInThemes.All.FirstOrDefault(t => t.Id == id) ?? config?.ColorThemes.FirstOrDefault(t => t.Id == id) ?? ThemeStore.Find(id);
 
     public static bool IsBuiltIn(string? id) => BuiltInThemes.All.Any(t => t.Id == (id ?? ""));
 

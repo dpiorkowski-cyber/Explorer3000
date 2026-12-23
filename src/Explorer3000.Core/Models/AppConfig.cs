@@ -16,20 +16,29 @@ public sealed class AppConfig
     /// <summary>System | Light | Dark. Nowy użytkownik: ciemny (decyzja właściciela); zapisany config zachowuje wybór.</summary>
     public string ThemeMode { get; set; } = "Dark";
 
-    /// <summary>Motyw kolorów: identyfikator gotowego (<see cref="BuiltInThemes"/>) albo własnego z <see cref="ColorThemes"/>; pusty = domyślny.</summary>
+    /// <summary>Motyw kolorów: identyfikator gotowego (<see cref="BuiltInThemes"/>) albo własnego (<see cref="ThemeStore"/>); pusty = domyślny.</summary>
     public string ColorTheme { get; set; } = "";
 
-    /// <summary>Własne motywy kolorów użytkownika.</summary>
+    /// <summary>Własne motywy z wersji 2.0.0. Przy starcie przechodzą do katalogu motywów (<see cref="ThemeStore.TakeOver"/>) i lista zostaje pusta.</summary>
     public List<ColorTheme> ColorThemes { get; set; } = new();
 
-    /// <summary>Obrazek w tle głównego okna (<see cref="BackgroundPicture"/>): pełna ścieżka pliku; pusta = bez obrazka.</summary>
+    /// <summary>
+    /// Skąd jest tło głównego okna: "" = własny obrazek (<see cref="BackgroundPicture"/>), a gdy go nie wybrano, tło z motywu;
+    /// <see cref="WindowBackground.FromTheme"/> = z motywu, choć własny obrazek jest wybrany; <see cref="WindowBackground.Off"/> = żadne.
+    /// </summary>
+    public string BackgroundSource { get; set; } = "";
+
+    /// <summary>Własny obrazek w tle głównego okna: pełna ścieżka pliku; pusta = nie wybrano.</summary>
     public string BackgroundPicture { get; set; } = "";
 
-    /// <summary>Mały obrazek powtarzany w kafelkach zamiast jednego na całe okno.</summary>
+    /// <summary>Własny obrazek powtarzany w kafelkach zamiast jednego na całe okno.</summary>
     public bool BackgroundTiled { get; set; }
 
-    /// <summary>Przyciemnienie obrazka w procentach: ile z niego zakrywa kolor tła okna.</summary>
+    /// <summary>Przyciemnienie własnego obrazka w procentach: ile z niego zakrywa kolor tła okna.</summary>
     public int BackgroundDim { get; set; } = Services.BackgroundPicture.DefaultDim;
+
+    /// <summary>Przyciemnienie obrazka z wybranego motywu, jeśli użytkownik je zmienił; null = takie, jak podaje motyw.</summary>
+    public int? ThemeBackgroundDim { get; set; }
 
     /// <summary>Język interfejsu: System (domyślnie: polski przy polskim systemie, inaczej angielski) | pl | en. Zmiana po ponownym uruchomieniu.</summary>
     public string Language { get; set; } = L.SystemSetting;
@@ -312,6 +321,8 @@ public sealed class AppConfig
         }
         BackgroundPicture ??= "";
         BackgroundDim = Math.Clamp(BackgroundDim, 0, Services.BackgroundPicture.MaxDim);
+        if (ThemeBackgroundDim is { } themeDim) ThemeBackgroundDim = Math.Clamp(themeDim, 0, Services.BackgroundPicture.MaxDim);
+        if (BackgroundSource is not (WindowBackground.FromTheme or WindowBackground.Off)) BackgroundSource = "";
         if (Language is not (L.SystemSetting or L.Polish or L.English))
             Language = L.SystemSetting;
         WindowWidth = Math.Max(700, WindowWidth);

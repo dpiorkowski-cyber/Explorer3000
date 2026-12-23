@@ -359,12 +359,13 @@ public static class HostsVault
     /// <summary>„Użytkownik” wpisu sekretu linku w magazynie: termin ważności (sprzątanie wygasłych).</summary>
     internal static string LinkUser(ShareLink l) => l.Expires.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>Dokłada do paczki config.json, style.css, hasła udostępnionych folderów i sekrety jednorazowych linków.</summary>
+    /// <summary>Dokłada do paczki config.json, style.css, motywy, hasła udostępnionych folderów i sekrety jednorazowych linków.</summary>
     public static void AddProgram(HostsBundleContent content, AppConfig cfg, ISecretStore? secrets)
     {
         content.Config = System.Text.Json.Nodes.JsonNode.Parse(ConfigService.Serialize(cfg));
         try { content.Style = UserStyleFile.ReadText(StylePath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { content.Unreadable.Add(UserStyle.FileName); }
+        content.Themes = ThemeStore.ForBackup(content.Unreadable);
         if (secrets == null) return;
         var targets = cfg.SharedFolders.Select(s => (s.SecretTarget, s.User))
             .Append((Sharing.SmbNames.CurrentSambaPasswordTarget, Environment.UserName))
@@ -412,6 +413,7 @@ public static class HostsVault
         // Najpierw config.json: gdy się nie da (brak miejsca, plik tylko do odczytu), hasła zostają nietknięte.
         ConfigService.ReplaceFile(content.Config!.ToJsonString());
         RestoreStyle(content.Style);
+        ThemeStore.Restore(content.Themes);
         int restored = 0;
         if (secrets != null)
         {

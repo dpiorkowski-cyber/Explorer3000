@@ -63,8 +63,14 @@ public sealed class ColorThemeDialog : DialogBase
             FillThemes();
             Changed();
         });
-        _export = Action(L.T("Eksportuj…"), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"), Export);
-        var import = Action(L.T("Importuj…"), L.T("Dodaje motyw z pliku. Obecne motywy zostają."), Import);
+        _export = Action(L.T("Eksportuj…"), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"), () => Export(this, _draft.Current, _draft.Background(ThemeService.UnreadablePicture)));
+        var import = Action(L.T("Importuj…"), L.T("Dodaje motyw z pliku. Obecne motywy zostają."), () =>
+        {
+            if (Import(this) is not { } theme) return;
+            _draft.Import(theme);
+            FillThemes();
+            Changed();
+        });
         var top = new StackPanel { Orientation = Orientation.Horizontal };
         var label = Label(L.T("Motyw"), size: 13);
         label.VerticalAlignment = VerticalAlignment.Center;
@@ -122,8 +128,7 @@ public sealed class ColorThemeDialog : DialogBase
         save.Foreground = Look.OnAccent;
         save.Click += (_, _) =>
         {
-            _draft.SaveTo(_cfg);
-            DialogResult = true;
+            if (Save(this, _draft, _cfg)) DialogResult = true;
         };
         var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 8, 20, 16) };
@@ -138,7 +143,7 @@ public sealed class ColorThemeDialog : DialogBase
         _apply.Tick += (_, _) =>
         {
             _apply.Stop();
-            ThemeService.ApplyColors(_draft.Current);
+            ThemeService.ApplyColors(_draft.Current, _draft.Background(ThemeService.UnreadablePicture));
         };
         void Refresh()
         {
@@ -181,32 +186,65 @@ public sealed class ColorThemeDialog : DialogBase
     void UpdateButtons()
     {
         _rename.IsEnabled = _remove.IsEnabled = _draft.IsOwn;
-        _export.IsEnabled = _draft.Current.Id.Length > 0; // domyślny nie ma własnych kolorów, plik byłby pusty
+        // Domyślny nie ma własnych kolorów: bez obrazka w tle plik byłby pusty.
+        _export.IsEnabled = _draft.Current.Id.Length > 0 || _draft.Background(ThemeService.UnreadablePicture).IsOwn;
     }
 
     static string Filter => L.T("Motyw Explorer3000") + "|*" + ThemeFile.Extension;
 
-    void Export()
+    /// <summary>Zapisuje zmiany w motywach. Gdy się nie uda, mówi dlaczego i zwraca fałsz.</summary>
+    internal static bool Save(Window owner, ThemeDraft draft, AppConfig cfg)
     {
-        var theme = _draft.Current;
-        var dialog = new SaveFileDialog { Title = L.T("Eksportuj motyw"), FileName = ThemeFile.FileName(theme), DefaultExt = ThemeFile.Extension, Filter = Filter };
-        if (dialog.ShowDialog(this) != true) return;
-        try { SafeFile.Write(dialog.FileName, ThemeFile.Export(theme)); }
-        catch (Exception ex) { MessageBox.Show(this, L.T($"Nie udało się zapisać pliku:\n{ex.Message}"), L.T("Eksportuj motyw"), MessageBoxButton.OK, MessageBoxImage.Warning); }
+        try
+        {
+            draft.SaveTo(cfg);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(owner, L.T($"Nie udało się zapisać motywu:\n{ex.Message}"), L.T("Kolory programu"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
     }
 
-    void Import()
+    /// <summary>
+    /// Pyta o miejsce i zapisuje motyw do pliku razem z tym, co widać w tle okna. O własny obrazek użytkownika pyta: może
+    /// go nie chcieć nikomu wysyłać.
+    /// </summary>
+    internal static void Export(Window owner, ColorTheme theme, WindowBackground background)
     {
-        var dialog = new OpenFileDialog { Title = L.T("Importuj motyw"), Filter = Filter + "|" + L.T("Wszystkie pliki") + "|*.*" };
-        if (dialog.ShowDialog(this) != true) return;
-        try { _draft.Import(ThemeFile.Read(dialog.FileName)); }
+        if (background.IsOwn)
+        {
+            // Domyślny motyw nie ma własnych kolorów: bez obrazka plik byłby pusty.
+            var buttons = theme.Id.Length > 0 ? MessageBoxButton.YesNoCancel : MessageBoxButton.OKCancel;
+            var answer = MessageBox.Show(owner, L.T($"Dołączyć do motywu obrazek z tła okna ({Path.GetFileName(background.Path)})?\n\nKto zaimportuje ten plik, zobaczy ten sam obrazek."),
+                L.T("Eksportuj motyw"), buttons, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.No) background = WindowBackground.Of(theme);
+            else if (answer is not (MessageBoxResult.Yes or MessageBoxResult.OK)) return;
+        }
+        try { theme = ThemeFile.WithBackground(theme, background); }
         catch (Exception ex)
         {
-            MessageBox.Show(this, L.T($"Nie udało się wczytać motywu:\n{ex.Message}"), L.T("Importuj motyw"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(owner, ex.Message, L.T("Eksportuj motyw"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        FillThemes();
-        Changed();
+        var dialog = new SaveFileDialog { Title = L.T("Eksportuj motyw"), FileName = ThemeFile.FileName(theme), DefaultExt = ThemeFile.Extension, Filter = Filter };
+        if (dialog.ShowDialog(owner) != true) return;
+        try { SafeFile.Write(dialog.FileName, ThemeFile.Export(theme)); }
+        catch (Exception ex) { MessageBox.Show(owner, L.T($"Nie udało się zapisać pliku:\n{ex.Message}"), L.T("Eksportuj motyw"), MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    /// <summary>Motyw z pliku wybranego przez użytkownika. Null, gdy zrezygnował albo pliku nie da się odczytać (wtedy z komunikatem).</summary>
+    internal static ColorTheme? Import(Window owner)
+    {
+        var dialog = new OpenFileDialog { Title = L.T("Importuj motyw"), Filter = Filter + "|" + L.T("Wszystkie pliki") + "|*.*" };
+        if (dialog.ShowDialog(owner) != true) return null;
+        try { return ThemeFile.Read(dialog.FileName); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(owner, L.T($"Nie udało się wczytać motywu:\n{ex.Message}"), L.T("Importuj motyw"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
     }
 
     /// <summary>Odświeża próbki i (z krótką zwłoką, bo przeciąganie po polu koloru daje wiele zmian) cały program.</summary>

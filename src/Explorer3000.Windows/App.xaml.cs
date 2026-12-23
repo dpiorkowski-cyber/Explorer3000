@@ -115,6 +115,7 @@ public partial class App : Application
         }
 
         Config = ConfigService.Load();
+        if (ThemeStore.TakeOver(Config)) ConfigService.Save(Config);
         Explorer3000.Models.FileItem.ShowExtensions = Config.ShowExtensions;
         Config.LastPersistentActive = Config.ActiveWorkspace;
 

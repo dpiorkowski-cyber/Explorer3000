@@ -82,12 +82,21 @@ public static class BuiltInThemes
                    "CompareLeft #0B4E9E  CompareRight #0B6B33  CompareDifferent #8A4B00  GroupRun #7A1FA8  GraphData #0046A8  GraphFiles #0B6B33  GraphGrid #66000000"),
     };
 
-    /// <summary>Wzór w tle okna: z gotowego motywu, także gdy użytkownik zmienił w nim kolory i zapisał jako własny.</summary>
-    public static WindowPattern PatternOf(ColorTheme? theme) => (theme == null ? "" : theme.BasedOn.Length > 0 ? theme.BasedOn : theme.Id) switch
+    static string Root(ColorTheme? theme) => theme == null ? "" : theme.BasedOn.Length > 0 ? theme.BasedOn : theme.Id;
+
+    /// <summary>Wzór w tle okna: z gotowego motywu, także gdy użytkownik zmienił w nim kolory i zapisał jako własny. Obrazek go zastępuje.</summary>
+    public static WindowPattern PatternOf(ColorTheme? theme) => theme?.Picture == null && Root(theme) == "koci" ? WindowPattern.Paws : WindowPattern.None;
+
+    /// <summary>Obrazek w tle okna: własny motywu albo ten z gotowego, z którego powstał.</summary>
+    public static ThemePicture? PictureOf(ColorTheme? theme) => theme?.Picture ?? (Root(theme) == Christmas ? WinterNight.Value : null);
+
+    static readonly Lazy<ThemePicture> WinterNight = new(() =>
     {
-        "koci" => WindowPattern.Paws,
-        _ => WindowPattern.None,
-    };
+        using var file = typeof(BuiltInThemes).Assembly.GetManifestResourceStream("zimowa-noc.png")!;
+        var data = new byte[file.Length];
+        file.ReadExactly(data);
+        return new ThemePicture(data, Tiled: false, Dim: 65);
+    });
 
     static ColorTheme Theme(string id, string dark, string light)
     {

@@ -240,7 +240,7 @@ public sealed partial class MainWindow
 
             // Pakiet podmienił pliki programu - uruchamiamy nową wersję po zamknięciu tej (konfiguracja zapisze się w Closing).
             // Przy trwającej kopii albo synchronizacji bez ponownego uruchamiania - zamknięcie ucięłoby ją w połowie.
-            if (App.Ops.IsBusy || !LinuxUpdates.ScheduleRestart())
+            if (App.Ops.IsBusy || !TryStartReplacement(LinuxUpdates.InstalledProgram))
             {
                 SetStatus(L.T($"Zainstalowano wersję {ver}"));
                 ShowToast(L.T($"Zainstalowano wersję {ver}. Uruchom program ponownie, aby jej używać."), null, null);

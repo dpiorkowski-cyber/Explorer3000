@@ -29,8 +29,11 @@ public sealed class HostsBundleContent
     /// </summary>
     public JsonNode? Config { get; set; }
 
-    /// <summary>Plik style.css z folderu ustawień (<see cref="UserStyle"/>) albo null, gdy go nie ma. Własne motywy są w <see cref="Config"/>.</summary>
+    /// <summary>Plik style.css z folderu ustawień (<see cref="UserStyle"/>) albo null, gdy go nie ma.</summary>
     public string? Style { get; set; }
+
+    /// <summary>Pliki z katalogu motywów (<see cref="ThemeStore"/>): nazwa → treść. W kopiach z wersji 2.0.0 motywy są w <see cref="Config"/>.</summary>
+    public Dictionary<string, string>? Themes { get; set; }
 
     /// <summary>Czego nie udało się dołączyć (cele haseł, pliki kluczy), choć istnieje. Nie trafia do pliku.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

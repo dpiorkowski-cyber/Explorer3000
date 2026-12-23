@@ -3,7 +3,8 @@ using System.Text;
 namespace Explorer3000.Services;
 
 /// <summary>Program z pliku <c>.desktop</c> (Linux, specyfikacja freedesktop Desktop Entry).</summary>
-public sealed record DesktopApp(string Id, string Name, string Exec, IReadOnlyList<string> MimeTypes, bool Terminal, string Path);
+/// <param name="WindowClass"><c>StartupWMClass</c>: jak program nazywa swoje okna, gdy inaczej niż plik .desktop.</param>
+public sealed record DesktopApp(string Id, string Name, string Exec, IReadOnlyList<string> MimeTypes, bool Terminal, string Path, string? WindowClass = null);
 
 /// <summary>
 /// Programy zainstalowane w systemie (pliki <c>.desktop</c>): lista edytorów tekstu i składanie polecenia z pola
@@ -56,7 +57,7 @@ public static class DesktopApps
     public static DesktopApp? Parse(IEnumerable<string> lines, string id, string path = "")
     {
         bool inMain = false;
-        string? name = null, localName = null, exec = null, type = null, tryExec = null;
+        string? name = null, localName = null, exec = null, type = null, tryExec = null, windowClass = null;
         bool hidden = false, terminal = false;
         var mimes = new List<string>();
         var lang = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
@@ -79,6 +80,7 @@ public static class DesktopApps
                 case "Exec": exec = Unescape(value); break;
                 case "Type": type = value; break;
                 case "TryExec": tryExec = value; break;
+                case "StartupWMClass": windowClass = value; break;
                 case "NoDisplay" or "Hidden": hidden |= value.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                 case "Terminal": terminal = value.Equals("true", StringComparison.OrdinalIgnoreCase); break; // i18n: bez tłumaczenia
                 case "MimeType": mimes.AddRange(value.Split(';', StringSplitOptions.RemoveEmptyEntries)); break;
@@ -90,7 +92,28 @@ public static class DesktopApps
         // Puste Exec: poleceniem zostałby sam plik, więc „Edytuj w…” uruchomiłoby np. skrypt zamiast go otworzyć.
         if (hidden || string.IsNullOrWhiteSpace(exec) || (type != null && type != "Application")) return null;
         if (tryExec != null && !ExecutableExists(tryExec)) return null;
-        return new DesktopApp(id, localName ?? name ?? id, exec, mimes, terminal, path);
+        return new DesktopApp(id, localName ?? name ?? id, exec, mimes, terminal, path, windowClass);
+    }
+
+    /// <summary>
+    /// Nazwy (małymi literami), po których widać, że okno należy do programu: identyfikator .desktop, jego ostatni
+    /// człon, <c>StartupWMClass</c> i nazwa programu z Exec. Obsidian 1.16 ma plik <c>obsidian.desktop</c>, a okno
+    /// <c>md.obsidian.Obsidian</c>.
+    /// </summary>
+    public static List<string> WindowKeys(DesktopApp app)
+    {
+        var keys = new List<string>();
+        void Add(string? k)
+        {
+            if (!string.IsNullOrWhiteSpace(k) && !keys.Contains(k.ToLowerInvariant())) keys.Add(k.ToLowerInvariant());
+        }
+        var id = app.Id.EndsWith(".desktop", StringComparison.OrdinalIgnoreCase) ? app.Id[..^8] : app.Id;
+        Add(id);
+        Add(id.Split('.')[^1]);
+        Add(app.WindowClass);
+        var argv = SplitExec(app.Exec);
+        if (argv.Count > 0 && System.IO.Path.GetFileName(argv[0]) is var exe && exe is not ("flatpak" or "env" or "sh" or "bash" or "snap")) Add(exe);
+        return keys;
     }
 
     /// <summary>Ucieczki wartości napisowej ze specyfikacji (<c>\s \n \t \r \\</c>), przed podziałem Exec na słowa.</summary>

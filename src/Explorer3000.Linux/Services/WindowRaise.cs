@@ -17,38 +17,21 @@ public static class WindowRaise
         (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Contains("KDE", StringComparison.OrdinalIgnoreCase)
         && Desktop.Which("dbus-send") != null;
 
-    /// <summary>Klucze okna programu: identyfikator .desktop (pełny i ostatni człon) i nazwa programu z Exec.</summary>
-    public static List<string> Keys(DesktopApp app)
-    {
-        var keys = new List<string>();
-        void Add(string? k)
-        {
-            if (!string.IsNullOrWhiteSpace(k) && !keys.Contains(k.ToLowerInvariant())) keys.Add(k.ToLowerInvariant());
-        }
-        var id = app.Id.EndsWith(".desktop", StringComparison.OrdinalIgnoreCase) ? app.Id[..^8] : app.Id;
-        Add(id);
-        Add(id.Split('.')[^1]);
-        var argv = DesktopApps.SplitExec(app.Exec);
-        if (argv.Count > 0 && Path.GetFileName(argv[0]) is var exe && exe is not ("flatpak" or "env" or "sh" or "bash" or "snap")) Add(exe);
-        return keys;
-    }
-
     /// <summary>Po uruchomieniu programu: dwie próby (okno albo jego tytuł może pojawić się z opóźnieniem).</summary>
     public static void AfterLaunch(DesktopApp? app, IReadOnlyList<string> files)
     {
         if (app == null || !Available) return;
-        var keys = Keys(app);
+        var keys = DesktopApps.WindowKeys(app);
         var names = files.Select(Path.GetFileName).Where(n => !string.IsNullOrEmpty(n)).ToList();
         _ = Task.Run(async () =>
         {
-            foreach (var delay in new[] { 900, 2500 })
-            {
-                await Task.Delay(delay);
-                try { await RunScriptAsync(Script(keys, names!, Environment.ProcessId)); }
-                catch (Exception ex) { ErrorLog.Write(ex, "WindowRaise"); return; }
-            }
+            await Task.Delay(900);
+            try { await RunScriptAsync(Script(keys, names!, Environment.ProcessId)); }
+            catch (Exception ex) { ErrorLog.Write(ex, "WindowRaise"); }
         });
     }
+
+    const int SecondTryMs = 2500;
 
     /// <summary>Skrypt KWin 6: okno programu (najwyżej w stosie; z nazwą pliku w tytule ma pierwszeństwo).</summary>
     // i18n: bez tłumaczenia - kod JavaScript dla KWin
@@ -57,12 +40,18 @@ public static class WindowRaise
         const names = {{JsonSerializer.Serialize(names)}};
         const ownPid = {{ownPid}};
         function isTarget(w) {
-            const d = (w.desktopFileName || "").toLowerCase(), r = (w.resourceClass || "").toLowerCase();
-            return keys.includes(d) || keys.includes(r);
+            // Sam ostatni człon też wystarcza: „md.obsidian.Obsidian” to okno programu „obsidian”.
+            return [w.desktopFileName, w.resourceClass].some(n => {
+                const name = (n || "").toLowerCase();
+                return keys.includes(name) || keys.includes(name.split(".").pop());
+            });
         }
         function isUs(w) { return w.pid === ownPid || (w.resourceClass || "").toLowerCase().includes("explorer3000"); }
-        const active = workspace.activeWindow;
-        if (!active || isUs(active) || isTarget(active)) {
+        let raised = false;
+        function raise() {
+            const active = workspace.activeWindow;
+            // Po udanej próbie druga poprawia tylko wybór okna: kto wrócił już do Explorer3000, zostaje w nim.
+            if (active && !isTarget(active) && (raised || !isUs(active))) return;
             let best = null, byName = null;
             for (const w of workspace.stackingOrder) {
                 if (!w.normalWindow || !isTarget(w)) continue;
@@ -70,11 +59,18 @@ public static class WindowRaise
                 if (names.some(n => (w.caption || "").includes(n))) byName = w;
             }
             const target = byName || best;
-            if (target && target !== active) {
-                if (target.minimized) target.minimized = false;
-                workspace.activeWindow = target;
-            }
+            if (!target) return;
+            raised = true;
+            if (target === active) return;
+            if (target.minimized) target.minimized = false;
+            workspace.activeWindow = target;
         }
+        raise();
+        const again = new QTimer();
+        again.singleShot = true;
+        again.interval = {{SecondTryMs}};
+        again.timeout.connect(raise);
+        again.start();
         """;
 
     static async Task RunScriptAsync(string script)
@@ -86,10 +82,11 @@ public static class WindowRaise
         try
         {
             var reply = await DbusSend("/Scripting", "org.kde.kwin.Scripting.loadScript", "string:" + file, "string:" + name);
-            var id = reply.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("int32 "))?[6..];
-            if (id == null || !int.TryParse(id, out var n) || n < 0) return;
-            await DbusSend("/Scripting/Script" + n, "org.kde.kwin.Script.run");
-            await Task.Delay(300);
+            if (!reply.Contains("int32 ")) return;
+            // „start” uruchamia wszystko, co czeka. Po numerze (/Scripting/Script<n>) się nie da: KWin bierze go z liczby
+            // skryptów, więc przy kilku plikach naraz trafia na numer innego, jeszcze działającego skryptu.
+            await DbusSend("/Scripting", "org.kde.kwin.Scripting.start");
+            await Task.Delay(SecondTryMs + 500); // usunięty wcześniej skrypt nie zrobiłby drugiej próby
             await DbusSend("/Scripting", "org.kde.kwin.Scripting.unloadScript", "string:" + name);
         }
         finally

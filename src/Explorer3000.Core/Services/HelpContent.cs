@@ -160,9 +160,9 @@ public static class HelpContent
             }),
             new(L.T("Kolory i motywy"), new[]
             {
-                L.T("⚙ → Ustawienia programu → Motyw kolorów: gotowe motywy, każdy w ciemnej i jasnej wersji. „Zmień kolory…” pozwala podmienić każdy kolor, zapisać własny motyw pod nazwą, wyeksportować go do pliku i zaimportować na innym komputerze. Własne motywy są też w pełnej kopii zapasowej programu."),
+                L.T("⚙ → Ustawienia programu → Motyw kolorów: gotowe motywy, każdy w ciemnej i jasnej wersji. „Importuj…” pod listą dodaje motyw z pliku, a „Eksportuj…” zapisuje wybrany, żeby przenieść go na inny komputer. „Zmień kolory…” pozwala podmienić każdy kolor i zapisać własny motyw pod nazwą. Własne i zaimportowane motywy leżą w folderze themes obok ustawień: plik .e3ktheme wrzucony tam ręcznie też pojawi się na liście. Są też w pełnej kopii zapasowej programu."),
                 L.T("Plik style.css w folderze konfiguracji podmienia wybrane kolory i działa od razu po zapisaniu, więc może go tworzyć inny program. Przycisk „Utwórz przykładowy plik” na dole okna „Kolory programu” robi plik z nazwami wszystkich kolorów i szablonami dla programów matugen i pywal."),
-                L.T("Obrazek w tle okna (tamże): własny plik, jeden na całe okno albo mały, powtarzany w kafelkach, i suwak przyciemnienia. Program zapamiętuje tylko, gdzie ten plik leży, więc eksport motywu i kopia zapasowa go nie zawierają. Gdy pliku nie da się wczytać, okno wygląda jak bez obrazka. Niektóre motywy mają własny wzór w tle, obrazek go zastępuje."),
+                L.T("Obrazek w tle okna (tamże): z motywu, własny plik albo bez obrazka. Własny może być jeden na całe okno albo mały, powtarzany w kafelkach, a suwak go przyciemnia. Motyw Świąteczny ma w tle zimowy krajobraz, a Koci ślady łapek. Program zapamiętuje tylko, gdzie własny plik leży, więc nie ma go w kopii zapasowej. Przy eksporcie motywu można go dołączyć: kto zaimportuje motyw, zobaczy ten sam obrazek. Gdy pliku nie da się wczytać, okno wygląda jak bez niego."),
             }),
             new(L.T("Hosty: pulpit zdalny, VNC, WWW, własny program"), new[]
             {

@@ -4,26 +4,43 @@ namespace Explorer3000.Services;
 
 /// <summary>
 /// Zmiany w oknie „Kolory programu” przed zapisem: wybór motywu, podmienione kolory, nazwy i usunięte motywy.
-/// Ustawienia zmienia dopiero <see cref="SaveTo"/>. Gotowego motywu się nie nadpisuje: pierwsza zmiana robi z niego własny.
+/// Ustawienia i katalog motywów (<see cref="ThemeStore"/>) zmienia dopiero <see cref="SaveTo"/>. Gotowego motywu się nie nadpisuje: pierwsza zmiana robi z niego własny.
 /// </summary>
 public sealed class ThemeDraft
 {
     readonly AppConfig _draft;
+    readonly Dictionary<string, ColorTheme> _before;
 
     public ThemeDraft(AppConfig config)
     {
-        _draft = new AppConfig { ColorTheme = config.ColorTheme, ColorThemes = config.ColorThemes.Select(t => t.Copy()).ToList() };
-        if (ThemeColors.Find(_draft, _draft.ColorTheme) == null) _draft.ColorTheme = "";
+        var own = ThemeColors.Own(config).ToList();
+        _before = own.ToDictionary(t => t.Id);
+        _draft = new AppConfig
+        {
+            ColorTheme = config.ColorTheme, ColorThemes = own.Select(t => t.Copy()).ToList(), ThemeBackgroundDim = config.ThemeBackgroundDim,
+            BackgroundSource = config.BackgroundSource, BackgroundPicture = config.BackgroundPicture, BackgroundTiled = config.BackgroundTiled, BackgroundDim = config.BackgroundDim,
+        };
+        if (Find(_draft.ColorTheme) == null) _draft.ColorTheme = "";
     }
 
     /// <summary>Gotowe i własne, pierwszy jest domyślny.</summary>
-    public List<ColorTheme> Themes => ThemeColors.All(_draft);
+    public List<ColorTheme> Themes => BuiltInThemes.All.Concat(_draft.ColorThemes).ToList();
 
-    public ColorTheme Current => ThemeColors.Find(_draft, _draft.ColorTheme) ?? BuiltInThemes.All[0];
+    ColorTheme? Find(string id) => Themes.FirstOrDefault(t => t.Id == id);
+
+    public ColorTheme Current => Find(_draft.ColorTheme) ?? BuiltInThemes.All[0];
+
+    /// <summary>Tło okna po zapisaniu tych zmian.</summary>
+    public WindowBackground Background(string? unreadable = null) => WindowBackground.Of(_draft, Current, unreadable);
 
     public bool IsOwn => !ThemeColors.IsBuiltIn(Current.Id);
 
-    public void Select(string id) => _draft.ColorTheme = ThemeColors.Find(_draft, id) == null ? "" : id;
+    public void Select(string id)
+    {
+        if (id == Current.Id) return;
+        _draft.ColorTheme = Find(id) == null ? "" : id;
+        WindowBackground.ThemeChosen(_draft, Current);
+    }
 
     public ThemePalette Palette(bool dark) => ThemeColors.Palette(Current, dark);
 
@@ -73,7 +90,7 @@ public sealed class ThemeDraft
     }
 
     /// <summary>Dodaje motyw z pliku (<see cref="ThemeFile"/>) i go wybiera. Nic nie nadpisuje: zajęta nazwa dostaje numer.</summary>
-    public void Import(ColorTheme theme) => Add(theme.Copy(), ThemeColors.NameOf(theme));
+    public void Import(ColorTheme theme) => WindowBackground.ThemeChosen(_draft, Add(theme.Copy(), ThemeColors.NameOf(theme)));
 
     /// <summary>Zmienia nazwę własnego motywu; zajęta dostaje numer, pusta nic nie zmienia.</summary>
     public void Rename(string name)
@@ -96,11 +113,27 @@ public sealed class ThemeDraft
         var (id, basis) = (Current.Id, Base.Id);
         _draft.ColorThemes.RemoveAll(t => t.Id == id);
         _draft.ColorTheme = basis;
+        WindowBackground.ThemeChosen(_draft, Current);
     }
 
+    /// <summary>
+    /// Zapisuje zmienione motywy do katalogu motywów, a wybór do ustawień. Gdy pliku nie da się zapisać, rzuca wyjątek
+    /// i ustawienia zostają takie, jak były.
+    /// </summary>
     public void SaveTo(AppConfig config)
     {
+        var kept = _draft.ColorThemes.Select(t => t.Id).ToHashSet();
+        foreach (var theme in _draft.ColorThemes)
+        {
+            if (ThemeStore.IsStored(theme.Id) && _before.TryGetValue(theme.Id, out var before) && theme.SameAs(before)) continue;
+            var id = ThemeStore.Save(theme);
+            if (_draft.ColorTheme == theme.Id) _draft.ColorTheme = id;
+            theme.Id = id;
+        }
+        foreach (var id in _before.Keys.Where(id => ThemeStore.IsStored(id) && !kept.Contains(id))) ThemeStore.Delete(id);
+        config.ColorThemes.Clear(); // są już w katalogu
         config.ColorTheme = _draft.ColorTheme;
-        config.ColorThemes = _draft.ColorThemes;
+        config.BackgroundSource = _draft.BackgroundSource;
+        config.ThemeBackgroundDim = _draft.ThemeBackgroundDim;
     }
 }

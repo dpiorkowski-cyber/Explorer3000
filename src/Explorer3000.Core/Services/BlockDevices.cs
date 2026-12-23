@@ -93,6 +93,56 @@ public static class BlockDevices
     public static bool IsNotReadyYet(string udisksctlOutput) =>
         udisksctlOutput.Contains("Error looking up object for device", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Program, który ma ten dysk (albo cały dysk z tą partycją) w swoim wywołaniu, np. <c>ntfsclone</c> albo
+    /// <c>dd if=/dev/sdb</c>. Taki program często trzyma dysk na wyłączność i udisks podaje wtedy tylko „Unknown error”.
+    /// Programy, które same montują (<c>udisksctl</c>, <c>mount.ntfs-3g</c>), się nie liczą.
+    /// </summary>
+    public static string? UsedBy(string device, IEnumerable<string[]> commandLines, Func<string, string>? realPath = null)
+    {
+        realPath ??= FsEntry.RealPath;
+        foreach (var args in commandLines)
+        {
+            if (args.Length < 2 || Mounts(Path.GetFileName(args[0]))) continue;
+            foreach (var arg in args.Skip(1))
+            {
+                int at = arg.IndexOf("/dev/", StringComparison.Ordinal);
+                if (at != 0 && (at < 1 || arg[at - 1] != '=')) continue; // „/dev/…” albo „if=/dev/…”
+                var used = realPath(arg[at..]);
+                if (used == device || IsPartitionOf(device, used)) return Path.GetFileName(args[0]);
+            }
+        }
+        return null;
+
+        static bool Mounts(string program) => program is "udisksctl" or "mount" or "ntfs-3g" or "lowntfs-3g" || program.StartsWith("mount.", StringComparison.Ordinal);
+    }
+
+    /// <summary>sdb1 na sdb, nvme0n1p2 na nvme0n1 (ale nie sdb12 na sdb1).</summary>
+    static bool IsPartitionOf(string partition, string disk)
+    {
+        if (disk.Length == 0 || !partition.StartsWith(disk, StringComparison.Ordinal)) return false;
+        var rest = partition[disk.Length..];
+        if (char.IsAsciiDigit(disk[^1]))
+        {
+            if (!rest.StartsWith('p')) return false;
+            rest = rest[1..];
+        }
+        return rest.Length > 0 && rest.All(char.IsAsciiDigit);
+    }
+
+    /// <summary>Wywołania działających programów z <c>/proc</c> (czytelne także dla programów roota).</summary>
+    public static IEnumerable<string[]> CommandLines()
+    {
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!char.IsAsciiDigit(Path.GetFileName(dir)[0])) continue;
+            string text;
+            try { text = File.ReadAllText(Path.Combine(dir, "cmdline")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; } // skończył się w trakcie
+            yield return text.TrimEnd('\0').Split('\0');
+        }
+    }
+
     /// <summary>Nazwa do pokazania: etykieta, etykieta partycji albo „Dysk 500 GB (sdb1)”.</summary>
     public static string DisplayName(BlockDevice d, Func<long, string> size)
     {

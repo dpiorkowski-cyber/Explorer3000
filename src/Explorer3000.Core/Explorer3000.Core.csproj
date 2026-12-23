@@ -61,6 +61,8 @@
     <EmbeddedResource Include="Localization\en\windows\*.json" />
     <EmbeddedResource Include="Localization\en\linux\*.json" />
     <EmbeddedResource Include="Localization\en\android\*.json" />
+    <!-- Obrazek w tle okna z motywu Świątecznego (własny rysunek, na licencji programu). -->
+    <EmbeddedResource Include="Assets\zimowa-noc.png" LogicalName="zimowa-noc.png" />
   </ItemGroup>
 
 </Project>

@@ -365,21 +365,8 @@ public static class LinuxUpdates
               .LastOrDefault(l => !l.StartsWith("WARNING: apt does not have a stable CLI", StringComparison.Ordinal));
 
     /// <summary>
-    /// Uruchamia nową wersję, gdy obecny proces się zakończy (inaczej nowa instancja oddałaby ścieżkę
-    /// staremu oknu i od razu wyszła). Wywołujący zamyka potem aplikację.
+    /// Zainstalowana właśnie wersja do uruchomienia. Pakiet (.deb, pacman, RPM): polecenie z PATH
+    /// (/usr/bin/explorer3000). tar.gz: ten sam plik, który właśnie podmieniliśmy.
     /// </summary>
-    public static bool ScheduleRestart()
-    {
-        // Pakiet (.deb, pacman, RPM): polecenie z PATH (/usr/bin/explorer3000). tar.gz: ten sam plik, który właśnie podmieniliśmy.
-        var exe = IsPackageInstall ? Desktop.Which(Package) ?? Environment.ProcessPath : ResolvedExe;
-        if (exe == null) return false;
-        return Desktop.Run("sh", new[]
-        {
-            "-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"", // i18n: bez tłumaczenia (skrypt sh)
-            "sh",
-            Environment.ProcessId.ToString(),
-            exe,
-        });
-    }
+    public static string? InstalledProgram => IsPackageInstall ? Desktop.Which(Package) ?? Environment.ProcessPath : ResolvedExe;
 }

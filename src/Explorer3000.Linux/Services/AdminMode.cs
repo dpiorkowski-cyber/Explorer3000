@@ -128,6 +128,7 @@ public static class AdminMode
         }
         catch { }
         SetEnv(ConfigService.OverrideVariable, dir);
+        if (userConfig != null) ThemeStore.TakeColorsFrom(userConfig);
         return rest.ToArray();
     }
 

@@ -6,7 +6,8 @@ using Explorer3000.Services;
 namespace Explorer3000.Core.Tests;
 
 /// <summary>Motywy kolorów: gotowe, własne, plik motywu i style.css.</summary>
-public sealed class ColorThemeTests
+[Collection("SyncState")]
+public sealed class ColorThemeTests : OwnConfigFolder
 {
     static ColorTheme Own(string name, string window) => new() { Id = "a", Name = name, Dark = { ["Window"] = window } };
 
@@ -135,7 +136,7 @@ public sealed class ColorThemeTests
         Assert.Equal(BuiltInThemes.Christmas, cfg.ColorTheme);
 
         draft.SaveTo(cfg);
-        var own = Assert.Single(cfg.ColorThemes);
+        var own = Assert.Single(ThemeStore.All());
         Assert.Equal((own.Id, BuiltInThemes.Christmas), (cfg.ColorTheme, own.BasedOn));
         Assert.Equal(Argb.Parse("#301020"), ThemeColors.Palette(cfg, dark: true)[ThemeSlot.Window]);
 
@@ -155,8 +156,8 @@ public sealed class ColorThemeTests
         draft.Set(ThemeSlot.Window, dark: true, Argb.Parse("#405060"));
         draft.SaveAs("  ");
         draft.SaveTo(cfg);
-        Assert.Equal(new[] { "Las", "Las 2" }, cfg.ColorThemes.Select(t => t.Name));
-        Assert.Equal(new[] { "#102030", "#405060" }, cfg.ColorThemes.Select(t => t.Dark["Window"]));
+        Assert.Equal(new[] { "Las", "Las 2" }, ThemeStore.All().Select(t => t.Name));
+        Assert.Equal(new[] { "#102030", "#405060" }, ThemeStore.All().Select(t => t.Dark["Window"]));
     }
 
     // ================================================================ plik motywu
@@ -176,8 +177,8 @@ public sealed class ColorThemeTests
         var draft = new ThemeDraft(cfg);
         draft.Import(back);
         draft.SaveTo(cfg);
-        Assert.Equal(theme.Name + " 2", cfg.ColorThemes[1].Name);
-        Assert.Equal(cfg.ColorTheme, cfg.ColorThemes[1].Id);
+        Assert.Equal(theme.Name + " 2", ThemeColors.Find(cfg, cfg.ColorTheme)!.Name);
+        Assert.Equal(2, ThemeStore.All().Count);
     }
 
     [Theory]
@@ -312,7 +313,7 @@ public sealed class ColorThemeTests
             foreach (bool dark in new[] { true, false })
             {
                 var plain = ThemeColors.Palette(theme, dark);
-                var picture = ThemeColors.Palette(theme, dark, picture: true);
+                var picture = ThemeColors.Palette(theme, dark, background: new WindowBackground("/zdjęcia/góry.jpg", null, WindowPattern.None, false, 70));
                 Assert.True(picture[ThemeSlot.Card].A <= BackgroundPicture.CardAlpha, $"{theme.Id}, {(dark ? "ciemny" : "jasny")}");
                 Assert.Equal(plain[ThemeSlot.Card].WithAlpha(255), picture[ThemeSlot.Card].WithAlpha(255));
                 foreach (var slot in Enum.GetValues<ThemeSlot>().Where(s => s != ThemeSlot.Card)) Assert.Equal(plain[slot], picture[slot]);
@@ -320,19 +321,19 @@ public sealed class ColorThemeTests
     }
 
     [Fact]
-    public void Pattern_stays_with_themes_made_from_a_patterned_one()
+    public void Background_stays_with_themes_made_from_one_that_has_it()
     {
-        Assert.Equal(WindowPattern.None, ThemeColors.Palette(null, dark: true, style: null).Pattern);
-        var patterned = BuiltInThemes.All.Where(t => BuiltInThemes.PatternOf(t) != WindowPattern.None).ToList();
-        Assert.Equal([WindowPattern.Paws], patterned.Select(BuiltInThemes.PatternOf));
-        foreach (var theme in patterned)
+        Assert.False(WindowBackground.HasOwn(null));
+        var with = BuiltInThemes.All.Where(WindowBackground.HasOwn).ToList();
+        Assert.Equal([BuiltInThemes.Christmas, "koci"], with.Select(t => t.Id));
+        foreach (var theme in with)
         {
             var draft = new ThemeDraft(new AppConfig { ColorTheme = theme.Id });
             draft.Set(ThemeSlot.Accent, dark: true, Argb.Parse("#123456"));
             Assert.True(draft.IsOwn);
-            Assert.Equal(BuiltInThemes.PatternOf(theme), draft.Palette(dark: true).Pattern);
-            Assert.True(draft.Palette(dark: true)[ThemeSlot.Card].A <= WindowPatterns.CardAlpha);
-            Assert.Equal(BuiltInThemes.PatternOf(theme), BuiltInThemes.PatternOf(ThemeFile.Import(ThemeFile.Export(draft.Current))));
+            Assert.Equal(WindowBackground.Of(theme), draft.Background());
+            Assert.True(draft.Palette(dark: true)[ThemeSlot.Card].A <= (draft.Background().HasPicture ? BackgroundPicture.CardAlpha : WindowPatterns.CardAlpha));
+            Assert.Equal(WindowBackground.Of(theme), WindowBackground.Of(ThemeFile.Import(ThemeFile.Export(draft.Current))));
         }
     }
 
@@ -368,6 +369,103 @@ public sealed class ColorThemeTests
         Assert.True(Row(tile.Height - 1) <= Enumerable.Range(0, tile.Height - 1).Max(Row));
     }
 
+    [Fact]
+    public void Christmas_theme_has_a_picture_in_the_background()
+    {
+        var picture = BuiltInThemes.PictureOf(BuiltInThemes.All.First(t => t.Id == BuiltInThemes.Christmas))!;
+        Assert.True(BackgroundPicture.IsPicture(picture.Data) && !picture.Tiled);
+        int Side(int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(picture.Data.AsSpan(at)); // nagłówek PNG
+        Assert.Null(BackgroundPicture.Shrink(Side(16), Side(20)));
+        Assert.InRange(picture.Data.Length, 1, BackgroundPicture.MaxFileInTheme);
+    }
+
+    // Najmniejszy początek pliku PNG: do testów wystarczy, że wygląda jak obrazek.
+    static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 35)]
+    public void Theme_file_carries_the_picture_with_its_layout_and_dimming(bool tiled, int dim)
+    {
+        var theme = Own("Las", "#102030");
+        theme.Picture = new ThemePicture(Png, tiled, dim);
+        var back = ThemeFile.Import(ThemeFile.Export(theme));
+        Assert.True(back.SameAs(theme));
+        Assert.Equal((tiled, dim), (WindowBackground.Of(back).Tiled, WindowBackground.Of(back).Dim));
+        // 2.0.0 nie zna obrazka, ale kolory z tego pliku wczyta.
+        Assert.Equal(1, JsonNode.Parse(ThemeFile.Export(theme))!["Version"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("\"to nie base64\"")]
+    [InlineData("\"PHN2Zz48L3N2Zz4=\"")] // <svg></svg>
+    public void Damaged_picture_in_a_theme_file_is_rejected(string picture) =>
+        Assert.Throws<InvalidDataException>(() => ThemeFile.Import(Encoding.UTF8.GetBytes(
+            $"{{\"Format\":\"explorer3000-theme\",\"Version\":1,\"Dark\":{{\"Window\":\"#102030\"}},\"Background\":{{\"Picture\":{picture}}}}}")));
+
+    [Theory]
+    [InlineData("null", 0, false)]
+    [InlineData("{\"Dim\":10}", 0, false)]
+    [InlineData("{\"Picture\":\"iVBORw0KGgo=\"}", BackgroundPicture.DefaultDim, false)]
+    [InlineData("{\"Picture\":\"iVBORw0KGgo=\",\"Dim\":500,\"Layout\":\"Tiles\"}", BackgroundPicture.MaxDim, true)]
+    [InlineData("{\"Picture\":\"iVBORw0KGgo=\",\"Dim\":-1,\"Layout\":7}", 0, false)]
+    public void Odd_values_next_to_the_picture_are_corrected(string background, int dim, bool tiled)
+    {
+        var theme = ThemeFile.Import(Encoding.UTF8.GetBytes($"{{\"Format\":\"explorer3000-theme\",\"Version\":1,\"Dark\":{{\"Window\":\"#102030\"}},\"Background\":{background}}}"));
+        Assert.Equal((dim, tiled), (WindowBackground.Of(theme).Dim, WindowBackground.Of(theme).Tiled));
+    }
+
+    [Fact]
+    public void Theme_with_a_background_shows_it_and_own_picture_comes_back()
+    {
+        var own = "/zdjęcia/góry.jpg";
+        var cfg = new AppConfig { BackgroundPicture = own, BackgroundDim = 20, BackgroundTiled = true, ThemeBackgroundDim = 5 };
+        WindowBackground Now() => WindowBackground.Of(cfg, ThemeColors.Find(cfg, cfg.ColorTheme));
+        void Choose(string id)
+        {
+            var draft = new ThemeDraft(cfg);
+            draft.Select(id);
+            draft.SaveTo(cfg);
+        }
+        Assert.Equal(new WindowBackground(own, null, WindowPattern.None, true, 20), Now());
+        Choose(BuiltInThemes.Christmas);
+        Assert.Equal((false, true, 65), (Now().IsOwn, Now().HasPicture, Now().Dim));
+        Choose("koci");
+        Assert.Equal((WindowPattern.Paws, false), (Now().Pattern, Now().HasPicture));
+        Choose("kawa");
+        Assert.True(Now().IsOwn);
+        cfg.BackgroundSource = WindowBackground.Off;
+        Assert.Equal(WindowBackground.Empty, Now());
+        Choose("zimowa-noc");
+        Assert.Equal(WindowBackground.Empty, Now()); // motyw bez tła nie włącza go z powrotem
+        Choose("koci");
+        Assert.Equal(WindowPattern.Paws, Now().Pattern);
+        // Pliku nie da się wczytać: tło takie, jakby go nie wybrano.
+        cfg.BackgroundSource = "";
+        Assert.Equal(WindowPattern.Paws, WindowBackground.Of(cfg, ThemeColors.Find(cfg, cfg.ColorTheme), unreadable: own).Pattern);
+    }
+
+    [Fact]
+    public void Export_takes_the_background_from_the_window()
+    {
+        var file = Path.Combine(Root, "mój.png");
+        File.WriteAllBytes(file, Png);
+        var theme = Own("Las", "#102030");
+        var picture = ThemeFile.WithBackground(theme, new WindowBackground(file, null, WindowPattern.None, true, 20)).Picture!;
+        Assert.True(picture.SameAs(new ThemePicture(Png, true, 20)));
+        Assert.Null(theme.Picture);
+
+        var christmas = BuiltInThemes.All.First(t => t.Id == BuiltInThemes.Christmas);
+        Assert.Null(ThemeFile.WithBackground(christmas, WindowBackground.Of(christmas)).Picture); // wystarczy BasedOn
+        var dimmed = ThemeFile.Import(ThemeFile.Export(ThemeFile.WithBackground(christmas, WindowBackground.Of(christmas, dim: 10))));
+        Assert.Equal((10, true), (WindowBackground.Of(dimmed).Dim, WindowBackground.Of(dimmed).HasPicture));
+
+        File.WriteAllText(file, "to nie jest obrazek");
+        Assert.Throws<InvalidDataException>(() => ThemeFile.WithBackground(theme, new WindowBackground(file, null, WindowPattern.None, true, 20)));
+        using (var f = File.OpenWrite(file)) f.SetLength(BackgroundPicture.MaxFileInTheme + 1);
+        Assert.Throws<InvalidDataException>(() => ThemeFile.WithBackground(theme, new WindowBackground(file, null, WindowPattern.None, true, 20)));
+    }
+
     [Theory]
     [InlineData(1920, 1080, 0, 0)]
     [InlineData(3840, 2160, 0, 0)]
@@ -380,31 +478,35 @@ public sealed class ColorThemeTests
 
 }
 
-/// <summary>Motywy i style.css w ustawieniach oraz w pełnej kopii. Osobny folder konfiguracji na każdy test.</summary>
-[Collection("SyncState")]
-public sealed class ColorThemeConfigTests : IDisposable
+/// <summary>Osobny folder konfiguracji na każdy test: motywy leżą w jego podkatalogu.</summary>
+public abstract class OwnConfigFolder : IDisposable
 {
-    readonly string _root = Directory.CreateTempSubdirectory("e3k-motyw-").FullName;
+    protected readonly string Root = Directory.CreateTempSubdirectory("e3k-motyw-").FullName;
     readonly string? _old = Environment.GetEnvironmentVariable(ConfigService.OverrideVariable);
 
-    public ColorThemeConfigTests() => Environment.SetEnvironmentVariable(ConfigService.OverrideVariable, _root);
+    protected OwnConfigFolder() => Environment.SetEnvironmentVariable(ConfigService.OverrideVariable, Root);
 
     public void Dispose()
     {
         ConfigService.Frozen = false; // przywrócenie z kopii wstrzymuje zapis ustawień do końca procesu
         Environment.SetEnvironmentVariable(ConfigService.OverrideVariable, _old);
-        try { Directory.Delete(_root, true); }
+        try { Directory.Delete(Root, true); }
         catch (IOException) { }
     }
+}
 
-    string Style => Path.Combine(_root, "style.css");
+/// <summary>Motywy i style.css w ustawieniach, w katalogu motywów oraz w pełnej kopii.</summary>
+[Collection("SyncState")]
+public sealed class ColorThemeConfigTests : OwnConfigFolder
+{
+    string Style => Path.Combine(Root, "style.css");
 
     [Fact]
     public void Config_without_themes_loads_with_the_default_look()
     {
         var old = JsonNode.Parse(ConfigService.Serialize(AppConfig.CreateDefault()))!.AsObject();
         Assert.True(old.Remove("ColorTheme") && old.Remove("ColorThemes"));
-        File.WriteAllText(Path.Combine(_root, "config.json"), old.ToJsonString());
+        File.WriteAllText(Path.Combine(Root, "config.json"), old.ToJsonString());
         var cfg = ConfigService.Load();
         Assert.Equal(("", 0), (cfg.ColorTheme, cfg.ColorThemes.Count));
         Assert.True(ThemeColors.Palette(cfg, dark: true).IsDefault);
@@ -416,7 +518,7 @@ public sealed class ColorThemeConfigTests : IDisposable
     [InlineData("{\"BackgroundPicture\":\"/zdjęcia/góry.jpg\",\"BackgroundDim\":100}", "/zdjęcia/góry.jpg", BackgroundPicture.MaxDim)]
     public void Background_picture_in_config(string json, string path, int dim)
     {
-        File.WriteAllText(Path.Combine(_root, "config.json"), json);
+        File.WriteAllText(Path.Combine(Root, "config.json"), json);
         var cfg = ConfigService.Load();
         Assert.Equal((path, dim, false), (cfg.BackgroundPicture, cfg.BackgroundDim, cfg.BackgroundTiled));
         cfg.BackgroundTiled = true;
@@ -430,7 +532,7 @@ public sealed class ColorThemeConfigTests : IDisposable
     [InlineData("\"usuniety\"", "[null,{\"Id\":\"a\",\"Name\":null,\"BasedOn\":null,\"Dark\":null,\"Light\":{\"Window\":null}},{\"Id\":\"a\"},{\"Id\":\"\"}]")]
     public void Damaged_themes_in_config_do_not_stop_the_program(string id, string themes)
     {
-        File.WriteAllText(Path.Combine(_root, "config.json"), $"{{\"ColorTheme\":{id},\"ColorThemes\":{themes}}}");
+        File.WriteAllText(Path.Combine(Root, "config.json"), $"{{\"ColorTheme\":{id},\"ColorThemes\":{themes}}}");
         var cfg = ConfigService.Load();
         Assert.True(ThemeColors.Palette(cfg, dark: true).IsDefault);
         foreach (var theme in ThemeColors.All(cfg)) ThemeColors.Palette(theme, dark: false);
@@ -453,11 +555,135 @@ public sealed class ColorThemeConfigTests : IDisposable
         File.WriteAllText(Style, ":root { --accent: #FFFFFF; }");
         HostsVault.RestoreProgram(content, new MemSecretStore());
 
+        // Tak jest w kopii z wersji 2.0.0: motywy są w ustawieniach i przechodzą do katalogu przy starcie.
         var back = ConfigService.Load();
         Assert.Equal(("a", "Las", "#102030"), (back.ColorTheme, back.ColorThemes[0].Name, back.ColorThemes[0].Dark["Window"]));
         Assert.Contains("#010203", File.ReadAllText(Style));
         // Dotychczasowy style.css zostaje obok, jak config.json.
-        Assert.Contains(Directory.GetFiles(_root, "style*"), f => File.ReadAllText(f).Contains("#FFFFFF"));
+        Assert.Contains(Directory.GetFiles(Root, "style*"), f => File.ReadAllText(f).Contains("#FFFFFF"));
+    }
+
+    string Themes => Path.Combine(Root, "themes");
+
+    static ColorTheme Forest() => new() { Id = "a", Name = "Las", BasedOn = "kawa", Dark = { ["Window"] = "#102030" }, Picture = new ThemePicture([0xFF, 0xD8, 0xFF, 7], true, 15) };
+
+    [Fact]
+    public void Themes_from_2_0_0_settings_move_to_the_themes_folder_once()
+    {
+        var cfg = new AppConfig { ColorTheme = "a", ColorThemes = { new ColorTheme { Id = "a", Name = "Las", Dark = { ["Window"] = "#102030" } }, new ColorTheme { Id = "b", Name = "Domyślny mój" } } };
+        ConfigService.Save(cfg);
+        for (int i = 0; i < 2; i++) // drugi raz: program przerwany po zapisaniu plików, a przed zapisaniem ustawień
+        {
+            cfg = ConfigService.Load();
+            Assert.True(ThemeStore.TakeOver(cfg));
+            Assert.Empty(cfg.ColorThemes);
+            Assert.Equal("plik:Las", cfg.ColorTheme);
+            Assert.Equal(Argb.Parse("#102030"), ThemeColors.Palette(cfg, dark: true)[ThemeSlot.Window]);
+            Assert.Equal(["Domyślny mój.e3ktheme", "Las.e3ktheme"], Directory.GetFiles(Themes).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        Assert.False(ThemeStore.TakeOver(cfg));
+    }
+
+    [Fact]
+    public void Themes_stay_in_settings_when_they_cannot_be_moved()
+    {
+        File.WriteAllText(Themes, "plik zamiast folderu");
+        var cfg = new AppConfig { ColorTheme = "a", ColorThemes = { new ColorTheme { Id = "a", Name = "Las", Dark = { ["Window"] = "#102030" } } } };
+        Assert.False(ThemeStore.TakeOver(cfg));
+        Assert.Equal(("a", "Las"), (cfg.ColorTheme, Assert.Single(cfg.ColorThemes).Name));
+        Assert.Equal(Argb.Parse("#102030"), ThemeColors.Palette(cfg, dark: true)[ThemeSlot.Window]);
+    }
+
+    [Fact]
+    public void Themes_folder_is_read_anew_and_a_damaged_file_is_skipped()
+    {
+        Directory.CreateDirectory(Themes);
+        // Plik wgrany ręcznie albo skryptem, nazwany jak gotowy motyw.
+        File.WriteAllBytes(Path.Combine(Themes, "swiateczny.e3ktheme"), ThemeFile.Export(Forest()));
+        File.WriteAllText(Path.Combine(Themes, "zly.e3ktheme"), "{");
+        File.WriteAllText(Path.Combine(Themes, "CZYTAJ.md"), "to nie motyw");
+        var cfg = new AppConfig { ColorTheme = "plik:swiateczny" };
+        Assert.Equal(["Las"], ThemeColors.All(cfg).Skip(BuiltInThemes.All.Count).Select(ThemeColors.NameOf));
+        Assert.True(WindowBackground.Of(cfg, ThemeColors.Find(cfg, cfg.ColorTheme)).Tiled);
+
+        var changed = Forest();
+        changed.Name = "Las po zmianie";
+        File.WriteAllBytes(Path.Combine(Themes, "swiateczny.e3ktheme"), ThemeFile.Export(changed));
+        Assert.Equal("Las po zmianie", ThemeColors.Find(cfg, cfg.ColorTheme)!.Name);
+        File.WriteAllBytes(Path.Combine(Root, "obok.e3ktheme"), ThemeFile.Export(Forest()));
+        Assert.Null(ThemeStore.Find("plik:../obok"));
+        Assert.Null(ThemeStore.Find("plik:zly"));
+    }
+
+    [Fact]
+    public void Only_changed_themes_are_written_and_removed_ones_deleted()
+    {
+        var cfg = new AppConfig();
+        var draft = new ThemeDraft(cfg);
+        draft.Import(Forest());
+        draft.Import(Forest());
+        draft.SaveTo(cfg);
+        Assert.Equal(["Las 2.e3ktheme", "Las.e3ktheme"], Directory.GetFiles(Themes).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var untouched = Path.Combine(Themes, "Las.e3ktheme");
+        File.SetLastWriteTimeUtc(untouched, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        draft = new ThemeDraft(cfg);
+        draft.Rename("Bór: nowy");
+        draft.Set(ThemeSlot.Window, dark: true, Argb.Parse("#405060"));
+        draft.SaveTo(cfg);
+        var bor = ThemeColors.Find(cfg, cfg.ColorTheme)!;
+        Assert.Equal(("plik:Las 2", "Bór: nowy", "#405060"), (bor.Id, bor.Name, bor.Dark["Window"]));
+        Assert.Equal(2026, File.GetLastWriteTimeUtc(untouched).Year);
+        Assert.Equal(1, File.GetLastWriteTimeUtc(untouched).Month);
+
+        draft = new ThemeDraft(cfg);
+        draft.Remove();
+        Assert.True(File.Exists(Path.Combine(Themes, "Las 2.e3ktheme"))); // dopiero „Zapisz” usuwa plik
+        draft.SaveTo(cfg);
+        Assert.Equal(("kawa", "Las"), (cfg.ColorTheme, Assert.Single(ThemeStore.All()).Name));
+    }
+
+    [Fact]
+    public void Administrator_window_gets_only_the_colors()
+    {
+        var user = Path.Combine(Root, "użytkownik");
+        Directory.CreateDirectory(Path.Combine(user, "themes"));
+        File.WriteAllBytes(Path.Combine(user, "themes", "Las.e3ktheme"), ThemeFile.Export(Forest()));
+        File.WriteAllText(Path.Combine(user, "themes", "zly.e3ktheme"), "{");
+        ThemeStore.Save(new ColorTheme { Id = "b", Name = "Z poprzedniego razu", Dark = { ["Window"] = "#FFFFFF" } });
+        ThemeStore.TakeColorsFrom(user);
+        var theme = Assert.Single(ThemeStore.All());
+        Assert.Equal(("plik:Las", "#102030", (ThemePicture?)null), (theme.Id, theme.Dark["Window"], theme.Picture));
+        ThemeStore.TakeColorsFrom(Path.Combine(Root, "brak"));
+        Assert.Empty(ThemeStore.All());
+    }
+
+    [Fact]
+    public void Full_backup_restores_themes_with_their_pictures()
+    {
+        var cfg = AppConfig.CreateDefault();
+        var draft = new ThemeDraft(cfg);
+        draft.Import(Forest());
+        draft.SaveTo(cfg);
+        File.WriteAllText(Path.Combine(Themes, "zly.e3ktheme"), "{");
+        var content = new HostsBundleContent();
+        HostsVault.AddProgram(content, cfg, new MemSecretStore());
+        Assert.Empty(content.Unreadable); // uszkodzony plik nie robi z każdej kopii niepełnej
+        content.Themes!["../obok.e3ktheme"] = content.Themes["Las.e3ktheme"];
+        content.Themes["uszkodzony.e3ktheme"] = "{";
+        content.Themes["program.sh"] = content.Themes["Las.e3ktheme"];
+
+        var other = Forest();
+        other.Dark["Window"] = "#FFFFFF";
+        File.WriteAllBytes(Path.Combine(Themes, "Las.e3ktheme"), ThemeFile.Export(other));
+        File.WriteAllBytes(Path.Combine(Themes, "Nowszy.e3ktheme"), ThemeFile.Export(new ColorTheme { Id = "b", Name = "Nowszy", Dark = { ["Window"] = "#102030" } }));
+        HostsVault.RestoreProgram(content, new MemSecretStore());
+
+        cfg = ConfigService.Load();
+        Assert.True(ThemeColors.Find(cfg, cfg.ColorTheme)!.SameAs(Forest()));
+        Assert.Equal(["Las", "Nowszy"], ThemeStore.All().Select(t => t.Name));
+        Assert.Contains(Directory.GetFiles(Themes, "Las.e3ktheme.*"), f => File.ReadAllText(f).Contains("#FFFFFF"));
+        Assert.False(File.Exists(Path.Combine(Root, "obok.e3ktheme")) || File.Exists(Path.Combine(Themes, "program.sh")) || File.Exists(Path.Combine(Themes, "uszkodzony.e3ktheme")));
     }
 
     [Fact]
@@ -495,7 +721,7 @@ public sealed class ColorThemeConfigTests : IDisposable
         });
         Expect(null, () => File.Delete(Style));
         if (OperatingSystem.IsWindows()) return; // dowiązania wymagają tam uprawnień administratora
-        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "inny")).FullName, "kolory.css");
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(Root, "inny")).FullName, "kolory.css");
         File.WriteAllText(other, ":root { --window: #070809; }");
         Expect("#070809", () => File.CreateSymbolicLink(Style, other));
         Expect("#0A0B0C", () => File.WriteAllText(other, ":root { --window: #0A0B0C; }"));

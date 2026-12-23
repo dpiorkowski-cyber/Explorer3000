@@ -23,22 +23,38 @@ public static class ThemeService
 
     static ColorTheme? _colors;
     static ResourceDictionary? _current;
-    static bool _picture;
 
     /// <summary>Przy starcie, w wątku okien: motyw z ustawień i style.css, który od teraz jest obserwowany.</summary>
     public static void Init(AppConfig config)
     {
         var dispatcher = Application.Current.Dispatcher;
-        StyleFile = new UserStyleFile(() => dispatcher.BeginInvoke(() => ApplyColors(_colors)));
+        StyleFile = new UserStyleFile(() => dispatcher.BeginInvoke(() => ApplyColors(_colors, Background)));
         Apply(config);
     }
 
-    /// <summary>Tryb i motyw zapisane w ustawieniach.</summary>
+    /// <summary>Tryb, motyw i tło zapisane w ustawieniach.</summary>
     public static void Apply(AppConfig config)
     {
         _colors = ThemeColors.Find(config, config.ColorTheme);
+        UpdateBackground(config);
         Apply(config.ThemeMode);
     }
+
+    /// <summary>Co jest teraz w tle głównego okna. Rysuje je <see cref="Controls.BackgroundLayer"/>.</summary>
+    internal static WindowBackground Background { get; private set; } = WindowBackground.Empty;
+
+    /// <summary>Własny obrazek użytkownika, którego nie udało się wczytać: okno wygląda tak, jakby go nie wybrano.</summary>
+    internal static string? UnreadablePicture { get; private set; }
+
+    internal static void SetUnreadablePicture(AppConfig config, string? path)
+    {
+        if (UnreadablePicture == path) return;
+        UnreadablePicture = path;
+        Apply(config);
+    }
+
+    /// <summary>Zmienił się tylko układ albo przyciemnienie: kolorów nie trzeba nakładać od nowa.</summary>
+    internal static void UpdateBackground(AppConfig config) => Background = WindowBackground.Of(config, ThemeColors.Find(config, config.ColorTheme), UnreadablePicture);
 
     public static void Apply(string mode)
     {
@@ -46,18 +62,18 @@ public static class ThemeService
         bool dark = mode == "Dark" || (mode == "System" && SystemPrefersDark());
         IsDark = dark;
         ApplicationThemeManager.Apply(dark ? ApplicationTheme.Dark : ApplicationTheme.Light, Wpf.Ui.Controls.WindowBackdropType.Mica, false);
-        ApplyColors(_colors);
+        ApplyColors(_colors, Background);
     }
 
     /// <summary>
     /// Motyw kolorów w całym programie, także w otwartych oknach (null = domyślny). Nie zapisuje ustawień:
     /// okno „Kolory programu” pokazuje tak zmiany na próbę.
     /// </summary>
-    public static void ApplyColors(ColorTheme? theme)
+    public static void ApplyColors(ColorTheme? theme, WindowBackground background)
     {
-        _colors = theme;
+        (_colors, Background) = (theme, background);
         ColorsChanging?.Invoke();
-        var palette = ThemeColors.Palette(theme, IsDark, StyleFile?.Style, _picture);
+        var palette = ThemeColors.Palette(theme, IsDark, StyleFile?.Style, Background);
         // Wszystko w jednym słowniku podmienianym naraz: każda osobna zmiana w zasobach programu odświeżałaby wszystkie okna.
         var colors = new ResourceDictionary();
         var appearance = IsDark ? ApplicationTheme.Dark : ApplicationTheme.Light;
@@ -88,14 +104,6 @@ public static class ThemeService
         else merged.Add(colors);
         _current = colors;
         Look.ApplyTheme(palette);
-    }
-
-    /// <summary>Główne okno pokazało albo schowało obrazek w tle: panele robią się półprzezroczyste albo wracają do koloru z motywu.</summary>
-    internal static void SetPictureShown(bool shown)
-    {
-        if (_picture == shown) return;
-        _picture = shown;
-        ApplyColors(_colors);
     }
 
     static SolidColorBrush Brush(Argb c) => new(Look.ToColor(c));
