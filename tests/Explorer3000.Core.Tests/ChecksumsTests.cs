@@ -26,6 +26,10 @@ public sealed class ChecksumsTests : IDisposable
         return (p.ExitCode, text);
     }
 
+    // Od Ubuntu 25.10 sha256sum to domyślnie uutils, które nie czyta wpisów z ukośnikiem na początku (nowa linia albo „\” w nazwie),
+    // nawet z własnej listy. Wersja GNU leży tam obok z przedrostkiem gnu i to z nią porównujemy.
+    static string Gnu(string program) => File.Exists("/usr/bin/gnu" + program) ? "gnu" + program : program;
+
     [Theory]
     [InlineData("SHA256SUMS", true)]
     [InlineData("SHA256SUMS (2)", true)]
@@ -118,7 +122,7 @@ public sealed class ChecksumsTests : IDisposable
 
         Assert.Equal(Path.Combine(folder, "SHA256SUMS"), list);
         Assert.Equal((4, 0), (made.Files, made.Errors.Count));
-        var check = Run(folder, "sha256sum", "-c", "--strict", "SHA256SUMS");
+        var check = Run(folder, Gnu("sha256sum"), "-c", "--strict", "SHA256SUMS");
         Assert.True(check.Code == 0, check.Out);
         Assert.All(Checksums.Verify(list, Checksums.Load(list), null, default), r => Assert.Equal(ChecksumState.Ok, r.State));
 
@@ -126,7 +130,7 @@ public sealed class ChecksumsTests : IDisposable
         foreach (var (program, args) in new[] { ("sha256sum", ""), ("md5sum", ""), ("sha512sum", "--tag") })
         {
             var real = Path.Combine(_root, program + ".txt");
-            File.WriteAllText(real, Run(_root, "sh", "-c", $"find zdjęcia -type f ! -name SHA256SUMS -exec {program} {args} {{}} +").Out);
+            File.WriteAllText(real, Run(_root, "sh", "-c", $"find zdjęcia -type f ! -name SHA256SUMS -exec {Gnu(program)} {args} {{}} +").Out);
             var rows = Checksums.Verify(real, Checksums.Load(real), null, default).Where(r => r.State != ChecksumState.Unlisted).ToList();
             Assert.Equal(4, rows.Count);
             Assert.All(rows, r => Assert.Equal(ChecksumState.Ok, r.State));

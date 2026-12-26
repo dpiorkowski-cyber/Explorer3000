@@ -100,8 +100,9 @@ jobs:
       tag: ${{ github.ref_name }}
     secrets: inherit
 
+  # Czeka na Linuksa, bo tam są testy: gdy padną, wydanie nie powstaje wcale, zamiast wyjść z samymi plikami dla Windows.
   release:
-    needs: check
+    needs: [check, linux]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
