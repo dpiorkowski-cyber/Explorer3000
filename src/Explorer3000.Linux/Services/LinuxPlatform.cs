@@ -640,13 +640,13 @@ public static class Desktop
 
     /// <summary>
     /// Uruchamia polecenie (program i argumenty, bez powłoki) w nowym oknie terminala, niezależnym od Explorer3000.
-    /// Z <paramref name="pause"/> okno po zakończeniu pokazuje kod wyjścia i czeka na Enter. Zwraca null albo
-    /// powód, dla którego się nie udało.
+    /// Z <paramref name="pause"/> okno po zakończeniu pokazuje kod wyjścia i czeka na Enter
+    /// (z <paramref name="pauseOnlyOnError"/> tylko po błędzie). Zwraca null albo powód, dla którego się nie udało.
     /// </summary>
-    public static string? RunInTerminal(IReadOnlyList<string> command, string dir, string title, bool pause = true)
+    public static string? RunInTerminal(IReadOnlyList<string> command, string dir, string title, bool pause = true, bool pauseOnlyOnError = false)
     {
         if (Terminal() is not { } t) return L.T("Nie znaleziono programu terminala (np. gnome-terminal, xterm).");
-        var inner = pause ? ScriptLaunch.WithPauseAtEnd(command) : command.ToList();
+        var inner = pause ? ScriptLaunch.WithPauseAtEnd(command, pauseOnlyOnError) : command.ToList();
         var argv = new List<string> { t.Program };
         argv.AddRange(SshCommand.TerminalArgs(t.Kind, title, inner));
         try

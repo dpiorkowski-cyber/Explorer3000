@@ -68,12 +68,18 @@ public sealed class TransferPlan
 /// <summary>Folder źródłowy usunięty po scaleniu z folderem w celu - z prawami i datą, z jakimi ma wrócić.</summary>
 public sealed record MergedFolder(string Path, UnixFileMode? Mode, DateTime Modified)
 {
+    /// <summary>Etykiety i inne dodatkowe atrybuty folderu (Linux).</summary>
+    public IReadOnlyList<UnixAttribute> Attributes { get; init; } = Array.Empty<UnixAttribute>();
+
     internal static MergedFolder? Of(string path)
     {
         try
         {
             if (!Directory.Exists(path)) return null;
-            return new MergedFolder(path, OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(path), FileDate.Utc(path));
+            return new MergedFolder(path, OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(path), FileDate.Utc(path))
+            {
+                Attributes = UnixAttributes.Read(path),
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -143,6 +149,9 @@ public sealed record TransferResult(int Done, int Skipped, List<string> Errors)
 
     /// <summary>Programy i skrypty skopiowane z dysku bez uprawnień (NTFS, FAT, exFAT) - bez prawa wykonywania.</summary>
     public int LostExecute { get; init; }
+
+    /// <summary>Pliki i foldery, których etykiet i innych dodatkowych atrybutów dysk docelowy nie przechowuje.</summary>
+    public int LostAttributes { get; init; }
 }
 
 /// <summary>Ile danych i elementów przeniesie / skopiuje plan (do paska postępu).</summary>
@@ -503,6 +512,10 @@ public static class Transfer
         return new TransferSize(bytes, items);
     }
 
+    /// <summary>Przy przenoszeniu na inny dysk: po ilu danych i po jakim czasie czekamy na zapis, a potem usuwamy oryginały.</summary>
+    const long FlushBytes = 256L * 1024 * 1024;
+    const int FlushEveryMs = 2000;
+
     /// <summary>
     /// Wykonuje plan. <paramref name="progress"/> jak w synchronizacji: bajty, elementy, bieżący plik „Z / Do”
     /// (najwyżej co 100 ms); <paramref name="size"/> z <see cref="Measure"/>. Przerwanie: skończone kroki zostają,
@@ -514,7 +527,7 @@ public static class Transfer
         var mounts = OperatingSystem.IsWindows() ? null : FileSystems.Mounts();
         var errors = new List<string>();
         var completed = new List<TransferDone>();
-        int done = 0, skipped = 0, lostExecute = 0;
+        int done = 0, skipped = 0, lostExecute = 0, lostAttributes = 0;
         bool cancelled = false;
         long bytesTotal = size?.Bytes ?? 0, bytesDone = 0;
         int itemsTotal = size?.Items ?? plan.Steps.Count, itemsDone = 0;
@@ -526,19 +539,48 @@ public static class Transfer
             lastReport.Restart();
             progress.Report(new SyncProgress(bytesDone, Math.Max(bytesTotal, bytesDone), itemsDone, Math.Max(itemsTotal, itemsDone), current, target));
         }
+        // Przenoszenie na inny dysk: oryginał znika dopiero, gdy jego kopia jest zapisana na dysku, a nie tylko w pamięci.
+        // Czekanie po każdym z tysięcy małych plików trwałoby bez końca, więc skończone kroki czekają na wspólny zapis.
+        bool flushing = plan.IsMove && !plan.TemporarySource;
+        using var writeOut = new WriteOut();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        string? writeError = null;
+        long flushedAt = 0;
+        var waiting = new List<Action<bool>>(); // true: kopie są na dysku, można usuwać
+        var waitingSince = new System.Diagnostics.Stopwatch();
+        var unlinked = new HashSet<(ulong, ulong, ulong)>();
+        void FlushTarget()
+        {
+            flushedAt = bytesDone;
+            if (writeError != null) return; // system mówi o błędzie raz: późniejszy udany zapis niczego nie naprawia
+            try { writeOut.Flush(); }
+            catch (IOException ex)
+            {
+                errors.Add(writeError = ex.Message);
+                stop.Cancel();
+            }
+        }
+        void RemoveLater(Action<bool> remove)
+        {
+            if (waiting.Count == 0) waitingSince.Restart();
+            waiting.Add(remove);
+        }
         void CopyOne(string src, string dst, bool overwrite)
         {
             current = src;
             target = dst;
             Report(true);
             long before = bytesDone;
-            if (FileCopy.CopySafe(src, dst, overwrite, n =>
+            var loss = FileCopy.CopySafe(src, dst, overwrite, n =>
             {
                 bytesDone = before + n;
                 Report();
-            }, ct)) lostExecute++;
+            }, ct, clone: true);
+            if (loss.HasFlag(CopyLoss.Execute)) lostExecute++;
+            if (loss.HasFlag(CopyLoss.Attributes)) lostAttributes++;
             itemsDone++;
             Report();
+            if (flushing && bytesDone - flushedAt >= FlushBytes) FlushTarget();
         }
 
         // Foldery na drodze do pomijanych dysków: od razu z prawami źródła (prywatny nie może być czytelny dla innych).
@@ -579,6 +621,28 @@ public static class Transfer
         // Nazwy zajęte w trakcie tej operacji, np. „x (2)” nadane wcześniej - późniejszy „x (2)” dostaje kolejną.
         var taken = new HashSet<string>(PathUtil.Comparer);
         var written = new FsEntry.Written();
+        void Finish(TreeCopy copy, TransferStep s, string dest, bool overwrite, bool finished)
+        {
+            // Także po przerwaniu: to, co powstało, można cofnąć. Kopia folderu z błędami to nadal skopiowany
+            // element (czego brakuje, mówi lista błędów); przeniesiony jest tylko ten, którego w źródle już nie ma.
+            if (finished || !plan.IsMove && !ct.IsCancellationRequested && copy.Created.Count > 0) done++;
+            lostAttributes += copy.LostAttributes;
+            if (copy.Created.Count > 0)
+                completed.Add(new TransferDone(s.Source, dest, s.IsDirectory, overwrite)
+                {
+                    Created = copy.Created,
+                    SourceKept = plan.IsMove && !finished,
+                    TemporarySource = plan.TemporarySource,
+                    MountedRoot = RootOf(s.Source),
+                });
+        }
+        void RemoveOriginals()
+        {
+            if (waiting.Count == 0) return;
+            if (flushing) FlushTarget();
+            foreach (var remove in waiting) remove(writeError == null);
+            waiting.Clear();
+        }
         foreach (var s in plan.Steps)
         {
             if (ct.IsCancellationRequested)
@@ -647,35 +711,30 @@ public static class Transfer
                     }
                 }
 
-                var copy = new TreeCopy(CopyOne, errors, ct, plan.IsMove, keepLinks: plan.KeepLinks);
-                bool finished = false;
+                if (flushing) writeOut.Watch(Path.GetDirectoryName(dest)!);
+                var copy = new TreeCopy(CopyOne, errors, stop.Token, plan.IsMove, keepLinks: plan.KeepLinks);
+                bool copied = false;
                 try
                 {
                     copy.Run(s.Source, dest, overwrite);
-                    if (plan.IsMove)
-                    {
-                        finished = copy.RemoveSources();
-                        if (!finished && s.IsDirectory)
-                            errors.Add(L.T($"{Path.GetFileName(s.Source)}: nie wszystko udało się przenieść - to, czego brakuje w celu, zostało w źródle"));
-                    }
-                    else finished = copy.Complete;
+                    copied = true;
                 }
                 finally
                 {
-                    // Także po przerwaniu: to, co powstało, można cofnąć. Kopia folderu z błędami to nadal skopiowany
-                    // element (czego brakuje, mówi lista błędów); przeniesiony jest tylko ten, którego w źródle już nie ma.
-                    if (finished || !plan.IsMove && !ct.IsCancellationRequested && copy.Created.Count > 0) done++;
                     foreach (var item in copy.Created) written.Add(item.Path);
-                    if (copy.Created.Count > 0)
-                        completed.Add(new TransferDone(s.Source, dest, s.IsDirectory, overwrite)
-                        {
-                            Created = copy.Created,
-                            SourceKept = plan.IsMove && !finished,
-                            TemporarySource = plan.TemporarySource,
-                            MountedRoot = RootOf(s.Source),
-                        });
+                    if (copied && plan.IsMove) RemoveLater(saved =>
+                    {
+                        bool finished = saved && copy.RemoveSources(unlinked);
+                        if (saved && !finished && s.IsDirectory)
+                            errors.Add(L.T($"{Path.GetFileName(s.Source)}: nie wszystko udało się przenieść - to, czego brakuje w celu, zostało w źródle"));
+                        Finish(copy, s, dest, overwrite, finished);
+                    });
+                    else Finish(copy, s, dest, overwrite, finished: copied && copy.Complete);
                 }
+                if (waitingSince.ElapsedMilliseconds >= FlushEveryMs || bytesDone - flushedAt >= FlushBytes) RemoveOriginals();
+                if (writeError != null) break;
             }
+            catch (OperationCanceledException) when (writeError != null) { break; }
             catch (OperationCanceledException)
             {
                 cancelled = true;
@@ -688,6 +747,7 @@ public static class Transfer
                 errors.Add($"{Path.GetFileName(s.Source)}: {ex.Message}");
             }
         }
+        RemoveOriginals();
         current = target = "";
         Report(true);
 
@@ -709,6 +769,7 @@ public static class Transfer
             Items = itemsDone,
             ItemsTotal = Math.Max(itemsTotal, itemsDone),
             LostExecute = lostExecute,
+            LostAttributes = lostAttributes,
         };
     }
 
@@ -765,8 +826,10 @@ public static class Transfer
         {
             try
             {
+                if (folder.Attributes.Count > 0) UnixAttributes.WriteUser(folder.Path, folder.Attributes);
                 if (folder.Modified != default) Directory.SetLastWriteTimeUtc(folder.Path, folder.Modified);
                 if (!OperatingSystem.IsWindows() && folder.Mode is { } mode) File.SetUnixFileMode(folder.Path, mode);
+                if (folder.Attributes.Count > 0) UnixAttributes.WriteAcl(folder.Path, folder.Attributes);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
@@ -1028,7 +1091,8 @@ public static class Transfer
     }
 
     /// <summary>Kopia pliku bez okna postępu (cofanie, ponawianie).</summary>
-    static void PlainCopy(string src, string dst, bool overwrite) => FileCopy.CopySafe(src, dst, overwrite, _ => { }, CancellationToken.None);
+    static void PlainCopy(string src, string dst, bool overwrite) =>
+        FileCopy.CopySafe(src, dst, overwrite, _ => { }, CancellationToken.None, clone: true);
 
     /// <summary>Przenosi z powrotem (Cofnij). False, gdy coś zostało po drugiej stronie - błędy są na liście.</summary>
     static bool MoveBack(string from, string to, IReadOnlyList<MountEntry>? mounts, List<string> errors)

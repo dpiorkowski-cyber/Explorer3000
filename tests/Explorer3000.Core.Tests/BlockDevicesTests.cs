@@ -35,6 +35,15 @@ public sealed class BlockDevicesTests
     }
 
     [Fact]
+    public void Inside_of_an_unlocked_luks()
+    {
+        var all = BlockDevices.Parse(Json);
+        Assert.Equal("dane", BlockDevices.Unlocked(all, "/dev/sdb1")?.Name);
+        Assert.Null(BlockDevices.Unlocked(all, "/dev/sdc1"));
+        Assert.Null(BlockDevices.Unlocked(all, "/dev/nie-ma"));
+    }
+
+    [Fact]
     public void Removable_and_model_inherited()
     {
         var all = BlockDevices.Parse(Json);
@@ -85,6 +94,8 @@ public sealed class BlockDevicesTests
     [InlineData("/dev/sdc1", "dd|if=/dev/sdb", null)]
     [InlineData("/dev/sdb1", "udisksctl|mount|-b|/dev/sdb1", null)]
     [InlineData("/dev/sdb1", "/usr/sbin/mount.ntfs-3g|/dev/sdb1|/media/u/D", null)]
+    [InlineData("/dev/sdb1", "xterm|-e|sh|-c|\"$@\"|sh|udisksctl|unlock|-b|/dev/sdb", null)]
+    [InlineData("/dev/sdb1", "sudo|dd|if=/dev/sdb", "sudo")]
     [InlineData("/dev/sdb1", "cat|/kopie/dev/sdb1", null)]
     [InlineData("/dev/sdb1", "/dev/sdb1", null)]
     public void UsedBy_FindsProgramReadingTheDrive(string device, string command, string? expected) =>

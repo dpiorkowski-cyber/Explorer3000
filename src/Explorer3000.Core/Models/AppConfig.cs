@@ -233,6 +233,9 @@ public sealed class AppConfig
     /// <summary>Praca w tle: zamknięcie okna je chowa, ikona przy zegarze, start z systemem (Windows i Linux).</summary>
     public bool RunInBackground { get; set; }
 
+    /// <summary>Linux: powiadomienie pulpitu o podłączonym dysku USB z przyciskiem, który go montuje i otwiera.</summary>
+    public bool NotifyNewDrives { get; set; } = true;
+
     /// <summary>Okno postępu kopiowania / przenoszenia zamyka się samo po zakończeniu bez błędów (domyślnie zostaje z podsumowaniem).</summary>
     public bool TransferAutoClose { get; set; }
 

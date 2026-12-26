@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Explorer3000.Models;
 using Explorer3000.Services;
 
@@ -40,6 +41,19 @@ public sealed class WhatsNewTests
         var body = Body + "\n---\n\n## What's Changed\n* Android: … by @someone in https://github.com/x/y/pull/30\n";
         Assert.Equal("# Explorer3000 1.5.0 – notes\n\n## New\n\n- **Updates** everywhere", WhatsNew.PickLanguage(body, english: true));
         Assert.DoesNotContain("What's Changed", WhatsNew.PickLanguage(body, english: false));
+    }
+
+    // Program zaktualizowany, zanim wydanie dostało opis: null, więc okno czeka do następnego uruchomienia.
+    [Theory]
+    [InlineData("**Full Changelog**: https://github.com/x/y/compare/v2.0.0...v2.0.1", false)]
+    [InlineData("<!-- Release notes generated using configuration in .github/release.yml at v2.0.1 -->\r\n\r\n## What's Changed\r\n* Zmiana by @x\r\n", false)]
+    [InlineData("", false)]
+    [InlineData(Body, true)]
+    [InlineData("Krótki opis\n\n**Full Changelog**: https://github.com/x/y/compare/v1...v2", true)]
+    public void Notes_NullWhenOnlyGeneratedList(string body, bool shown)
+    {
+        using var release = JsonDocument.Parse(JsonSerializer.Serialize(new { body }));
+        Assert.Equal(shown, WhatsNew.Notes(release, english: false) != null);
     }
 
     [Fact]

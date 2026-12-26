@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Explorer3000.Linux.Ui;
 using Explorer3000.Services;
+using Tmds.DBus.Protocol;
 
 namespace Explorer3000.Linux.Services;
 
@@ -11,8 +12,8 @@ namespace Explorer3000.Linux.Services;
 /// Dyski jak w „Ten komputer” w Windows: niezamontowane partycje (<c>lsblk</c>), montowanie bez roota przez
 /// udisks (<c>udisksctl</c>; okno hasła pokazuje polkit systemu, gdy jest potrzebne), odmontowanie i montowanie na
 /// stałe wpisem w <c>/etc/fstab</c> przez pkexec (decyzja D25: kopia fstab, sprawdzenie <c>findmnt --verify</c>
-/// przed podmianą). Zaszyfrowane LUKS odblokowuje system (<c>udisksctl unlock</c> w terminalu) - Explorer3000 nie
-/// pyta o hasło dysku i go nie zna.
+/// przed podmianą). Zaszyfrowane LUKS odblokowuje system: kluczem z <c>/etc/crypttab</c>, a bez niego hasłem podanym
+/// w terminalu (<c>udisksctl unlock</c>). Explorer3000 nie pyta o hasło dysku i go nie zna.
 /// </summary>
 public static partial class Drives
 {
@@ -20,21 +21,18 @@ public static partial class Drives
     [DllImport("libc")] static extern uint getgid();
 
     /// <summary>Niezamontowane partycje z systemem plików (pusta lista bez lsblk).</summary>
-    public static List<BlockDevice> Unmounted()
+    public static List<BlockDevice> Unmounted() => BlockDevices.Unmounted(All());
+
+    /// <summary>Urządzenie po ścieżce /dev (np. źródło zamontowanego dysku).</summary>
+    public static BlockDevice? Find(string devicePath) => All().FirstOrDefault(d => d.Path == devicePath);
+
+    /// <summary>Wszystkie dyski i partycje (pusta lista bez lsblk).</summary>
+    public static List<BlockDevice> All()
     {
         var json = Desktop.Capture("lsblk", "-J", "-b", "-o", BlockDevices.LsblkColumns);
         if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return BlockDevices.Unmounted(BlockDevices.Parse(json)); }
+        try { return BlockDevices.Parse(json); }
         catch { return []; }
-    }
-
-    /// <summary>Urządzenie po ścieżce /dev (np. źródło zamontowanego dysku).</summary>
-    public static BlockDevice? Find(string devicePath)
-    {
-        var json = Desktop.Capture("lsblk", "-J", "-b", "-o", BlockDevices.LsblkColumns);
-        if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return BlockDevices.Parse(json).FirstOrDefault(d => d.Path == devicePath); }
-        catch { return null; }
     }
 
     [GeneratedRegex(@" at (.+?)\.?\s*$", RegexOptions.Multiline)]
@@ -52,7 +50,8 @@ public static partial class Drives
             App.Ops.Status(L.T($"Montowanie: {BlockDevices.DisplayName(d, Fmt.Size)}…")); // napis mógł już zniknąć
             return running;
         }
-        var task = Run();
+        Task<string?>? task = null;
+        task = Run();
         if (!task.IsCompleted) Mounting[d.Path] = task;
         return task;
 
@@ -61,7 +60,7 @@ public static partial class Drives
             using var waiting = new CancellationTokenSource();
             try
             {
-                if (d.IsLocked) return await MountOnceAsync(owner, d);
+                if (d.IsLocked) return await UnlockAndMountAsync(owner, d);
                 if (!await ConfirmBusyAsync(owner, d)) return null;
                 _ = ShowWaitingAsync(d, waiting.Token);
                 return await MountOnceAsync(owner, d);
@@ -70,7 +69,7 @@ public static partial class Drives
             {
                 waiting.Cancel();
                 if (!d.IsLocked) App.Ops.Status("");
-                Mounting.Remove(d.Path);
+                if (Mounting.TryGetValue(d.Path, out var current) && current == task) Mounting.Remove(d.Path); // przy haśle w terminalu może tu już być następne
             }
         }
     }
@@ -105,18 +104,89 @@ public static partial class Drives
     /// <summary>Trwające montowania (ścieżka urządzenia). Tylko w wątku okna.</summary>
     static readonly Dictionary<string, Task<string?>> Mounting = new(StringComparer.Ordinal);
 
-    static async Task<string?> MountOnceAsync(Window owner, BlockDevice d)
+    /// <summary>Zaszyfrowany dysk: odblokowanie i montowanie tego, co jest w środku.</summary>
+    static async Task<string?> UnlockAndMountAsync(Window owner, BlockDevice d)
     {
-        if (d.IsLocked)
+        var name = BlockDevices.DisplayName(d, Fmt.Size);
+        var inside = await Task.Run(() => BlockDevices.Unlocked(All(), d.Path)); // mógł go już otworzyć ktoś inny
+        if (inside == null)
         {
-            if (await Dialogs.Confirm(owner, L.T("Zaszyfrowany dysk"),
-                    L.T($"„{d.Name}” jest zaszyfrowany (LUKS). Hasło podasz w oknie terminala - trafia prosto do systemu (udisks), Explorer3000 go nie widzi.\n\nPo odblokowaniu dysk pojawi się na liście jako zwykła partycja."),
-                    L.T("Odblokuj w terminalu"), L.T("Anuluj")))
+            App.Ops.Status(L.T($"Odblokowywanie: {name}…"));
+            try
             {
-                if (Desktop.RunInTerminal(["udisksctl", "unlock", "-b", d.Path], "/", L.T("Odblokowanie dysku")) is { } error) App.Ops.Warn(error);
+                if (await Udisks.UnlockWithSystemKeyAsync(d.Path)) inside = await WaitForUnlockedAsync(d, TimeSpan.FromSeconds(10), default);
+                else
+                {
+                    App.Ops.Status("");
+                    return await UnlockInTerminalAsync(owner, d);
+                }
             }
+            catch (DBusErrorReplyException ex) when (ex.ErrorName == "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed")
+            {
+                App.Ops.Status(L.T("Anulowano podawanie hasła."));
+                return null;
+            }
+            catch (DBusExceptionBase ex)
+            {
+                App.Ops.Status("");
+                inside = await Task.Run(() => BlockDevices.Unlocked(All(), d.Path)); // otwarty w tej samej chwili przez kopię albo Dolphina
+                if (inside == null)
+                {
+                    App.Ops.Warn(L.T($"Nie udało się odblokować {name} kluczem z /etc/crypttab:\n{(ex as DBusErrorReplyException)?.ErrorMessage ?? ex.Message}"));
+                    return null;
+                }
+            }
+            App.Ops.Status("");
+        }
+        return await MountInsideAsync(owner, d, inside);
+    }
+
+    static async Task<string?> MountInsideAsync(Window owner, BlockDevice d, BlockDevice? inside)
+    {
+        if (inside == null) return null;
+        if (inside.IsMounted) return inside.MountPoints[0];
+        if (BlockDevices.HasUserData(inside)) return await MountOnceAsync(owner, inside);
+        // LVM w środku: nie ma czego montować, a jego wolumeny same pojawią się na liście.
+        App.Ops.Status(L.T($"Odblokowano: {BlockDevices.DisplayName(d, Fmt.Size)}"));
+        return null;
+    }
+
+    /// <summary>Odblokowany dysk, z rozpoznanym już systemem plików, albo null po upływie czasu.</summary>
+    static async Task<BlockDevice?> WaitForUnlockedAsync(BlockDevice d, TimeSpan limit, CancellationToken cancel)
+    {
+        for (var end = DateTime.UtcNow + limit; ;)
+        {
+            var inside = await Task.Run(() => BlockDevices.Unlocked(All(), d.Path));
+            if (inside is { FsType: not null } || DateTime.UtcNow > end) return inside;
+            try { await Task.Delay(500, cancel); }
+            catch (OperationCanceledException) { return null; }
+        }
+    }
+
+    /// <summary>Czekanie na hasło w terminalu. Następne kliknięcie zaszyfrowanego dysku kończy poprzednie.</summary>
+    static CancellationTokenSource? _terminalWait;
+
+    /// <summary>System nie ma klucza: hasło w terminalu, a po odblokowaniu dysk otwiera się tak jak zwykły.</summary>
+    static async Task<string?> UnlockInTerminalAsync(Window owner, BlockDevice d)
+    {
+        if (!await Dialogs.Confirm(owner, L.T("Zaszyfrowany dysk"),
+                L.T($"„{BlockDevices.DisplayName(d, Fmt.Size)}” jest zaszyfrowany (LUKS). Hasło podasz w oknie terminala - trafia prosto do systemu (udisks), Explorer3000 go nie widzi.\n\nPo odblokowaniu dysk otworzy się sam."),
+                L.T("Odblokuj w terminalu"), L.T("Anuluj")))
+            return null;
+        if (Desktop.RunInTerminal(["udisksctl", "unlock", "-b", d.Path], "/", L.T("Odblokowanie dysku"), pauseOnlyOnError: true) is { } error)
+        {
+            App.Ops.Warn(error);
             return null;
         }
+        _terminalWait?.Cancel();
+        var wait = _terminalWait = new CancellationTokenSource();
+        Mounting.Remove(d.Path); // zamknięty terminal nie może zablokować następnego kliknięcia
+        var inside = await WaitForUnlockedAsync(d, TimeSpan.FromMinutes(3), wait.Token);
+        return wait.IsCancellationRequested ? null : await MountInsideAsync(owner, d, inside);
+    }
+
+    static async Task<string?> MountOnceAsync(Window owner, BlockDevice d)
+    {
         for (int attempt = 1; ; attempt++)
         {
             var (code, output) = await RunAsync("udisksctl", ["mount", "-b", d.Path]);

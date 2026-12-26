@@ -172,7 +172,7 @@ public sealed class Operations
         };
         if (mode == TransferProgressMode.Always) ShowProgress();
         else if (mode == TransferProgressMode.Criteria) showTimer.Start();
-        var progress = new Progress<Services.Sync.SyncProgress>(p =>
+        var progress = new LatestProgress<Services.Sync.SyncProgress>(p =>
         {
             if (finished) return;
             progressDlg.Report(p);

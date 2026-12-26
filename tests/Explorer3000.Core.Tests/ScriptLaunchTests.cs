@@ -69,6 +69,20 @@ public sealed class ScriptLaunchTests
         Assert.Equal(["/home/u/skrypt 'x'.sh", "--a b"], a[^2..]);
     }
 
+    [Theory]
+    [InlineData("true", false, true)]
+    [InlineData("false", false, true)]
+    [InlineData("true", true, false)]
+    [InlineData("false", true, true)]
+    public void Pause_only_on_error_closes_after_success(string command, bool onlyOnError, bool pauses)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // „read” ma od razu dostać koniec wejścia zamiast czekać na Enter
+        var result = ProcessCapture.Run("sh", ["-c", "\"$@\" </dev/null", "sh", .. ScriptLaunch.WithPauseAtEnd([command], onlyOnError)], TimeSpan.FromSeconds(15));
+        Assert.Equal(command == "true" ? 0 : 1, result!.ExitCode);
+        Assert.Equal(pauses, result.Output.Length > 0);
+    }
+
     [Fact]
     public void Detached_wraps_with_systemd_setsid_and_devnull()
     {

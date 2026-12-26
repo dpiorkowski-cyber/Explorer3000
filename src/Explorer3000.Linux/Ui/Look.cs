@@ -159,6 +159,7 @@ public static class Look
     public static readonly Geometry TrashGeo = Geometry.Parse("M2,3 L14,3 L14,4.5 L2,4.5 Z M6,1 L10,1 L10,3 L6,3 Z M3.2,5.5 L12.8,5.5 L12,15 L4,15 Z");
     public static readonly Geometry HomeGeo = Geometry.Parse("M8,1 L15,7.5 L13,7.5 L13,15 L3,15 L3,7.5 L1,7.5 Z");
     public static readonly Geometry CloudGeo = Geometry.Parse("M4.5,13 C2.5,13 1,11.6 1,9.8 C1,8.2 2.2,6.9 3.8,6.7 C4.3,4.6 6,3 8.2,3 C10.4,3 12.2,4.6 12.6,6.7 C14,6.9 15,8.1 15,9.6 C15,11.5 13.6,13 11.7,13 Z");
+    public static readonly Geometry EjectGeo = Geometry.Parse("M8,2 L15,9.5 L1,9.5 Z M1,11.5 L15,11.5 L15,14 L1,14 Z");
     public static readonly Geometry PinGeo = Geometry.Parse("M5,1 L11,1 L10,6 L12.5,8.5 L8.6,8.5 L8,15 L7.4,8.5 L3.5,8.5 L6,6 Z");
 
     static readonly HashSet<string> Images = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".ico", ".tif", ".tiff", ".heic", ".raw" };

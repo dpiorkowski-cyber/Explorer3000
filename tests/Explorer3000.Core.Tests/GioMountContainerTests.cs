@@ -33,8 +33,8 @@ public sealed class GioMountContainerTests
     [InlineData("docker.io/library/ubuntu:24.04", "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gvfs-daemons gvfs-backends libglib2.0-bin dbus rclone openssl")]
     [InlineData("registry.fedoraproject.org/fedora:latest", "dnf install -y -q gvfs glib2 dbus-daemon rclone openssl")]
     [InlineData("docker.io/library/archlinux:latest", "pacman -Syu --noconfirm --needed gvfs gvfs-dnssd glib2 dbus rclone openssl")]
-    [InlineData("registry.opensuse.org/opensuse/tumbleweed:latest", "zypper -q --non-interactive --gpg-auto-import-keys install gvfs gvfs-backends glib2-tools dbus-1-daemon rclone openssl")]
-    [InlineData("registry.opensuse.org/opensuse/leap:latest", "zypper -q --non-interactive --gpg-auto-import-keys install gvfs gvfs-backends glib2-tools dbus-1-daemon rclone openssl")]
+    [InlineData("registry.opensuse.org/opensuse/tumbleweed:latest", ZypperSetup.Install + "gvfs gvfs-backends glib2-tools dbus-1-daemon rclone openssl" + ZypperSetup.Retry)]
+    [InlineData("registry.opensuse.org/opensuse/leap:latest", ZypperSetup.Install + "gvfs gvfs-backends glib2-tools dbus-1-daemon rclone openssl" + ZypperSetup.Retry)]
     public async Task Untrusted_certificate_is_accepted_only_by_the_user_InContainer(string image, string install)
     {
         if (!Enabled) return;

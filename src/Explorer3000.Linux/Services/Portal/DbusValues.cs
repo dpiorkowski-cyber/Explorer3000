@@ -58,6 +58,13 @@ public static class DbusValues
         return result;
     }
 
+    /// <summary>Jedna wartość o podanej sygnaturze, np. <c>a{sa{sv}}</c>.</summary>
+    public static object? Read(ref Reader r, string signature)
+    {
+        int i = 0;
+        return ReadValue(ref r, signature, ref i, 0);
+    }
+
     static object? ReadValue(ref Reader r, string sig, ref int i, int depth)
     {
         if (depth > MaxDepth) throw new InvalidDataException(L.T("Za głęboko zagnieżdżona wartość."));

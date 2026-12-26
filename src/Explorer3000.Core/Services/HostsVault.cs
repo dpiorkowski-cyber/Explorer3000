@@ -109,9 +109,10 @@ public sealed class VaultSecretStore : ISecretStore
 
     /// <summary>
     /// Odblokowanie na żądanie (okno hasła głównego przez <see cref="UnlockHook"/>), nie w wątku UI.
-    /// True = baza bez hasła głównego albo odblokowana.
+    /// True = baza bez hasła głównego albo odblokowana. To zawsze skutek kliknięcia użytkownika, więc pyta także tuż po
+    /// anulowaniu: „Zapisz” w oknie udostępnienia bez pytania zatrzymywałby działające udostępnienie.
     /// </summary>
-    public bool EnsureUnlocked() => !IsLocked || TryUnlock();
+    public bool EnsureUnlocked() => !IsLocked || TryUnlock(asked: true);
 
     /// <summary>Czy hasło jest zapamiętane (bez odszyfrowania i bez liczenia jako użycie). Zablokowana baza: false.</summary>
     public bool Exists(string target) => _hosts.IsEncrypted ? _hosts.HasSecret(target) : System?.Exists(target) == true;
@@ -121,14 +122,14 @@ public sealed class VaultSecretStore : ISecretStore
         ? _hosts.SecretTargets.Select(t => new SecretEntry(t, _hosts.SecretUser(t) ?? "")).ToList()
         : System?.List();
 
-    bool TryUnlock()
+    bool TryUnlock(bool asked = false)
     {
         if (UnlockHook == null || IsUiThread?.Invoke() == true) return false;
         lock (_unlockGate)
         {
             if (!_hosts.IsLocked) return true;
             // Anulowane przed chwilą: kolejne wątki (np. druga sesja FTP) nie pokazują okna od nowa.
-            if (Environment.TickCount64 - Interlocked.Read(ref _lastCancelTicks) < 3000) return false;
+            if (!asked && Environment.TickCount64 - Interlocked.Read(ref _lastCancelTicks) < 3000) return false;
             bool ok;
             try { ok = UnlockHook() && !_hosts.IsLocked; }
             catch { ok = false; }

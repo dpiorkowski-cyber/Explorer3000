@@ -188,7 +188,7 @@ public sealed class Ops
         };
         if (mode == TransferProgressMode.Always) ShowProgress();
         else if (mode == TransferProgressMode.Criteria) showTimer.Start();
-        var progress = new Progress<Explorer3000.Services.Sync.SyncProgress>(p =>
+        var progress = new LatestProgress<Explorer3000.Services.Sync.SyncProgress>(p =>
         {
             if (finished) return;
             progressWindow.Report(p);
@@ -225,6 +225,7 @@ public sealed class Ops
         if (result.Left.Count > 0) summary += L.T(", podłączone dyski zostały w źródle");
         // Z NTFS, FAT i exFAT. Program po dwukliku sam pyta o nadanie prawa, dla skryptu jest pole we Właściwościach.
         if (result.LostExecute > 0) summary += L.T($", programy i skrypty bez prawa wykonywania: {result.LostExecute}");
+        if (result.LostAttributes > 0) summary += L.T($", bez etykiet i dodatkowych atrybutów: {result.LostAttributes}");
         if (result.Cancelled) summary = L.T($"Przerwano: {summary}");
         if (result.Completed.Count > 0)
         {
@@ -1250,7 +1251,7 @@ public sealed class Ops
         }
     }
 
-    void ShowErrors(string header, List<string> errors)
+    internal void ShowErrors(string header, IReadOnlyList<string> errors)
     {
         var lines = errors.Take(15).ToList();
         if (errors.Count > 15) lines.Add(L.T($"...i {errors.Count - 15} więcej"));

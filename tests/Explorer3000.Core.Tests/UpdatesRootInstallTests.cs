@@ -233,7 +233,7 @@ public sealed class UpdatesRootInstallTests : IDisposable
     [Theory]
     [InlineData("registry.fedoraproject.org/fedora:latest", UpdateCommands.Dnf, "")]
     [InlineData("docker.io/library/almalinux:9", UpdateCommands.Dnf, "")]
-    [InlineData("registry.opensuse.org/opensuse/tumbleweed:latest", UpdateCommands.Zypper, "zypper -q mr -d repo-update >/dev/null 2>&1 || true; ")]
+    [InlineData("registry.opensuse.org/opensuse/tumbleweed:latest", UpdateCommands.Zypper, ZypperSetup.MainServer + "zypper -q mr -d repo-update >/dev/null 2>&1 || true; ")]
     public void Rpm_UpgradeAndDowngrade_InContainer(string image, string tool, string prepare)
     {
         if (!ContainerTests) return;
@@ -248,10 +248,12 @@ public sealed class UpdatesRootInstallTests : IDisposable
         Assert.True(built == 0, log);
 
         string v3 = "/r/explorer3000-1.5.0-experimental.3-1.x86_64.rpm", v4 = "/r/explorer3000-1.5.0-experimental.4-1.x86_64.rpm";
+        // zypper: 106 to pominięte repozytorium z błędnymi metadanymi, pakiet jest zainstalowany (sprawdza to rpm -q).
+        var ok = tool == UpdateCommands.Zypper ? " >/dev/null || [ $? = 106 ]" : " >/dev/null";
         var (code, output) = Podman(image, rpms, prepare + "set -e; " +
-            Sh(UpdateCommands.RpmInstall(tool, v3, false)) + " >/dev/null; rpm -q --qf 'A=%{VERSION}\\n' explorer3000; " +
-            Sh(UpdateCommands.RpmInstall(tool, v4, false)) + " >/dev/null; rpm -q --qf 'B=%{VERSION}\\n' explorer3000; " +
-            Sh(UpdateCommands.RpmInstall(tool, v3, true)) + " >/dev/null; rpm -q --qf 'C=%{VERSION}\\n' explorer3000; " +
+            Sh(UpdateCommands.RpmInstall(tool, v3, false)) + ok + "; rpm -q --qf 'A=%{VERSION}\\n' explorer3000; " +
+            Sh(UpdateCommands.RpmInstall(tool, v4, false)) + ok + "; rpm -q --qf 'B=%{VERSION}\\n' explorer3000; " +
+            Sh(UpdateCommands.RpmInstall(tool, v3, true)) + ok + "; rpm -q --qf 'C=%{VERSION}\\n' explorer3000; " +
             "cat /opt/explorer3000/explorer3000; echo; test -x /usr/bin/secret-tool && echo secret-tool-ok");
         Assert.True(code == 0, output);
         Assert.Contains("A=1.5.0~experimental.3", output);

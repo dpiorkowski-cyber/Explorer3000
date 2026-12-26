@@ -50,6 +50,7 @@ public static class WhatsNew
 
     /// <summary>
     /// Notatki wydania z GitHub Releases (tag v1.2.3 / v1.2.3-experimental.4) albo null (brak sieci, brak opisu).
+    /// Null po aktualizacji: okno „Co nowego” spróbuje przy następnym uruchomieniu.
     /// Wersja testowa: najpierw z prywatnego repozytorium, jeśli użytkownik podał do niego dostęp.
     /// </summary>
     public static async Task<string?> FetchAsync(string label, bool english, AppConfig? cfg = null, CancellationToken ct = default) =>
@@ -66,10 +67,17 @@ public static class WhatsNew
             return Notes(doc, english);
         }, ct));
 
-    static string? Notes(JsonDocument release, bool english)
+    internal static string? Notes(JsonDocument release, bool english)
     {
         var body = release.RootElement.TryGetProperty("body", out var b) ? b.GetString() : null;
-        return string.IsNullOrWhiteSpace(body) ? null : PickLanguage(body, english);
+        return string.IsNullOrWhiteSpace(body) || IsOnlyGenerated(body) ? null : PickLanguage(body, english);
+    }
+
+    /// <summary>Sama automatyczna lista GitHuba („What's Changed”, „Full Changelog”): opisu wydania jeszcze nie ma.</summary>
+    static bool IsOnlyGenerated(string body)
+    {
+        var first = body.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("<!--", StringComparison.Ordinal));
+        return first == null || first.StartsWith("## What's Changed", StringComparison.Ordinal) || first.StartsWith("**Full Changelog**", StringComparison.Ordinal);
     }
 
     internal static Task<string?> FetchFromAsync(string url, bool english, CancellationToken ct) => QuietAsync(async () =>

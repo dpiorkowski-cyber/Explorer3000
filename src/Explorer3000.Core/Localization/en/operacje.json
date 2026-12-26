@@ -271,6 +271,8 @@
   "Złe hasło do archiwum {0}.": "Wrong password for archive {0}.",
   "Archiwum {0} jest zaszyfrowane - podaj hasło.": "Archive {0} is encrypted - enter the password.",
   "Nie udało się odczytać archiwum {0}: {1}": "Could not read archive {0}: {1}",
+  "{0}: uszkodzona mapa pliku rzadkiego": "{0}: damaged sparse file map",
+  "{0}: archiwum urywa się w środku pliku": "{0}: the archive ends in the middle of the file",
   "{0}: plik rzadki (tar --sparse) - wypakuj to archiwum poleceniem „tar -xf”": "{0}: sparse file (tar --sparse) - extract this archive with \"tar -xf\"",
   "W archiwum nie ma folderu „{0}”.": "The archive has no folder \"{0}\".",
   "Plik {0} już istnieje.": "File {0} already exists.",
@@ -350,6 +352,7 @@
   "Podłączony dysk w przenoszonym folderze": "Disk connected inside the folder being moved",
   "Przenieś resztę, dysk zostaw": "Move the rest, leave the disk",
   ", podłączone dyski zostały w źródle": ", connected disks stayed in the source",
+  ", bez etykiet i dodatkowych atrybutów: {0}": ", without tags and extra attributes: {0}",
   ", programy i skrypty bez prawa wykonywania: {0}": ", programs and scripts without execute permission: {0}",
   "Napraw uprawnienia…": "Repair permissions…",
   "Napraw uprawnienia": "Repair permissions",
@@ -395,5 +398,6 @@
   "Utwórz skrót obok / wklej skrót do skopiowanych plików": "Create a shortcut next to the item / paste shortcuts to the copied files",
   "Skrót do pliku albo folderu: prawy klik → „Utwórz skrót” (Ctrl+M) tworzy go obok. W innym folderze: skopiuj plik i wybierz tam „Wklej skrót” (Ctrl+Shift+M) albo przeciągnij go z Ctrl+Shift. Usunięcie skrótu nie rusza oryginału, a Ctrl+Z usuwa utworzone skróty.": "Shortcut to a file or folder: right-click → “Create shortcut” (Ctrl+M) puts it next to the original. In another folder: copy the file and choose “Paste shortcut” there (Ctrl+Shift+M), or drag it with Ctrl+Shift. Deleting a shortcut does not touch the original, and Ctrl+Z removes the created shortcuts.",
   "Skrót to plik .lnk, taki sam jak z Eksploratora. Skrót do folderu otwiera się w panelu. Na serwerze SFTP powstaje dowiązanie symboliczne.": "A shortcut is a .lnk file, the same as the ones made by File Explorer. A shortcut to a folder opens in the pane. On an SFTP server a symbolic link is created.",
-  "Skrót to dowiązanie symboliczne, więc działa w każdym programie, także na serwerze SFTP. Możesz go przenieść gdzie indziej, ale po przeniesieniu oryginału przestanie działać. Dyski FAT i exFAT nie mają dowiązań.": "A shortcut is a symbolic link, so it works in every program, also on an SFTP server. You can move it elsewhere, but it stops working once the original is moved. FAT and exFAT disks have no symbolic links."
+  "Skrót to dowiązanie symboliczne, więc działa w każdym programie, także na serwerze SFTP. Możesz go przenieść gdzie indziej, ale po przeniesieniu oryginału przestanie działać. Dyski FAT i exFAT nie mają dowiązań.": "A shortcut is a symbolic link, so it works in every program, also on an SFTP server. You can move it elsewhere, but it stops working once the original is moved. FAT and exFAT disks have no symbolic links.",
+  "Dysk docelowy zgłosił błąd zapisu. Część kopii może być uszkodzona, więc oryginały zostają. Sprawdź dysk, zanim spróbujesz ponownie.": "The target disk reported a write error. Some of the copies may be damaged, so the originals stay. Check the disk before you try again."
 }

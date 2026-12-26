@@ -1,6 +1,18 @@
+using System.Buffers;
 using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Services;
+
+/// <summary>Czego kopia nie dostała, choć oryginał to ma: dysk docelowy tego nie przechowuje.</summary>
+[Flags]
+public enum CopyLoss
+{
+    None = 0,
+    /// <summary>Program albo skrypt z dysku bez uprawnień stracił prawo wykonywania (<see cref="CopyMode"/>).</summary>
+    Execute = 1,
+    /// <summary>Dodatkowe atrybuty: etykiety, adres pobrania, ACL (<see cref="UnixAttributes"/>).</summary>
+    Attributes = 2,
+}
 
 /// <summary>
 /// Kopia pliku z postępem i przerywaniem - wspólna dla synchronizacji i zwykłego kopiowania (Ctrl+C / Ctrl+V,
@@ -21,48 +33,49 @@ public static class FileCopy
     /// <summary>
     /// Kopiuje <paramref name="src"/> do <paramref name="dst"/> (nadpisuje <paramref name="dst"/>). Zachowuje czas
     /// modyfikacji, a na Windows atrybuty ukryty / systemowy / tylko do odczytu, na Linuksie uprawnienia
-    /// (z NTFS, FAT i exFAT zwykłe, patrz <see cref="CopyMode"/>).
+    /// (z NTFS, FAT i exFAT zwykłe, patrz <see cref="CopyMode"/>), dodatkowe atrybuty i puste miejsca w pliku.
     /// </summary>
     /// <param name="replaces">Plik, którego miejsce zajmie potem <paramref name="dst"/>, gdy to plik tymczasowy.</param>
-    /// <returns>True, gdy to program albo skrypt, który stracił prawo wykonywania (<see cref="CopyMode"/>).</returns>
-    public static bool Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces = null)
+    /// <param name="clone">
+    /// Na btrfs i XFS wolno zrobić kopię, która dzieli dane z oryginałem: gotowa od razu i nie zajmuje miejsca. Tylko do
+    /// zwykłego kopiowania i przenoszenia. Synchronizacja i kopie zapasowe mają mieć własne dane, bo uszkodzone miejsce
+    /// na dysku psuje oryginał razem z klonem.
+    /// </param>
+    public static CopyLoss Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces = null, bool clone = false) =>
+        Copy(src, dst, onBytes, ct, replaces, clone, reserved: null);
+
+    /// <param name="reserved">Otwarty, pusty plik <paramref name="dst"/> (drugie otwarcie przy każdym z tysięcy małych plików to jedna trzecia czasu).</param>
+    static CopyLoss Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces, bool clone, FileStream? reserved)
     {
+        using var opened = reserved; // zamknięty także po błędzie, zanim ktoś go usunie
         var info = new FileInfo(src);
         // Potok, gniazdo, urządzenie: otwarcie czekałoby w nieskończoność na drugą stronę (i nie dałoby się przerwać).
-        if (UnixNative.Supported && UnixNative.Stat(src, follow: true, out var st) && st.IsSpecial)
+        bool known = UnixNative.Stat(src, follow: true, out var st);
+        if (known && st.IsSpecial)
             throw new IOException(SpecialFileText(src));
         if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold)
         {
-            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return false; // czasy i atrybuty kopiuje sam system
+            reserved?.Dispose();
+            reserved = null;
+            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return CopyLoss.None; // czasy i atrybuty kopiuje sam system
             TryDelete(dst); // np. plik otwarty przez inny program albo cel bez obsługi - zwykła kopia niżej
         }
         // FileShare.ReadWrite: da się skopiować plik otwarty przez inny program (np. w AppData), jeśli ten na to pozwala.
-        using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
-        using (var output = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+        using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0, FileOptions.SequentialScan))
+        using (var target = reserved ?? new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 0))
         {
-            if (info.Length > 0) output.SetLength(info.Length);
-            var buffer = new byte[1 << 20];
-            long total = 0, flushed = 0;
-            int n;
-            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                ct.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, n);
-                total += n;
-                // Duży plik: zapis na dysk co 64 MB, żeby w pamięci nie rosła kolejka danych do zapisu.
-                if (total - flushed >= FlushEvery)
-                {
-                    output.Flush(flushToDisk: true);
-                    flushed = total;
-                }
-                onBytes(total);
-            }
-            if (output.Length != total) output.SetLength(total);
+            if (clone && info.Length > 0 && UnixCopy.TryClone(input.SafeFileHandle, target.SafeFileHandle)) onBytes(info.Length);
+            // Zajmuje mniej, niż wynosi rozmiar: są w nim puste miejsca (obraz dysku maszyny, plik w trakcie pobierania).
+            else CopyData(input, target, info.Length, known && UnixCopy.Supported && st.Blocks * 512 < st.Size, onBytes, ct);
         }
         File.SetLastWriteTimeUtc(dst, FileDate.Utc(info));
+        var loss = CopyLoss.None;
         if (!OperatingSystem.IsWindows())
         {
-            try { return CopyMode.ApplyToFile(src, dst, replaces); } catch { }
+            var attributes = UnixAttributes.Read(src);
+            if (attributes.Count > 0 && !UnixAttributes.WriteUser(dst, attributes)) loss |= CopyLoss.Attributes;
+            try { if (CopyMode.ApplyToFile(src, dst, replaces)) loss |= CopyLoss.Execute; } catch { }
+            if (attributes.Count > 0 && !UnixAttributes.WriteAcl(dst, attributes)) loss |= CopyLoss.Attributes;
         }
         else
         {
@@ -72,25 +85,65 @@ public static class FileCopy
                 try { File.SetAttributes(dst, keep | FileAttributes.Archive); } catch { }
             }
         }
-        return false;
+        return loss;
+    }
+
+    /// <summary>Przepisuje treść. <paramref name="sparse"/>: puste miejsca omija, w kopii też nie zajmą dysku.</summary>
+    static void CopyData(FileStream input, FileStream output, long length, bool sparse, Action<long> onBytes, CancellationToken ct)
+    {
+        if (length > 0) output.SetLength(length);
+        var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Clamp(length, 1 << 12, 1 << 20));
+        try
+        {
+            long total = 0, unflushed = 0, dataEnd = sparse ? 0 : long.MaxValue;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (total >= dataEnd)
+                {
+                    if (UnixCopy.NextData(input.SafeFileHandle, total) is not { } data)
+                    {
+                        total = Math.Max(total, RandomAccess.GetLength(input.SafeFileHandle)); // na końcu też puste miejsce
+                        onBytes(total);
+                        break;
+                    }
+                    (total, dataEnd) = data;
+                    input.Position = output.Position = total;
+                }
+                int n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, dataEnd - total));
+                if (n <= 0) break;
+                output.Write(buffer, 0, n);
+                total += n;
+                unflushed += n;
+                // Duży plik: zapis na dysk co 64 MB, żeby w pamięci nie rosła kolejka danych do zapisu.
+                if (unflushed >= FlushEvery)
+                {
+                    output.Flush(flushToDisk: true);
+                    unflushed = 0;
+                }
+                onBytes(total);
+            }
+            if (output.Length != total) output.SetLength(total);
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     /// <summary>
     /// Kopia przez plik tymczasowy obok celu (<see cref="PartSuffix"/>), potem podmiana: przerwanie albo błąd
     /// w połowie nie zostawia uciętego pliku i nie niszczy pliku, który miał zostać zastąpiony. Wynik jak w <see cref="Copy"/>.
     /// </summary>
-    public static bool CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct)
+    public static CopyLoss CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct, bool clone = false)
     {
         WinNames.Check(src);
         WinNames.Check(dst);
         if (!overwrite && PathUtil.Exists(dst)) throw new IOException(L.T($"Plik „{Path.GetFileName(dst)}” już istnieje."));
-        var part = ReservePart(dst);
+        var (part, reserved) = ReservePart(dst);
         try
         {
-            bool lostExecute = Copy(src, part, onBytes, ct, overwrite ? dst : null);
+            var loss = Copy(src, part, onBytes, ct, overwrite ? dst : null, clone, reserved);
             if (overwrite) MoveOver(part, dst);
             else PathUtil.Move(part, dst); // nie zastąpi nawet pliku, który pojawił się w trakcie kopiowania
-            return lostExecute;
+            return loss;
         }
         catch
         {
@@ -136,15 +189,14 @@ public static class FileCopy
     /// <see cref="PartName"/> zajęta od razu pustym plikiem: dwie kopie do tej samej nazwy naraz (dwa okna,
     /// synchronizacja) pisałyby inaczej do jednego pliku tymczasowego i kasowały go sobie nawzajem.
     /// </summary>
-    static string ReservePart(string dst)
+    static (string Path, FileStream Open) ReservePart(string dst)
     {
         while (true)
         {
             var part = PartName(dst);
             try
             {
-                new FileStream(part, FileMode.CreateNew, FileAccess.Write).Dispose();
-                return part;
+                return (part, new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0));
             }
             catch (IOException) when (FsEntry.Exists(part)) { } // ktoś był szybszy - następna nazwa jest losowa
         }

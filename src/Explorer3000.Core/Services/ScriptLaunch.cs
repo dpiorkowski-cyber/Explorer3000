@@ -103,12 +103,13 @@ public static class ScriptLaunch
     /// żeby okno nie znikało razem z wynikiem. Teksty i polecenie idą jako parametry pozycyjne sh, nie są
     /// wklejane w skrypt (apostrof w tłumaczeniu ani w ścieżce nic nie zepsuje).
     /// </summary>
-    public static List<string> WithPauseAtEnd(IReadOnlyList<string> command)
+    /// <param name="onlyOnError">Udane polecenie zamyka okno od razu.</param>
+    public static List<string> WithPauseAtEnd(IReadOnlyList<string> command, bool onlyOnError = false)
     {
         var a = new List<string>
         {
             "sh", "-c",
-            "m1=$1; m2=$2; shift 2; \"$@\"; kod=$?; printf '\\n%s %s\\n%s ' \"$m1\" \"$kod\" \"$m2\"; read -r _; exit $kod",
+            "m1=$1; m2=$2; shift 2; \"$@\"; kod=$?; " + (onlyOnError ? "[ $kod = 0 ] && exit; " : "") + "printf '\\n%s %s\\n%s ' \"$m1\" \"$kod\" \"$m2\"; read -r _; exit $kod",
             "sh",
             L.T("Zakończono, kod wyjścia:"),
             L.T("Enter zamyka okno…"),

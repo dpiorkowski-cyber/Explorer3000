@@ -600,6 +600,28 @@ public sealed class RecoveredHostsTests : IDisposable
     }
 
     [Fact]
+    public void Cancelled_master_password_silences_background_threads_but_not_a_click()
+    {
+        var hosts = HostsStore.Load(NewDir());
+        var vault = new VaultSecretStore(hosts, new MemSecretStore());
+        vault.EnablePassword("haslo-glowne-testowe", []);
+        vault.Set("explorer3000/x", "jan", Secret);
+        hosts.Lock();
+        int asked = 0;
+        vault.UnlockHook = () => { asked++; return false; };
+
+        Assert.Null(vault.Get("explorer3000/x"));
+        Assert.Null(vault.Get("explorer3000/x")); // np. druga sesja FTP: okno nie wyskakuje od nowa
+        Assert.Equal(1, asked);
+
+        Assert.False(vault.EnsureUnlocked()); // „Zapisz” w oknie udostępnienia: pyta mimo świeżego anulowania
+        Assert.Equal(2, asked);
+        vault.UnlockHook = () => { hosts.Unlock("haslo-glowne-testowe"); return true; };
+        Assert.True(vault.EnsureUnlocked());
+        Assert.Equal(Secret, vault.Get("explorer3000/x"));
+    }
+
+    [Fact]
     public void Saved_passwords_with_master_password_vault()
     {
         var dir = NewDir();

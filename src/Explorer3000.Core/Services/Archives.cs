@@ -364,23 +364,38 @@ public static class Archives
             return skipped;
         }
 
-        async Task WriteFile(string dest, DateTime? modified, Func<Stream> open, int? attrib)
+        async Task WriteFile(string dest, DateTime? modified, Func<Stream> open, int? attrib, SparseTar? sparse = null)
         {
             var name = Path.GetFileName(dest);
             // Dowiązanie, które już tu jest, zastępujemy - nie piszemy przez nie.
             if (FsEntry.LinkTarget(dest) != null) File.Delete(dest);
             try
             {
-                await using (var src = open())
+                await using (var src = sparse == null ? open() : null)
                 await using (var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
                 {
                     var buffer = new byte[1 << 16];
-                    int n;
-                    while ((n = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    long start = done;
+                    var (data, parts) = sparse?.Open() ?? (src!, [(0, long.MaxValue)]);
+                    foreach (var (offset, length) in parts)
                     {
-                        await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                        done += n;
-                        progress?.Report((done, total, name));
+                        // Puste miejsca przeskakujemy: obraz 100 GB z 2 GB danych zajmie na dysku 2 GB, jak przed spakowaniem.
+                        if (sparse != null) dst.Position = offset;
+                        long left = length;
+                        int n;
+                        while (left > 0 && (n = await data.ReadAsync(buffer.AsMemory(0, (int)Math.Min(left, buffer.Length)), ct).ConfigureAwait(false)) > 0)
+                        {
+                            await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                            left -= n;
+                            done += n;
+                            progress?.Report((done, total, name));
+                        }
+                        if (sparse != null && left > 0) throw new EndOfStreamException(L.T($"{sparse.Name}: archiwum urywa się w środku pliku"));
+                    }
+                    if (sparse != null)
+                    {
+                        dst.SetLength(sparse.Size);
+                        done = start + sparse.Size;
                     }
                 }
                 if (UnixMode(attrib) is { } mode) File.SetUnixFileMode(dest, mode);
@@ -409,7 +424,7 @@ public static class Archives
                 else if (e.EntryType == System.Formats.Tar.TarEntryType.HardLink) hard.Add((dest, Clean(e.LinkName)));
                 else
                 {
-                    await WriteFile(dest, e.ModificationTime.LocalDateTime, () => e.DataStream ?? Stream.Null, (int)e.Mode).ConfigureAwait(false);
+                    await WriteFile(dest, e.ModificationTime.LocalDateTime, () => e.Entry.DataStream ?? Stream.Null, (int)e.Mode, e.Sparse).ConfigureAwait(false);
                     written[clean] = dest;
                 }
             }
@@ -428,7 +443,7 @@ public static class Archives
                         continue;
                     }
                     var first = missing[clean].First();
-                    await WriteFile(first, e.ModificationTime.LocalDateTime, () => e.DataStream ?? Stream.Null, (int)e.Mode).ConfigureAwait(false);
+                    await WriteFile(first, e.ModificationTime.LocalDateTime, () => e.Entry.DataStream ?? Stream.Null, (int)e.Mode, e.Sparse).ConfigureAwait(false);
                     written[clean] = first;
                 }
             foreach (var (dest, source) in hard)
@@ -482,32 +497,75 @@ public static class Archives
     /// „a” to był ten sam plik) i nie odróżnia twardych dowiązań od symbolicznych. <c>DataStream</c> wpisu jest ważny
     /// do pobrania następnego.
     /// </summary>
-    static IEnumerable<System.Formats.Tar.TarEntry> TarEntries(string archive)
+    static IEnumerable<TarItem> TarEntries(string archive)
     {
         using var file = File.OpenRead(archive);
-        using Stream data = EndsWithAny(archive, [".tar.gz", ".tgz"]) ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress)
-            : EndsWithAny(archive, [".tar.xz", ".txz"]) ? new SharpCompress.Compressors.Xz.XZStream(file)
-            : EndsWithAny(archive, [".tar.bz2", ".tbz2", ".tbz"]) ? new SharpCompress.Compressors.BZip2.BZip2Stream(file, SharpCompress.Compressors.CompressionMode.Decompress, true)
-            : EndsWithAny(archive, [".tar.zst", ".tzst"]) ? new SharpCompress.Compressors.ZStandard.DecompressionStream(file)
-            : file;
+        using var data = TarData(archive, file);
         using var tar = new System.Formats.Tar.TarReader(data);
-        while (tar.GetNextEntry() is { } e)
+        while (Next() is { } e)
         {
-            // Plik rzadki w formacie pax wyszedłby jako okrojony, pod nazwą „GNUSparseFile.N/…” (7-Zipem też).
-            if (e is System.Formats.Tar.PaxTarEntry pax && pax.ExtendedAttributes.Keys.Any(k => k.StartsWith("GNU.sparse.", StringComparison.Ordinal)))
-                throw new SparseTarException(pax.ExtendedAttributes.GetValueOrDefault("GNU.sparse.name") ?? e.Name);
             // Starszy zapis pliku rzadkiego czyta 7-Zip - nie wolno go po cichu pominąć.
             if (e.EntryType == System.Formats.Tar.TarEntryType.SparseFile) throw new InvalidDataException(e.Name);
             if (IsTarDirectory(e) || e.EntryType is System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile
                 or System.Formats.Tar.TarEntryType.ContiguousFile
                 or System.Formats.Tar.TarEntryType.SymbolicLink or System.Formats.Tar.TarEntryType.HardLink)
-                yield return e;
+                yield return new TarItem(e, SparseOf(e));
         }
+
+        // Najstarszy zapis (0.0) powtarza te same klucze i .NET odrzuca nagłówek, a 7-Zip oddałby okrojony plik.
+        System.Formats.Tar.TarEntry? Next()
+        {
+            try { return tar.GetNextEntry(); }
+            catch (InvalidDataException) when (HasOldSparse(archive)) { throw new SparseTarException(Path.GetFileName(archive)); }
+        }
+
+        static SparseTar? SparseOf(System.Formats.Tar.TarEntry e)
+        {
+            try { return SparseTar.Of(e); }
+            catch (InvalidDataException) { throw new SparseTarException(e.Name); }
+        }
+    }
+
+    static Stream TarData(string archive, Stream file) =>
+        EndsWithAny(archive, [".tar.gz", ".tgz"]) ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress)
+        : EndsWithAny(archive, [".tar.xz", ".txz"]) ? new SharpCompress.Compressors.Xz.XZStream(file)
+        : EndsWithAny(archive, [".tar.bz2", ".tbz2", ".tbz"]) ? new SharpCompress.Compressors.BZip2.BZip2Stream(file, SharpCompress.Compressors.CompressionMode.Decompress, true)
+        : EndsWithAny(archive, [".tar.zst", ".tzst"]) ? new SharpCompress.Compressors.ZStandard.DecompressionStream(file)
+        : file;
+
+    /// <summary>Czy w tar jest plik rzadki w zapisie 0.0. Czyta całe archiwum, ale tylko takie, którego .NET nie przyjął.</summary>
+    static bool HasOldSparse(string archive)
+    {
+        var key = System.Text.Encoding.ASCII.GetBytes(SparseTar.Prefix + "numblocks=");
+        using var file = File.OpenRead(archive);
+        using var data = TarData(archive, file);
+        var buffer = new byte[1 << 20];
+        int kept = 0;
+        for (int n; (n = data.Read(buffer, kept, buffer.Length - kept)) > 0;)
+        {
+            var seen = buffer.AsSpan(0, kept + n);
+            if (seen.IndexOf(key) >= 0) return true;
+            kept = Math.Min(key.Length - 1, seen.Length);
+            seen[^kept..].CopyTo(buffer);
+        }
+        return false;
+    }
+
+    /// <summary>Wpis tar. Plik rzadki ma prawdziwą nazwę i pełny rozmiar, choć w archiwum są tylko jego dane.</summary>
+    sealed record TarItem(System.Formats.Tar.TarEntry Entry, SparseTar? Sparse)
+    {
+        public string Name => Sparse?.Name ?? Entry.Name;
+        public long Length => Sparse?.Size ?? Entry.Length;
+        public System.Formats.Tar.TarEntryType EntryType => Entry.EntryType;
+        public string LinkName => Entry.LinkName;
+        public DateTimeOffset ModificationTime => Entry.ModificationTime;
+        public UnixFileMode Mode => Entry.Mode;
     }
 
     // „DirectoryList” to folder w kopiach przyrostowych GNU tar (-g).
     static bool IsTarDirectory(System.Formats.Tar.TarEntry e) =>
         e.EntryType is System.Formats.Tar.TarEntryType.Directory or System.Formats.Tar.TarEntryType.DirectoryList;
+    static bool IsTarDirectory(TarItem e) => IsTarDirectory(e.Entry);
 
     /// <summary>Tar, którego nie odtworzymy wiernie - także 7-Zipem, więc bez drugiej próby.</summary>
     sealed class SparseTarException(string name)

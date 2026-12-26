@@ -8,6 +8,12 @@ public sealed record BlockDevice(
     string Path, string Name, string? Label, string? FsType, long Size, string? Uuid, IReadOnlyList<string> MountPoints,
     bool Removable, string Type, string? Model, string? PartLabel, string? PartType)
 {
+    /// <summary>Cały dysk, na którym leży (sam dysk wskazuje na siebie).</summary>
+    public string Disk { get; init; } = Path;
+
+    /// <summary>Podłączenie dysku: „usb”, „sata”, „nvme”, „mmc”… Null, gdy system go nie podaje.</summary>
+    public string? Transport { get; init; }
+
     public bool IsMounted => MountPoints.Count > 0;
 
     /// <summary>Zaszyfrowany kontener LUKS (odblokowanie zostaje po stronie systemu).</summary>
@@ -22,7 +28,7 @@ public sealed record BlockDevice(
 public static class BlockDevices
 {
     /// <summary>Kolumny dla <c>lsblk -J -b -o …</c>.</summary>
-    public const string LsblkColumns = "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,UUID,RM,HOTPLUG,TYPE,MODEL,PARTLABEL,PARTTYPE";
+    public const string LsblkColumns = "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,UUID,RM,HOTPLUG,TYPE,MODEL,PARTLABEL,PARTTYPE,TRAN";
 
     static readonly HashSet<string> TechnicalFs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -42,23 +48,27 @@ public static class BlockDevices
         var list = new List<BlockDevice>();
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("blockdevices", out var devices)) return list;
-        void Walk(JsonElement e, string? model, bool parentRemovable)
+        void Walk(JsonElement e, string? model, bool parentRemovable, string? disk, string? transport)
         {
             var m = Str(e, "model") ?? model;
-            bool removable = parentRemovable || Bool(e, "rm") || Bool(e, "hotplug");
+            var path = Str(e, "path") ?? "/dev/" + Str(e, "name");
+            disk ??= path;
+            transport = Str(e, "tran") ?? transport;
+            // „tran”: część wersji lsblk nie oznacza dysku USB jako wymiennego (Ubuntu 24.04: RM i HOTPLUG = 0).
+            bool removable = parentRemovable || Bool(e, "rm") || Bool(e, "hotplug") || transport == "usb";
             var mounts = new List<string>();
             if (e.TryGetProperty("mountpoints", out var mp) && mp.ValueKind == JsonValueKind.Array)
                 foreach (var x in mp.EnumerateArray())
                     if (x.ValueKind == JsonValueKind.String && x.GetString() is { Length: > 0 } s) mounts.Add(s);
             list.Add(new BlockDevice(
-                Str(e, "path") ?? "/dev/" + Str(e, "name"), Str(e, "name") ?? "", Str(e, "label"), Str(e, "fstype"),
+                path, Str(e, "name") ?? "", Str(e, "label"), Str(e, "fstype"),
                 e.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number ? size.GetInt64() : 0,
                 Str(e, "uuid"), mounts, removable, Str(e, "type") ?? "", m,
-                Str(e, "partlabel"), Str(e, "parttype")));
+                Str(e, "partlabel"), Str(e, "parttype")) { Disk = disk, Transport = transport });
             if (e.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
-                foreach (var c in children.EnumerateArray()) Walk(c, m, removable);
+                foreach (var c in children.EnumerateArray()) Walk(c, m, removable, disk, transport);
         }
-        foreach (var d in devices.EnumerateArray()) Walk(d, null, false);
+        foreach (var d in devices.EnumerateArray()) Walk(d, null, false, null, null);
         return list;
 
         static string? Str(JsonElement e, string name) =>
@@ -74,16 +84,22 @@ public static class BlockDevices
     public static List<BlockDevice> Unmounted(IReadOnlyList<BlockDevice> all)
     {
         // LUKS już odblokowany ma potomka typu „crypt” - pokazujemy wtedy potomka, nie kontener.
-        var unlockedParents = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < all.Count; i++)
-            if (all[i].IsLocked && i + 1 < all.Count && all[i + 1].Type == "crypt") unlockedParents.Add(all[i].Path);
-        return all.Where(d =>
-                d is { IsMounted: false, FsType: not null } && d.Size > 0
-                && !TechnicalFs.Contains(d.FsType!)
-                && !(d.PartType != null && TechnicalPartTypes.Contains(d.PartType))
-                && !d.Name.StartsWith("zram", StringComparison.Ordinal) && d.Type != "loop"
-                && !unlockedParents.Contains(d.Path))
-            .ToList();
+        return all.Where(d => !d.IsMounted && HasUserData(d) && !(d.IsLocked && Unlocked(all, d.Path) != null)).ToList();
+    }
+
+    /// <summary>Ma system plików (albo LUKS) i nie jest partycją techniczną, zram, loop ani napędem bez płyty.</summary>
+    public static bool HasUserData(BlockDevice d) =>
+        d.FsType != null && d.Size > 0
+        && !TechnicalFs.Contains(d.FsType)
+        && !(d.PartType != null && TechnicalPartTypes.Contains(d.PartType))
+        && !d.Name.StartsWith("zram", StringComparison.Ordinal) && d.Type != "loop";
+
+    /// <summary>Wnętrze odblokowanego LUKS (w <see cref="Parse"/> stoi zaraz za kontenerem) albo null, gdy jest zamknięty.</summary>
+    public static BlockDevice? Unlocked(IReadOnlyList<BlockDevice> all, string container)
+    {
+        for (int i = 0; i + 1 < all.Count; i++)
+            if (all[i].Path == container) return all[i + 1].Type == "crypt" ? all[i + 1] : null;
+        return null;
     }
 
     /// <summary>
@@ -96,15 +112,16 @@ public static class BlockDevices
     /// <summary>
     /// Program, który ma ten dysk (albo cały dysk z tą partycją) w swoim wywołaniu, np. <c>ntfsclone</c> albo
     /// <c>dd if=/dev/sdb</c>. Taki program często trzyma dysk na wyłączność i udisks podaje wtedy tylko „Unknown error”.
-    /// Programy, które same montują (<c>udisksctl</c>, <c>mount.ntfs-3g</c>), się nie liczą.
+    /// Programy, które same montują (<c>udisksctl</c>, <c>mount.ntfs-3g</c>), się nie liczą, także uruchomione przez inny
+    /// (<c>sudo mount</c>, terminal otwarty po podaniu hasła dysku).
     /// </summary>
     public static string? UsedBy(string device, IEnumerable<string[]> commandLines, Func<string, string>? realPath = null)
     {
         realPath ??= FsEntry.RealPath;
         foreach (var args in commandLines)
         {
-            if (args.Length < 2 || Mounts(Path.GetFileName(args[0]))) continue;
-            foreach (var arg in args.Skip(1))
+            if (args.Length < 2) continue;
+            foreach (var arg in args.TakeWhile(a => !Mounts(Path.GetFileName(a))).Skip(1))
             {
                 int at = arg.IndexOf("/dev/", StringComparison.Ordinal);
                 if (at != 0 && (at < 1 || arg[at - 1] != '=')) continue; // „/dev/…” albo „if=/dev/…”

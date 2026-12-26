@@ -54,7 +54,14 @@ public sealed class SystemPackagesContainerTests
             Assert.True(code == 0, output);
         }
 
-        public static Box Plain(string image, params string[] options) => new(options, image, "sleep", "3600");
+        public static Box Plain(string image, params string[] options) => new Box(options, image, "sleep", "3600").Prepared(image);
+
+        /// <summary>openSUSE: repozytoria z głównego serwera, zanim test uruchomi polecenia programu.</summary>
+        Box Prepared(string image)
+        {
+            if (image is Tumbleweed or Leap) Ok(ZypperSetup.MainServer);
+            return this;
+        }
 
         /// <summary>Adres w sieci podmana.</summary>
         public string Address => Podman(null, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", _name).Output.Trim();
@@ -72,7 +79,7 @@ public sealed class SystemPackagesContainerTests
                         ? "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y systemd systemd-sysv"
                         : image == Arch ? "pacman -Syu --noconfirm" // jak zainstalowany system: baza pakietów na miejscu
                         : image == Fedora ? "dnf install -y systemd util-linux"
-                        : "zypper --non-interactive --gpg-auto-import-keys refresh && zypper --non-interactive install systemd util-linux";
+                        : ZypperSetup.Install + "systemd util-linux" + ZypperSetup.Retry;
                     File.WriteAllText(Path.Combine(dir, "Containerfile"), $"FROM {image}\nRUN {prepare}\nCMD [\"/usr/lib/systemd/systemd\"]\n");
                     var (code, output) = Podman(null, "build", "-t", tag, dir);
                     Assert.True(code == 0, output);
@@ -81,7 +88,7 @@ public sealed class SystemPackagesContainerTests
             }
             var box = new Box(options, tag);
             box.Ok("for i in $(seq 60); do s=$(systemctl is-system-running 2>/dev/null); case $s in running|degraded) exit 0;; esac; sleep 1; done; exit 1");
-            return box;
+            return box.Prepared(image); // obraz mógł powstać wcześniej, z domyślnymi repozytoriami
         }
 
         public (int Code, string Output) Sh(string script, string? stdin = null) =>
@@ -101,7 +108,7 @@ public sealed class SystemPackagesContainerTests
         public void Root0(string[] command, string? stdin = null)
         {
             var (code, output) = Root(command, stdin);
-            Assert.True(code == 0, $"kod {code}:\n{output}");
+            Assert.True(UpdateCommands.Succeeded(command[0], code), $"kod {code}:\n{output}"); // jak w programie
         }
 
         public bool Exists(string path) => Sh("test -e " + Quote(path)).Code == 0;
@@ -129,7 +136,7 @@ public sealed class SystemPackagesContainerTests
         PackageFamily.Apt => "apt-get update -qq >/dev/null",
         PackageFamily.Pacman => "pacman -Sy --noconfirm >/dev/null", // obraz bez bazy repozytoriów; tu niczego jeszcze nie instalujemy
         PackageFamily.Dnf => "dnf -q makecache >/dev/null",
-        _ => "zypper --non-interactive --gpg-auto-import-keys refresh >/dev/null",
+        _ => ZypperSetup.Refresh + ZypperSetup.Retry,
     };
 
     [Theory]
@@ -366,7 +373,7 @@ public sealed class SystemPackagesContainerTests
         PackageFamily.Apt => "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq samba >/dev/null",
         PackageFamily.Pacman => "pacman -S --needed --noconfirm samba >/dev/null",
         PackageFamily.Dnf => "dnf install -y -q samba samba-usershares >/dev/null",
-        _ => "zypper --non-interactive install samba >/dev/null",
+        _ => ZypperSetup.Install + "samba" + ZypperSetup.Retry,
     };
 
     [Theory]
@@ -446,10 +453,10 @@ public sealed class SystemPackagesContainerTests
         if (shell == "fish") box.Ok("pacman -S --needed --noconfirm fish >/dev/null");
         box.Ok("cat > /tmp/komendy", SambaSetup.FixCommands(family, "tester", null, guest: true, selinux: false) + "\n");
         // Użytkownik potwierdza pytania menedżera pakietów; „sudo” to tu samo polecenie (jesteśmy rootem).
-        // zypper bez terminala nie czyta odpowiedzi, więc dostaje --non-interactive.
+        // zypper bez terminala nie czyta odpowiedzi, więc dostaje --non-interactive. 106: Samba jest, pominięte inne repozytorium.
         box.Ok(shell == "fish"
             ? "yes | fish -c 'function sudo; command $argv; end; source /tmp/komendy'"
-            : "yes | bash -c 'sudo() { if [ \"$1\" = zypper ]; then shift; zypper --non-interactive \"$@\"; else \"$@\"; fi; }; set -e; source /tmp/komendy'");
+            : "yes | bash -c 'sudo() { if [ \"$1\" = zypper ]; then shift; zypper --non-interactive \"$@\" || [ $? = 106 ]; else \"$@\"; fi; }; set -e; source /tmp/komendy'");
         CheckReady(box, family);
         var add = AddShare(box, "goscie", guest: true);
         Assert.True(add.Code == 0, add.Output);
@@ -472,7 +479,7 @@ public sealed class SystemPackagesContainerTests
         {
             using var server = Box.Systemd(image, "--network", network, "--cap-add=NET_ADMIN,NET_RAW");
             using var client = Box.Plain(Debian, "--network", network);
-            server.Ok(image == Fedora ? "dnf install -y -q firewalld python3 fish >/dev/null" : "zypper --non-interactive install firewalld python3 >/dev/null");
+            server.Ok(image == Fedora ? "dnf install -y -q firewalld python3 fish >/dev/null" : ZypperSetup.Install + "firewalld python3" + ZypperSetup.Retry);
 
             var check = ShareEdit.FirewalldCheck;
             Assert.NotEqual(0, server.Root([check.Program, .. check.Args]).Code);

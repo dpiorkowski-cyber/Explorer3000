@@ -600,10 +600,13 @@ public sealed class AuditRandomFindingsTests : IDisposable
     }
 
     /// <summary>
-    /// Plik rzadki w formacie pax wypakowywał się bez błędu jako okrojony plik pod nazwą „GNUSparseFile.N/…”.
+    /// Plik rzadki w formacie pax wypakowywał się bez błędu jako okrojony plik pod nazwą „GNUSparseFile.N/…”. Dziś wychodzi
+    /// cały, a najstarszą odmianę, której mapy nie da się odczytać przez .NET, program odmawia z podpowiedzią.
     /// </summary>
-    [Fact]
-    public void P6_a_pax_sparse_file_is_refused_instead_of_coming_out_damaged()
+    [Theory]
+    [InlineData("1.0", true)]
+    [InlineData("0.0", false)]
+    public void P6_a_pax_sparse_file_comes_out_whole_or_not_at_all(string version, bool supported)
     {
         if (Skip) return;
         var file = Path.Combine(Dir("src"), "obraz");
@@ -614,8 +617,14 @@ public sealed class AuditRandomFindingsTests : IDisposable
             f.WriteByte(2);
         }
         var archive = Path.Combine(A, "w.tar.gz");
-        Tar("--format=posix", "-S", "-czf", archive, "src");
+        Tar("--format=posix", "-S", "--sparse-version=" + version, "-czf", archive, "src");
 
+        if (supported)
+        {
+            ExtractAll(archive, Dir("wyjete"));
+            Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(A, "wyjete", "src", "obraz")));
+            return;
+        }
         var error = Assert.Throws<IOException>(() => ExtractAll(archive, Dir("wyjete")));
 
         Assert.Contains("tar -xf", error.Message);

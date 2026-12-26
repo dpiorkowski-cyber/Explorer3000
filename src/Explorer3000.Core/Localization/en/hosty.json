@@ -622,5 +622,6 @@
   "Nieprawidłowa nazwa pliku (bez ukośników i końcówek .pub, .przed-importem).": "Invalid file name (no slashes and no .pub or .przed-importem ending).",
   "Poprzedni klucz został jako {0}.": "The previous key was kept as {0}.",
   "W folderze .ssh jest już klucz „{0}”.\nZastąpienie zmieni plik {1}. Poprzedni klucz zostanie obok jako kopia „.przed-importem”.": "The .ssh folder already has a key “{0}”.\nReplacing changes the file {1}. The previous key stays alongside as a “.przed-importem” copy.",
-  "W folderze .ssh jest już klucz „{0}”.\n\nTak - zastąp go (zmieni plik {1}, poprzedni klucz zostanie obok jako kopia „.przed-importem”)\n": "The .ssh folder already has a key “{0}”.\n\nYes - replace it (changes the file {1}; the previous key stays alongside as a “.przed-importem” copy)\n"
+  "W folderze .ssh jest już klucz „{0}”.\n\nTak - zastąp go (zmieni plik {1}, poprzedni klucz zostanie obok jako kopia „.przed-importem”)\n": "The .ssh folder already has a key “{0}”.\n\nYes - replace it (changes the file {1}; the previous key stays alongside as a “.przed-importem” copy)\n",
+  "Połączenie z serwerem {0} zostało zerwane.": "The connection to {0} was lost."
 }

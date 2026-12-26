@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Explorer3000.Linux.Services;
+using Explorer3000.Models;
 using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
@@ -20,6 +21,31 @@ public sealed partial class MainWindow
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
         StartFileManagerBus(); // „Pokaż w folderze” z przeglądarek zaznacza plik u nas
         SyncMountWatcher.Start(() => Cfg.SyncJobs); // „Uruchom, gdy podłączę dysk celu” (także w tle)
+        ApplyDriveNotifications();
+    }
+
+    void ApplyDriveNotifications()
+    {
+        if (Cfg.NotifyNewDrives) DriveNotifications.Start(device => _ = OpenDriveAsync(device));
+        else DriveNotifications.Stop();
+    }
+
+    /// <summary>Kliknięcie w powiadomieniu o podłączonym dysku: montuje go i otwiera. Null: „Ten komputer”.</summary>
+    async Task OpenDriveAsync(string? device)
+    {
+        BringToFront(); // najpierw okno: montowanie potrafi trwać, a pytania i błędy pokazują się nad nim
+        if (device == null)
+        {
+            NavigateActivePane(KnownPaths.ThisPc);
+            return;
+        }
+        if (await Task.Run(() => Drives.Find(device)) is not { } drive)
+        {
+            App.Ops.Status(L.T($"Dysk {Path.GetFileName(device)} został odłączony."));
+            return;
+        }
+        var root = drive.IsMounted ? drive.MountPoints[0] : await Drives.MountAsync(this, drive);
+        if (root != null) OpenExternal(root);
     }
 
     void ApplyBackgroundMode()
@@ -142,6 +168,7 @@ public sealed partial class MainWindow
         RemoveTray();
         StopFileManagerBus();
         SyncMountWatcher.Stop();
+        DriveNotifications.Stop();
     }
 
     /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>

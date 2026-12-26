@@ -573,8 +573,18 @@ public sealed class DiskUsageDialog : DialogBase
         }
     }
 
+    /// <summary>Miejsce usuniętego wiersza, gdy po usunięciu nic nie jest zaznaczone.</summary>
+    int _deletedAt = -1;
+
     void Grid_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_grid.SelectedItem == null && _deletedAt >= 0 && _tree.Rows.Count > 0 && e.Key is Key.Up or Key.Down)
+        {
+            SelectAt(Math.Clamp(e.Key == Key.Up ? _deletedAt - 1 : _deletedAt, 0, _tree.Rows.Count - 1));
+            _deletedAt = -1;
+            e.Handled = true;
+            return;
+        }
         if (_grid.SelectedItem is not DiskRow row)
         {
             if (e.Key == Key.Back)
@@ -699,7 +709,9 @@ public sealed class DiskUsageDialog : DialogBase
         RefreshTree();
         UpdateStatus();
         RefreshLists();
-        if (_tree.Rows.Count > 0) SelectAt(Math.Clamp(index, 0, _tree.Rows.Count - 1));
+        // Bez zaznaczania sąsiada: drugi Delete wyrzuciłby do kosza także jego. Strzałka idzie dalej od tego miejsca.
+        _grid.SelectedItem = null;
+        _deletedAt = index;
     }
 
     static void RevealInPanel(DiskRow row)

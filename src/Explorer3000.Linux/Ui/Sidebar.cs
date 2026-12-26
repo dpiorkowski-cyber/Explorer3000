@@ -30,7 +30,7 @@ public sealed partial class Sidebar : UserControl
     readonly TextBlock _pinChevron = new() { FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Muted };
     List<MountInfo> _mounts = new();
     List<GvfsMount> _gvfs = new();
-    List<BlockDevice> _unmounted = new();
+    List<BlockDevice> _unmounted = new(), _devices = new();
     CloudRemotesState _cloud = CloudRemotesState.None;
     DateTime _cloudLoaded = DateTime.MinValue;
     bool _cloudLoading;
@@ -242,15 +242,19 @@ public sealed partial class Sidebar : UserControl
         try
         {
             // Najpierw niezamontowane: dysk zamontowany w trakcie odczytu jest wtedy na obu listach, a nie na żadnej.
-            var (unmounted, mounts, gvfs) = await Task.Run(() => (Drives.Unmounted(), Mounts.List(), Gvfs.List()));
+            var (devices, mounts, gvfs) = await Task.Run(() => (Drives.All(), Mounts.List(), Gvfs.List()));
+            var unmounted = BlockDevices.Unmounted(devices);
             var sources = mounts.Select(m => m.Source).ToHashSet(StringComparer.Ordinal);
             unmounted.RemoveAll(d => sources.Contains(d.Path));
-            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)).Concat(unmounted.Select(d => d.Path)));
+            // Dysków też dotyczy: świeżo otwarty LUKS bywa odczytany, zanim system skończy go opisywać, i nie dałoby się go odłączyć.
+            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)).Concat(unmounted.Select(d => d.Path))
+                .Concat(mounts.Where(m => DriveEject.For(devices, m.Source, Fmt.Size) != null).Select(m => "⏏" + m.Source)));
             if (sig == _mountsSignature && _mounts.Count > 0) return;
             _mountsSignature = sig;
             _mounts = mounts;
             _gvfs = gvfs;
             _unmounted = unmounted;
+            _devices = devices;
             Rebuild();
             MountsChanged?.Invoke();
         }
@@ -409,6 +413,7 @@ public sealed partial class Sidebar : UserControl
                 var row = MakeRow(1, m.Name, Look.DriveIcon(m.Root == "/", m.Removable), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
                 AttachNavigation(row, m.Root, pinnable: true, drive: m);
                 AttachFileDrop(row, m.Root, m.Name);
+                if (CanEject(m.Source)) AddEjectButton(row, m.Source);
                 return row;
             }))).Concat(_unmounted.Select(d => ("dev:" + d.Path, (Func<Border>)(() => UnmountedRow(d))))));
         }
@@ -936,6 +941,12 @@ public sealed partial class Sidebar : UserControl
                     permanent.Click += (_, _) => _ = MountPermanentlyAsync(d);
                     cm.Items.Add(permanent);
                 }
+                if (CanEject(d.Path))
+                {
+                    var eject = new MenuItem { Header = L.T("Bezpiecznie odłącz") };
+                    eject.Click += (_, _) => _ = EjectAsync(d.Path);
+                    cm.Items.Add(eject);
+                }
                 cm.Open(row);
                 return;
             }
@@ -958,6 +969,31 @@ public sealed partial class Sidebar : UserControl
         _mountsSignature = "";
         RefreshMounts();
         if (root != null) NavigateRequested?.Invoke(root);
+    }
+
+    /// <summary>Dysk na USB albo karta, z którego nie działa system (z ostatniego odczytu listy dysków).</summary>
+    bool CanEject(string device) => DriveEject.For(_devices, device, Fmt.Size) != null;
+
+    async Task EjectAsync(string device)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        await Drives.EjectAsync(window, device);
+        _mountsSignature = "";
+        RefreshMounts();
+    }
+
+    /// <summary>Znak ⏏ na końcu wiersza dysku wymiennego, jak w innych menedżerach plików.</summary>
+    void AddEjectButton(Border row, string device)
+    {
+        var icon = Look.Icon(Look.EjectGeo, Look.Muted, 11);
+        // Przycisk, a nie sam obrazek: tylko wtedy widzą go czytniki ekranu. Klik nie otwiera przy okazji dysku.
+        var hit = new Button { Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(8, 4), MinHeight = 0, Content = icon, Focusable = false, Name = "Eject" };
+        ToolTip.SetTip(hit, L.T("Bezpiecznie odłącz"));
+        Avalonia.Automation.AutomationProperties.SetName(hit, L.T("Bezpiecznie odłącz"));
+        hit.Click += (_, _) => _ = EjectAsync(device);
+        DockPanel.SetDock(hit, Dock.Right);
+        var dock = (DockPanel)row.Child!;
+        dock.Children.Insert(dock.Children.Count - 1, hit); // nazwa jest ostatnia i zajmuje resztę miejsca
     }
 
     async Task MountPermanentlyAsync(BlockDevice d)
@@ -1050,6 +1086,7 @@ public sealed partial class Sidebar : UserControl
         {
             var device = drive.Source;
             cm.Items.Add(new Separator());
+            if (CanEject(device)) Add(L.T("Bezpiecznie odłącz"), () => _ = EjectAsync(device));
             Add(L.T("Odmontuj"), async () =>
             {
                 if (await Drives.UnmountAsync(device) is { } error) App.Ops.Warn(L.T($"Nie udało się odmontować:\n{error}"));

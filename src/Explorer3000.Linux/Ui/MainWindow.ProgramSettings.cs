@@ -123,6 +123,16 @@ public partial class MainWindow
             SetRunInBackground(background.IsChecked == true);
             background.IsChecked = Cfg.RunInBackground;
         };
+        var driveHelp = L.T("Przycisk w powiadomieniu montuje dysk albo pendrive i go otwiera. Działa, gdy program jest otwarty albo działa w tle.");
+        if (Hotkey.Kde.Active)
+            driveHelp += "\n" + L.T("Plasma pokazuje przy tym też własne okienko „Dyski i urządzenia”. Wyłączysz je w jego menu ☰: „Wysuń okno, po podłączeniu nowego urządzenia”.");
+        var newDrives = Option(w, L.T("Powiadamiaj o podłączonym dysku USB"), Cfg.NotifyNewDrives, driveHelp);
+        newDrives.Click += (_, _) =>
+        {
+            Cfg.NotifyNewDrives = newDrives.IsChecked == true;
+            ApplyDriveNotifications();
+            ScheduleSave();
+        };
         hotkey = Option(w, L.T("Super+E otwiera Explorer3000"), Hotkey.IsSupported && Hotkey.IsEnabled,
             Hotkey.IsSupported
                 ? L.T("Skrót w ustawieniach pulpitu. Super+E przestaje otwierać folder domowy w poprzednim menedżerze; po wyłączeniu wraca.")

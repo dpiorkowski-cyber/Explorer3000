@@ -82,6 +82,8 @@ sealed class TreeCopy
     readonly FsEntry.Written _written = new();
     /// <summary>Wszystko skopiowane (przy przenoszeniu także: nic się w trakcie nie zmieniło).</summary>
     public bool Complete { get; private set; } = true;
+    /// <summary>Foldery, których dodatkowych atrybutów dysk docelowy nie przyjął (pliki liczy ten, kto je kopiuje).</summary>
+    public int LostAttributes { get; private set; }
 
     /// <param name="move">Zbieraj, co po skopiowaniu usunąć ze źródła.</param>
     /// <param name="fill">Uzupełnij istniejący folder: to, co już jest w celu, zostaje (ponowienie częściowo cofniętej kopii).</param>
@@ -314,11 +316,16 @@ sealed class TreeCopy
 
         if (created)
         {
+            // ACL dopiero teraz: z góry nadane przechodziłyby na zawartość.
+            var attributes = UnixAttributes.Read(dir.FullName);
+            bool kept = attributes.Count == 0 || UnixAttributes.WriteUser(dest, attributes);
             try { Directory.SetLastWriteTimeUtc(dest, FileDate.Utc(dir)); } catch { }
             if (!OperatingSystem.IsWindows())
             {
                 try { File.SetUnixFileMode(dest, mode!.Value); } catch { }
             }
+            if (attributes.Count > 0) kept &= UnixAttributes.WriteAcl(dest, attributes);
+            if (!kept) LostAttributes++;
         }
         // Dowiązanie do folderu usuwa się samo, bez zawartości; zwykły folder - dopiero, gdy będzie pusty.
         if (_move && removable) Source(dir.FullName, label, null, !linked);
@@ -328,7 +335,10 @@ sealed class TreeCopy
     /// Druga połowa przeniesienia: usuwa to, co skopiowano (nie całe drzewo - to, co doszło albo zmieniło się
     /// w trakcie, zostaje). Zwraca false, gdy coś w źródle musiało zostać.
     /// </summary>
-    public bool RemoveSources()
+    /// <param name="unlinked">
+    /// Pliki, których inną nazwę (twarde dowiązanie) ta operacja już usunęła: samo to zmienia ich czas zmiany wpisu.
+    /// </param>
+    public bool RemoveSources(HashSet<(ulong, ulong, ulong)>? unlinked = null)
     {
         if (!Complete) return false;
         // Jeszcze raz tuż przed usuwaniem: dysk mógł zostać podłączony w trakcie kopiowania.
@@ -338,8 +348,7 @@ sealed class TreeCopy
             Fail(Path.GetFileName(_top), ex.Message);
             return false;
         }
-        // Pliki, których inną nazwę (twarde dowiązanie) właśnie usunęliśmy: samo to zmienia ich czas zmiany wpisu.
-        var unlinked = new HashSet<(ulong, ulong, ulong)>();
+        unlinked ??= new();
         // Kolejność zbierania: zawartość przed folderem, więc foldery są już puste, gdy na nie przychodzi pora.
         foreach (var (path, label, stamp, isDirectory, volume) in _sources)
         {

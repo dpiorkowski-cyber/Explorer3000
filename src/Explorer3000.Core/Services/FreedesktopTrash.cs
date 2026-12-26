@@ -375,7 +375,7 @@ public sealed class FreedesktopTrash
         }
         else
         {
-            FileCopy.CopySafe(src, dst, overwrite: false, _ => { }, default);
+            FileCopy.CopySafe(src, dst, overwrite: false, _ => { }, default, clone: true);
             DeleteSource(src, dst);
         }
         return true;

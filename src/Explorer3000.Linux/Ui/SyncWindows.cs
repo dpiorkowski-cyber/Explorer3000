@@ -673,7 +673,7 @@ public sealed class SyncSettingsWindow : DialogWindow
     readonly TextBox[] _boxes = new TextBox[2];
     readonly TextBlock _error = Look.Text("", 13);
 
-    public SyncSettingsWindow(IReadOnlyList<string> targets) : base(L.T("Ustawienia synchronizacji"), 640)
+    public SyncSettingsWindow(IReadOnlyList<string> targets, bool? linger) : base(L.T("Ustawienia synchronizacji"), 640)
     {
         Body.Children.Add(Look.Text(L.T("Domyślne katalogi kopii"), 14, bold: true));
         var help = Look.Text(L.T("Prawy klik na folderze → „Dodaj do synchronizacji” proponuje kopię do pierwszego katalogu, np. /media/backup/Dokumenty. W kreatorze zadania oba są pod ręką jako przyciski „Kopia do:”."), 13, muted: true);
@@ -699,13 +699,13 @@ public sealed class SyncSettingsWindow : DialogWindow
             _boxes[i] = box;
         }
         // Harmonogram po wylogowaniu: timery systemd użytkownika działają tylko z jego menedżerem usług.
-        _linger = SyncScheduler.LingerEnabled();
-        if (_linger is bool linger)
+        _linger = linger;
+        if (_linger is bool on)
         {
             var title = Look.Text(L.T("Harmonogram"), 14, bold: true);
             title.Margin = new Thickness(0, 12, 0, 0);
             Body.Children.Add(title);
-            _lingerBox.IsChecked = linger;
+            _lingerBox.IsChecked = on;
             _lingerBox.Content = L.T("Synchronizuj z harmonogramu także po wylogowaniu");
             Body.Children.Add(_lingerBox);
             var lingerHelp = Look.Text(L.T("Zaplanowane synchronizacje działają jako timery systemd użytkownika, czyli tylko wtedy, gdy jesteś zalogowany. Ta opcja (loginctl enable-linger) uruchamia je od startu komputera, także bez logowania. Ustawienie systemu, nie programu. Po wylogowaniu nie ma pulpitu: brak powiadomień, a pliki z dysków podłączanych przy logowaniu (np. pendrive, gvfs) mogą być niedostępne."), 12, muted: true);
@@ -722,7 +722,7 @@ public sealed class SyncSettingsWindow : DialogWindow
     readonly CheckBox _lingerBox = new();
     readonly bool? _linger;
 
-    void Save()
+    async void Save()
     {
         var list = _boxes.Select(b => (b.Text ?? "").Trim().Trim('"', '\'')).Where(t => t.Length > 0)
             .Select(t => t.StartsWith('~') ? KnownPaths.Profile + t[1..] : t).ToList();
@@ -733,15 +733,19 @@ public sealed class SyncSettingsWindow : DialogWindow
         }
         if (_linger is bool before && _lingerBox.IsChecked == true != before)
         {
+            // System może zapytać o hasło, więc nie w wątku okna: program stałby do odpowiedzi.
+            bool after = !before;
+            Body.IsEnabled = false;
             try
             {
-                SyncScheduler.SetLinger(_lingerBox.IsChecked == true);
+                await Task.Run(() => SyncScheduler.SetLinger(after));
             }
             catch (Exception ex)
             {
                 _error.Text = L.T("Nie udało się zmienić ustawienia „po wylogowaniu”: ") + ex.Message;
                 return;
             }
+            finally { Body.IsEnabled = true; }
         }
         Targets = list.Distinct().ToList();
         Close(true);
@@ -1167,7 +1171,7 @@ public sealed class SyncRunWindow : DialogWindow
         _title.ClearValue(TextBlock.ForegroundProperty); // null wyłącza kolor z motywu (tytuł znikał)
         _title.Text = L.T("Synchronizacja…");
 
-        var progress = new Progress<SyncProgress>(p =>
+        var progress = new LatestProgress<SyncProgress>(p =>
         {
             if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;

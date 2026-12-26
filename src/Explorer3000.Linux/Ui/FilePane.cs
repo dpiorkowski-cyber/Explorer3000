@@ -2478,6 +2478,8 @@ public sealed partial class FilePane : UserControl
             if (!background) Add(cm, L.T("Spakuj…"), () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath));
             if (!background && selected.All(i => !i.IsDirectory && Archives.CanBrowse(i.Name)))
                 Add(cm, L.T("Wypakuj do folderu"), () => _ = App.Ops.UnzipAsync(SelectedPaths, State.CurrentPath));
+            if (singleFile && Checksums.IsList(single!.Name)) Add(cm, L.T("Sprawdź sumy…"), () => _ = OpenChecksumsAsync(single.FullPath));
+            else if (!background && TopLevel.GetTopLevel(this) is MainWindow window) Add(cm, L.T("Utwórz listę sum"), () => _ = ChecksumUi.CreateAsync(window, SelectedPaths));
             // Porównaj: dwa zaznaczone foldery / pliki albo element zaznaczony tu z elementem zaznaczonym w drugim panelu.
             if (selected.Count == 2 && selected[0].IsDirectory == selected[1].IsDirectory)
                 Add(cm, L.T("Porównaj…"), () => FolderCompareWindow.Open(selected[0].FullPath, selected[1].FullPath));
@@ -2566,7 +2568,18 @@ public sealed partial class FilePane : UserControl
             _ = OpenExecutableAsync(item.FullPath, kind);
             return;
         }
+        if (Checksums.IsList(item.Name))
+        {
+            _ = OpenChecksumsAsync(item.FullPath);
+            return;
+        }
         _ = OpenWith.OpenAsync(item.FullPath);
+    }
+
+    /// <summary>Lista sum sprawdza swój folder; zwykły plik o takiej nazwie otwiera się jak każdy inny.</summary>
+    static async Task OpenChecksumsAsync(string path)
+    {
+        if (!await ChecksumWindow.TryOpenAsync(path)) await OpenWith.OpenAsync(path);
     }
 
     /// <summary>Podmenu „Wyślij przez Taildrop”: urządzenia wczytywane przy otwarciu (tailscale file cp --targets).</summary>

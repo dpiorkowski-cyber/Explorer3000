@@ -470,7 +470,7 @@ public sealed class SyncRunDialog : DialogBase
         _progress.Start();
         _title.Text = L.T("Synchronizacja…");
 
-        var progress = new Progress<SyncProgress>(p =>
+        var progress = new LatestProgress<SyncProgress>(p =>
         {
             if (!_running) return;
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;

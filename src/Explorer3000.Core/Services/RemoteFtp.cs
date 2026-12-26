@@ -35,8 +35,14 @@ internal sealed class FtpProvider : IRemoteProvider
     /// <summary>Sesji na połączenie: jedna do kopiowania, druga do przeglądania. Wiele serwerów (np. TrueNAS) ogranicza połączenia z jednego adresu.</summary>
     const int MaxSessions = 2;
 
-    /// <summary>Sesja nieużywana dłużej niż tyle: przed użyciem NOOP, bo serwer mógł ją zamknąć.</summary>
-    static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// Sesja nieużywana dłużej niż tyle: przed użyciem NOOP, bo serwer mógł ją zamknąć. Krótko, żeby pierwsze F5 po
+    /// restarcie serwera nie trafiało w martwą sesję (biblioteka czeka wtedy na odpowiedź całą minutę), a kopiowanie wielu plików jeden po drugim nie płaciło za NOOP.
+    /// </summary>
+    internal static readonly TimeSpan IdleCheck = TimeSpan.FromSeconds(2);
+
+    /// <summary>Ile czekać na odpowiedź serwera (ms). Zerwanego połączenia w trakcie polecenia biblioteka też nie zauważa wcześniej.</summary>
+    internal static int ReplyTimeout = 60000;
 
     sealed class Session(AsyncFtpClient client, bool gnuTls)
     {
@@ -98,7 +104,7 @@ internal sealed class FtpProvider : IRemoteProvider
             if (pool.Closed || Broken || !session.Client.IsConnected || session.GnuTls != pool.GnuTls)
             {
                 Interlocked.Decrement(ref pool.Open);
-                await owner.Close(session).ConfigureAwait(false);
+                await owner.Close(session, dead: Broken).ConfigureAwait(false);
             }
             else
             {
@@ -120,7 +126,7 @@ internal sealed class FtpProvider : IRemoteProvider
                     return new Lease(this, pool, s);
                 // Serwer zamknął bezczynną sesję: łączymy od nowa (niżej).
                 Interlocked.Decrement(ref pool.Open);
-                await Close(s).ConfigureAwait(false);
+                await Close(s, dead: true).ConfigureAwait(false);
             }
             await pool.ConnectGate.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -144,13 +150,18 @@ internal sealed class FtpProvider : IRemoteProvider
 
     static async Task<bool> StillConnected(AsyncFtpClient client, CancellationToken ct)
     {
-        try { return await client.IsStillConnected(5000, ct).ConfigureAwait(false); }
-        catch (OperationCanceledException) { throw; }
+        // Własny limit: przy połączeniu zamkniętym przez serwer biblioteka nie trzyma się swojego i czeka całą minutę.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(3000);
+        try { return await client.IsStillConnected(3000, limit.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { return false; }
     }
 
-    async Task Close(Session s)
+    /// <param name="dead">Sesja zerwana: bez pożegnania z serwerem, bo biblioteka czekałaby na odpowiedź całą minutę.</param>
+    async Task Close(Session s, bool dead = false)
     {
+        if (dead) s.Client.Config.DisconnectWithQuit = false;
         try { await s.Client.Disconnect().ConfigureAwait(false); } catch { }
         try { await s.Client.DisposeAsync().ConfigureAwait(false); } catch { }
     }
@@ -160,8 +171,10 @@ internal sealed class FtpProvider : IRemoteProvider
     /// Serwer wymaga wznowienia sesji TLS na połączeniu danych: przełączenie na GnuTLS i jedno powtórzenie
     /// (połączenie danych nie powstało, więc nic nie zostało przesłane).
     /// </summary>
-    async Task<T> Run<T>(RemoteConnection c, Func<AsyncFtpClient, Task<T>> op, CancellationToken ct)
+    /// <param name="again">Operacja tylko czyta: po zerwanym połączeniu jeszcze raz na nowej sesji.</param>
+    async Task<T> Run<T>(RemoteConnection c, Func<AsyncFtpClient, Task<T>> op, CancellationToken ct, bool again = false)
     {
+        bool retried = false;
         for (int attempt = 0; ; attempt++)
         {
             var lease = await AcquireAsync(c, ct).ConfigureAwait(false);
@@ -176,6 +189,18 @@ internal sealed class FtpProvider : IRemoteProvider
                     lease.Broken = true;
                     SwitchToGnuTls(c);
                 }
+                catch (Exception ex) when (IsConnectionLost(ex) && !ct.IsCancellationRequested)
+                {
+                    lease.Broken = true;
+                    // Biblioteka mówi o gniazdach po angielsku. Powtarzamy raz: serwer mógł się tylko zrestartować.
+                    // Brak odpowiedzi przy żywym połączeniu to przeciążony serwer: druga próba tylko podwoiłaby czekanie.
+                    if (!again || retried || ex is TimeoutException && lease.Client.IsConnected)
+                    {
+                        var lost = new IOException(L.T($"Połączenie z serwerem {c.Host} zostało zerwane."), ex);
+                        throw Remote.IsUntouched(ex) ? Remote.Untouched(lost) : lost;
+                    }
+                    retried = true;
+                }
                 catch (Exception ex) when (ex is not (FtpCommandException or RefusedException or FileNotFoundException))
                 {
                     lease.Broken = true; // przerwany transfer albo zerwana sesja: nie oddawaj jej do puli
@@ -183,6 +208,17 @@ internal sealed class FtpProvider : IRemoteProvider
                 }
             }
         }
+    }
+
+    /// <summary>Zerwane połączenie, a nie odpowiedź serwera na polecenie. 421 to pożegnanie serwera, który kończy pracę.</summary>
+    internal static bool IsConnectionLost(Exception? ex)
+    {
+        for (; ex != null; ex = ex.InnerException)
+        {
+            if (ex is FtpCommandException fe) return fe.CompletionCode == "421";
+            if (ex is System.Net.Sockets.SocketException or FtpMissingSocketException or ObjectDisposedException or TimeoutException) return true;
+        }
+        return false;
     }
 
     /// <summary>Serwer (wszystkie połączenia na ten adres i port) od teraz przez GnuTLS; wolne sesje SslStream są zamykane.</summary>
@@ -238,7 +274,7 @@ internal sealed class FtpProvider : IRemoteProvider
             DataConnectionEncryption = true,
             ValidateAnyCertificate = false,
             ConnectTimeout = 20000,
-            ReadTimeout = 60000,
+            ReadTimeout = ReplyTimeout,
             DataConnectionConnectTimeout = 20000,
             DataConnectionReadTimeout = 60000,
             // Daty: MLSD podaje UTC; ServerTimeZone = UTC (domyślnie), więc bez przeliczania. MFMT też w UTC.
@@ -462,7 +498,7 @@ internal sealed class FtpProvider : IRemoteProvider
         {
             var wd = await cl.GetWorkingDirectory(ct).ConfigureAwait(false);
             return string.IsNullOrEmpty(wd) ? "/" : RemotePath.Normalize(wd);
-        }, ct);
+        }, ct, again: true);
 
     static DateTime Local(DateTime utc) =>
         utc == DateTime.MinValue ? DateTime.MinValue : DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
@@ -517,7 +553,7 @@ internal sealed class FtpProvider : IRemoteProvider
     }
 
     public Task<List<RemoteEntry>> ListAsync(RemoteConnection c, string path, CancellationToken ct) =>
-        Run(c, cl => List(cl, path, ct), ct);
+        Run(c, cl => List(cl, path, ct), ct, again: true);
 
     async Task<RemoteEntry?> Stat(AsyncFtpClient cl, string path, CancellationToken ct)
     {
@@ -548,10 +584,10 @@ internal sealed class FtpProvider : IRemoteProvider
     }
 
     public Task<RemoteEntry?> StatAsync(RemoteConnection c, string path, CancellationToken ct) =>
-        Run(c, cl => Stat(cl, path, ct), ct);
+        Run(c, cl => Stat(cl, path, ct), ct, again: true);
 
     public Task<bool> ExistsAsync(RemoteConnection c, string path, CancellationToken ct) =>
-        Run(c, async cl => await Stat(cl, path, ct).ConfigureAwait(false) != null, ct);
+        Run(c, async cl => await Stat(cl, path, ct).ConfigureAwait(false) != null, ct, again: true);
 
     public Task CreateDirectoryAsync(RemoteConnection c, string path, CancellationToken ct) =>
         Run(c, async cl =>

@@ -919,14 +919,14 @@ public sealed partial class FavoritesPanel
         }
         try
         {
-            SyncScheduler.Apply(result);
+            await InScheduler(() => SyncScheduler.Apply(result));
             if (result.IsScheduled) App.Ops.Status($"„{result.Name}”: {result.DescribeSchedules()}");
         }
         catch (Exception ex)
         {
             // Wycofanie w całości: część timerów mogła już powstać (zostałyby uruchamiane, a zadanie w configu
             // nie miałoby terminu - nie dałoby się ich zobaczyć ani usunąć z okna zadania).
-            try { SyncScheduler.Remove(result); } catch { }
+            try { await InScheduler(() => SyncScheduler.Remove(result)); } catch { }
             result.Schedules.Clear();
             App.Ops.Warn(L.T("Nie udało się ustawić harmonogramu (zadanie zapisane bez terminów):\n") + ex.Message);
         }
@@ -934,10 +934,20 @@ public sealed partial class FavoritesPanel
         ConfigChanged?.Invoke();
     }
 
+    static readonly SemaphoreSlim SchedulerGate = new(1, 1);
+
+    /// <summary>Zmiana harmonogramu poza wątkiem okna (systemctl potrafi odpowiadać sekundami), po kolei.</summary>
+    static async Task InScheduler(Action change)
+    {
+        await SchedulerGate.WaitAsync();
+        try { await Task.Run(change); }
+        finally { SchedulerGate.Release(); }
+    }
+
     async void EditSyncSettings()
     {
         if (DialogOwner is not Window w || AdminMode.RefusesJobChanges(w)) return;
-        var dlg = new SyncSettingsWindow(_cfg.SyncTargets);
+        var dlg = new SyncSettingsWindow(_cfg.SyncTargets, await Task.Run(SyncScheduler.LingerEnabled));
         if (!await dlg.ShowDialog<bool>(w)) return;
         _cfg.SyncTargets = dlg.Targets;
         ConfigChanged?.Invoke();
@@ -965,7 +975,8 @@ public sealed partial class FavoritesPanel
         if (DialogOwner is not Window w || AdminMode.RefusesJobChanges(w) || Busy(job)) return;
         if (!await Dialogs.Confirm(w, L.T("Synchronizacja"), L.T($"Usunąć zadanie „{PathUtil.Printable(job.Name)}”?\n\nFoldery i pliki zostają nietknięte. Znika tylko zadanie (i jego wpis w harmonogramie)."), L.T("Usuń"), L.T("Anuluj")) || Busy(job))
             return;
-        try { SyncScheduler.Remove(job); } catch { }
+        try { await InScheduler(() => SyncScheduler.Remove(job)); } catch { }
+        if (Busy(job)) return; // ruszyło w czasie usuwania terminów
         SyncRunner.Forget(job);
         _cfg.SyncJobs.Remove(job);
         Rebuild();
