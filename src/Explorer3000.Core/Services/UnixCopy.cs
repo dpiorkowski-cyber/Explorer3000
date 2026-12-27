@@ -21,6 +21,26 @@ static class UnixCopy
 
     public static bool Supported => OperatingSystem.IsLinux() && UnixNative.Supported;
 
+    [DllImport("libc", EntryPoint = "posix_fadvise", SetLastError = true)]
+    static extern int posix_fadvise(SafeFileHandle file, long offset, long length, int advice);
+
+    /// <summary>Zapisuje plik na dysk i zwalnia jego kopię w pamięci: następny odczyt pokaże to, co naprawdę zostało zapisane.</summary>
+    /// <returns>False: dysk nie przyjął zapisu, więc zgodna treść w pamięci niczego nie dowodzi.</returns>
+    public static bool ForgetCached(string path)
+    {
+        const int dontNeed = 4;
+        if (!Supported) return true;
+        try
+        {
+            using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            RandomAccess.FlushToDisk(file);
+            _ = posix_fadvise(file, 0, 0, dontNeed);
+            return true;
+        }
+        catch (UnauthorizedAccessException) { return true; } // prawa oryginału bez odczytu: porównanie powie resztę
+        catch (IOException) { return false; }
+    }
+
     /// <summary>
     /// Cała treść <paramref name="source"/> w <paramref name="target"/> bez kopiowania danych. False: inny dysk, inny
     /// system plików albo plik wyłączony z klonowania (<c>chattr +C</c>) - wtedy trzeba skopiować zwyczajnie.

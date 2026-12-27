@@ -763,6 +763,12 @@ public sealed partial class FavoritesPanel
     readonly Dictionary<string, SyncRunDialog> _running = new();
 
     /// <summary>Okno synchronizacji nie blokuje programu: w trakcie analizy i kopiowania można dalej pracować.</summary>
+    /// <summary>Zadanie z palety poleceń: podgląd i start.</summary>
+    public void RunJobById(string id)
+    {
+        if (App.Config.SyncJobs.FirstOrDefault(j => j.Id == id) is { } job) RunJob(job, skipPreview: false);
+    }
+
     void RunJob(SyncJob job, bool skipPreview) => StartJob(job, skipPreview, inBatch: false);
 
     /// <summary>Uruchamia zadanie (albo pokazuje już otwarte okno tego zadania) i zwraca jego okno.</summary>

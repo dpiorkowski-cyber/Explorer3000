@@ -82,7 +82,7 @@ public sealed class RecoveredHostsTests : IDisposable
         Assert.Equal("dane/x", pm.Share);
         Assert.Null(pm.Port);
         Assert.Null(ph.Methods[1].Share);
-        Assert.Null(HostEdit.Problem(ph));
+        Assert.Null(HostEdit.Problem(ph, null));
 
         var json = JsonSerializer.Serialize(sh, new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } });
         Assert.Contains("\"Kind\":\"Smb\"", json);

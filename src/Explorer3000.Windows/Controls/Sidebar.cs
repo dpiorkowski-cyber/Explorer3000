@@ -462,6 +462,9 @@ public sealed partial class Sidebar : UserControl
             }
         }
 
+        // Zapisane wyszukiwania (z menu „Filtry” przy polu szukania); bez nich sekcji nie ma.
+        if (!PickerMode) AddSearchesSection();
+
         // --- Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
         if (_showHosts) AddHostsSection();
 

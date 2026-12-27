@@ -37,6 +37,9 @@ public static class Program
             a.SetObserved();
         };
 
+        // Jedna operacja na plikach dla zwykłego okna („Zrób to jako administrator”): bez okna, rozmowa przez wejście i wyjście.
+        if (Has(AdminTransfer.Flag)) return AdminMode.Active ? AdminTransfer.Serve(Console.OpenStandardInput(), Console.OpenStandardOutput()) : 1;
+
         // Diagnostyka: ścieżki i punkty montowania widziane przez aplikację.
         if (Has("--diag"))
         {
@@ -144,7 +147,15 @@ public static class Program
     {
         try
         {
-            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            var app = BuildAvaloniaApp();
+            if (!AdminMode.Active) app = NativeWayland.Apply(app, args);
+            return app.StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex) when (NativeWayland.Starting)
+        {
+            ErrorLog.Write(ex, "wayland");
+            NativeWayland.RestartOnX11(args);
+            return 1;
         }
         catch (InvalidOperationException ex) when (ex.StackTrace?.Contains("Avalonia.Media.FontManager", StringComparison.Ordinal) == true)
         {

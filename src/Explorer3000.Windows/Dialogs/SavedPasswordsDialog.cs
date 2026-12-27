@@ -42,10 +42,12 @@ public sealed class SavedPasswordsDialog : DialogBase
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(10, 6, 10, 6),
             Margin = new Thickness(0, 8, 0, 0),
-            Child = new ScrollViewer { Content = _list, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Child = new ScrollViewer { Content = _list, Height = 400, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
         };
         _frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         _body.Children.Add(_frame);
+        _note.MinHeight = 32;
+        _actions.MinHeight = 36;
         _body.Children.Add(_note);
         _body.Children.Add(_actions);
         var close = new Button { Content = L.T("Zamknij"), IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

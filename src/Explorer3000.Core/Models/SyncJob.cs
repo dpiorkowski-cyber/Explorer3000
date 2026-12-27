@@ -33,6 +33,8 @@ public enum SyncJobKind
     Libvirt,
     /// <summary>Repozytorium restic: kopie przyrostowe z deduplikacją i szyfrowaniem.</summary>
     Restic,
+    /// <summary>Aplikacja w Podmanie: zrzuty baz, pliki i konfiguracja do repozytorium restic (Linux).</summary>
+    AppBackup,
 }
 
 /// <summary>Ustawienia kopii innego rodzaju niż foldery (pola zależne od <see cref="SyncJob.Kind"/>).</summary>
@@ -53,6 +55,10 @@ public sealed class SyncBackupSettings
     public int KeepDaily { get; set; } = 7;
     public int KeepWeekly { get; set; } = 4;
     public int KeepMonthly { get; set; } = 6;
+
+    /// <summary>Kopia aplikacji w Podmanie; repozytorium i retencja jak przy restic.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppBackupSettings? App { get; set; }
 }
 
 /// <summary>Zadanie synchronizacji: jedna lub więcej par folderów, rodzaj, wykluczenia i harmonogram.</summary>

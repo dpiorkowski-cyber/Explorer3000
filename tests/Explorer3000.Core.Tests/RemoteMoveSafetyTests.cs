@@ -333,6 +333,20 @@ public sealed class RemoteMoveSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task File_stays_on_the_server_when_the_disk_does_not_take_the_download()
+    {
+        _dav.AddFile("/zrodlo.txt", "z serwera");
+        var plan = await RemoteTransfer.PlanAsync(new[] { Uri("/zrodlo.txt") }, Local("pobrane"), isMove: true, CancellationToken.None);
+        WriteOut.Broken.Value = true;
+        RemoteResult r;
+        try { r = await Run(plan); }
+        finally { WriteOut.Broken.Value = false; }
+
+        Assert.Single(r.Errors);
+        Assert.Equal("z serwera", _dav.Text("/zrodlo.txt"));
+    }
+
+    [Fact]
     public async Task File_changed_on_the_server_since_download_is_detected()
     {
         _dav.AddFile("/umowa.txt", "wersja pobrana");

@@ -2,15 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
-using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Services;
-using static Explorer3000.Services.MarkdownLite;
 using Button = System.Windows.Controls.Button;
-using List = System.Windows.Documents.List;
-using Paragraph = System.Windows.Documents.Paragraph;
-using Table = System.Windows.Documents.Table;
-using Span = Explorer3000.Services.MarkdownLite.Span;
 
 namespace Explorer3000.Dialogs;
 
@@ -21,9 +15,6 @@ namespace Explorer3000.Dialogs;
 /// </summary>
 public sealed class ReportDialog : DialogBase
 {
-    static readonly Brush CodeBack = Look.CodeBlock;
-    static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
-
     /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
     /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
     /// <param name="guide">Tekst w całości, bez uwagi o dzienniku zdarzeń (np. raport zadań).</param>
@@ -41,7 +32,7 @@ public sealed class ReportDialog : DialogBase
             shown = Services.Sync.SyncReport.WithoutJournal(markdown, out int removed);
             shown += "\n" + Services.Sync.SyncReport.JournalNote(removed) + "\n";
         }
-        var doc = Render(shown);
+        var doc = MarkdownDocument.Render(shown);
         var viewer = new FlowDocumentScrollViewer
         {
             Document = doc,
@@ -94,110 +85,5 @@ public sealed class ReportDialog : DialogBase
         var path = Path.Combine(dir, name + ".md");
         File.WriteAllText(path, markdown, new System.Text.UTF8Encoding(false));
         return path;
-    }
-
-    static FlowDocument Render(string markdown)
-    {
-        var doc = new FlowDocument
-        {
-            FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 13.5,
-            PagePadding = new Thickness(8, 4, 8, 16),
-            TextAlignment = TextAlignment.Left,
-        };
-        doc.SetResourceReference(FlowDocument.ForegroundProperty, "TextFillColorPrimaryBrush");
-
-        foreach (var block in Parse(markdown))
-        {
-            switch (block)
-            {
-                case Heading h:
-                    var hp = Para(h.Text);
-                    hp.FontSize = h.Level switch { 1 => 22, 2 => 17, _ => 14.5 };
-                    hp.FontWeight = FontWeights.SemiBold;
-                    hp.Margin = new Thickness(0, h.Level <= 2 ? 18 : 10, 0, 6);
-                    if (h.Level == 2)
-                    {
-                        hp.BorderThickness = new Thickness(0, 0, 0, 1);
-                        hp.SetResourceReference(System.Windows.Documents.Block.BorderBrushProperty, "E3AccentBrush");
-                        hp.Padding = new Thickness(0, 0, 0, 3);
-                    }
-                    doc.Blocks.Add(hp);
-                    break;
-                case MarkdownLite.Paragraph p:
-                    var pp = Para(p.Text);
-                    pp.Margin = new Thickness(0, 0, 0, 8);
-                    doc.Blocks.Add(pp);
-                    break;
-                case BulletList l:
-                    var list = new List { MarkerStyle = TextMarkerStyle.Disc, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(18, 0, 0, 0) };
-                    foreach (var item in l.Items)
-                    {
-                        var ip = Para(item);
-                        ip.Margin = new Thickness(0, 1, 0, 1);
-                        list.ListItems.Add(new ListItem(ip));
-                    }
-                    doc.Blocks.Add(list);
-                    break;
-                case MarkdownLite.Table t:
-                    doc.Blocks.Add(RenderTable(t));
-                    break;
-                case CodeBlock c:
-                    doc.Blocks.Add(new Paragraph(new Run(c.Text))
-                    {
-                        FontFamily = Mono,
-                        FontSize = 12,
-                        Background = CodeBack,
-                        Padding = new Thickness(8),
-                        Margin = new Thickness(0, 0, 0, 8),
-                    });
-                    break;
-            }
-        }
-        return doc;
-    }
-
-    static Table RenderTable(MarkdownLite.Table t)
-    {
-        int cols = t.Rows.Count == 0 ? 0 : t.Rows.Max(r => r.Count);
-        var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 0, 0, 10) };
-        for (int c = 0; c < cols; c++) table.Columns.Add(new TableColumn { Width = new GridLength(c == 0 ? 220 : 160) });
-        var group = new TableRowGroup();
-        for (int r = 0; r < t.Rows.Count; r++)
-        {
-            var row = new TableRow();
-            for (int c = 0; c < cols; c++)
-            {
-                var spans = c < t.Rows[r].Count ? t.Rows[r][c] : Array.Empty<Span>();
-                var p = Para(spans);
-                p.Margin = new Thickness(0);
-                if (c < t.RightAligned.Count && t.RightAligned[c]) p.TextAlignment = TextAlignment.Right;
-                if (r == 0) p.FontWeight = FontWeights.SemiBold;
-                var cell = new TableCell(p) { Padding = new Thickness(6, 3, 6, 3), BorderThickness = new Thickness(0, 0, 0, 1) };
-                cell.SetResourceReference(TableCell.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-                row.Cells.Add(cell);
-            }
-            group.Rows.Add(row);
-        }
-        table.RowGroups.Add(group);
-        return table;
-    }
-
-    static Paragraph Para(IEnumerable<Span> spans)
-    {
-        var p = new Paragraph();
-        foreach (var s in spans)
-        {
-            var run = new Run(s.Text);
-            if (s.Bold) run.FontWeight = FontWeights.SemiBold;
-            if (s.Code)
-            {
-                run.FontFamily = Mono;
-                run.FontSize = 12.5;
-                run.Background = CodeBack;
-            }
-            p.Inlines.Add(run);
-        }
-        return p;
     }
 }

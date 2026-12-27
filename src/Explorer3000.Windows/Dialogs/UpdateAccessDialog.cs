@@ -62,7 +62,9 @@ public sealed class UpdateAccessDialog : DialogBase
         note.Foreground = Look.Warning;
         note.Visibility = Visibility.Collapsed;
         _token.PasswordChanged += (_, _) => note.Visibility = UpdateAccess.IsBroadToken(_token.Password) ? Visibility.Visible : Visibility.Collapsed;
+        Reserve(note);
         _error = Add("");
+        _error.MinHeight = 36; // potwierdzenie i błędy GitHuba: dwie linie
 
         var save = new Button { Content = L.T("Sprawdź i zapisz"), MinWidth = 100, IsDefault = true };
         save.SetResourceReference(BackgroundProperty, "E3AccentBrush");

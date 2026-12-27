@@ -1,3 +1,5 @@
+using Explorer3000.Models;
+using Explorer3000.Services.Sync;
 using System.Diagnostics;
 using Explorer3000.Services;
 using Explorer3000.Services.Sharing;
@@ -296,5 +298,36 @@ public sealed class SystemPackagesTests
         // Bez prywatnego adresu - typowa sieć domowa, jak w ufw.
         Assert.Contains("192.168.0.0/16", ShareEdit.FirewalldCommand("21", []));
         Assert.DoesNotContain("--reload", ShareEdit.FirewalldCommand("21", lan));
+    }
+
+    // ---------------------------------------------------------- programy do kopii
+
+    /// <summary>„Brak programu restic - zainstaluj go” nie mówiło, jak: komunikat ma gotowe polecenie.</summary>
+    [Fact]
+    public void Missing_program_comes_with_a_command()
+    {
+        foreach (var program in new[] { "restic", "podman", "virsh", "ssh" })
+        {
+            var package = SystemPackages.ForProgram(program)!;
+            foreach (var family in new[] { PackageFamily.Apt, PackageFamily.Pacman, PackageFamily.Dnf, PackageFamily.Zypper })
+                Assert.False(string.IsNullOrWhiteSpace(package.Name(family)));
+        }
+        Assert.Null(SystemPackages.ForProgram("tar"));
+        if (SystemPackages.Current != PackageFamily.Unknown || OperatingSystem.IsWindows())
+            Assert.Contains(SystemPackages.InstallHint("restic")!, SystemPackages.Missing("restic"));
+        Assert.Contains("nieznany-program", SystemPackages.Missing("nieznany-program"));
+
+        var ex = new MissingProgramException("/opt/x/restic");
+        Assert.Equal("restic", ex.Program);
+        Assert.Contains("restic", ex.Message);
+    }
+
+    [Fact]
+    public void Programs_needed_by_each_kind_of_backup()
+    {
+        Assert.Equal(["restic", "podman"], SyncBackups.Programs(SyncJobKind.AppBackup));
+        Assert.Equal(["restic", "ssh"], SyncBackups.Programs(SyncJobKind.AppBackup, localApp: false));
+        Assert.Equal(["restic"], SyncBackups.Programs(SyncJobKind.Restic));
+        Assert.Empty(SyncBackups.Programs(SyncJobKind.Folders));
     }
 }

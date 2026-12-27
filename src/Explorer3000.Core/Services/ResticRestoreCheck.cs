@@ -24,7 +24,7 @@ public static class ResticRestoreCheck
         if (!CanOverwrite(target)) return new(0, []);
         var pass = SyncBackups.Secrets?.Get(ResticBackup.PasswordTarget(job));
         if (string.IsNullOrEmpty(pass))
-            throw new InvalidOperationException(L.T("Brak hasła repozytorium restic w magazynie haseł systemu - ustaw je w edytorze zadania."));
+            throw new InvalidOperationException(L.T("Brak hasła kopii w magazynie haseł systemu - ustaw je w edytorze zadania."));
         var env = new Dictionary<string, string> { ["RESTIC_REPOSITORY"] = job.Backup!.Target.Trim(), ["RESTIC_PASSWORD"] = pass };
         int count = 0;
         var examples = new List<string>();

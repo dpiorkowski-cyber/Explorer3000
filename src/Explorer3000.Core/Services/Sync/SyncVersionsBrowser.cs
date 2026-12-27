@@ -325,19 +325,42 @@ public static class SyncVersionsBrowser
             foreach (var path in files)
             {
                 ct.ThrowIfCancellationRequested();
-                var name = Path.GetFileName(path);
-                if (OriginalName(name) is not { } original || SyncVersions.StampOf(name) is not { } stamp) continue;
-                var dir = Path.GetDirectoryName(Path.GetRelativePath(root, path)) ?? "";
-                try
-                {
-                    var info = new FileInfo(path);
-                    list.Add(new SyncVersion(path, SyncVersions.Join(dir, original), stamp, info.Length) { Modified = FileDate.Local(info) });
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                if (Read(root, path) is { } version) list.Add(version);
             }
         }
         return new SyncVersionIndex(store, list);
+    }
+
+    /// <summary>Wersja z pliku w folderze wersji; null, gdy to nie wersja albo nie da się jej odczytać.</summary>
+    static SyncVersion? Read(string root, string path)
+    {
+        var name = Path.GetFileName(path);
+        if (OriginalName(name) is not { } original || SyncVersions.StampOf(name) is not { } stamp) return null;
+        var dir = Path.GetDirectoryName(Path.GetRelativePath(root, path)) ?? "";
+        try
+        {
+            var info = new FileInfo(path);
+            return new SyncVersion(path, SyncVersions.Join(dir, original), stamp, info.Length) { Modified = FileDate.Local(info) };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Wersje jednego pliku, bez przeglądania całego folderu wersji.</summary>
+    public static List<SyncVersion> Of(SyncVersionStore store, string relative, CancellationToken ct = default)
+    {
+        var list = new List<SyncVersion>();
+        if (!SafeRelative(relative)) return list;
+        var (dir, name) = (Path.GetDirectoryName(relative) ?? "", Path.GetFileName(relative));
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var root in store.Also.Prepend(store.Folder).Distinct(PathUtil.Comparer))
+            foreach (var folder in new[] { Path.Combine(root, dir), Path.Combine(root, dir, SyncVersions.VersionPlace(name, default).Folder) }.Distinct(PathUtil.Comparer))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!Directory.Exists(folder)) continue;
+                foreach (var path in Directory.EnumerateFiles(folder, "*", options))
+                    if (Read(root, path) is { } version && PathUtil.Comparer.Equals(version.Relative, relative)) list.Add(version);
+            }
+        return list;
     }
 
     /// <summary>Czy plik (ścieżka względna) leży w folderze (ścieżka względna, "" = cała para).</summary>

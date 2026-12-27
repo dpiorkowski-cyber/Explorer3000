@@ -81,6 +81,10 @@ public static class PathUtil
         });
     }
 
+    /// <summary>Ta sama ścieżka po przeniesieniu folderu <paramref name="from"/> do <paramref name="to"/>. Inna (także pusta) bez zmian.</summary>
+    public static string Rebase(string path, string from, string to) =>
+        path.Length > 0 && IsSameOrInside(path, from) ? Path.Join(to, path[from.Length..]) : path;
+
     /// <summary>Pełna ścieżka bez końcowego separatora (poza katalogiem głównym).</summary>
     public static string Normalize(string path)
     {

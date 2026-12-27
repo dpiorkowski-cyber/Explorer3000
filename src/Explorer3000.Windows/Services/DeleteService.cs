@@ -29,6 +29,18 @@ public sealed class DeleteService
     /// <summary>Ostatnia odłożona partia i czas usunięcia - do cofnięcia także wtedy, gdy trafi już do Kosza.</summary>
     public IReadOnlyList<Staged>? LastBatch { get; private set; }
     public DateTime LastBatchUtc { get; private set; }
+
+    /// <summary>Ostatnia partia w postaci, którą historia cofania zapisuje na dysku.</summary>
+    public List<TrashItem> LastTrashed() => (LastBatch ?? []).Select(s => new TrashItem(s.StagedPath, "", s.OriginalPath, LastBatchUtc, "")).ToList();
+
+    /// <summary>Przywraca partię z <see cref="LastTrashed"/>, także po ponownym uruchomieniu programu (wtedy z Kosza).</summary>
+    public Task<(int Ok, List<string> Errors, List<string> Restored)> UndoAsync(IReadOnlyList<TrashItem> items)
+    {
+        if (items.Count == 0) return Task.FromResult((0, new List<string>(), new List<string>()));
+        var batch = items.Select(t => new Staged(t.OriginalPath, t.TrashedPath)).ToList();
+        // Ta sama partia czeka jeszcze w ukrytym folderze: wraca stamtąd.
+        return UndoAsync(_batch != null && _batch.SequenceEqual(batch) ? _batch : batch, items[0].DeletedAt ?? DateTime.UtcNow);
+    }
     readonly DispatcherTimer _timer;
 
     // Odłożone, a jeszcze nie w Koszu - na wypadek przerwania programu.
@@ -111,6 +123,21 @@ public sealed class DeleteService
             _timer.Start();
         }
         return (batch.Count, errors);
+    }
+
+    /// <summary>Jeden plik, któremu inny zaraz zajmie miejsce. Bez Kosza rzuca wyjątek, bo plik zniknąłby na zawsze.</summary>
+    public TrashItem StageOne(string path)
+    {
+        if (!HasRecycleBin(path)) throw new IOException(L.T("ten dysk nie ma Kosza"));
+        if (Stage([path]).Errors is [var error, ..]) throw new IOException(error);
+        return LastTrashed()[0];
+    }
+
+    /// <summary>Cofa <see cref="StageOne"/>, gdy zamiana się nie udała.</summary>
+    public string PutBack(TrashItem item)
+    {
+        var (_, errors, restored) = Undo();
+        return restored.FirstOrDefault() ?? throw new IOException(errors.FirstOrDefault() ?? item.OriginalPath);
     }
 
     /// <summary>

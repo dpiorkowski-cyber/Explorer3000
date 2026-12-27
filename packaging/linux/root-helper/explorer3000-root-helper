@@ -14,6 +14,10 @@
 #   received <cel>                            migawki odebrane w celu (<cel>/<id>/<nazwa>)
 #   send <migawka> <rodzic|-> <cel>           btrfs send [-p rodzic] | btrfs receive <cel>/<id>
 #   delete-received <cel> <id>                usuwa odebraną migawkę <cel>/<id>
+#   versions <źródło> <ścieżka względna>      ten plik albo folder we wszystkich migawkach źródła
+#   read <źródło> <snapper|own> <id> <ścieżka względna>   treść pliku z migawki na wyjście
+#
+# versions i read tylko otwierają drogę do migawki. Sam plik czyta już użytkownik, który poprosił, ze swoimi prawami.
 #
 # Testy (tylko bez roota): E3K_HELPER_TEST_CONF - inny plik konfiguracji, E3K_HELPER_DRYRUN=1 - wypisuje polecenia
 # btrfs zamiast je wykonywać. Uruchomiony jako root ignoruje obie zmienne.
@@ -21,7 +25,7 @@ set -euo pipefail
 export LC_ALL=C
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-PROTOCOL=1
+PROTOCOL=2
 CONF=/etc/explorer3000/root-helper.conf
 DRYRUN=0
 if [[ $EUID -ne 0 ]]; then
@@ -125,6 +129,36 @@ enter_dir() {
 real_dir() { [[ -d "$1" && ! -L "$1" ]]; }
 
 valid_id() { [[ "$1" =~ ^([0-9]{1,9}|[0-9]{8}-[0-9]{6})$ ]] || die "niepoprawny identyfikator migawki: $1"; }
+
+# Polecenie z prawami użytkownika, który uruchomił pkexec, w bieżącym folderze. Do pliku, którego on sam nie mógłby
+# przeczytać (np. /etc/shadow), nie dojdzie i tędy, a folder .snapshots, zamknięty dla niego, jest już za nami.
+as_caller() {
+  if [[ $EUID -ne 0 ]]; then "$@"; return; fi
+  local uid="${PKEXEC_UID:-}" gid
+  [[ "$uid" =~ ^[0-9]{1,10}$ && "$uid" != 0 ]] || die "nie wiadomo, kto prosi (brak PKEXEC_UID)"
+  gid=$(id -g -- "$uid") || die "nieznany użytkownik $uid"
+  setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all --no-new-privs -- "$@"
+}
+
+# Ścieżka względna od użytkownika: bez „..”, więc nie wyjdzie z migawki.
+valid_relative() {
+  [[ -n "$1" && "$1" != /* && "$1" != *$'\n'* && "$1" != *$'\r'* ]] || die "niedozwolona ścieżka"
+  case "/$1/" in */../*|*/./*|*//*) die "niedozwolona ścieżka: $1";; esac
+}
+
+# Wejście do migawki <rodzaj> <id> z folderu źródła, bez dowiązań po drodze. Kod 1: nie ma takiej.
+enter_snapshot() {
+  local part parts
+  case "$1" in
+    snapper) [[ "$2" =~ ^[0-9]{1,9}$ ]] || die "niepoprawny identyfikator migawki: $2"; parts=(.snapshots "$2" snapshot) ;;
+    own) [[ "$2" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "niepoprawny identyfikator migawki: $2"; parts=("$OWN_DIR" "$2") ;;
+    *) die "nieznany rodzaj migawki: $1" ;;
+  esac
+  for part in "${parts[@]}"; do
+    real_dir "$part" || return 1
+    cd -P -- "$part" || return 1
+  done
+}
 
 op="${1:-}"
 shift || true
@@ -282,6 +316,51 @@ case "$op" in
     done
     cd -P .. # „cd ..” bez -P idzie po zapamiętanym napisie ścieżki, który mógł się w międzyczasie zmienić
     run rmdir -- "$2"
+    ;;
+
+  versions)
+    [[ $# -eq 2 ]] || die "użycie: versions <źródło> <ścieżka względna>"
+    src=$(allowed_source "$1")
+    valid_relative "$2"
+    enter_dir "$src"
+    # Data snappera, a po niej rozmiar, czas, prawa i rodzaj. Dowiązania pomijane.
+    version() {
+      local found when=""
+      found=$(enter_snapshot "$1" "$2" && as_caller stat -c '%s	%Y	%a	%F' -- "./$3" 2>/dev/null) || return 0
+      case "$found" in
+        *$'\tdirectory') found="${found%$'\t'*}"$'\td' ;;
+        *$'\tregular file'|*$'\tregular empty file') found="${found%$'\t'*}"$'\tf' ;;
+        *) return 0 ;;
+      esac
+      if [[ "$1" == snapper && -f ".snapshots/$2/info.xml" ]]; then
+        when=$(sed -n 's:.*<date>\([0-9: -]*\)</date>.*:\1:p' -- ".snapshots/$2/info.xml" | head -n 1)
+      fi
+      printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$when" "$found"
+    }
+    if real_dir .snapshots; then
+      for d in .snapshots/*/; do
+        n=$(basename -- "$d")
+        [[ "$n" =~ ^[0-9]{1,9}$ ]] || continue
+        version snapper "$n" "$2"
+      done
+    fi
+    if real_dir "$OWN_DIR"; then
+      for d in "$OWN_DIR"/*/; do
+        n=$(basename -- "$d")
+        [[ "$n" =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
+        version own "$n" "$2"
+      done
+    fi
+    ;;
+
+  read)
+    [[ $# -eq 4 ]] || die "użycie: read <źródło> <snapper|own> <id> <ścieżka względna>"
+    src=$(allowed_source "$1")
+    valid_relative "$4"
+    enter_dir "$src"
+    enter_snapshot "$2" "$3" || die "nie ma już migawki $3"
+    as_caller test -f "./$4" -a -r "./$4" || die "w migawce $3 nie ma tego pliku albo nie masz prawa go czytać"
+    as_caller cat -- "./$4" </dev/null
     ;;
 
   *)

@@ -101,7 +101,7 @@ public sealed class AuditAndroidRemoteMoveTests : IDisposable
         var r = await RemoteTransfer.ExecuteAsync(plan, overwrite: false, null, null, CancellationToken.None);
 
         Assert.Empty(r.Errors);
-        Assert.StartsWith("Skopiowano 4 elementy → pobrane", RemoteTransfer.Summary(r, isMove: false, "pobrane"));
+        Assert.StartsWith("Skopiowano 4 elementy → pobrane", RemoteTransfer.Summary(r, TransferKind.Copy, "pobrane"));
     }
 
     /// <summary>Kontrola (dziś przechodzi): pojedynczy plik, który już jest na serwerze i został pominięty, zostaje na dysku.</summary>

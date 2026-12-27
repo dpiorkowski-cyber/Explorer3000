@@ -75,6 +75,12 @@ public static class SyncBin
         if (error == FsEntry.EXDEV && File.Exists(source))
         {
             FileCopy.CopySafe(source, target, overwrite: false, _ => { }, CancellationToken.None);
+            try { WriteOut.Sync(target); }
+            catch (IOException)
+            {
+                FileCopy.TryDelete(target);
+                throw;
+            }
             File.Delete(source);
         }
         else PathUtil.Move(source, target);

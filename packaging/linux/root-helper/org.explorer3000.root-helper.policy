@@ -7,8 +7,8 @@
   <action id="org.explorer3000.root-helper">
     <description>Explorer3000: btrfs snapshots for backups</description>
     <description xml:lang="pl">Explorer3000: migawki btrfs do kopii zapasowych</description>
-    <message>Explorer3000 needs administrator rights to create, send or delete btrfs snapshots</message>
-    <message xml:lang="pl">Explorer3000 potrzebuje uprawnień administratora, żeby utworzyć, wysłać albo usunąć migawki btrfs</message>
+    <message>Explorer3000 needs administrator rights to create, read, send or delete btrfs snapshots</message>
+    <message xml:lang="pl">Explorer3000 potrzebuje uprawnień administratora, żeby utworzyć, odczytać, wysłać albo usunąć migawki btrfs</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

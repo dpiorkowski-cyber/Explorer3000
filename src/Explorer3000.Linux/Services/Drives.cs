@@ -107,7 +107,7 @@ public static partial class Drives
     /// <summary>Zaszyfrowany dysk: odblokowanie i montowanie tego, co jest w środku.</summary>
     static async Task<string?> UnlockAndMountAsync(Window owner, BlockDevice d)
     {
-        var name = BlockDevices.DisplayName(d, Fmt.Size);
+        var name = BlockDevices.LockedName(d, Fmt.Size);
         var inside = await Task.Run(() => BlockDevices.Unlocked(All(), d.Path)); // mógł go już otworzyć ktoś inny
         if (inside == null)
         {
@@ -147,7 +147,7 @@ public static partial class Drives
         if (inside.IsMounted) return inside.MountPoints[0];
         if (BlockDevices.HasUserData(inside)) return await MountOnceAsync(owner, inside);
         // LVM w środku: nie ma czego montować, a jego wolumeny same pojawią się na liście.
-        App.Ops.Status(L.T($"Odblokowano: {BlockDevices.DisplayName(d, Fmt.Size)}"));
+        App.Ops.Status(L.T($"Odblokowano: {BlockDevices.LockedName(d, Fmt.Size)}"));
         return null;
     }
 
@@ -170,7 +170,7 @@ public static partial class Drives
     static async Task<string?> UnlockInTerminalAsync(Window owner, BlockDevice d)
     {
         if (!await Dialogs.Confirm(owner, L.T("Zaszyfrowany dysk"),
-                L.T($"„{BlockDevices.DisplayName(d, Fmt.Size)}” jest zaszyfrowany (LUKS). Hasło podasz w oknie terminala - trafia prosto do systemu (udisks), Explorer3000 go nie widzi.\n\nPo odblokowaniu dysk otworzy się sam."),
+                L.T($"„{BlockDevices.LockedName(d, Fmt.Size)}” jest zaszyfrowany (LUKS). Hasło podasz w oknie terminala - trafia prosto do systemu (udisks), Explorer3000 go nie widzi.\n\nPo odblokowaniu dysk otworzy się sam."),
                 L.T("Odblokuj w terminalu"), L.T("Anuluj")))
             return null;
         if (Desktop.RunInTerminal(["udisksctl", "unlock", "-b", d.Path], "/", L.T("Odblokowanie dysku"), pauseOnlyOnError: true) is { } error)

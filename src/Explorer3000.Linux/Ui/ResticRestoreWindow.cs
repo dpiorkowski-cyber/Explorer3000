@@ -41,6 +41,7 @@ public sealed class ResticRestoreWindow : DialogWindow
         row.Children.Add(_target);
         Body.Children.Add(row);
         _status.TextWrapping = TextWrapping.Wrap;
+        _status.MinHeight = 54; // wynik bywa w trzech liniach
         Body.Children.Add(_status);
         _restore = AddButton(L.T("Przywróć"), Restore, primary: true);
         _restore.IsEnabled = false;

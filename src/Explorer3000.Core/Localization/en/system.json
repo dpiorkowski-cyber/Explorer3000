@@ -1,0 +1,9 @@
+{
+  "Uruchom teraz": "Run now",
+  "Zmień…": "Change…",
+  "Na dysku „{0}” trwa jeszcze praca:": "Work is still running on “{0}”:",
+  "Poczekaj, aż się skończy, albo ją przerwij, a potem odłącz dysk jeszcze raz. Postęp pokazuje Ctrl+J.": "Wait until it finishes or stop it, then disconnect the drive again. Ctrl+J shows the progress.",
+  "Dysku „{0}” używa teraz: {1}.": "“{0}” is in use by: {1}.",
+  "Zamknij tam pliki i foldery z tego dysku i spróbuj ponownie.": "Close the files and folders from this drive there and try again.",
+  "Explorer3000 jeszcze czyta z dysku „{0}”, np. do podglądu albo liczenia rozmiarów. Zamknij podgląd i spróbuj ponownie za chwilę.": "Explorer3000 is still reading from “{0}”, for example for a preview or to count sizes. Close the preview and try again in a moment."
+}

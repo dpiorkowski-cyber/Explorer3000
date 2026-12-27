@@ -69,6 +69,30 @@ public static class SystemPackages
     public static readonly SystemPackage GVncViewer = new("gvncviewer", "gtk-vnc", "", "gtk-vnc-tools");
     public static readonly SystemPackage Pkexec = new("pkexec", "polkit", "polkit", "pkexec");
 
+    public static readonly SystemPackage Restic = new("restic", "restic", "restic", "restic");
+    public static readonly SystemPackage Podman = new("podman", "podman", "podman", "podman");
+    public static readonly SystemPackage Virsh = new("libvirt-clients", "libvirt", "libvirt-client", "libvirt-client");
+
+    /// <summary>Pakiet z poleceniem używanym przez kopie albo null (część systemu, nie do doinstalowania).</summary>
+    public static SystemPackage? ForProgram(string program) => program switch
+    {
+        "restic" => Restic,
+        "podman" => Podman,
+        "virsh" => Virsh,
+        "ssh" or "ssh-keygen" => OpenSshClient,
+        _ => null,
+    };
+
+    /// <summary>Polecenie instalacji programu na tym systemie (Windows: winget) albo null, gdy go nie znamy.</summary>
+    public static string? InstallHint(string program) =>
+        OperatingSystem.IsWindows() ? program == "restic" ? "winget install --id restic.restic -e" : null
+        : ForProgram(program) is { } package ? Hint(package) : null;
+
+    /// <summary>Komunikat o braku programu, z gotowym poleceniem, gdy je znamy.</summary>
+    public static string Missing(string program) => InstallHint(program) is { } hint
+        ? L.F("Brak programu {0}. Zainstaluj go: {1}", program, hint)
+        : L.F("Brak programu {0} - zainstaluj go.", program);
+
     static readonly Lazy<PackageFamily> _current = new(() =>
         OperatingSystem.IsLinux() ? Detect(Exists, ReadOsRelease()) : PackageFamily.Unknown);
 

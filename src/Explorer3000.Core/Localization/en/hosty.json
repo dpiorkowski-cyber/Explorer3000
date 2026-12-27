@@ -50,6 +50,7 @@
   "Podaj adres hosta (nazwę DNS albo IP).": "Enter the host address (DNS name or IP).",
   "Adres hosta nie może zawierać spacji.": "The host address can't contain spaces.",
   "Plik klucza nie istnieje: {0}": "The key file doesn't exist: {0}",
+  "Tego klucza nie ma na tym komputerze. Hosta możesz zmieniać i zapisać, ale logowanie tym kluczem zadziała tu dopiero, gdy plik znajdzie się w tym miejscu.": "This key isn't on this computer. You can change and save the host, but signing in with this key will work here only once the file is in this place.",
   "{0}: port musi być liczbą od 1 do 65535.": "{0}: the port must be a number from 1 to 65535.",
   "{0}: podaj użytkownika (w hoście albo w tym sposobie połączenia).": "{0}: enter a user name (in the host or in this connection method).",
   "{0}: brak ustawień połączenia.": "{0}: no connection settings.",
@@ -142,7 +143,7 @@
   "ssh-keygen zakończył się błędem (kod {0}).": "ssh-keygen failed (code {0}).",
   "ssh-keygen nie przyjął hasła (za stara wersja OpenSSH?). Klucz nie został zapisany.": "ssh-keygen didn't accept the passphrase (OpenSSH version too old?). The key was not saved.",
   "Nie udało się zapisać bazy hostów:\n{0}": "Couldn't save the host database:\n{0}",
-  "Plik klucza nie istnieje:\n{0}": "The key file doesn't exist:\n{0}",
+  "Klucza {0} nie ma na tym komputerze, ssh spróbuje innych kluczy albo hasła": "The key {0} isn't on this computer, ssh will try other keys or a password",
   "Nie znaleziono programu ssh. Zainstaluj klienta OpenSSH: {0}": "ssh was not found. Install the OpenSSH client: {0}",
   "Nie znaleziono emulatora terminala (gnome-terminal, konsole, xfce4-terminal, xterm…).": "No terminal emulator found (gnome-terminal, konsole, xfce4-terminal, xterm…).",
   "Nie udało się uruchomić terminala:\n{0}": "Couldn't start the terminal:\n{0}",
@@ -623,5 +624,6 @@
   "Poprzedni klucz został jako {0}.": "The previous key was kept as {0}.",
   "W folderze .ssh jest już klucz „{0}”.\nZastąpienie zmieni plik {1}. Poprzedni klucz zostanie obok jako kopia „.przed-importem”.": "The .ssh folder already has a key “{0}”.\nReplacing changes the file {1}. The previous key stays alongside as a “.przed-importem” copy.",
   "W folderze .ssh jest już klucz „{0}”.\n\nTak - zastąp go (zmieni plik {1}, poprzedni klucz zostanie obok jako kopia „.przed-importem”)\n": "The .ssh folder already has a key “{0}”.\n\nYes - replace it (changes the file {1}; the previous key stays alongside as a “.przed-importem” copy)\n",
-  "Połączenie z serwerem {0} zostało zerwane.": "The connection to {0} was lost."
+  "Połączenie z serwerem {0} zostało zerwane.": "The connection to {0} was lost.",
+  "Wypakowywanie przerwane: wypakowano {0} z {1}": "Extraction canceled: extracted {0} of {1}"
 }

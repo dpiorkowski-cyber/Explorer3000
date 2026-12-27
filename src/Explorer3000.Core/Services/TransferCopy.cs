@@ -72,6 +72,7 @@ sealed class TreeCopy
     readonly bool _move;
     readonly bool _fill;
     readonly bool _keepLinks;
+    readonly Action<CreatedItem>? _onCreated;
     readonly HashSet<(ulong, ulong, ulong)> _ancestors = new();
     readonly List<(string Path, string Label, FileStamp? Stamp, bool IsDirectory, ulong? Volume)> _sources = new();
     HashSet<string> _mountsBefore = new();
@@ -84,19 +85,28 @@ sealed class TreeCopy
     public bool Complete { get; private set; } = true;
     /// <summary>Foldery, których dodatkowych atrybutów dysk docelowy nie przyjął (pliki liczy ten, kto je kopiuje).</summary>
     public int LostAttributes { get; private set; }
+    /// <summary>Odmowy z braku uprawnień.</summary>
+    public int Denied { get; private set; }
 
     /// <param name="move">Zbieraj, co po skopiowaniu usunąć ze źródła.</param>
     /// <param name="fill">Uzupełnij istniejący folder: to, co już jest w celu, zostaje (ponowienie częściowo cofniętej kopii).</param>
     /// <param name="keepLinks">Windows: dowiązania symboliczne kopiuj jako dowiązania (z archiwum), nie to, na co wskazują.</param>
     public TreeCopy(Action<string, string, bool> copyFile, List<string> errors, CancellationToken ct, bool move, bool fill = false,
-        bool keepLinks = false)
+        bool keepLinks = false, Action<CreatedItem>? onCreated = null)
     {
+        _onCreated = onCreated;
         _keepLinks = keepLinks;
         _copyFile = copyFile;
         _errors = errors;
         _ct = ct;
         _move = move;
         _fill = fill;
+    }
+
+    void Fail(string label, Exception ex, string? message = null)
+    {
+        if (ex is UnauthorizedAccessException) Denied++;
+        Fail(label, message ?? ex.Message);
     }
 
     void Fail(string label, string message)
@@ -175,7 +185,7 @@ sealed class TreeCopy
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            Fail(label, ex.Message);
+            Fail(label, ex);
         }
     }
 
@@ -183,6 +193,7 @@ sealed class TreeCopy
     {
         Created.Add(item);
         _written.Add(item.Path);
+        _onCreated?.Invoke(item);
     }
 
     /// <summary>Do usunięcia po skopiowaniu - razem z dyskiem, na którym teraz leży.</summary>
@@ -232,9 +243,10 @@ sealed class TreeCopy
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Fail(label, L.T($"nie udało się utworzyć dowiązania (dysk docelowy go nie obsługuje albo brak uprawnień): {ex.Message}"));
+            Fail(label, ex, L.T($"nie udało się utworzyć dowiązania (dysk docelowy go nie obsługuje albo brak uprawnień): {ex.Message}"));
             return;
         }
+        CopyOwner.Apply(info.FullName, dest);
         UnixNative.SetLinkWriteTime(dest, FileDate.Utc(info)); // przed znacznikiem: Cofnij porównuje czas
         if (FileStamp.Of(dest) is { } made) Add(new CreatedItem(dest, info.FullName, false, target, made));
         if (_move && removable) Source(info.FullName, label, stamp, false);
@@ -277,6 +289,7 @@ sealed class TreeCopy
             // a właściciel do końca kopiowania z prawem zapisu.
             if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(dest, mode!.Value | UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             else Directory.CreateDirectory(dest);
+            CopyOwner.Apply(dir.FullName, dest);
             Add(new CreatedItem(dest, dir.FullName, true, null, default));
         }
         _destRoot ??= FileIdentity.Of(dest, follow: true)?.Key;
@@ -286,7 +299,7 @@ sealed class TreeCopy
         try { children = dir.EnumerateFileSystemInfos("*", options).ToList(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Fail(label, ex.Message);
+            Fail(label, ex);
             return;
         }
 
@@ -379,9 +392,9 @@ sealed class TreeCopy
             catch (FileNotFoundException) { }
             catch (Exception ex)
             {
-                Fail(label, ex is IOException && isDirectory && Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any()
+                Fail(label, ex, ex is IOException && isDirectory && Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any()
                     ? L.T("folder źródłowy zostaje - jest w nim coś, czego nie przeniesiono")
-                    : ex.Message);
+                    : null);
             }
         }
         return Complete;

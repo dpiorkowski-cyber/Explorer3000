@@ -55,7 +55,7 @@ public partial class App : Application
             }
         };
 
-        _ = Task.Run(Archives.CleanupTemp); // stare pliki wypakowane z archiwów do otwarcia
+        _ = Task.Run(TempFiles.CleanUp); // pliki robocze po przerwanej pracy i stare wypakowane z archiwów
 
         var args = SingleInstance.LeaveStartDirectory(e.Args); // programy po samej nazwie nie z folderu startowego
         args = SingleInstance.WaitForPreviousInstance(args); // zmiana języka: poprzedni proces jeszcze się zamyka
@@ -157,6 +157,7 @@ public partial class App : Application
         ReportStorageProblems();
         window.StartBackgroundServices();
         ShareUi.StartAuto(); // tylko udostępnienia z „uruchamiaj razem z Explorer3000”
+        SharedSettingsUi.OnStart(); // wspólne ustawienia drugiego komputera
 
         SingleInstance.StartServer(message => window.Dispatcher.InvokeAsync(() => window.OpenExternal(message)));
     }
@@ -206,6 +207,7 @@ public partial class App : Application
         Services.Sharing.ShareManager.Secrets = Remote.Secrets;
         HostsVault.ProgramConfig = () => Config;
         ShareUi.Install();
+        Services.Sharing.HttpsShareServer.Thumbnailer = ShareThumbnailer.Make; // widok na telewizor
         // Połączenia z bazy hostów; te z config.json tylko do czasu przeniesienia (np. baza zablokowana).
         Remote.Connections = () =>
         {

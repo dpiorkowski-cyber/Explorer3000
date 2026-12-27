@@ -720,6 +720,13 @@ public sealed partial class FavoritesPanel
         }
         else Add(L.T("Uruchom kopię"), () => RunJob(job, skipPreview: true));
         if (job.Kind == SyncJobKind.Restic) Add(L.T("Przywróć z restic…"), () => new ResticRestoreWindow(job).Show());
+        if (job.Kind == SyncJobKind.AppBackup)
+        {
+            Add(L.T("Przywróć aplikację…"), () => new AppRestoreWindow(job).Show());
+            Add(L.T("Klucz odzyskiwania…"), () => { if (DialogOwner is { } owner) _ = AppRestoreWindow.RecoveryKeyAsync(owner, job); });
+            if (AppBackup.LoadState(job).Pending != null)
+                Add(L.T("Danych ubyło: tak ma być"), () => { if (AppBackup.AcceptDrop(job)) RefreshStatus(); });
+        }
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj…"), () => EditJob(job));
         Add(L.T("Pokaż log"), () =>
@@ -753,6 +760,12 @@ public sealed partial class FavoritesPanel
     readonly Dictionary<string, SyncRunWindow> _running = new();
 
     /// <summary>Okno synchronizacji nie blokuje programu: w trakcie analizy i kopiowania można dalej pracować.</summary>
+    /// <summary>Zadanie wybrane w palecie poleceń: to samo co ▶ w panelu, czyli z podglądem zmian.</summary>
+    public void RunJobById(string id)
+    {
+        if (App.Config.SyncJobs.FirstOrDefault(j => j.Id == id) is { } job) RunJob(job, skipPreview: false);
+    }
+
     async void RunJob(SyncJob job, bool skipPreview)
     {
         if (await ConfirmHooks(job.Name, [job])) StartJob(job, skipPreview, inBatch: false);

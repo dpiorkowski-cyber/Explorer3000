@@ -21,6 +21,8 @@ public sealed class HttpsShareServer : IAsyncDisposable
     public (string Code, DateTime UntilUtc) NewTvCode() =>
         throw new ShareException(L.T("Strona HTTPS nie jest jeszcze dostępna na Androidzie."));
 
+    public static Func<string, int, byte[]?>? Thumbnailer { get; set; }
+
     public ShareLog Log { get; }
     public LoginGuard Guard { get; } = new();
     public string Key { get; } = SharePasswords.Generate(20);

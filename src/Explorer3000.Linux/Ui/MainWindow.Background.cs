@@ -22,6 +22,11 @@ public sealed partial class MainWindow
         StartFileManagerBus(); // „Pokaż w folderze” z przeglądarek zaznacza plik u nas
         SyncMountWatcher.Start(() => Cfg.SyncJobs); // „Uruchom, gdy podłączę dysk celu” (także w tle)
         ApplyDriveNotifications();
+        SharedNewsNotifications.Start(() => // nowe wspólne ustawienia z drugiego komputera
+        {
+            BringToFront();
+            SharedSettingsWindow.OpenAndSync(this);
+        });
     }
 
     void ApplyDriveNotifications()
@@ -115,7 +120,12 @@ public sealed partial class MainWindow
     /// <summary>Zamknięcie w trakcie operacji na plikach: najpierw pytanie, potem przerwanie i chwila na posprzątanie.</summary>
     bool AskBeforeInterrupting(WindowClosingEventArgs e)
     {
-        if (_closeAnyway || !App.Ops.IsBusy || e.CloseReason == WindowCloseReason.OSShutdown) return false;
+        if (_closeAnyway || !App.Ops.IsBusy) return false;
+        if (e.CloseReason == WindowCloseReason.OSShutdown)
+        {
+            App.Ops.FinishLater(wait: true); // na pytanie nie ma czasu, resztę zaproponujemy po włączeniu
+            return false;
+        }
         _ = AskThenCloseAsync();
         return true;
     }
@@ -127,6 +137,9 @@ public sealed partial class MainWindow
         else _ = AskThenCloseAsync();
     }
 
+    /// <summary>Już po pytaniu: okno operacji nie zatrzymuje zamykania drugi raz.</summary>
+    public bool ClosesAnyway => _closeAnyway;
+
     /// <summary>Otwarte pytanie o przerwanie operacji - okno postępu nie może go wtedy przykryć.</summary>
     public bool IsAskingToClose => _asking;
 
@@ -137,16 +150,32 @@ public sealed partial class MainWindow
         try
         {
             if (!IsVisible) Show(); // „Zakończ” z zasobnika przy schowanym oknie
-            if (!await Dialogs.Confirm(this, L.T("Trwa operacja na plikach"),
+            var title = L.T("Trwa operacja na plikach");
+            bool later = false, close;
+            if (App.Ops.CanFinishLater is var resumable and not Resumable.None)
+            {
+                var text = L.T("Kopiowanie albo przenoszenie jeszcze trwa. Program może je dokończyć po ponownym uruchomieniu, od miejsca, w którym przerwie.");
+                if (resumable == Resumable.Some) text += "\n\n" + L.T("Pozostałe operacje (np. usuwanie, pakowanie, synchronizacja) zostaną przerwane w połowie.");
+                int choice = await Dialogs.Choose(this, title, text + "\n\n" + L.T("Zamknąć mimo to?"),
+                    L.T("Dokończ później"), L.T("Przerwij i zamknij"), L.T("Nie zamykaj"));
+                later = choice == 0;
+                close = choice is 0 or 1;
+            }
+            else
+            {
+                close = await Dialogs.Confirm(this, title,
                     L.T("Kopiowanie, przenoszenie, usuwanie, pakowanie albo synchronizacja jeszcze trwa. Zamknięcie programu przerwie je w połowie.\n\nZamknąć mimo to?"),
-                    L.T("Przerwij i zamknij"), L.T("Nie zamykaj")))
+                    L.T("Przerwij i zamknij"), L.T("Nie zamykaj"));
+            }
+            if (!close)
             {
                 _exiting = false;
                 CancelPendingRestart();
                 return;
             }
             // Przerwana kopia usuwa swój niedokończony plik - dajemy jej na to chwilę.
-            App.Ops.CancelRunning();
+            if (later) App.Ops.FinishLater(wait: false);
+            else App.Ops.CancelRunning();
             for (int i = 0; i < 100 && App.Ops.IsBusy; i++) await Task.Delay(100);
         }
         finally { _asking = false; }
@@ -169,6 +198,8 @@ public sealed partial class MainWindow
         StopFileManagerBus();
         SyncMountWatcher.Stop();
         DriveNotifications.Stop();
+        SharedNewsNotifications.Stop();
+        App.Ops.SaveUndoHistory();
     }
 
     /// <summary>Praca w tle z autostartem. Wspólne dla menu i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>

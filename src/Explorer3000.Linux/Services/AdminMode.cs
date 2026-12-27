@@ -97,6 +97,19 @@ public static class AdminMode
     }
 
     /// <summary>
+    /// „Zrób to jako administrator”: proces roota dla jednej operacji (<see cref="AdminTransfer"/>), bez okna i bez ekranu.
+    /// Hasło pyta system, za każdym razem. Null: pkexec się nie uruchomił.
+    /// </summary>
+    public static Process? StartTransfer()
+    {
+        if (Desktop.Which("pkexec") is not { } pkexec || Environment.ProcessPath is not { } exe) return null;
+        var psi = new ProcessStartInfo(pkexec) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in new[] { exe, Flag, UserConfigArg + ConfigService.Dir, AdminTransfer.Flag }) psi.ArgumentList.Add(arg);
+        try { return Process.Start(psi); }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    /// <summary>
     /// Na samym początku Main (przed konfiguracją i językiem): rozpoznaje okno administratora, ustawia ekran
     /// i osobny folder konfiguracji z kopią ustawień użytkownika. Zwraca argumenty bez flag trybu.
     /// </summary>

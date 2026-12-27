@@ -26,6 +26,16 @@ public static class FileDate
     public static DateTime Local(FileSystemInfo f) => Utc(f).ToLocalTime();
     public static DateTime Local(string path) => Utc(path).ToLocalTime();
 
+    /// <summary>Czas z polecenia <c>stat</c> (sekundy od 1970).</summary>
+    internal static DateTime FromUnix(long seconds)
+    {
+        try { return DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime; }
+        catch (ArgumentOutOfRangeException) { return Unknown.ToLocalTime(); }
+    }
+
+    /// <summary>Data pliku z drzewa zajętości, porównywalna z <see cref="FileStamp.Modified"/>.</summary>
+    internal static long TicksOf(DiskFile f) => f.Modified == default ? 0 : f.Modified.ToUniversalTime().Ticks;
+
     /// <summary>Do pokazania w panelu: nieprawidłowa data to puste pole (<c>default</c>).</summary>
     public static DateTime Shown(FileSystemInfo f) => Shown(() => f.LastWriteTime);
     public static DateTime ShownCreated(FileSystemInfo f) => Shown(() => f.CreationTime);

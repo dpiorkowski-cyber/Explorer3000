@@ -322,6 +322,7 @@ public static class RemoteTransfer
         }
         errors.AddRange(plan.Problems.Select(p => p.Message));
 
+        using var writeOut = new WriteOut(); // przenoszenie na dysk: oryginał znika z serwera dopiero po zapisie pobranych plików
         foreach (var s in cancelled ? Enumerable.Empty<RemoteStep>() : plan.Steps)
         {
             if (ct.IsCancellationRequested)
@@ -367,10 +368,13 @@ public static class RemoteTransfer
                     }
                 }
                 long start = bytes;
+                bool confirm = plan.IsMove && !RemotePath.IsRemote(s.Target);
+                if (confirm) writeOut.Watch(Path.GetDirectoryName(s.Target)!);
                 var p = progress == null ? null : new Progress<ulong>(n => progress.Report((start + (long)n, total, name)));
                 // Przeniesienie z serwera na istniejący plik: cel może być samym źródłem (drugie konto, inny protokół, dysk
                 // podłączony z tego serwera) - wtedy usunięcie źródła skasowałoby jedyną kopię.
                 await CopyFileAsync(s, p, partial, checkSource: plan.IsMove && s.Exists, ct).ConfigureAwait(false);
+                if (confirm) writeOut.Wrote(s.Target);
                 bytes = start + s.Length;
                 progress?.Report((bytes, total, name));
                 done++;
@@ -404,6 +408,12 @@ public static class RemoteTransfer
             }
             else
             {
+                try { writeOut.Flush(); }
+                catch (IOException ex)
+                {
+                    errors.Add(ex.Message);
+                    ok.Clear();
+                }
                 var listings = new Dictionary<string, List<(string Name, bool Dir, long Length)>>(StringComparer.Ordinal);
                 var doubled = plan.Steps.Where(s => !s.IsDirectory).GroupBy(s => s.Target, StringComparer.OrdinalIgnoreCase)
                     .Where(g => g.Count() > 1).SelectMany(g => g.Select(s => s.Target)).ToHashSet(StringComparer.Ordinal);
@@ -495,7 +505,8 @@ public static class RemoteTransfer
         else
         {
             // Serwer → serwer: przez plik tymczasowy na dysku (pliki mogą być duże).
-            var tmp = Path.Combine(Path.GetTempPath(), "e3k-" + Guid.NewGuid().ToString("N"));
+            var tmp = Path.Combine(TempFiles.Cache("przesylanie"), "e3k-" + Guid.NewGuid().ToString("N")); // i18n: bez tłumaczenia (nazwa folderu)
+            Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
             try
             {
                 await using (var output = new FileStream(tmp, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, useAsync: true))
@@ -560,13 +571,15 @@ public static class RemoteTransfer
     }
 
     /// <summary>Podsumowanie na pasek stanu (wspólne dla Windows i Linuksa), także po przerwaniu.</summary>
-    public static string Summary(RemoteResult r, bool isMove, string targetName)
+    public static string Summary(RemoteResult r, TransferKind kind, string targetName)
     {
-        string s = (r.Cancelled, isMove) switch
+        string s = (r.Cancelled, kind) switch
         {
-            (true, true) => L.T($"Przenoszenie przerwane: przeniesiono {r.Done} z {Fmt.Count(r.Files)}"),
-            (true, false) => L.T($"Kopiowanie przerwane: skopiowano {r.Done} z {Fmt.Count(r.Files)}"),
-            (false, true) => L.T($"Przeniesiono {Fmt.Count(r.Items)}"),
+            (true, TransferKind.Extract) => L.T($"Wypakowywanie przerwane: wypakowano {r.Done} z {Fmt.Count(r.Files)}"),
+            (false, TransferKind.Extract) => L.T($"Wypakowano {Fmt.Count(r.Items)}"),
+            (true, TransferKind.Move) => L.T($"Przenoszenie przerwane: przeniesiono {r.Done} z {Fmt.Count(r.Files)}"),
+            (true, _) => L.T($"Kopiowanie przerwane: skopiowano {r.Done} z {Fmt.Count(r.Files)}"),
+            (false, TransferKind.Move) => L.T($"Przeniesiono {Fmt.Count(r.Items)}"),
             _ => L.T($"Skopiowano {Fmt.Count(r.Items)}"),
         };
         if (r.Skipped > 0) s += L.T($", pominięto {r.Skipped}");

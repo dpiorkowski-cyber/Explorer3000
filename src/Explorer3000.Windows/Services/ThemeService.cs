@@ -94,6 +94,9 @@ public static class ThemeService
         colors["E3FolderBrush"] = Brush(palette[ThemeSlot.Folder]);
         colors["E3FileBrush"] = Brush(palette[ThemeSlot.File]);
         colors["E3AlertBrush"] = Brush(palette[ThemeSlot.Alert]);
+        colors["E3OkBrush"] = Brush(palette[ThemeSlot.Ok]);
+        colors["E3WarningBrush"] = Brush(palette[ThemeSlot.Warning]);
+        colors["E3ErrorBrush"] = Brush(palette[ThemeSlot.Error]);
         colors["E3GraphBackBrush"] = Brush(palette[ThemeSlot.GraphBack]);
         // Tło całego okna, pod treścią: domyślnie przezroczyste, bo tło daje system (Mica) albo WPF-UI.
         colors["E3WindowBrush"] = palette.IsOwn(ThemeSlot.Window) ? Brush(palette[ThemeSlot.Window]) : Brushes.Transparent;

@@ -48,13 +48,34 @@ public static class HelpContent
                 L.T("Windows: gdy inny program otworzy okno wyboru pliku (np. „Prześlij plik” w przeglądarce), nad nim pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Klik przenosi okno do tego folderu. Wyłączysz go w ustawieniach (⚙)."),
                 L.T("Porównanie folderów: przycisk ⇄ na górnym pasku porównuje foldery dwóch ostatnio klikniętych paneli (▾ obok: wybór na miniaturze układu), a prawy klik → Porównaj… dwa zaznaczone foldery (albo pliki) albo element zaznaczony w jednym panelu z zaznaczonym w drugim. Lista pokazuje, co jest tylko po lewej, tylko po prawej i co się różni (rozmiar, data, na życzenie zawartość)."),
             }),
+            new(L.T("Duże operacje, sumy i wcześniejsze wersje"), new[]
+            {
+                L.T("Ctrl+J otwiera okno operacji: postęp, prędkość, „Wstrzymaj” i „Wznów”. Kilka dużych kopiowań na ten sam wolny dysk (USB, talerzowy) czeka na siebie w kolejce, małe ruszają od razu."),
+                L.T("Kopiowanie albo przenoszenie przerwane przez zamknięcie programu lub zanik prądu można dokończyć: po starcie program pyta o nie i pomija to, co już jest na miejscu."),
+                L.T("Sumy kontrolne: „Utwórz listę sum” w menu prawego przycisku zapisuje plik SHA256SUMS dla zaznaczonych, a otwarcie takiej listy sprawdza, czy pliki się nie zmieniły i czy żadnego nie brakuje."),
+                windows
+                    ? L.T("„Wcześniejsze wersje…” (prawy klik) pokazują ten plik albo folder z kopii restic i z synchronizacji, która zachowuje wersje. Wersję można obejrzeć (Spacja), przywrócić obok albo zastąpić nią obecny plik: obecny trafia wtedy do kosza i wraca po Ctrl+Z.")
+                    : L.T("„Wcześniejsze wersje…” (prawy klik) pokazują ten plik albo folder z migawek btrfs, z kopii restic i z synchronizacji, która zachowuje wersje. Wersję można obejrzeć (Spacja), przywrócić obok albo zastąpić nią obecny plik: obecny trafia wtedy do kosza i wraca po Ctrl+Z."),
+            }.Concat(windows ? Array.Empty<string>() : new[]
+            {
+                L.T("Na btrfs i XFS kopia na tym samym dysku powstaje od razu i nie zajmuje miejsca, dopóki pliki się nie zmienią. Pliki rzadkie (np. obrazy maszyn wirtualnych) nie rosną przy kopiowaniu."),
+                L.T("Gdy brakuje uprawnień, „Zrób to jako administrator” wykonuje tę jedną operację po podaniu hasła."),
+                L.T("Dwuklik na obrazie dysku (.img, .dd, .raw) otwiera go w panelu tylko do odczytu, bez hasła."),
+            }).ToArray()),
+            new(L.T("Porządki na starym dysku"), new[]
+            {
+                L.T("„Porządki w tym folderze…” (prawy klik) dzielą zawartość na grupy: pliki, które masz już gdzie indziej, śmieci po systemie i programach, zdjęcia i filmy, duże i stare oraz resztę. „Porównaj z” wskazuje miejsca, w których masz pliki uporządkowane."),
+                L.T("Przy każdej pozycji wybierasz: zostaw (1), przenieś albo skopiuj (2), usuń (3), bez decyzji (0), a Spacja pokazuje podgląd. Nic się nie dzieje, dopóki nie klikniesz „Wykonaj plan…”. Decyzje są zapamiętane, więc można skończyć innego dnia."),
+                L.T("Usunięte pliki idą do kwarantanny w tym samym folderze i da się je stamtąd przywrócić. Miejsce na dysku zwalnia dopiero „Opróżnij kwarantannę…”. Przy przenoszeniu na inny dysk program porównuje kopię z oryginałem, zanim go usunie, a na koniec zapisuje raport."),
+                L.T("Podpowiedzi lokalnego modelu AI (np. Lemonade, llama.cpp, Ollama) są wyłączone, dopóki ich nie włączysz. Model dostaje ścieżki, rozmiary i daty, nigdy treść plików, a jego podpowiedź trzeba przyjąć (klawisz 4)."),
+            }),
             new(L.T("Archiwa jak foldery"), new[]
             {
                 L.T("Dwuklik na archiwum (zip, 7z, rar, tar, tar.gz, tar.xz, tar.bz2) otwiera je w panelu jak folder; z zainstalowanym 7-Zip także iso, cab, wim i inne. Archiwum w archiwum też się otwiera."),
                 L.T("Archiwa są tylko do odczytu: kopiowanie, przeciąganie i Ctrl+C / Ctrl+V z archiwum wypakowują pliki (konflikty, postęp i Ctrl+Z jak zwykle). Do środka archiwum nie da się nic dodać, usunąć ani zmienić nazwy."),
                 L.T("Archiwum z hasłem (zip AES, 7z) pyta o hasło od razu przy wejściu i pamięta je tylko do zamknięcia programu. Plik otwierany z archiwum to kopia tymczasowa."),
                 L.T("Prawy klik w archiwum: Wypakuj do drugiego panelu, Wypakuj całe archiwum obok, Zamknij archiwum. Na zwykłych plikach: „Spakuj…” (zip, tar.gz, a z 7-Zip także 7z) i „Wypakuj do folderu”. Archiwum na serwerze najpierw się pobiera."),
-                L.T("„Spakuj…” pomija dowiązania symboliczne i o tym mówi. Po zaznaczeniu „Dowiązania symboliczne zapisuj jako dowiązania” trafiają do archiwum jako dowiązania (nigdy treść celu), a wypakowanie je odtwarza. Dowiązań prowadzących poza wypakowane pliki program nie tworzy."),
+                L.T("Gdy w zaznaczonych folderach są skróty do innych plików (dowiązania symboliczne), okno „Spakuj” pokazuje opcję „Dodaj też skróty”. Do archiwum trafia sam skrót, a nie plik, do którego prowadzi. Przy wypakowywaniu program odtwarza tylko te skróty, które prowadzą do plików z tego samego archiwum."),
             }),
             new(L.T("Widok miniatur"), new[]
             {
@@ -95,7 +116,7 @@ public static class HelpContent
                 L.T("Raport zadań (Panel synchronizacji → Raport zadań): wszystkie zadania z ustawieniami, ostatnią udaną kopią i wynikiem, zapisywany jako zadania.md."),
                 L.T("Remote rclone jako folder pary: ☁ przy polu folderu wpisuje rclone:nazwa:ścieżka - program woła rclone bez montowania, z limitami zapytań. „Dane wrażliwe”: do chmury tylko przez remote typu crypt (inny = para wstrzymana)."),
                 L.T("Lista „Zadanie:” w oknie zadania wybiera rodzaj: synchronizacja folderów albo kopia - repozytorium restic") + (windows ? "." : L.T(", migawki btrfs (snapper) i maszyna wirtualna libvirt.")) + " " + L.T("Kopie korzystają z harmonogramu, historii, raportu i poleceń przed / po; ▶ uruchamia je od razu, bez podglądu. Stare kopie: 7 dziennych, 4 tygodniowe, 6 miesięcznych (do zmiany)."),
-                L.T("restic: foldery, repozytorium (folder, sftp:, rclone:, s3:…) i hasło - zapisane w magazynie haseł systemu, do restic trafia przez zmienną środowiska. Brak repozytorium = utworzenie. Prawy klik na zadaniu → „Przywróć z restic…” przywraca wybraną migawkę do folderu."),
+                L.T("Kopia restic: wybierasz foldery, miejsce na kopię (folder, sftp:, rclone:, s3:…) i hasło, które trafia do magazynu haseł systemu. Kopia jest zaszyfrowana, więc zapisz hasło także poza komputerem. Prawy klik na zadaniu → „Przywróć z restic…” przywraca wybraną kopię do folderu."),
             }.Concat(windows ? Array.Empty<string>() : new[]
             {
                 L.T("Migawki btrfs wymagają pomocnika roota: raz sudo bash /opt/explorer3000/root-helper/install-root-helper.sh --user <login> --source / --target <folder na dysku kopii> (skrypt do przejrzenia). Pomocnik robi tylko operacje na migawkach w miejscach z /etc/explorer3000/root-helper.conf; z --user działa też z harmonogramu bez hasła."),
@@ -108,8 +129,16 @@ public static class HelpContent
                 windows
                     ? L.T("Z uruchomionym Everything szukanie obejmuje natychmiast cały komputer.")
                     : L.T("Z zainstalowanym plocate szukanie obejmuje cały komputer."),
-                L.T("Zasięg „W treści plików” szuka tekstu w zawartości plików bieżącego folderu i podfolderów, bez rozróżniania wielkości liter. Szuka sam od 3 znaków, chwilę po ostatnim naciśnięciu klawisza; krótszy tekst - po naciśnięciu Enter (Enter zawsze startuje od razu). Tylko pliki tekstowe do 20 MB (binarne są pomijane), kodowanie UTF-8, UTF-16 albo Windows-1250. Wyniki pojawiają się w trakcie, kolumna „Trafienie” pokazuje numer linii i fragment. Na serwerach (SFTP, FTP, WebDAV) niedostępne - trzeba by pobrać wszystkie pliki."),
-            }),
+                L.T("Zasięg „W treści plików” szuka tekstu w zawartości plików bieżącego folderu i podfolderów, bez rozróżniania wielkości liter. Szuka sam od 3 znaków, chwilę po ostatnim naciśnięciu klawisza; krótszy tekst - po naciśnięciu Enter (Enter zawsze startuje od razu). Czyta pliki tekstowe do 20 MB (kodowanie UTF-8, UTF-16 albo Windows-1250; binarne są pomijane) i dokumenty docx, xlsx, pptx, odt, ods i odp do 100 MB, gdzie linia to akapit albo wiersz arkusza. Wyniki pojawiają się w trakcie, kolumna „Trafienie” pokazuje numer linii i fragment. Na serwerach (SFTP, FTP, WebDAV) niedostępne - trzeba by pobrać wszystkie pliki."),
+            }.Concat(windows ? Array.Empty<string>() : new[]
+            {
+                L.T("PDF też jest przeszukiwany, jeśli są pakiety poppler i bubblewrap; obcy plik czyta się w piaskownicy bez sieci."),
+            }).Append(
+                L.T("Obok nazwy można wpisać filtry, np. typ:pdf rozmiar:>100MB data:tydzień (także typ:obraz, typ:kod, data:2026-03, data:<2025-01-01). Przycisk „Filtry” dopisuje je z menu, a „Zapisz wyszukiwanie…” w tym samym menu dodaje je do paska bocznego (prawy klik: zmień nazwę albo usuń)."))
+            .Concat(windows ? Array.Empty<string>() : new[]
+            {
+                L.T("Etykiety i komentarz pliku (menu prawego przycisku → „Etykiety i komentarz…”) są te same co w Dolphinie. Widać je przy nazwie i w okienku podglądu, a filtr etykieta:praca (albo etykieta:praca,dom - którakolwiek) zostawia pasujące."),
+            }).ToArray()),
             new(L.T("Widok analityka"), new[]
             {
                 L.T("Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz przyciskiem z kolumnami w nagłówku panelu albo prawym klikiem na nagłówku listy - osobno dla każdego panelu. W wąskim panelu Data modyfikacji i Typ chowają się same (w menu: „ukryta - panel za wąski”)."),
@@ -188,6 +217,7 @@ public static class HelpContent
                 L.T("Dysk sieciowy (WebDAV): to samo udostępnienie HTTPS da się podłączyć jak dysk pod adresem https://komputer:port/dav - na Linuksie davs:// w menedżerze plików, na Windows „Mapuj dysk sieciowy” zawsze z nazwą komputera, nie z adresem IP (najpierw trzeba zaufać certyfikatowi tego komputera - instrukcja i plik certyfikatu są w oknie szczegółów). Windows pobiera tą drogą pliki tylko do 50 MB (limit zmienia administrator tamtego komputera) - na Windows lepiej dodać udostępnienie w Explorer3000 jako host „Pliki (WebDAV)” (bez limitu) albo udostępnić folder przez FTPS lub SMB."),
                 L.T("„Tylko wysyłanie (skrzynka)”: inni mogą wrzucać pliki, ale nie widzą zawartości folderu ani nie nadpiszą istniejących (plik o zajętej nazwie dostaje „ (2)”). Tylko HTTPS z hasłem."),
                 L.T("Kod dla telewizora: w szczegółach udostępnienia HTTPS z hasłem - 6 cyfr do wpisania na stronie logowania zamiast hasła, ważny 10 minut i jednorazowy."),
+                L.T("Na telewizorze (po zalogowaniu kodem albo z „?tv=1” na końcu adresu) strona pokazuje duże kafelki ze zdjęciami i „Pokaz zdjęć”; do obsługi wystarczą strzałki i OK na pilocie. „Zwykły widok” wraca do listy."),
                 L.T("Jednorazowy link: prawy klik na pliku albo folderze → „Udostępnij link…”. Ważność 1 godzina, 24 godziny albo 7 dni, jedno pobranie albo bez limitu, kod QR; folder pobiera się jako zip. Link działa bez hasła dla każdego w sieci lokalnej, kto go zna; aktywne linki są w pasku bocznym („Jednorazowe linki”), tam też je unieważnisz. Adres linku program trzyma w magazynie haseł (jak hasła udostępnień; w ustawieniach tylko jego skrót), więc także po ponownym uruchomieniu skopiujesz go z listy aktywnych linków. Gdy magazyn jest niedostępny (np. baza haseł zablokowana hasłem głównym), link działa, tylko „Kopiuj” jest wyszarzone."),
                 L.T("Bezpiecznie domyślnie: tylko sieć lokalna, tylko szyfrowane połączenia, domyślnie tylko odczyt, gość nigdy nie zapisuje. Losowe hasło w magazynie haseł (przy haśle głównym w zaszyfrowanej bazie). Po 5 złych hasłach adres jest blokowany na 15 minut; wszystko widać w dzienniku połączeń."),
                 L.T("FTPS i HTTPS działają, dopóki działa Explorer3000 (także w tle); „Uruchamiaj razem z Explorer3000” włącza udostępnienie przy starcie programu."),
@@ -232,6 +262,25 @@ public static class HelpContent
             L.T("Zgłoszenie jest publiczne, dlatego nazwy plików, folderów, użytkownika, komputera i serwerów oraz adresy są zamienione na numery. Opis piszesz własnymi słowami, więc sprawdź w podglądzie, czy nie ma w nim niczego prywatnego."),
             L.T("Błędy zapisuje plik bledy.log w folderze ustawień programu, najwyżej 1 MB i jedna starsza kopia. Haseł i tokenów tam nie ma."),
         }));
+        list.Insert(2, new(L.T("Paleta poleceń, skróty i zaznaczanie"), new[]
+            {
+                L.T("Ctrl+Shift+P otwiera paletę poleceń: wpisz kilka liter funkcji, folderu, hosta, ulubionego pliku albo zadania synchronizacji (znajdzie też bez polskich znaków) i naciśnij Enter. Ścieżka zaczynająca się od / prowadzi prosto do folderu. Bez wpisanego tekstu na górze są ostatnio używane."),
+                L.T("Ctrl+S zaznacza po wzorcu (np. *.jpg;*.png|*kopia*), Ctrl+Shift+I odwraca zaznaczenie, a „Zaznacz pliki tego samego typu” w palecie bierze pliki z tym samym rozszerzeniem. Działa na liście i w miniaturach."),
+                L.T("Skróty są własne: ⚙ → Skróty klawiszowe… (albo z palety). Do każdego polecenia dodasz skrót albo go usuniesz, a gdy skrót ma już inne polecenie, okno to powie."),
+                windows
+                    ? L.T("Spacja pokazuje duży podgląd zaznaczonego pliku, strzałki przechodzą na sąsiedni, Enter otwiera. Markdown widać jako dokument, kod w kolorach, a PDF, film i dokumenty tak jak w Eksploratorze, gdy system ma do nich podgląd.")
+                    : L.T("Spacja pokazuje duży podgląd zaznaczonego pliku, strzałki przechodzą na sąsiedni, Enter otwiera. Markdown widać jako dokument, kod w kolorach, a PDF i film jako stronę albo klatkę (potrzebne pdftoppm, ffmpeg i bwrap, plik czyta się w piaskownicy bez sieci).") + " " +
+                      L.T("Gdy podgląd PDF i filmów pisze, że system nie pozwala na piaskownicę: w Ubuntu 24.04 zainstaluj pakiet apparmor-profiles, skopiuj /usr/share/apparmor/extra-profiles/bwrap-userns-restrict do /etc/apparmor.d/ i wczytaj poleceniem sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict. Od Ubuntu 25.04 ten profil jest włączony od razu."),
+                L.T("Widok kolumnowy (przycisk kolumn w nagłówku panelu → „Widok kolumnowy”, albo z palety) pokazuje foldery obok siebie: po lewej nadrzędne, w środku bieżący, po prawej zawartość zaznaczonego folderu albo podgląd pliku. Strzałki w lewo i w prawo przechodzą w górę i w dół, na kolumny obok można przeciągać pliki. Działa też na serwerach."),
+                L.T("W folderze repozytorium git obok ścieżki widać gałąź, a przy nazwach stan plików (M zmieniony, U nowy, A dodany, D usunięty, ! konflikt). Program tylko czyta i nie uruchamia niczego z ustawień cudzego repozytorium.") +
+                (windows ? " " + L.T("Stan plików wymaga zainstalowanego Gita (git.exe w PATH); bez niego widać samą gałąź.") : ""),
+                L.T("Ctrl+V z obrazkiem w schowku (np. zrzutem ekranu) zapisuje go w folderze jako PNG z datą w nazwie. Ctrl+Z usuwa taki plik."),
+            }));
+        list.Add(new(L.T("Te same ustawienia na kilku komputerach"), new[]
+        {
+            L.T("Okno „Baza hostów” → „Wspólne ustawienia…” (albo z palety poleceń): hosty, ulubione, motywy, skróty i zapisane wyszukiwania przez jeden zaszyfrowany plik w folderze, który sam się kopiuje (chmura, udział sieciowy). Na każdym komputerze wybierz ten sam folder i wpisz to samo hasło pliku."),
+            L.T("Synchronizacja dzieje się po „Synchronizuj teraz” i, jeśli włączysz, przy starcie programu. Gdy program działa, także w tle, i z drugiego komputera przyjdą nowe zmiany, pokaże powiadomienie: kliknięcie synchronizuje. Gdy tę samą rzecz zmienisz na obu komputerach, okno zapyta, którą wersję zostawić, a przy starcie program poczeka na Twój wybór. Pyta też, gdy dużo elementów miałoby zniknąć. Zapamiętane hasła i klucze SSH nie są wysyłane, a układ okna, dyski i zadania synchronizacji zostają osobne."),
+        }));
         return list;
     }
 
@@ -246,6 +295,7 @@ public static class HelpContent
         ("Delete / Shift+Delete", L.T("Do Kosza / trwale")),
         ("Ctrl+Z", L.T("Cofnij ostatnią operację")),
         ("Ctrl+Y, Ctrl+Shift+Z", L.T("Ponów cofniętą operację")), // i18n: bez tłumaczenia (skróty klawiszowe)
+        ("Ctrl+J", L.T("Pokaż operacje na plikach")),
         ("F2", L.T("Zmień nazwę (kilka zaznaczonych: zmiana nazw)")),
         ("Ctrl+H", L.T("Pokaż / schowaj pliki ukryte")),
         ("Alt+P", L.T("Okienko podglądu")),

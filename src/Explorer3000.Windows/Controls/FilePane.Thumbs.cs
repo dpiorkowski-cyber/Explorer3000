@@ -79,7 +79,8 @@ public partial class FilePane
     void ApplyViewMode()
     {
         var path = State.CurrentPath;
-        bool thumbs = !IsThisPc && App.Config != null && ViewPrefs.Thumbs(App.Config, path);
+        if (State.ColumnsView || _columnShown) UpdateColumnView();
+        bool thumbs = !IsThisPc && !ColumnViewActive && App.Config != null && ViewPrefs.Thumbs(App.Config, path);
         RemoteThumbsOn = IsRemote && App.Config != null && ViewPrefs.RemoteThumbs(App.Config, path);
         if (thumbs == _thumbMode)
         {
@@ -218,18 +219,6 @@ public partial class FilePane
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
             && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
             return;
-        if (e.Key == Key.Add && Keyboard.Modifiers == ModifierKeys.Control || e.Key == Key.OemPlus && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            ApplyThumbSize(ThumbPixels + 16, save: true);
-            e.Handled = true;
-            return;
-        }
-        if (e.Key == Key.Subtract && Keyboard.Modifiers == ModifierKeys.Control || e.Key == Key.OemMinus && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            ApplyThumbSize(ThumbPixels - 16, save: true);
-            e.Handled = true;
-            return;
-        }
         Files_PreviewKeyDown(sender, e);
     }
 

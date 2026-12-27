@@ -105,6 +105,27 @@ public sealed class RemoteSftpSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_folder_keeps_what_its_links_point_to()
+    {
+        if (!_s.Available) return;
+        var photos = Dir("zdjęcia");
+        Write(Path.Combine(photos, "jedyne.jpg"), "JEDYNA KOPIA");
+        var file = Write(Path.Combine(_root, "ważny.txt"), "ważny");
+        var work = Dir("praca");
+        Dir("praca/sub");
+        Write(Path.Combine(work, "a.txt"), "a");
+        Directory.CreateSymbolicLink(Path.Combine(work, "skrót"), photos);
+        Directory.CreateSymbolicLink(Path.Combine(work, "sub", "skrót"), photos);
+        File.CreateSymbolicLink(Path.Combine(work, "plik"), file);
+
+        await Remote.DeleteAsync(Uri(work));
+
+        Assert.False(Path.Exists(work));
+        Assert.Equal("JEDYNA KOPIA", File.ReadAllText(Path.Combine(photos, "jedyne.jpg")));
+        Assert.Equal("ważny", File.ReadAllText(file));
+    }
+
+    [Fact]
     public async Task Delete_link_to_file_removes_only_the_link()
     {
         if (!_s.Available) return;

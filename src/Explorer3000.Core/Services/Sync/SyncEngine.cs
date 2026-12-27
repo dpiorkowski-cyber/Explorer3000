@@ -245,6 +245,9 @@ public sealed class SyncResult
     /// <summary>Komunikaty zabezpieczeń, które wstrzymały pary (do powiadomienia).</summary>
     public List<string> SafetyMessages { get; } = new();
 
+    /// <summary>Kopia nie ruszyła, bo brakuje tego programu (okno proponuje instalację).</summary>
+    public string? MissingProgram { get; set; }
+
     public bool Ok => Errors.Count == 0 && !Cancelled;
 
     /// <summary>Wynik jednym zdaniem do okna: „Gotowe: …”, „Przerwano: …”.</summary>
@@ -1433,7 +1436,8 @@ public static class SyncEngine
                                 if (srcSide is IServerSide from)
                                 {
                                     // Serwer → serwer: przez plik tymczasowy na dysku.
-                                    temp = Path.Combine(Path.GetTempPath(), $"e3sync-{Guid.NewGuid():N}{TempSuffix}");
+                                    temp = Path.Combine(TempFiles.Cache("przesylanie"), $"e3sync-{Guid.NewGuid():N}{TempSuffix}"); // i18n: bez tłumaczenia (nazwa folderu)
+                                    Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
                                     from.Download(a.Relative, temp, n => Progress(n / 2), ct);
                                     local = temp;
                                 }

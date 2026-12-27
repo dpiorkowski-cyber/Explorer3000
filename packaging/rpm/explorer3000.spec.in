@@ -34,9 +34,16 @@ Requires:       (libssl.so.3()(64bit) or libssl.so.1.1()(64bit))
 Requires:       xdg-utils
 Requires:       /usr/bin/secret-tool
 Recommends:     libXtst.so.6()(64bit)
+# Natywny Wayland (opcja w ustawieniach); bez tych bibliotek program działa przez X11.
+Recommends:     libwayland-client.so.0()(64bit)
+Recommends:     libwayland-cursor.so.0()(64bit)
+Recommends:     libwayland-egl.so.1()(64bit)
+Recommends:     libxkbcommon.so.0()(64bit)
 Recommends:     plocate
 # Aktualizacja z programu (⚙ → Aktualizacje) instaluje pobrany pakiet przez pkexec.
 Recommends:     /usr/bin/pkexec
+# Kopie zapasowe folderów i aplikacji.
+Suggests:       restic
 
 %description
 Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,
@@ -58,6 +65,9 @@ install -Dm644 explorer3000.png %{buildroot}%{_datadir}/icons/hicolor/512x512/ap
 install -Dm644 portal/explorer3000.portal %{buildroot}%{_datadir}/xdg-desktop-portal/portals/explorer3000.portal
 install -Dm644 portal/org.freedesktop.impl.portal.desktop.explorer3000.service \
   %{buildroot}%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service
+
+%posttrans
+/opt/explorer3000/after-update.sh || :
 
 %files
 %license LICENSE

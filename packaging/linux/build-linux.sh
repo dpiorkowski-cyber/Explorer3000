@@ -21,6 +21,8 @@ cp "$ROOT/LICENSE" "$WORK/explorer3000/"
 cp -r "$ROOT/packaging/linux/portal" "$WORK/explorer3000/portal"
 # Pomocnik migawek btrfs (D33): tylko pliki - instaluje go świadomie właściciel (sudo bash root-helper/install-root-helper.sh).
 cp -r "$ROOT/packaging/linux/root-helper" "$WORK/explorer3000/root-helper"
+# Komunikat po aktualizacji pakietu, gdy program jest otwarty (wołają go skrypty deb i rpm oraz hook pacmana).
+install -m755 "$ROOT/packaging/linux/after-update.sh" "$WORK/explorer3000/after-update.sh"
 rm -f "$WORK/explorer3000/"*.pdb
 
 echo "==> Archiwum tar.gz"

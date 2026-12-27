@@ -27,6 +27,7 @@ public sealed class ShareLinkWindow : DialogWindow
     public ShareLinkWindow(string? path) : base(L.T("Jednorazowe linki"), 660)
     {
         ShowInTaskbar = true;
+        Body.MinHeight = 680; // adres z kodem QR i lista linków
         Body.Children.Add(_create);
         Body.Children.Add(_result);
         var head = Look.Text(L.T("Aktywne linki"), 14, bold: true);

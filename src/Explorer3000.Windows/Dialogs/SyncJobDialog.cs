@@ -70,7 +70,7 @@ public sealed partial class SyncJobDialog : DialogBase
         var src = job ?? new SyncJob { Excludes = SyncJob.DefaultExcludes() };
         Result = src;
 
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MinHeight = 700 }; // tyle samo dla każdego rodzaju zadania
 
         // --- nazwa
         body.Children.Add(Header(L.T("Nazwa")));
@@ -743,6 +743,11 @@ public sealed partial class SyncJobDialog : DialogBase
         {
             _optionsExp.IsExpanded = true;
             _error.Text = vErr;
+            return;
+        }
+        if (!BackupFolder.Offer(this, job))
+        {
+            _error.Text = L.T("Nie ma folderu na kopię. Wybierz inny albo pozwól go utworzyć.");
             return;
         }
         if (job.MarkTargets == false) SyncTargets.Forget(job);

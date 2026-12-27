@@ -144,7 +144,8 @@ static class SharePage
         if (!string.IsNullOrEmpty(error))
             b.Append("<p class=\"error\">").Append(E(L.T($"Błąd: {error}"))).Append("</p>");
 
-        b.Append("<div class=\"tools\"><a class=\"button\" href=\"?zip\">").Append(E(L.T("Pobierz folder (zip)"))).Append("</a></div>");
+        b.Append("<div class=\"tools\"><a class=\"button\" href=\"?zip\">").Append(E(L.T("Pobierz folder (zip)"))).Append("</a>");
+        b.Append(" <a class=\"tvlink\" href=\"?tv=1\">📺 ").Append(E(L.T("Widok na telewizor"))).Append("</a></div>");
         // Sortowanie: kliknięcie aktywnego odwraca kierunek (strzałka pokazuje bieżący).
         b.Append("<nav class=\"sort\">").Append(E(L.T("Sortuj:")));
         foreach (var (mode, label, flip) in new[] { ("name", L.T("Nazwa"), "name-desc"), ("date", L.T("Data"), "date-asc"), ("size", L.T("Rozmiar"), "size-asc") })
@@ -274,7 +275,7 @@ static class SharePage
     static string End(StringBuilder b) => b.Append("</body></html>").ToString();
 
     /// <summary>Kodowanie HTML tylko znaków specjalnych (WebUtility koduje też „ó” jako encję - nieczytelne w źródle i dłuższe).</summary>
-    static string E(string s)
+    internal static string E(string s)
     {
         var b = new StringBuilder(s.Length + 8);
         foreach (var ch in s)
@@ -303,6 +304,7 @@ static class SharePage
         button, .button { display: inline-block; padding: 10px 18px; font-size: 1em; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
         button.link { background: none; color: var(--accent); padding: 4px; }
         .tools { margin: 8px 0 12px; }
+        .tvlink { display: inline-block; margin-left: 8px; padding: 8px 4px; white-space: nowrap; }
         .sort { margin: 0 0 10px; color: var(--muted); }
         .sort a { margin-left: 10px; padding: 6px 4px; }
         .sort a.on { font-weight: 600; color: var(--fg); }

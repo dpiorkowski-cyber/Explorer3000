@@ -65,7 +65,7 @@ public sealed class RootHelperTests : IDisposable
     public void Allows_only_configured_sources_targets_and_snapshot_places()
     {
         if (Skip) return;
-        Assert.Equal("explorer3000-root-helper 1", Helper("version").Stdout.Trim());
+        Assert.Equal("explorer3000-root-helper 2", Helper("version").Stdout.Trim());
         Assert.Contains($"source={_src}", Helper("config").Stdout);
 
         var snap = Helper("snapshot", _src);

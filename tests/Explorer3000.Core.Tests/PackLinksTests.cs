@@ -6,7 +6,7 @@ using Explorer3000.Services;
 namespace Explorer3000.Core.Tests;
 
 /// <summary>
-/// „Spakuj…” z opcją „Dowiązania symboliczne zapisuj jako dowiązania” i wypakowanie takich archiwów z powrotem do
+/// „Spakuj…” z opcją „Dodaj też skróty” (dowiązania symboliczne) i wypakowanie takich archiwów z powrotem do
 /// dowiązań - bez wyjścia poza folder docelowy.
 /// </summary>
 public sealed class PackLinksTests : IDisposable

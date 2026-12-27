@@ -23,6 +23,8 @@ public sealed class FileDialogsWindow : DialogWindow
         Body.Children.Add(Look.Text(
             L.T("Gdy program prosi o wybór pliku (np. „Prześlij plik” w przeglądarce), pokaże się okno Explorer3000 z folderami otwartymi w panelach, przypiętymi i ulubionymi. Działa w programach korzystających z portalu XDG: Chrome i Chromium, programy Flatpak, GTK4 i nowsze Qt. Firefox: about:config → widget.use-xdg-desktop-portal.file-picker = 1."), 13, muted: true));
         Body.Children.Add(_portal);
+        _status.MinHeight = 64; // opis stanu ma od jednej do czterech linii
+        _actions.MinHeight = 32;
         Body.Children.Add(_status);
         Body.Children.Add(_actions);
 

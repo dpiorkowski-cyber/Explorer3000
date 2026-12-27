@@ -37,6 +37,17 @@ public static class Look
     public static readonly SolidColorBrush GraphData = Of(ThemeSlot.GraphData), GraphFiles = Of(ThemeSlot.GraphFiles);
     public static readonly Brush GraphBack = Of(ThemeSlot.GraphBack), GraphGrid = Of(ThemeSlot.GraphGrid), CodeBlock = Of(ThemeSlot.CodeBlock);
 
+    /// <summary>
+    /// Opis zmieniający się w trakcie pracy (kopiowany plik): zawsze dwie linie, dłuższy kończy się wielokropkiem. Bez
+    /// tego pasek i wykresy pod nim skakały przy każdej dłuższej ścieżce. Wyłączone: miejsce zostaje, a tekst jest cały.
+    /// </summary>
+    public static void TwoLines(System.Windows.Controls.TextBlock text, bool on)
+    {
+        text.MinHeight = Math.Ceiling(text.FontSize * text.FontFamily.LineSpacing * 2);
+        text.MaxHeight = on ? text.MinHeight : double.PositiveInfinity;
+        text.TextTrimming = on ? System.Windows.TextTrimming.CharacterEllipsis : System.Windows.TextTrimming.None;
+    }
+
     static readonly SolidColorBrush OnPromptBrush = new(Colors.White), OnAlertBrush = new(Colors.White);
     /// <summary>Napis na pełnym tle stanu: biały albo ciemny, zależnie od tła (nie jest osobnym kolorem motywu).</summary>
     public static readonly Brush OnPrompt = OnPromptBrush, OnAlert = OnAlertBrush;

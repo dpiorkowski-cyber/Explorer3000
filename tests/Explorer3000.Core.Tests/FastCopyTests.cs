@@ -74,6 +74,7 @@ public sealed class FastCopyTests : IDisposable
     [Fact]
     public void Empty_space_stays_empty_in_the_copy()
     {
+        if (OperatingSystem.IsWindows()) return; // atrybuty i puste miejsca tylko w Linuksie
         const long mb = 1 << 20;
         Sparse(In("obraz.img"), 64 * mb, (0, 4096), (20 * mb, 300_000), (40 * mb + 5, 1 << 20));
         if (Allocated(In("obraz.img")) > 8 * mb) return; // dysk testów nie zna pustych miejsc
@@ -108,6 +109,7 @@ public sealed class FastCopyTests : IDisposable
     [InlineData(true)]
     public void Tags_go_with_files_and_folders(bool readOnly)
     {
+        if (OperatingSystem.IsWindows()) return; // atrybuty i puste miejsca tylko w Linuksie
         Directory.CreateDirectory(In("z", "folder"));
         File.WriteAllText(In("z", "folder", "zdjęcie.jpg"), "x");
         Tag(In("z", "folder", "zdjęcie.jpg"), "wakacje,Zażółć");
@@ -127,6 +129,7 @@ public sealed class FastCopyTests : IDisposable
     [Fact]
     public void Access_lists_go_with_the_file()
     {
+        if (OperatingSystem.IsWindows()) return; // atrybuty i puste miejsca tylko w Linuksie
         File.WriteAllText(In("a"), "x");
         if (!UnixAttributes.WriteAcl(In("a"), [Acl()])) return; // dysk testów bez ACL
         FileCopy.CopySafe(In("a"), In("b"), overwrite: false, _ => { }, default);
@@ -137,6 +140,7 @@ public sealed class FastCopyTests : IDisposable
     [Fact]
     public void Default_access_list_of_a_folder_does_not_leak_into_the_copied_files()
     {
+        if (OperatingSystem.IsWindows()) return; // atrybuty i puste miejsca tylko w Linuksie
         Directory.CreateDirectory(In("z", "folder"));
         File.WriteAllText(In("z", "folder", "plik"), "x"); // powstał przed nadaniem listy, więc jej nie ma
         if (!UnixAttributes.WriteAcl(In("z", "folder"), [Acl("system.posix_acl_default")])) return;
@@ -148,6 +152,7 @@ public sealed class FastCopyTests : IDisposable
     [Fact]
     public void Undo_gives_a_merged_folder_its_tag_back()
     {
+        if (OperatingSystem.IsWindows()) return; // atrybuty i puste miejsca tylko w Linuksie
         Directory.CreateDirectory(In("z", "folder"));
         Directory.CreateDirectory(In("do", "folder"));
         File.WriteAllText(In("z", "folder", "plik"), "x");

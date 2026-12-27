@@ -6,6 +6,7 @@ namespace Explorer3000.Linux.Services;
 
 /// <summary>
 /// „Bezpiecznie odłącz”: odmontowanie wszystkich partycji dysku, zamknięcie LUKS i wyłączenie zasilania (udisks).
+/// Otwarty obraz dysku odłącza się tak samo, tylko na końcu puszcza swój plik.
 /// Nic nie dzieje się na siłę: gdy z dysku korzysta program, użytkownik dowiaduje się który.
 /// </summary>
 public static partial class Drives
@@ -28,19 +29,21 @@ public static partial class Drives
         string done = "";
         try
         {
-            if (await UsersAsync(plan) is { Length: > 0 } users)
+            var points = plan.Mounted.SelectMany(d => d.MountPoints).ToList();
+            if (await InUseAsync(plan.Name, points) is { } inUse)
             {
-                App.Ops.Warn(L.T($"Dysku „{plan.Name}” używa teraz: {users}.\n\nZamknij w tych programach pliki i foldery z tego dysku i spróbuj ponownie. Niczego jeszcze nie odmontowano."));
+                App.Ops.Warn(inUse);
                 return false;
             }
-            _ = ShowEjectingAsync(plan.Name, waiting.Token);
+            _ = ShowEjectingAsync(plan, waiting.Token);
             foreach (var part in plan.Mounted)
                 if (await UnmountAllAsync(part) is { } error)
                 {
-                    var now = await UsersAsync(plan);
+                    var now = await InUseAsync(plan.Name, points);
                     waiting.Cancel();
-                    App.Ops.Warn(now.Length > 0
-                        ? L.T($"Dysku „{plan.Name}” używa teraz: {now}.\n\nNie wyjmuj go jeszcze.")
+                    if (plan.Image) App.Ops.Warn(now ?? L.T($"Nie udało się odłączyć obrazu „{plan.Name}”:\n{error}"));
+                    else App.Ops.Warn(now != null
+                        ? now + "\n\n" + L.T("Nie wyjmuj go jeszcze.")
                         : L.T($"Nie udało się odłączyć dysku „{plan.Name}”, nie wyjmuj go jeszcze.\n\n{error}"));
                     return false;
                 }
@@ -51,6 +54,19 @@ public static partial class Drives
                 waiting.Cancel();
                 App.Ops.Warn(L.T($"Dysk „{plan.Name}” jest odmontowany, ale nie udało się go zamknąć (LUKS):\n{output.Trim()}"));
                 return false;
+            }
+            if (plan.Image)
+            {
+                var failed = await ReleaseImageAsync(plan.Disk);
+                waiting.Cancel();
+                if (failed != null)
+                {
+                    App.Ops.Warn(L.T($"Nie udało się odłączyć obrazu „{plan.Name}”:\n{failed}"));
+                    return false;
+                }
+                done = L.T($"Obraz „{plan.Name}” jest odłączony. Jego plik został na swoim miejscu.");
+                window.ShowToast(done, null, null);
+                return true;
             }
             var drive = await Udisks.DriveOfAsync(plan.Disk);
             bool off = false;
@@ -76,6 +92,21 @@ public static partial class Drives
     }
 
     /// <summary>
+    /// Puszcza plik obrazu. Obraz otwarty w tym programie robi to sam chwilę po odmontowaniu, podłączony inaczej
+    /// (np. poleceniem) trzeba odłączyć. Null albo opis błędu.
+    /// </summary>
+    static async Task<string?> ReleaseImageAsync(string loop)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            if (await Task.Run(() => DiskImages.FileOf(loop)) == null) return null;
+            await Task.Delay(200);
+        }
+        var (_, output) = await RunAsync("udisksctl", ["loop-delete", "-b", loop]);
+        return await Task.Run(() => DiskImages.FileOf(loop)) == null ? null : output.Trim();
+    }
+
+    /// <summary>
     /// Odmontowuje dysk ze wszystkich miejsc (podwoluminy btrfs bywają zamontowane kilka razy, a udisks zdejmuje po jednym).
     /// Null albo opis błędu.
     /// </summary>
@@ -90,10 +121,11 @@ public static partial class Drives
         }
     }
 
-    /// <summary>Programy trzymające coś na tym dysku, po przecinku; pusty tekst, gdy żaden (z widocznych).</summary>
-    static async Task<string> UsersAsync(DriveEject plan)
+    /// <summary>Co trzyma dysk i co z tym zrobić; null, gdy nic (z widocznych).</summary>
+    public static async Task<string?> InUseAsync(string name, IReadOnlyList<string> points)
     {
-        var points = plan.Mounted.SelectMany(d => d.MountPoints).ToList();
+        var working = await App.Ops.WorkingOnAsync(points);
+        if (working.Count > 0) return MountUsers.Reason(name, working, [], Environment.ProcessId);
         for (int attempt = 0; ; attempt++)
         {
             var users = await Task.Run(() => MountUsers.Find(points));
@@ -103,14 +135,16 @@ public static partial class Drives
                 await Task.Delay(500);
                 continue;
             }
-            return string.Join(", ", users.Select(u => u.Pid == Environment.ProcessId ? L.T("Explorer3000 (kopiowanie albo podgląd)") : u.Name).Distinct());
+            return MountUsers.Reason(name, [], users, Environment.ProcessId);
         }
     }
 
     /// <summary>Zapis tego, co czekało w pamięci, trwa na wolnym pendrive nawet kilka minut: bez napisu ktoś wyjąłby go za wcześnie.</summary>
-    static async Task ShowEjectingAsync(string name, CancellationToken done)
+    static async Task ShowEjectingAsync(DriveEject plan, CancellationToken done)
     {
+        var name = plan.Name;
         App.Ops.Status(L.T($"Odłączanie: {name}…"));
+        if (plan.Image) return;
         try { await Task.Delay(3000, done); }
         catch (OperationCanceledException) { return; }
         App.Ops.Status(L.T($"Odłączanie: {name}. Trwa zapisywanie danych, nie wyjmuj go jeszcze."));

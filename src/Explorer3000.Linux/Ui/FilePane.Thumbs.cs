@@ -103,6 +103,9 @@ public partial class FilePane
             BorderThickness = new Thickness(0),
             Margin = new Thickness(6, 0, 4, 4),
             IsVisible = false,
+            // Bez tego klik w puste miejsce zostawiał klawiaturę w poprzednim panelu i Ctrl+V nie działało.
+            Focusable = true,
+            FocusAdorner = null,
             ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
             ItemTemplate = new FuncDataTemplate<FileItem>((_, _) => new ThumbTile(this), supportsRecycling: false),
         };
@@ -125,7 +128,7 @@ public partial class FilePane
         });
         _thumbs.SelectionChanged += Thumbs_SelectionChanged;
         _grid.SelectionChanged += (_, _) => SyncThumbsFromList();
-        _thumbs.AddHandler(KeyDownEvent, Thumbs_KeyDown, RoutingStrategies.Tunnel);
+        _thumbs.AddHandler(KeyDownEvent, Grid_KeyDown, RoutingStrategies.Tunnel); // strzałki, Home i End robi sama lista
         _thumbs.AddHandler(TextInputEvent, Grid_TextInput, RoutingStrategies.Tunnel);
         _thumbs.AddHandler(PointerPressedEvent, Thumbs_PointerPressed, RoutingStrategies.Tunnel);
         _thumbs.AddHandler(PointerMovedEvent, Thumbs_PointerMoved, RoutingStrategies.Tunnel);
@@ -146,7 +149,7 @@ public partial class FilePane
     void ApplyViewMode()
     {
         var path = State.CurrentPath;
-        bool thumbs = !IsPlace && ViewPrefs.Thumbs(Cfg, path) && _shown.Count <= MaxThumbItems;
+        bool thumbs = !IsPlace && !ColumnViewActive && ViewPrefs.Thumbs(Cfg, path) && _shown.Count <= MaxThumbItems;
         _remoteThumbs = IsRemote && ViewPrefs.RemoteThumbs(Cfg, path);
         // Wejście do folderu z innym widokiem chowa kontrolkę z fokusem: bez przeniesienia go klawisze (np. Backspace) milkną.
         bool refocus = thumbs != _thumbMode && (_thumbMode ? _thumbs : (Control)_grid).IsKeyboardFocusWithin;
@@ -170,6 +173,7 @@ public partial class FilePane
     {
         _gridHost.IsVisible = !_thumbMode;
         _thumbs.IsVisible = _thumbMode && _grid.IsVisible;
+        UpdateColumnView();
     }
 
     void UpdateViewButton()
@@ -250,12 +254,21 @@ public partial class FilePane
 
     void SyncThumbsFromList()
     {
-        if (!_thumbMode || _syncingSelection) return;
+        if (!_thumbMode || _syncingSelection || _bulkSelection) return;
         _syncingSelection = true;
         try
         {
-            _thumbs.SelectedItems?.Clear();
-            foreach (var item in _grid.SelectedItems) _thumbs.SelectedItems?.Add(item);
+            // Numerami i naraz: dokładanie po jednym do SelectedItems przeszukuje całą listę przy każdym pliku.
+            var wanted = _grid.SelectedItems.OfType<FileItem>().ToHashSet();
+            _thumbs.Selection.BeginBatchUpdate();
+            try
+            {
+                _thumbs.Selection.Clear();
+                if (wanted.Count > 0 && _thumbs.ItemsSource is List<FileItem> tiles)
+                    for (int i = 0; i < tiles.Count; i++)
+                        if (wanted.Contains(tiles[i])) _thumbs.Selection.Select(i);
+            }
+            finally { _thumbs.Selection.EndBatchUpdate(); }
             if (_grid.SelectedItem != null) _thumbs.ScrollIntoView(_grid.SelectedItem);
         }
         finally
@@ -281,27 +294,6 @@ public partial class FilePane
     }
 
     // ---------------------------------------------------------- klawiatura i mysz
-
-    void Thumbs_KeyDown(object? sender, KeyEventArgs e)
-    {
-        bool ctrl = e.KeyModifiers == KeyModifiers.Control;
-        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
-            && (e.KeyModifiers & KeyModifiers.Alt) == 0)
-            return; // ruch po siatce robi sama lista
-        if (ctrl && e.Key is Key.Add or Key.OemPlus)
-        {
-            SetThumbSize(_thumbPx + 16, save: true);
-            e.Handled = true;
-            return;
-        }
-        if (ctrl && e.Key is Key.Subtract or Key.OemMinus)
-        {
-            SetThumbSize(_thumbPx - 16, save: true);
-            e.Handled = true;
-            return;
-        }
-        Grid_KeyDown(sender, e);
-    }
 
     void Thumbs_Wheel(object? sender, PointerWheelEventArgs e)
     {

@@ -24,7 +24,7 @@
 
         <!-- Pasek obszarów roboczych -->
         <DockPanel Grid.Row="1" Margin="8,0,8,6">
-            <Button DockPanel.Dock="Left" Padding="8,5" Margin="0,0,8,0" ToolTip="{l:T 'Pokaż / ukryj pasek boczny (Ctrl+B)'}" Click="ToggleSidebar_Click">
+            <Button x:Name="SidebarButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,8,0" ToolTip="{l:T 'Pokaż / ukryj pasek boczny (Ctrl+B)'}" Click="ToggleSidebar_Click">
                 <ui:SymbolIcon Symbol="Navigation24" />
             </Button>
             <Button x:Name="FavoritesButton" DockPanel.Dock="Right" Padding="8,5"

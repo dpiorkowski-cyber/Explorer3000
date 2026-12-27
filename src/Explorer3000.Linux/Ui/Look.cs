@@ -37,6 +37,8 @@ public static class Look
     /// <summary>Ramka karty i separatory: WPF-UI CardStrokeColorDefault.</summary>
     public static readonly IBrush Stroke = Of(ThemeSlot.Stroke);
     public static readonly IBrush Hover = Of(ThemeSlot.Hover);
+    /// <summary>Tło tego, co leży nad oknem (paleta poleceń): nieprzezroczyste jak w menu.</summary>
+    public static readonly IBrush MenuBack = Of(ThemeSlot.Menu);
     public static readonly IBrush Muted = Of(ThemeSlot.TextMuted);
     public static readonly IBrush Ok = Of(ThemeSlot.Ok);
     public static readonly IBrush Connected = Of(ThemeSlot.Connected);
@@ -108,6 +110,8 @@ public static class Look
         public const char Share = '', FolderPeople = ''; // Share24, FolderPeople24 (udostępnianie)
         public const char ChevronLeft = ''; // ChevronLeft16 (para do ChevronRight)
         public const char Storage = '', UsbStick = '', MapDrive = ''; // dyski w pasku bocznym
+        public const char Disc = '\uF0BA'; // Cd16 (otwarty obraz dysku)
+        public const char Comment = '\uF2FE', Tag = '\uEC70'; // Comment16, Tag16 (komentarz i etykiety pliku)
         public const char ArrowRight = '', ArrowLeft ='', ArrowUp = '', Home = '', Refresh = '', Shield = '',
             Search = '', Navigation = '', Star = '', Settings = '', Sort = '', Pin = '',
             PinOff = '', Eye = '', Swap = '', DataPie = '', Add = '', ChevronDown = '',
@@ -184,9 +188,9 @@ public static class Look
         return FileBrush;
     }
 
-    /// <summary>Ikona dysku w pasku bocznym i w „Ten komputer”: system, dysk wewnętrzny, wymienny, sieciowy, chmura.</summary>
-    public static Control DriveIcon(bool system, bool removable, bool network = false, bool cloud = false, double size = 16) =>
-        Symbol(cloud ? Sym.Cloud : network ? Sym.MapDrive : removable ? Sym.UsbStick : system ? Sym.Storage : Sym.HardDrive, size);
+    /// <summary>Ikona dysku w pasku bocznym i w „Ten komputer”: system, dysk wewnętrzny, wymienny, obraz dysku, sieciowy, chmura.</summary>
+    public static Control DriveIcon(bool system, bool removable, bool network = false, bool cloud = false, double size = 16, bool image = false) =>
+        Symbol(image ? Sym.Disc : cloud ? Sym.Cloud : network ? Sym.MapDrive : removable ? Sym.UsbStick : system ? Sym.Storage : Sym.HardDrive, size);
 
     public static Geometry GeometryFor(FileItem? item) =>
         item == null ? FileGeo : item.IsDrive ? DriveGeo : item.IsDirectory ? FolderGeo : FileGeo;
@@ -253,6 +257,17 @@ public static class Look
         // Bez ustawiania null: lokalna wartość null wyłącza dziedziczenie koloru z motywu.
         if (muted) t.Foreground = Muted;
         return t;
+    }
+
+    /// <summary>
+    /// Opis zmieniający się w trakcie pracy (kopiowany plik): zawsze dwie linie, dłuższy kończy się wielokropkiem. Bez
+    /// tego pasek i wykresy pod nim skakały przy każdej dłuższej ścieżce. Wyłączone: miejsce zostaje, a tekst jest cały.
+    /// </summary>
+    public static void TwoLines(TextBlock text, bool on)
+    {
+        text.MinHeight = Math.Ceiling(text.FontSize * 2.5);
+        text.MaxLines = on ? 2 : 0;
+        text.TextTrimming = on ? TextTrimming.CharacterEllipsis : TextTrimming.None;
     }
 
     public static Button Button(string text, Action onClick, string? tip = null)

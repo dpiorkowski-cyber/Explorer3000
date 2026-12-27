@@ -90,6 +90,7 @@ public partial class FilePane : UserControl
                 Files_PreviewKeyDown(s, e);
         };
         InitInlineRename();
+        RefreshShortcutTips();
         // Na obramowaniu wokół listy (tunel przechodzi przez nie do listy): odstęp zachowuje się jak puste miejsce.
         FilesHost.PreviewMouseLeftButtonDown += Files_PreviewMouseLeftButtonDown;
         FilesHost.PreviewMouseLeftButtonUp += Files_PreviewMouseLeftButtonUp;
@@ -121,7 +122,12 @@ public partial class FilePane : UserControl
         Drop += Pane_Drop;
         AnyDragFinished += HideDragLabel;
 
-        SizeChanged += (_, _) => UpdateColumns();
+        SizeChanged += (_, e) =>
+        {
+            UpdateColumns();
+            if (State.ColumnsView && e.WidthChanged) UpdateColumnViewForWidth();
+        };
+        Files.SelectionChanged += (_, _) => ShowChildColumn();
         // Wąski panel (np. 3x3 z otwartymi ulubionymi): skracaj i chowaj przyciski, żeby pole ścieżki nie spadło do zera.
         HeaderBar.SizeChanged += (_, e) =>
         {
@@ -202,9 +208,9 @@ public partial class FilePane : UserControl
 
     public void FocusList()
     {
+        // Fokus na komórce, nie na samej siatce: z siatki strzałki wychodzą poza listę.
         if (ShowsError) ErrorBox.Focus();
-        else if (_thumbMode) Thumbs.Focus();
-        else Files.Focus();
+        else FocusSelection();
     }
 
     public bool IsThisPc => KnownPaths.IsThisPc(State.CurrentPath);
@@ -901,7 +907,10 @@ public partial class FilePane : UserControl
         // indeksowaniu, antywirusie): nie przebudowuj listy.
         // Przy wynikach wyszukiwania nie: usunięty plik z podfolderu nie zmienia listy tego folderu, a ma zniknąć z wyników.
         if (!navigation && !ListIsStale && selectName == null && !_resultsMode && Files.Visibility == Visibility.Visible && SameListing(_folderItems, items))
+        {
+            RefreshGit(); // po commicie lista się nie zmienia, a stan tak
             return;
+        }
 
         foreach (var item in items)
         {
@@ -931,6 +940,7 @@ public partial class FilePane : UserControl
         double offset = navigation ? 0 : (Visuals.FindChild<ScrollViewer>(Files)?.VerticalOffset ?? 0);
         _folderItems = items;
         _listedPath = path;
+        RefreshGit();
         if (_resultsMode) // wyniki wyszukiwania zostają na ekranie
         {
             await DropVanishedResultsAsync();
@@ -939,6 +949,13 @@ public partial class FilePane : UserControl
         _items = items;
         ApplySort(keep, offset, scrollToSelection: selectName != null);
         StartFolderSizes();
+        if (navigation && _selectFirstAfterLoad)
+        {
+            _selectFirstAfterLoad = false;
+            if (_shown.Count > 0) Files.SelectItems(new[] { _shown[0] });
+            _ = Dispatcher.InvokeAsync(FocusList, DispatcherPriority.Input);
+        }
+        else if (!navigation && State.ColumnsView) UpdateColumnView();
     }
 
     /// <summary>Po usunięciu albo przeniesieniu z wyników wyszukiwania znikają też z listy wyników.</summary>
@@ -1078,6 +1095,7 @@ public partial class FilePane : UserControl
             bool show = key switch
             {
                 "Name" => true,
+                _ when ColumnViewActive => false, // widok kolumnowy: same nazwy
                 "Folder" => _resultsMode,
                 "Match" => _resultsMode && Scope == ContentScope,
                 _ => visible.Contains(key),
@@ -1129,6 +1147,8 @@ public partial class FilePane : UserControl
         AnalystButton.BorderThickness = new Thickness(analyst ? 2 : 1);
         if (analyst) AnalystButton.SetResourceReference(Control.BorderBrushProperty, "E3AccentBrush");
         else AnalystButton.ClearValue(Control.BorderBrushProperty);
+        // Wyniki szukania i archiwum chowają boczne kolumny, powrót do folderu je przywraca.
+        if (_columnShown != ColumnViewActive) UpdateColumnView();
     }
 
     void ApplySort(HashSet<string>? select = null, double offset = 0, bool scrollToSelection = false)
@@ -1139,8 +1159,9 @@ public partial class FilePane : UserControl
         var source = _items;
         if (!_resultsMode && _filter.Length > 0)
         {
-            var match = SearchMatcher(_filter);
-            source = source.Where(i => match(i.Name)).ToList();
+            var query = SearchQuery.Parse(_filter);
+            var match = SearchMatcher(query.Text);
+            source = source.Where(i => match(i.Name) && query.Matches(i)).ToList();
         }
         var shown = source.ToList();
         if (IsThisPc)
@@ -1419,94 +1440,21 @@ public partial class FilePane : UserControl
     void Files_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         var mods = Keyboard.Modifiers;
-        bool ctrl = (mods & ModifierKeys.Control) != 0;
-        bool shift = (mods & ModifierKeys.Shift) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-
-        // W "Ten komputer" nie ma operacji na plikach.
-        if (IsThisPc && (key is Key.Delete or Key.F2 || (ctrl && key is Key.X or Key.V or Key.N or Key.M)))
+        if (key is Key.Home or Key.End && (mods & ~ModifierKeys.Shift) == 0 && ReferenceEquals(sender, Files) && e.OriginalSource is not TextBox)
+            MoveToEdge(end: key == Key.End, extend: (mods & ModifierKeys.Shift) != 0);
+        else if (key is Key.Left or Key.Right && mods == ModifierKeys.None && ReferenceEquals(sender, Files) && ColumnViewActive && _inlineItem == null)
+            ColumnArrow(key);
+        else if (key == Key.Escape && (_filter.Length > 0 || _resultsMode))
+            CloseSearch(reload: true);
+        else if (key == Key.Apps || key == Key.F10 && mods == ModifierKeys.Shift)
+            ShowContextMenu();
+        // Skróty z spisu poleceń (razem z zestawem Total Commandera i własnymi). Poza miejscami polecenia klawisz jest wolny.
+        else if (Keys.Find(e) is { } command && command.WorksIn(new CommandContext(Place) { Thumbnails = _thumbMode }))
         {
-            e.Handled = true;
-            return;
+            if (!Run(command.Id)) (Window.GetWindow(this) as MainWindow)?.RunCommand(command.Id);
         }
-        if (App.Config?.TotalCommanderKeys == true && HandleCommanderKey(key, mods))
-        {
-            e.Handled = true;
-            return;
-        }
-
-        switch (key)
-        {
-            case Key.Home or Key.End when (mods & ~ModifierKeys.Shift) == 0 && ReferenceEquals(sender, Files)
-                                          && e.OriginalSource is not TextBox:
-                MoveToEdge(end: key == Key.End, extend: shift);
-                break;
-            case Key.F when ctrl && !shift:
-                ShowSearch("");
-                break;
-            case Key.A when ctrl && shift:
-                ToggleAnalystView();
-                break;
-            case Key.F9:
-                AnalyzeSelectedNow();
-                break;
-            case Key.Apps:
-            case Key.F10 when shift:
-                ShowContextMenu();
-                break;
-            case Key.Escape when _filter.Length > 0 || _resultsMode:
-                CloseSearch(reload: true);
-                break;
-            case Key.Enter:
-                OpenSelected();
-                break;
-            case Key.Back:
-                GoUp();
-                break;
-            case Key.Left when mods == ModifierKeys.Alt:
-                GoBack();
-                break;
-            case Key.Right when mods == ModifierKeys.Alt:
-                GoForward();
-                break;
-            case Key.Up when mods == ModifierKeys.Alt:
-                GoUp();
-                break;
-            case Key.Delete:
-                _ = App.Ops.DeleteAsync(SelectedPaths, permanent: shift);
-                break;
-            case Key.F2:
-                RenameSelected();
-                break;
-            case Key.F5:
-                HardRefresh();
-                break;
-            case Key.C when ctrl && !shift:
-                App.Ops.CopyToClipboard(SelectedPaths, cut: false);
-                break;
-            case Key.X when ctrl:
-                App.Ops.CopyToClipboard(SelectedPaths, cut: true);
-                break;
-            case Key.V when ctrl:
-                _ = App.Ops.PasteAsync(State.CurrentPath);
-                break;
-            case Key.M when ctrl:
-                if (shift) _ = App.Ops.PasteShortcutsAsync(State.CurrentPath);
-                else CreateShortcut();
-                break;
-            case Key.N when ctrl && shift:
-                NewFolder();
-                break;
-            case Key.C when ctrl && shift:
-                CopyPathsAsText();
-                break;
-            case Key.D when ctrl && !shift && !IsThisPc && !IsRemote && !IsArchive:
-                var favPaths = SelectedFileItems.Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
-                if (favPaths.Count > 0) App.Ops.AddFavorites(favPaths);
-                break;
-            default:
-                return;
-        }
+        else return;
         e.Handled = true;
     }
 
@@ -1533,53 +1481,6 @@ public partial class FilePane : UserControl
         Files.UpdateLayout();
         Files.CurrentCell = new DataGridCellInfo(target, column);
         (column.GetCellContent(target)?.Parent as DataGridCell)?.Focus(); // strzałki idą dalej od tego wiersza
-    }
-
-    /// <summary>
-    /// Skróty w stylu Total Commandera (opcja w „Ustawieniach programu”, D9). F5 kopiuje zamiast odświeżać - odświeżanie Ctrl+R.
-    /// Kopiowanie i przenoszenie bez pytania, jak przeciąganie: konflikty, postęp i Cofnij jak zwykle.
-    /// </summary>
-    bool HandleCommanderKey(Key key, ModifierKeys mods)
-    {
-        bool none = mods == ModifierKeys.None;
-        switch (key)
-        {
-            case Key.R when mods == ModifierKeys.Control:
-                HardRefresh();
-                return true;
-            case Key.F3 when none:
-                (Window.GetWindow(this) as MainWindow)?.TogglePreview();
-                return true;
-            case Key.F4 when none:
-                EditSelected();
-                return true;
-            case Key.F5 when none:
-            case Key.F6 when none:
-                if (IsThisPc) return true;
-                var paths = SelectedPaths;
-                if (paths.Count == 0)
-                {
-                    App.Ops.Status(L.T("Zaznacz pliki do skopiowania albo przeniesienia"));
-                    return true;
-                }
-                if (MainWindow.OtherPaneFolder(this) is not { } target)
-                {
-                    App.Ops.Status(L.T("Nie ma drugiego panelu - otwórz układ z co najmniej dwoma panelami"));
-                    return true;
-                }
-                _ = App.Ops.TransferAsync(paths, target, isMove: key == Key.F6);
-                return true;
-            case Key.F6 when mods == ModifierKeys.Shift:
-                RenameSelected();
-                return true;
-            case Key.F7 when none:
-                NewFolder();
-                return true;
-            case Key.F8 when none || mods == ModifierKeys.Shift:
-                if (!IsThisPc) _ = App.Ops.DeleteAsync(SelectedPaths, permanent: mods == ModifierKeys.Shift);
-                return true;
-        }
-        return false;
     }
 
     /// <summary>F4: plik do edycji - czasownik „Edytuj” z Windows, bez niego Notatnik; z serwera i z archiwum jak otwieranie.</summary>
@@ -1756,6 +1657,9 @@ public partial class FilePane : UserControl
         if (under is FileItem { IsDirectory: true } dir &&
             !paths.Any(p => PathUtil.SamePath(p, dir.FullPath)))
             return (dir.FullPath, dir.Name);
+
+        // Puste miejsce (albo plik) w bocznej kolumnie: folder tej kolumny.
+        if (src != null && Visuals.FindAncestor<ListBox>(src) is { Tag: string column }) return (column, PathUtil.DisplayName(column));
 
         if (IsThisPc) return ("", ""); // w "Ten komputer" można upuszczać tylko na konkretny dysk
         // Wyniki wyszukiwania to nie folder: własny wynik upuszczony na listę (także drobne, przypadkowe przeciągnięcie)
@@ -1990,6 +1894,11 @@ public partial class FilePane : UserControl
         if (item.Name.EndsWith(ShellLink.Extension, StringComparison.OrdinalIgnoreCase))
         {
             _ = OpenShortcutAsync(item.FullPath);
+            return;
+        }
+        if (Checksums.IsList(item.Name))
+        {
+            _ = OpenChecksumsAsync(item.FullPath);
             return;
         }
         StartFile(item.FullPath);
@@ -2272,7 +2181,7 @@ public partial class FilePane : UserControl
         if (await App.Ops.ConfirmReplaceOlderAsync(plan, occupantIsOlder, newName)) _ = LoadAsync(selectName: newName);
     }
 
-    /// <summary>Fokus na zaznaczonym wierszu (strzałki działają dalej od niego), a bez zaznaczenia na liście.</summary>
+    /// <summary>Fokus na zaznaczonym wierszu (strzałki działają dalej od niego), a bez zaznaczenia na pierwszym.</summary>
     void FocusSelection()
     {
         if (_thumbMode)
@@ -2282,7 +2191,8 @@ public partial class FilePane : UserControl
         }
         // Fokus przyjmuje komórka, nie wiersz (row.Focus() nic nie robi i po F2 klawiatura trafiała w okno: strzałki,
         // F2 i Delete milczały aż do kliknięcia).
-        if (Files.SelectedItem is { } item && Files.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row
+        if ((Files.SelectedItem ?? (Files.Items.Count > 0 ? Files.Items[0] : null)) is { } item && Files.Columns.Count > 0
+            && Files.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row
             && Files.Columns[0].GetCellContent(row) is { } content && Visuals.FindAncestor<DataGridCell>(content) is { } cell)
         {
             Files.CurrentCell = new DataGridCellInfo(cell);
@@ -2341,25 +2251,25 @@ public partial class FilePane : UserControl
         bool any = selected.Count > 0;
         if (any)
         {
-            Add(L.T("Otwórz"), OpenSelected, gesture: "Enter");
+            Add(L.T("Otwórz"), OpenSelected, gesture: Keys.Label(Cmd.Open));
             cm.Items.Add(new Separator());
-            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: "Ctrl+C");
-            Add(L.T("Wytnij"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), gesture: "Ctrl+X");
+            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: Keys.Label(Cmd.Copy));
+            Add(L.T("Wytnij"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: true), gesture: Keys.Label(Cmd.Cut));
         }
-        Add(L.T("Wklej"), () => _ = App.Ops.PasteAsync(State.CurrentPath), App.Ops.CanPaste, "Ctrl+V");
+        Add(L.T("Wklej"), () => _ = App.Ops.PasteAsync(State.CurrentPath), App.Ops.CanPaste, Keys.Label(Cmd.Paste));
         var conn = Remote.ConnectionFor(State.CurrentPath);
         bool sftp = conn is { Protocol: RemoteProtocol.Sftp };
-        if (sftp) Add(L.T("Wklej skrót"), () => _ = App.Ops.PasteShortcutsAsync(State.CurrentPath), App.Ops.CanPasteShortcut, "Ctrl+Shift+M");
+        if (sftp) Add(L.T("Wklej skrót"), () => _ = App.Ops.PasteShortcutsAsync(State.CurrentPath), App.Ops.CanPasteShortcut, Keys.Label(Cmd.PasteShortcut));
         cm.Items.Add(new Separator());
         if (any)
         {
-            Add(L.T("Zmień nazwę"), RenameSelected, selected.Count == 1, "F2");
-            if (sftp) Add(L.T("Utwórz skrót"), CreateShortcut, gesture: "Ctrl+M");
-            Add(L.T("Usuń z serwera…"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), gesture: "Del");
+            Add(L.T("Zmień nazwę"), RenameSelected, selected.Count == 1, Keys.Label(Cmd.Rename));
+            if (sftp) Add(L.T("Utwórz skrót"), CreateShortcut, gesture: Keys.Label(Cmd.CreateShortcut));
+            Add(L.T("Usuń z serwera…"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), gesture: Keys.Label(Cmd.DeletePermanently));
             cm.Items.Add(new Separator());
         }
-        Add(L.T("Nowy folder"), NewFolder, gesture: "Ctrl+Shift+N");
-        Add(L.T("Kopiuj ścieżkę"), CopyPathsAsText, gesture: "Ctrl+Shift+C");
+        Add(L.T("Nowy folder"), NewFolder, gesture: Keys.Label(Cmd.NewFolder));
+        Add(L.T("Kopiuj ścieżkę"), CopyPathsAsText, gesture: Keys.Label(Cmd.CopyPath));
         // Tylko SFTP: ssh w Windows Terminal (albo konsoli) od razu w tym folderze serwera.
         if (sftp)
         {
@@ -2382,7 +2292,7 @@ public partial class FilePane : UserControl
             thumbsItem.Click += (_, _) => ToggleRemoteThumbs();
             cm.Items.Add(thumbsItem);
         }
-        Add(L.T("Odśwież"), HardRefresh, gesture: "F5");
+        Add(L.T("Odśwież"), HardRefresh, gesture: Keys.Label(Cmd.Refresh));
         cm.IsOpen = true;
     }
 
@@ -2399,8 +2309,8 @@ public partial class FilePane : UserControl
         }
         if (selected.Count > 0)
         {
-            Add(L.T("Otwórz"), OpenSelected, gesture: "Enter");
-            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: "Ctrl+C");
+            Add(L.T("Otwórz"), OpenSelected, gesture: Keys.Label(Cmd.Open));
+            Add(L.T("Kopiuj"), () => App.Ops.CopyToClipboard(SelectedPaths, cut: false), gesture: Keys.Label(Cmd.Copy));
             if (MainWindow.OtherPaneFolder(this) is { } other && !Archives.IsInside(other) && !KnownPaths.IsThisPc(other))
                 Add(L.T($"Wypakuj do „{PathUtil.DisplayName(other)}” (drugi panel)"), () => _ = App.Ops.TransferAsync(SelectedPaths, other, isMove: false));
             cm.Items.Add(new Separator());
@@ -2411,8 +2321,8 @@ public partial class FilePane : UserControl
             Add(L.T("Wypakuj całe archiwum tutaj (obok archiwum)"), () => _ = ArchiveUi.ExtractAllAsync(archive, folder, intoFolder: true));
             Add(L.T("Zamknij archiwum"), () => NavigateTo(folder, selectName: Path.GetFileName(archive)));
         }
-        Add(L.T("Kopiuj ścieżkę"), CopyPathsAsText, gesture: "Ctrl+Shift+C");
-        Add(L.T("Odśwież"), HardRefresh, gesture: "F5");
+        Add(L.T("Kopiuj ścieżkę"), CopyPathsAsText, gesture: Keys.Label(Cmd.CopyPath));
+        Add(L.T("Odśwież"), HardRefresh, gesture: Keys.Label(Cmd.Refresh));
         cm.IsOpen = true;
     }
 
@@ -2574,6 +2484,9 @@ public partial class FilePane : UserControl
             Dispatcher.InvokeAsync(RequestVisibleAnalysis, DispatcherPriority.ContextIdle);
         };
         cm.Items.Add(reset);
+        var columnView = new MenuItem { Header = L.T("Widok kolumnowy (foldery obok siebie)"), IsCheckable = true, IsChecked = State.ColumnsView };
+        columnView.Click += (_, _) => ToggleColumnView();
+        cm.Items.Add(columnView);
         var resetSort = new MenuItem
         {
             Header = L.T("Domyślne sortowanie w tym folderze"),
@@ -2585,7 +2498,7 @@ public partial class FilePane : UserControl
         var toggle = new MenuItem
         {
             Header = State.AnalystView ? L.T("Wróć do zwykłego widoku") : L.T("Włącz widok analityka"),
-            InputGestureText = "Ctrl+Shift+A",
+            InputGestureText = Keys.Label(Cmd.Analyst),
         };
         toggle.Click += (_, _) => ToggleAnalystView();
         cm.Items.Add(toggle);
@@ -2730,6 +2643,9 @@ public partial class FilePane : UserControl
             return;
         }
 
+        var query = SearchQuery.Parse(text);
+        var errors = query.Errors.Count == 0 ? "" : L.T($" · nie rozumiem: {string.Join(" ", query.Errors)}");
+        if (query.NeedsLabels) errors += L.T(" · etykiety działają tylko w Linuksie");
         if (Scope == 0)
         {
             _resultsMode = false;
@@ -2737,7 +2653,7 @@ public partial class FilePane : UserControl
             _items = _folderItems;
             UpdateColumns();
             ApplySort();
-            SearchStatus.Text = L.T($"pasuje: {_shown.Count}");
+            SearchStatus.Text = L.T($"pasuje: {_shown.Count}") + errors;
             return;
         }
 
@@ -2749,7 +2665,17 @@ public partial class FilePane : UserControl
 
         if (Scope == ContentScope)
         {
-            if (!immediate && text.Length < ContentSearchMinChars)
+            if (query.Text.Length == 0)
+            {
+                _filter = "";
+                _resultsMode = true;
+                _items = new List<FileItem>();
+                UpdateColumns();
+                ApplySort();
+                SearchStatus.Text = L.T("Wpisz tekst do znalezienia w plikach") + errors;
+                return;
+            }
+            if (!immediate && query.Text.Length < ContentSearchMinChars)
             {
                 // D19: na żywo dopiero od 3 znaków; wcześniejsze wyniki nie pasują już do tekstu.
                 _filter = "";
@@ -2760,7 +2686,8 @@ public partial class FilePane : UserControl
                 SearchStatus.Text = L.T("Wpisz co najmniej 3 znaki albo naciśnij Enter");
                 return;
             }
-            await RunContentSearch(text, cts);
+            await RunContentSearch(query, cts);
+            if (!cts.IsCancellationRequested) SearchStatus.Text += errors;
             return;
         }
 
@@ -2777,25 +2704,33 @@ public partial class FilePane : UserControl
         UpdateColumns();
         ApplySort();
 
+        // Everything dostaje sam fragment nazwy (albo rozszerzenie z filtra), resztę filtrów sprawdzamy na wynikach.
+        var needle = query.Text.Length > 0 ? query.Text : query.SingleExtension is { } extension ? "*" + extension : "";
+        if (Scope == 2 && needle.Length == 0)
+        {
+            SearchStatus.Text = L.T("na całym komputerze wpisz też fragment nazwy albo jeden typ, np. typ:pdf") + errors;
+            return;
+        }
+
         try
         {
             List<FileItem> results;
             if (everything)
             {
                 SearchStatus.Text = L.T("szukam (Everything)…");
-                var query = Scope == 1 ? $"\"{State.CurrentPath.TrimEnd('\\')}\\\" {text}" : text;
+                var asked = Scope == 1 ? $"\"{State.CurrentPath.TrimEnd('\\')}\\\" {needle}" : needle;
                 var window = Window.GetWindow(this);
                 if (window == null) return;
-                var raw = await EverythingClient.QueryAsync(query, new WindowInteropHelper(window).Handle, MaxResults);
+                var raw = await EverythingClient.QueryAsync(asked, new WindowInteropHelper(window).Handle, MaxResults);
                 if (cts.IsCancellationRequested) return;
-                results = await Task.Run(() => raw.Select(r => MakeItem(r.Path, r.IsFolder)).OfType<FileItem>().ToList(), cts.Token);
+                results = await Task.Run(() => raw.Select(r => MakeItem(r.Path, r.IsFolder)).OfType<FileItem>().Where(i => query.Matches(i)).ToList(), cts.Token);
             }
             else
             {
                 SearchStatus.Text = L.T("szukam…");
                 var bag = new List<FileItem>();
                 var root = State.CurrentPath;
-                var task = Task.Run(() => SearchRecursive(root, text, bag, cts.Token), cts.Token);
+                var task = Task.Run(() => SearchRecursive(root, query, bag, cts.Token), cts.Token);
                 while (!task.IsCompleted)
                 {
                     await Task.WhenAny(task, Task.Delay(400));
@@ -2814,7 +2749,7 @@ public partial class FilePane : UserControl
 
             if (cts.IsCancellationRequested) return;
             SetResults(results);
-            SearchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}")) + (everything ? " · Everything" : "");
+            SearchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}")) + (everything ? " · Everything" : "") + errors;
         }
         catch (OperationCanceledException)
         {
@@ -2832,7 +2767,7 @@ public partial class FilePane : UserControl
     const int ContentSearchDelayMs = 800, NameSearchDelayMs = 220;
 
     /// <summary>Szukanie tekstu w zawartości plików folderu i podfolderów (Core ContentSearch); wyniki dochodzą w trakcie.</summary>
-    async Task RunContentSearch(string text, CancellationTokenSource cts)
+    async Task RunContentSearch(SearchQuery query, CancellationTokenSource cts)
     {
         var root = State.CurrentPath;
         if (!ContentSearch.Supported(root) || IsRemote)
@@ -2847,7 +2782,12 @@ public partial class FilePane : UserControl
         ApplySort();
 
         var bag = new List<FileItem>();
-        var search = new ContentSearch(root, text, new ContentSearchOptions { SkipHidden = App.Config?.ShowHidden != true, MaxHits = MaxResults });
+        var search = new ContentSearch(root, query.Text, new ContentSearchOptions
+        {
+            SkipHidden = App.Config?.ShowHidden != true,
+            MaxHits = MaxResults,
+            Filter = query.HasFilters ? f => query.Matches(f.Name, false, f.Size, f.Modified) : null,
+        });
         try
         {
             SearchStatus.Text = L.T("szukam w treści…");
@@ -2874,7 +2814,7 @@ public partial class FilePane : UserControl
             var p = search.Progress;
             SearchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}"))
                                 + L.T($" · przejrzano {p.Searched:N0}") + (p.Binary + p.TooLarge > 0 ? L.T($" · pominięte binarne i duże: {p.Binary + p.TooLarge:N0}") : "");
-            SearchStatus.ToolTip = L.T($"Przejrzane pliki tekstowe: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte większe niż 20 MB: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}");
+            SearchStatus.ToolTip = L.T($"Przejrzane teksty i dokumenty: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte za duże: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}");
         }
         catch (Exception ex)
         {
@@ -2896,14 +2836,14 @@ public partial class FilePane : UserControl
         ResortKeepingView();
     }
 
-    static void SearchRecursive(string root, string text, List<FileItem> bag, CancellationToken ct)
+    static void SearchRecursive(string root, SearchQuery query, List<FileItem> bag, CancellationToken ct)
     {
         var skip = App.Config?.ShowHidden == true ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System;
-        foreach (var fsi in NameSearch.Find(root, text, skip, ct))
+        foreach (var fsi in NameSearch.Find(root, query.Text, skip, ct))
         {
             if (fsi.FullName.Contains(DeleteService.StagingName, StringComparison.OrdinalIgnoreCase)) continue;
             var item = ToItem(fsi);
-            if (item == null) continue;
+            if (item == null || !query.Matches(item)) continue;
             lock (bag)
             {
                 bag.Add(item);

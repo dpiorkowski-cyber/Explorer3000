@@ -69,4 +69,32 @@ public sealed class MountTableTests
         Assert.DoesNotContain("/home/u/Chmura/gdrive", hidden);
         Assert.DoesNotContain("/home/u/Chmura/proton", hidden);
     }
+
+    /// <summary>Kopia na odłączony dysk trafiłaby do pustego folderu na dysku systemowym.</summary>
+    [Theory]
+    [InlineData("/mnt/dysk/kopie/repo", "/mnt/dysk")]          // jest w fstab, niezamontowany
+    [InlineData("/mnt/dysk", "/mnt/dysk")]
+    [InlineData("/mnt/dysk2/kopie", null)]                       // podobna nazwa
+    [InlineData("/mnt/stały/kopie", null)]                       // zamontowany
+    [InlineData("/mnt/ze spacją/x", "/mnt/ze spacją")]
+    [InlineData("/home/jan/kopie", null)]
+    [InlineData("/run/media/jan/USB/kopie", "/run/media/jan/USB")]
+    [InlineData("/run/media/jan/JEST/kopie", null)]
+    [InlineData("/run/media/jan", null)]
+    [InlineData("/media/USB/kopie", "/media/USB")]
+    [InlineData("/media/zwykły/kopie", null)]                    // zwykły folder z plikami
+    public void Not_mounted_disk_is_recognized(string path, string? expected)
+    {
+        string[] fstab =
+        [
+            "# <system> <punkt> <typ>", "UUID=1 / btrfs defaults 0 0", "UUID=2\t/mnt/dysk   ext4\tnofail 0 2", "UUID=3 /mnt/stały ext4 defaults 0 2",
+            @"UUID=4 /mnt/ze\040spacją ext4 noauto 0 0", "UUID=5 none swap sw 0 0", "",
+        ];
+        string[] mounted = ["/", "/proc", "/mnt/stały", "/run", "/run/media/jan/JEST"];
+        Assert.Equal(expected, MountTable.NotMounted(path, fstab, mounted, folder => folder == "/media/zwykły"));
+    }
+
+    /// <summary>Debian i Ubuntu montują pod /media/konto/DYSK: samo /media/konto nie jest wtedy brakującym dyskiem.</summary>
+    [Fact]
+    public void Debian_media_folder() => Assert.Null(MountTable.NotMounted("/media/jan/USB/kopie", [], ["/", "/media/jan/USB"]));
 }

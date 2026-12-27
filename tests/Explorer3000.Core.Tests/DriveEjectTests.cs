@@ -57,6 +57,40 @@ public sealed class DriveEjectTests
     [InlineData("/dev/sdz1")]
     public void Not_offered(string device) => Assert.Null(For(device));
 
+    [Fact]
+    public void Open_image_can_be_detached_like_a_disk()
+    {
+        var all = BlockDevices.Parse("""
+            {"blockdevices":[
+              {"name":"loop0","path":"/dev/loop0","size":700,"type":"loop","fstype":"ntfs","label":"KINGSTON","mountpoints":["/run/media/jan/KINGSTON"]},
+              {"name":"loop1","path":"/dev/loop1","size":1000,"type":"loop","fstype":null,"mountpoints":[null],"children":[
+                {"name":"loop1p1","path":"/dev/loop1p1","size":500,"type":"part","fstype":"ntfs","label":"Windows","mountpoints":[null]},
+                {"name":"loop1p2","path":"/dev/loop1p2","size":300,"type":"part","fstype":"crypto_LUKS","mountpoints":[null],"children":[
+                  {"name":"dane","path":"/dev/mapper/dane","size":299,"type":"crypt","fstype":"ext4","label":"Dane","mountpoints":["/run/media/jan/Dane"]}]}]},
+              {"name":"loop2","path":"/dev/loop2","size":700,"type":"loop","fstype":"squashfs","mountpoints":["/snap/core/1"]},
+              {"name":"loop3","path":"/dev/loop3","size":700,"type":"loop","fstype":"ext4","mountpoints":["/"]}]}
+            """);
+        DriveEject? Plan(string device) => DriveEject.For(all, device, s => $"{s} B");
+
+        var one = Plan("/dev/loop0")!;
+        Assert.True(one.Image);
+        Assert.Equal("KINGSTON", one.Name);
+        Assert.Equal(["/dev/loop0"], one.Mounted.Select(d => d.Path));
+
+        var two = Plan("/run/media/jan/Dane")!; // jądro podaje czasem inną nazwę niż lsblk, wtedy wskazuje punkt montowania
+        Assert.True(two.Image);
+        Assert.Equal("/dev/loop1", two.Disk);
+        Assert.Equal(["/dev/mapper/dane"], two.Mounted.Select(d => d.Path));
+        Assert.Equal(["/dev/loop1p2"], two.Unlocked.Select(d => d.Path));
+
+        Assert.Null(Plan("/dev/loop2")); // paczka snap
+        Assert.Null(Plan("/dev/loop3")); // system uruchomiony z obrazu
+        Assert.False(For("/dev/sdb2")!.Image);
+
+        // Druga partycja otwartego obrazu też nie udaje dysku.
+        Assert.Equal("Windows (loop1p1, obraz dysku)", BlockDevices.DisplayName(all.Single(d => d.Path == "/dev/loop1p1"), s => $"{s} B"));
+    }
+
     [Theory]
     [InlineData(true, new string[0], true)]
     [InlineData(true, new[] { "thumb" }, true)]
@@ -89,5 +123,23 @@ public sealed class DriveEjectTests
             Assert.Empty(MountUsers.Find([], proc));
         }
         finally { Directory.Delete(proc, recursive: true); }
+    }
+
+    /// <summary>Odłączanie w trakcie kopiowania radziło „zamknij pliki w tych programach”, choć dysk zajmował sam Explorer.</summary>
+    [Fact]
+    public void Reason_says_what_to_do()
+    {
+        const int self = 5;
+        Assert.Null(MountUsers.Reason("KINGSTON", [], [], self));
+
+        var working = MountUsers.Reason("KINGSTON", ["Kopiowanie: „a.zip” → KINGSTON"], [(self, "Explorer3000"), (7, "mpv")], self)!;
+        Assert.Contains("Kopiowanie: „a.zip” → KINGSTON", working);
+        Assert.Contains("Poczekaj", working);
+        Assert.DoesNotContain("Zamknij", working);
+
+        var others = MountUsers.Reason("KINGSTON", [], [(self, "Explorer3000"), (7, "mpv"), (8, "mpv"), (9, "fish")], self)!;
+        Assert.Contains("używa teraz: mpv, fish.", others);
+
+        Assert.Contains("podgląd", MountUsers.Reason("KINGSTON", [], [(self, "Explorer3000")], self));
     }
 }

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Explorer3000.Linux.Services;
 using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
@@ -72,7 +73,14 @@ public sealed class HelpWindow : Window
     {
         _content.Children.Clear();
         _content.Children.Add(Heading(ShortcutsTitle));
-        var rows = HelpContent.Shortcuts;
+        // Skróty, które działają teraz: z wybranego zestawu i własne. Na początku to, co nie jest zwykłym skrótem.
+        var rows = new List<(string Keys, string Action)>
+        {
+            (L.T("dwuklik"), L.T("Otwórz")),
+            (L.T("zacznij pisać"), L.T("Szukaj (Esc zamyka)")),
+            (L.T("Ctrl+kółko"), L.T("Rozmiar miniatur")),
+        };
+        rows.AddRange(AppCommands.All.Where(c => Keys.Map.KeysOf(c.Id).Count > 0).Select(c => (Keys.Map.Text(c.Id), c.Name)));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("240,*") };
         for (int i = 0; i < rows.Count; i++)
         {

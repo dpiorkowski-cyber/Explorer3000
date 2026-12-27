@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Explorer3000.Models;
+using Explorer3000.Services.Sync;
 using SharpCompress.Archives;
 using SharpCompress.Common;
 using SharpCompress.Readers;
@@ -117,7 +118,17 @@ public static class Archives
         if (smallest == null) return;
         var temp = Path.Combine(TempRoot, "test-" + Guid.NewGuid().ToString("N")[..8]);
         try { await ExtractAsync([Combine(archive, smallest.Key)], temp, null, ct).ConfigureAwait(false); }
-        finally { try { Directory.Delete(temp, true); } catch { } }
+        finally { TempFiles.Delete(temp); }
+    }
+
+    /// <summary>
+    /// Zaszyfrowane archiwum bez podanego hasła = <see cref="ArchivePasswordException"/>. Woła się przed operacją: pytanie
+    /// zadane dopiero w jej trakcie zostawało pod oknem postępu i wypakowywanie wyglądało na zawieszone.
+    /// </summary>
+    public static void RequirePassword(IEnumerable<string> paths)
+    {
+        foreach (var archive in paths.Select(p => TrySplit(p, out var a, out _) ? a : p).Distinct(PathUtil.Comparer))
+            if (PasswordFor(archive) == null && GetIndex(archive).Encrypted) throw new ArchivePasswordException(archive, wrong: false);
     }
 
     // ---- Indeks (lista wpisów) z pamięcią podręczną
@@ -127,6 +138,8 @@ public static class Archives
         public required Dictionary<string, List<ArchiveEntry>> Children { get; init; }
         public required Dictionary<string, ArchiveEntry> All { get; init; }
         public bool Via7z { get; init; }
+        /// <summary>Choć jeden plik jest zaszyfrowany (nazwy mogą być jawne).</summary>
+        public bool Encrypted { get; init; }
     }
 
     static readonly Dictionary<string, (DateTime Mtime, long Size, Index Index)> Cache = new(PathUtil.Comparer);
@@ -150,7 +163,7 @@ public static class Archives
     static Index BuildIndex(string archive)
     {
         var raw = new List<(string Key, bool Dir, long Size, DateTime Modified)>();
-        bool via7z = false;
+        bool via7z = false, encrypted = false;
         var pw = PasswordFor(archive);
         try
         {
@@ -170,7 +183,10 @@ public static class Archives
             {
                 using var a = ArchiveFactory.Open(archive, new ReaderOptions { Password = pw });
                 foreach (var e in a.Entries)
+                {
                     raw.Add((e.Key ?? "", e.IsDirectory, e.Size, e.LastModifiedTime ?? DateTime.MinValue));
+                    encrypted |= !e.IsDirectory && e.IsEncrypted;
+                }
             }
         }
         catch (Exception ex) when (IsPasswordError(ex))
@@ -182,7 +198,7 @@ public static class Archives
             // Format, którego SharpCompress nie zna (albo uszkodzony nagłówek): spróbuj 7-Zipem.
             try
             {
-                raw = SevenZip.List(archive, pw);
+                (raw, encrypted) = SevenZip.List(archive, pw);
                 via7z = true;
             }
             catch (ArchivePasswordException) { throw; }
@@ -228,7 +244,7 @@ public static class Archives
             if (!children.TryGetValue(parent, out var list)) children[parent] = list = [];
             list.Add(e);
         }
-        return new Index { Children = children, All = all, Via7z = via7z };
+        return new Index { Children = children, All = all, Via7z = via7z, Encrypted = encrypted };
     }
 
     /// <summary>„./a/b/”, „a\b”, „/a/b” → „a/b”; „..” odrzucane (ochrona przed wyjściem poza folder przy wypakowaniu).</summary>
@@ -283,17 +299,29 @@ public static class Archives
         return GetIndex(archive).All.TryGetValue(key, out var e) ? e : null;
     }
 
-    /// <summary>Rozmiar do wypakowania (pliki i całe foldery).</summary>
-    public static long TotalSize(IEnumerable<string> paths)
+    /// <summary>Ile jest do wypakowania (pliki i całe foldery).</summary>
+    public static (long Bytes, int Files) Measure(IEnumerable<string> paths)
     {
         long total = 0;
+        int files = 0;
+        foreach (var e in EntriesOf(paths).Where(e => !e.IsDirectory))
+        {
+            total += e.Size;
+            files++;
+        }
+        return (total, files);
+    }
+
+    /// <summary>Wskazane elementy z archiwów razem z zawartością folderów.</summary>
+    static IEnumerable<ArchiveEntry> EntriesOf(IEnumerable<string> paths)
+    {
         foreach (var group in paths.Select(p => TrySplit(p, out var a, out var i) ? (a, Clean(i)) : default).Where(x => x.a != null).GroupBy(x => x.a, PathUtil.Comparer))
         {
             var index = GetIndex(group.Key);
             foreach (var (_, key) in group)
-                total += index.All.Values.Where(e => !e.IsDirectory && (e.Key == key || key.Length == 0 || e.Key.StartsWith(key + "/", StringComparison.Ordinal))).Sum(e => e.Size);
+                foreach (var e in index.All.Values.Where(e => e.Key == key || key.Length == 0 || e.Key.StartsWith(key + "/", StringComparison.Ordinal)))
+                    yield return e;
         }
-        return total;
     }
 
     /// <summary>
@@ -302,15 +330,17 @@ public static class Archives
     /// zwykłe kopiowanie (wypakowanie idzie do folderu tymczasowego). Przerwanie: częściowy plik usuwany.
     /// Zwraca dowiązania, których nie utworzono („nazwa: powód”).
     /// </summary>
+    /// <param name="checkpoint">Wołane co kawałek danych (<see cref="QueuedOperation.Checkpoint"/>).</param>
     public static async Task<IReadOnlyList<string>> ExtractAsync(IReadOnlyList<string> paths, string targetDir,
-        IProgress<(long Bytes, long Total, string Name)>? progress, CancellationToken ct)
+        IProgress<SyncProgress>? progress, CancellationToken ct, Action? checkpoint = null)
     {
         var skipped = new List<string>();
         if (paths.Count == 0) return skipped;
         if (!TrySplit(paths[0], out var archive, out _)) throw new ArgumentException(L.T($"„{paths[0]}” nie leży w archiwum."));
         var keys = paths.Select(p => TrySplit(p, out _, out var i) ? Clean(i) : "").ToList();
         var index = GetIndex(archive);
-        long total = TotalSize(paths);
+        var (total, count) = Measure(paths);
+        int unpacked = 0;
         Directory.CreateDirectory(targetDir);
         var targetFull = Path.GetFullPath(targetDir);
         var physical = OperatingSystem.IsWindows() ? null : Physical(targetFull);
@@ -357,16 +387,17 @@ public static class Archives
         var links = new List<(string Dest, string Target)>();
         if (index.Via7z)
         {
-            await Task.Run(() => SevenZip.Extract(archive, pw, keys, targetFull, Destination, ct, links), ct).ConfigureAwait(false);
+            void Percent(double part) => progress?.Report(new SyncProgress((long)(total * part), total, 0, 0, archive, targetFull));
+            await Task.Run(() => SevenZip.Extract(archive, pw, keys, targetFull, Destination, ct, links, Percent), ct).ConfigureAwait(false);
             WriteLinks(links, targetFull, physical, skipped);
             ApplyDirModes();
-            progress?.Report((total, total, ""));
+            progress?.Report(new SyncProgress(total, total, count, count, ""));
             return skipped;
         }
 
         async Task WriteFile(string dest, DateTime? modified, Func<Stream> open, int? attrib, SparseTar? sparse = null)
         {
-            var name = Path.GetFileName(dest);
+            unpacked++;
             // Dowiązanie, które już tu jest, zastępujemy - nie piszemy przez nie.
             if (FsEntry.LinkTarget(dest) != null) File.Delete(dest);
             try
@@ -388,7 +419,8 @@ public static class Archives
                             await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
                             left -= n;
                             done += n;
-                            progress?.Report((done, total, name));
+                            progress?.Report(new SyncProgress(done, Math.Max(done, total), Math.Min(unpacked, count), count, archive, dest));
+                            checkpoint?.Invoke();
                         }
                         if (sparse != null && left > 0) throw new EndOfStreamException(L.T($"{sparse.Name}: archiwum urywa się w środku pliku"));
                     }
@@ -398,7 +430,12 @@ public static class Archives
                         done = start + sparse.Size;
                     }
                 }
-                if (UnixMode(attrib) is { } mode) File.SetUnixFileMode(dest, mode);
+                if (UnixMode(attrib) is { } mode)
+                {
+                    // FAT i NTFS praw nie przechowują: odmowa nie może przerwać wypakowania.
+                    try { File.SetUnixFileMode(dest, mode); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
                 if (modified is { } m && m > DateTime.MinValue) File.SetLastWriteTime(dest, m);
             }
             catch
@@ -489,7 +526,7 @@ public static class Archives
 
     /// <summary>Komunikat o dowiązaniach, których nie utworzono przy wypakowaniu (okna obu systemów); null = wszystkie są.</summary>
     public static string? SkippedLinksText(IReadOnlyList<string> skipped) => skipped.Count == 0 ? null
-        : L.T($"Nie wypakowano dowiązań ({skipped.Count}):") + "\n\n" + string.Join("\n", skipped.Take(15))
+        : L.T($"Nie wypakowano skrótów do innych plików ({skipped.Count}):") + "\n\n" + string.Join("\n", skipped.Take(15))
           + (skipped.Count > 15 ? "\n" + L.T($"...i {skipped.Count - 15} więcej") : "");
 
     /// <summary>
@@ -802,19 +839,45 @@ public static class Archives
         }
     }
 
-    /// <summary>Folder tymczasowy wypakowanych plików (czyszczony przy starcie z plików starszych niż 2 dni).</summary>
-    public static string TempRoot => Path.Combine(Path.GetTempPath(), "Explorer3000", "archiwa");
+    /// <summary>Folder na wypakowane pliki do otwarcia i małe elementy w drodze do celu (stare usuwa <see cref="TempFiles.CleanUp"/>).</summary>
+    public static string TempRoot => TempFiles.Cache("archiwa"); // i18n: bez tłumaczenia (nazwa folderu)
 
-    public static void CleanupTemp()
+    /// <summary>
+    /// Gdzie wypakować elementy, zanim trafią na swoje miejsce. Duże od razu w folderze docelowym (<c>Beside</c>): potem
+    /// tylko zmieniają miejsce, zamiast zapisywać się na dysku drugi raz. Małe osobno, żeby w folderze nic nie mignęło.
+    /// </summary>
+    public static (string Folder, bool Beside) NewTemp(IReadOnlyList<string> paths, string targetDir, long bytes) =>
+        bytes >= LargeTemp && Directory.Exists(targetDir) && TreeDelete.CanWriteTo(targetDir) && FitsOn(FileSystems.TypeOf(targetDir), paths)
+            ? (TempFiles.Beside(targetDir, "archiwum"), true) // i18n: bez tłumaczenia (nazwa folderu)
+            : (Path.Combine(TempRoot, "kopia-" + Guid.NewGuid().ToString("N")[..8]), false);
+
+    internal static long LargeTemp { get; set; } = 256L << 20;
+
+    /// <summary>
+    /// Postęp wypakowywania z miejscem, w którym plik na końcu się znajdzie, zamiast folderu roboczego
+    /// (<see cref="NewTemp"/>): dla użytkownika jest to szczegół, o którym nie musi wiedzieć.
+    /// </summary>
+    public static IProgress<SyncProgress> ShowTarget(IProgress<SyncProgress> progress, string temp, string targetDir) => new TargetProgress(progress, temp, targetDir);
+
+    sealed class TargetProgress(IProgress<SyncProgress> progress, string temp, string targetDir) : IProgress<SyncProgress>
     {
-        try
-        {
-            if (!Directory.Exists(TempRoot)) return;
-            foreach (var d in Directory.GetDirectories(TempRoot))
-                if (Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddDays(-2))
-                    try { Directory.Delete(d, true); } catch { }
-        }
-        catch { }
+        public void Report(SyncProgress p) => progress.Report(p with { Target = PathUtil.Rebase(p.Target, temp, targetDir) });
+    }
+
+    static readonly HashSet<string> UnixTypes = new(StringComparer.Ordinal) { "ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs", "jfs", "tmpfs", "overlay" };
+
+    /// <summary>
+    /// Czy dysk przyjmie wszystkie nazwy i rozmiary. FAT, NTFS i serwery odrzucają część nazw albo mieszają „Dok” z „dok”:
+    /// wtedy decyduje o tym zwykłe kopiowanie, plik po pliku, a nie jeden błąd dla całego archiwum.
+    /// </summary>
+    internal static bool FitsOn(string? type, IReadOnlyList<string> paths)
+    {
+        if (type != null && UnixTypes.Contains(type)) return true;
+        bool fat32 = type is "vfat" or "msdos" || type?.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) == true;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in EntriesOf(paths))
+            if (fat32 && e.Size > uint.MaxValue || !seen.Add(e.Key) || WinNames.EndsBadly(e.Key) || e.Key.Any(c => c < ' ' || "<>:\"\\|?*".Contains(c))) return false;
+        return true;
     }
 
     // ---- Tworzenie archiwów
@@ -852,7 +915,7 @@ public static class Archives
     public static bool CanStoreLinks(PackFormat format) => format != PackFormat.SevenZip || SevenZip.StoresLinks;
 
     /// <summary>Wyjaśnienie pod nieaktywną opcją dowiązań w „Spakuj…” (<see cref="CanStoreLinks"/> = fałsz).</summary>
-    public static string LinksUnavailableText => L.T("Ten 7-Zip (p7zip albo starszy niż 21) nie zapisze dowiązań bez treści celu. Wybierz zip albo tar.gz.");
+    public static string LinksUnavailableText => L.T("Zainstalowany 7-Zip jest za stary, żeby zapisać skróty. Jeśli mają trafić do archiwum, wybierz zip albo tar.gz.");
 
     /// <summary>Dowiązanie symboliczne (na Windows: nie junction ani punkt montowania).</summary>
     static bool IsSymlink(string path, FileAttributes attributes) =>
@@ -887,7 +950,7 @@ public static class Archives
         if (warnings.Count > 0) parts.Add(L.T($"Utworzono {archive}, ale nie wszystko do niego trafiło:") + "\n\n" + Head(warnings));
         else if (unrestorable.Count > 0) parts.Add(L.T($"Utworzono {archive}."));
         if (unrestorable.Count > 0)
-            parts.Add(L.T("Te dowiązania są w archiwum, ale Explorer3000 ich nie wypakuje, bo prowadzą poza spakowane pliki:") + "\n\n" + Head(unrestorable));
+            parts.Add(L.T("Te skróty są w archiwum, ale Explorer3000 ich nie wypakuje, bo prowadzą do plików spoza archiwum:") + "\n\n" + Head(unrestorable));
         return parts.Count == 0 ? null : string.Join("\n\n", parts);
     }
 
@@ -1033,9 +1096,10 @@ public static class Archives
     /// Zwraca to, o czym użytkownik powinien wiedzieć (np. nieczytelny folder) - pusta lista, gdy spakowano wszystko.
     /// Do <paramref name="unrestorable"/> trafiają zapisane dowiązania, których program nie wypakuje.
     /// </summary>
+    /// <param name="checkpoint">Wołane co kawałek danych (<see cref="QueuedOperation.Checkpoint"/>). 7-Zip go nie zna.</param>
     public static async Task<IReadOnlyList<string>> PackAsync(IReadOnlyList<string> sources, string dest, PackFormat format,
-        IProgress<(long Bytes, long Total, string Name)>? progress, CancellationToken ct,
-        bool keepLinks = false, List<string>? unrestorable = null)
+        IProgress<SyncProgress>? progress, CancellationToken ct,
+        bool keepLinks = false, List<string>? unrestorable = null, Action? checkpoint = null)
     {
         if (File.Exists(dest)) throw new IOException(L.T($"Plik {Path.GetFileName(dest)} już istnieje."));
         var warnings = new List<string>();
@@ -1044,11 +1108,15 @@ public static class Archives
         unrestorable?.AddRange(content.LinkEntries.Where(l => !LinkStaysInArchive(l.Name, l.Target)).Select(l => $"{l.Name} → {l.Target}"));
         var files = content.Files;
         long total = files.Sum(f => new FileInfo(f.Full).Length), done = 0;
+        int packed = 0;
 
         if (format == PackFormat.SevenZip)
         {
-            await Task.Run(() => SevenZip.Pack(content.Sources, content.Excluded, dest, warnings, ct, keepLinks), ct).ConfigureAwait(false);
-            progress?.Report((total, total, ""));
+            var name = Path.GetFileName(dest);
+            // 7-Zip podaje sam procent całości.
+            void Percent(double part) => progress?.Report(new SyncProgress((long)(total * part), total, 0, 0, name));
+            await Task.Run(() => SevenZip.Pack(content.Sources, content.Excluded, dest, warnings, ct, keepLinks, Percent), ct).ConfigureAwait(false);
+            progress?.Report(new SyncProgress(total, total, files.Count, files.Count, ""));
         }
         else
         {
@@ -1056,12 +1124,17 @@ public static class Archives
             {
                 await Task.Run(() =>
                 {
-                    ProgressStream Counting(Stream source, string full) => new(source, n =>
+                    ProgressStream Counting(Stream source, string full)
                     {
-                        done += n;
-                        progress?.Report((done, total, Path.GetFileName(full)));
-                        ct.ThrowIfCancellationRequested();
-                    });
+                        packed++;
+                        return new(source, n =>
+                        {
+                            done += n;
+                            progress?.Report(new SyncProgress(done, Math.Max(done, total), packed, files.Count, full, dest));
+                            checkpoint?.Invoke();
+                            ct.ThrowIfCancellationRequested();
+                        });
+                    }
                     using var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write);
                     // Własne zapisujące z .NET: SharpCompress ucinał z nazwy wszystko do „:” („10:30.txt” → „30.txt”,
                     // także razem z folderami, więc pliki się nadpisywały) i zamieniał „\” na folder.
@@ -1075,7 +1148,7 @@ public static class Archives
                 throw;
             }
         }
-        if (content.Links > 0) warnings.Add(L.T($"Pominięto dowiązania ({content.Links}) - archiwum ich nie zawiera"));
+        if (content.Links > 0) warnings.Add(L.T($"Pominięto skróty do innych plików ({content.Links}). Żeby je dodać, zaznacz „Dodaj też skróty” w oknie „Spakuj”."));
         return warnings;
     }
 
@@ -1097,12 +1170,12 @@ public static class Archives
         {
             ct.ThrowIfCancellationRequested();
             using var source = File.OpenRead(full);
-            var entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.Optimal);
+            var entry = zip.CreateEntry(name, PackCompression.LevelFor(source));
             entry.LastWriteTime = ZipTime(FileDate.Local(full));
             // Zwykły plik z prawami Uniksa (skrypt zostaje wykonywalny, prywatny plik prywatny).
             if (!OperatingSystem.IsWindows()) entry.ExternalAttributes = unchecked((0x8000 | (int)PackMode(full)) << 16);
             using var target = entry.Open();
-            counting(source, full).CopyTo(target);
+            counting(source, full).CopyTo(target, 1 << 20);
         }
         // Dowiązania jak w Info-ZIP: typ w prawach Uniksa (S_IFLNK), treścią jest cel. Na końcu, po plikach.
         foreach (var (full, name, linkTarget) in links)
@@ -1119,7 +1192,7 @@ public static class Archives
         List<(string Full, string Name, string Target)> links, Func<Stream, string, ProgressStream> counting, CancellationToken ct)
     {
         static DateTimeOffset TarTime(DateTime utc) => utc < DateTime.UnixEpoch ? DateTimeOffset.UnixEpoch : new DateTimeOffset(utc, TimeSpan.Zero);
-        using var gz = new System.IO.Compression.GZipStream(output, System.IO.Compression.CompressionLevel.Optimal);
+        using var gz = new PackCompression.Gzip(output);
         using var tar = new System.Formats.Tar.TarWriter(gz, System.Formats.Tar.TarEntryFormat.Pax);
         foreach (var (full, name) in dirs)
         {
@@ -1132,6 +1205,7 @@ public static class Archives
         {
             ct.ThrowIfCancellationRequested();
             using var source = File.OpenRead(full);
+            gz.Use(PackCompression.LevelFor(source));
             var entry = TarEntryFor(System.Formats.Tar.TarEntryType.RegularFile, name);
             entry.ModificationTime = TarTime(FileDate.Utc(full));
             var data = counting(source, full);
@@ -1245,7 +1319,9 @@ public static class SevenZip
     static IEnumerable<string> PathDirs() =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 
-    static (int Code, string Out, string Err) Run(IEnumerable<string> args, string? workDir, CancellationToken ct, string? input = null)
+    /// <param name="percent">Procent całości z wyjścia 7-Zipa (potrzebuje <c>-bsp1</c> w argumentach), od 0 do 1.</param>
+    static (int Code, string Out, string Err) Run(IEnumerable<string> args, string? workDir, CancellationToken ct, string? input = null,
+        Action<double>? percent = null)
     {
         var psi = new ProcessStartInfo(Exe ?? throw new InvalidOperationException(L.T("7-Zip nie jest zainstalowany.")))
         {
@@ -1266,7 +1342,7 @@ public static class SevenZip
             p.StandardInput.Close(); // pytanie o hasło ponad to = koniec wejścia, nie zawieszenie
         }
         catch (IOException) { } // 7-Zip skończył, zanim zapytał
-        var outTask = p.StandardOutput.ReadToEndAsync();
+        var outTask = percent == null ? p.StandardOutput.ReadToEndAsync() : FollowAsync(p.StandardOutput, percent);
         var errTask = p.StandardError.ReadToEndAsync();
         while (!p.WaitForExit(200))
         {
@@ -1279,15 +1355,36 @@ public static class SevenZip
         return (p.ExitCode, outTask.Result, errTask.Result);
     }
 
+    /// <summary>Czyta wyjście do końca. Postęp to „ 12% 3 + nazwa” nadpisywane w miejscu znakami cofania albo powrotu karetki.</summary>
+    static async Task<string> FollowAsync(StreamReader output, Action<double> percent)
+    {
+        var all = new System.Text.StringBuilder();
+        var buffer = new char[4096];
+        int n, last = -1;
+        while ((n = await output.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+        {
+            if (all.Length < 1 << 20) all.Append(buffer, 0, n);
+            var found = PercentIn(new string(buffer, 0, n));
+            if (found == null || found == last) continue;
+            last = found.Value;
+            percent(Math.Min(last, 100) / 100.0);
+        }
+        return all.ToString();
+    }
+
+    /// <summary>Ostatni procent postępu w kawałku wyjścia 7-Zipa. Procent w nazwie pliku („100% bawełny”) nim nie jest.</summary>
+    internal static int? PercentIn(string output) =>
+        System.Text.RegularExpressions.Regex.Matches(output, @"(?:^|[\r\n\b])\s*(\d{1,3})%") is { Count: > 0 } m ? int.Parse(m[^1].Groups[1].Value) : null;
+
     /// <summary>
     /// Uruchomienie z hasłem: na standardowe wejście (w argumencie widać je na liście procesów), a gdy się nie da -
     /// <c>-p…</c>. Bez hasła puste <c>-p</c>: 7-Zip nie pyta.
     /// </summary>
-    static (int Code, string Out, string Err) RunWithPassword(List<string> args, int at, string? pw, CancellationToken ct)
+    static (int Code, string Out, string Err) RunWithPassword(List<string> args, int at, string? pw, CancellationToken ct, Action<double>? percent = null)
     {
         bool input = !string.IsNullOrEmpty(pw) && pw.IndexOfAny(['\n', '\r']) < 0 && PromptReadsInput;
         if (!input) args.Insert(at, "-p" + (pw ?? ""));
-        return Run(args, null, ct, input ? pw : null);
+        return Run(args, null, ct, input ? pw : null, percent);
     }
 
     static Exception Error(string archive, string? pw, (int Code, string Out, string Err) r)
@@ -1300,7 +1397,7 @@ public static class SevenZip
     }
 
     /// <summary>Lista wpisów (<c>7z l -slt</c>).</summary>
-    internal static List<(string Key, bool Dir, long Size, DateTime Modified)> List(string archive, string? pw)
+    internal static (List<(string Key, bool Dir, long Size, DateTime Modified)> Entries, bool Encrypted) List(string archive, string? pw)
     {
         var r = RunWithPassword(["l", "-slt", "-sccUTF-8", "--", archive], 3, pw, CancellationToken.None);
         if (r.Code != 0) throw Error(archive, pw, r);
@@ -1308,7 +1405,8 @@ public static class SevenZip
         // Bloki „Path = …” po linii „----------”; pierwszy blok (przed nią) opisuje samo archiwum.
         var body = r.Out;
         int start = body.IndexOf("\n----------", StringComparison.Ordinal);
-        if (start < 0) return result;
+        bool encrypted = false;
+        if (start < 0) return (result, encrypted);
         foreach (var block in body[start..].Split(["\r\n\r\n", "\n\n"], StringSplitOptions.RemoveEmptyEntries))
         {
             string? path = null; bool dir = false; long size = 0; DateTime modified = DateTime.MinValue;
@@ -1325,11 +1423,12 @@ public static class SevenZip
                     case "Attributes": dir |= v.StartsWith('D'); break;
                     case "Size": long.TryParse(v, out size); break;
                     case "Modified": DateTime.TryParse(v.Length > 19 ? v[..19] : v, out modified); break;
+                    case "Encrypted": encrypted |= v == "+"; break;
                 }
             }
             if (path != null) result.Add((path, dir, size, modified));
         }
-        return result;
+        return (result, encrypted);
     }
 
     /// <summary>
@@ -1363,16 +1462,16 @@ public static class SevenZip
     /// potem pliki trafiają tam, gdzie wskazuje <paramref name="destination"/> (jak przy SharpCompress).
     /// </summary>
     internal static void Extract(string archive, string? pw, List<string> keys, string target,
-        Func<string, string?> destination, CancellationToken ct, List<(string Dest, string Target)>? links = null)
+        Func<string, string?> destination, CancellationToken ct, List<(string Dest, string Target)>? links = null, Action<double>? percent = null)
     {
         var temp = Path.Combine(target, ".e3k-7z-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(temp);
         try
         {
             // -spd: nazwy dosłownie („*” i „?” nie są wzorcem). Sam klucz folderu obejmuje jego zawartość.
-            var args = new List<string> { "x", "-y", "-spd", "-sccUTF-8", "-o" + temp, "--", archive };
+            var args = new List<string> { "x", "-y", "-spd", "-sccUTF-8", "-bsp1", "-o" + temp, "--", archive };
             if (!keys.Contains("")) args.AddRange(keys);
-            var r = RunWithPassword(args, 4, pw, ct);
+            var r = RunWithPassword(args, 4, pw, ct, percent);
             if (r.Code > 1) throw Error(archive, pw, r);
             foreach (var file in FilesAndLinks(temp))
             {
@@ -1411,13 +1510,15 @@ public static class SevenZip
     /// swoją i od razu przemianowany - zanim dojdzie właściciel tej nazwy, który inaczej by go zastąpił.
     /// </summary>
     internal static void Pack(IReadOnlyList<Archives.PackSource> sources, IReadOnlyList<(string Parent, string Relative)> excluded,
-        string dest, List<string> warnings, CancellationToken ct, bool keepLinks = false)
+        string dest, List<string> warnings, CancellationToken ct, bool keepLinks = false, Action<double>? percent = null)
     {
+        int parts = sources.Where(s => s.Name != Path.GetFileName(s.Path)).Count()
+            + sources.Where(s => s.Name == Path.GetFileName(s.Path)).GroupBy(ParentOf, PathUtil.Comparer).Count(), part = 0;
         var listFile = Path.Combine(Path.GetTempPath(), "e3k-7z-" + Guid.NewGuid().ToString("N")[..12] + ".txt");
         void Add(string parent, IReadOnlyList<string> names)
         {
             // -spd: nazwy dosłownie (gwiazdka w nazwie pliku to nie wzorzec).
-            var args = new List<string> { "a", "-t7z", "-y", "-sccUTF-8", "-scsUTF-8", "-spd", "-xr!" + TreeCopy.DeletedStaging };
+            var args = new List<string> { "a", "-t7z", "-y", "-sccUTF-8", "-scsUTF-8", "-spd", "-bsp1", "-xr!" + TreeCopy.DeletedStaging };
             if (keepLinks) args.Add("-snl"); // dowiązanie jako dowiązanie; te spoza „skip” nie są rozwijane
             var skip = excluded.Where(e => PathUtil.SamePath(e.Parent, parent)).Select(e => e.Relative).ToList();
             // Plik z listą 7-Zip czyta po swojemu (obcina spacje i cudzysłowy, łamie na nowej linii): wyjątek by nie
@@ -1431,7 +1532,8 @@ public static class SevenZip
             }
             args.AddRange([dest, "--"]);
             args.AddRange(names);
-            var r = Run(args, parent, ct);
+            int before = part++;
+            var r = Run(args, parent, ct, percent: p => percent?.Invoke((before + p) / parts));
             if (r.Code > 1) throw Error(dest, null, r);
             if (r.Code == 1) warnings.AddRange(Warnings(r.Err));
         }

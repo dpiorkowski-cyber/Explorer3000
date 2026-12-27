@@ -66,7 +66,10 @@ public static class Thumbnails
         }
         if (Archives.IsEntry(path)) return _ => null;
         var modified = item.Modified;
-        return _ => FromDesktopCache(path, modified, px) ?? (ViewPrefs.IsImage(item.Name) && item.Size is <= 80L * 1024 * 1024 ? Decode(path, px) : null);
+        var size = item.Size ?? 0;
+        return ct => FromDesktopCache(path, modified, px)
+            ?? (ViewPrefs.IsImage(item.Name) && size <= 80L * 1024 * 1024 ? Decode(path, px) : null)
+            ?? FromSandbox(path, size, px, ct);
     }
 
     static void Work()
@@ -135,6 +138,22 @@ public static class Thumbnails
             catch { }
         }
         return null;
+    }
+
+    /// <summary>
+    /// PDF i film bez miniatury w buforze: robi ją w piaskownicy (<see cref="SandboxPreview"/>) i dopisuje do wspólnego
+    /// bufora pulpitu, więc następnym razem (i w innych programach) jest od razu.
+    /// </summary>
+    static Bitmap? FromSandbox(string path, long size, int px, CancellationToken ct)
+    {
+        if (SandboxPreview.KindOf(path) is not { } media || size <= 0 || media == SandboxPreview.Media.Pdf && size > 200L * 1024 * 1024) return null;
+        var (slot, box) = ThumbnailStore.SlotFor(px);
+        var modified = File.GetLastWriteTimeUtc(path);
+        using var made = SandboxPreview.Render(path, box, ct, box: true);
+        if (made == null) return null;
+        ThumbnailStore.Save(ThumbnailStore.Root(), slot, path, File.ReadAllBytes(made.Image), modified);
+        using var file = File.OpenRead(made.Image);
+        return Bitmap.DecodeToWidth(file, Math.Min(px, box), BitmapInterpolationMode.MediumQuality);
     }
 
     static Bitmap? Decode(string path, int px)

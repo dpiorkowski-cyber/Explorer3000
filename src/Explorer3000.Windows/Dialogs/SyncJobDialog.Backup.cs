@@ -50,19 +50,26 @@ public sealed partial class SyncJobDialog
         _bSources.Text = string.Join(Environment.NewLine, b.Sources);
         _bTarget.Text = b.Target;
         _bCheck.IsChecked = b.Check;
-        _bCheck.Content = L.T("Po kopii sprawdź repozytorium (restic check)");
+        _bCheck.Content = L.T("Po kopii sprawdź, czy da się ją odczytać");
         _bDaily.Text = b.KeepDaily.ToString();
         _bWeekly.Text = b.KeepWeekly.ToString();
         _bMonthly.Text = b.KeepMonthly.ToString();
 
         _backupPart.Children.Add(Header(L.T("Kopia")));
+        if (BackupFolder.MissingRestic(text =>
+            {
+                var missing = Label(text, size: 13);
+                missing.TextWrapping = TextWrapping.Wrap;
+                missing.Foreground = Look.Error;
+                return missing;
+            }) is { } restic) _backupPart.Children.Add(restic);
         _backupPart.Children.Add(Label(L.T("Foldery do kopii (jeden w wierszu, pełne ścieżki):"), size: 13));
         _backupPart.Children.Add(_bSources);
-        _backupPart.Children.Add(Row(L.T("Repozytorium:"), _bTarget));
+        _backupPart.Children.Add(Row(L.T("Gdzie zapisać kopię:"), _bTarget));
         _bTarget.ToolTip = L.T("folder, sftp:ja@serwer:/kopie, rclone:remote:kopie, s3:…");
-        _backupPart.Children.Add(Row(L.T("Hasło repozytorium:"), _bPassword));
+        _backupPart.Children.Add(Row(L.T("Hasło kopii:"), _bPassword));
         _bPassword.ToolTip = SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(src)) == true
-            ? L.T("zapisane - wpisz, aby zmienić") : L.T("hasło repozytorium (zapisywane w magazynie haseł systemu)");
+            ? L.T("zapisane - wpisz, aby zmienić") : L.T("wymyśl hasło i zapisz je też poza komputerem - bez niego kopii nie odczytasz");
         _backupPart.Children.Add(_bCheck);
         var keep = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         foreach (var c in new FrameworkElement[] { Label(L.T("Zostaw kopii:"), size: 13), _bDaily, Label(L.T("dziennych"), secondary: true, size: 13),
@@ -73,8 +80,8 @@ public sealed partial class SyncJobDialog
             keep.Children.Add(c);
         }
         _backupPart.Children.Add(keep);
-        var help = Label(L.T("Kopie przyrostowe z deduplikacją i szyfrowaniem; brak repozytorium = utworzenie. Hasło jest w magazynie haseł systemu i trafia do restic przez zmienną środowiska. Przywracanie: menu zadania → „Przywróć z restic…”.")
-            + " " + L.T("Pliki otwarte w innych programach: migawka VSS (restic --use-fs-snapshot) wymaga uruchomienia jako administrator."), secondary: true, size: 12);
+        var help = Label(L.T("Kopia jest zaszyfrowana, a kolejne zapisują tylko to, co się zmieniło. Hasło jest w magazynie haseł systemu. Przywracanie: menu zadania → „Przywróć z restic…”.")
+            + " " + L.T("Pliki otwarte w innych programach skopiują się pewnie tylko po uruchomieniu Explorera jako administrator."), secondary: true, size: 12);
         help.TextWrapping = TextWrapping.Wrap;
         help.Margin = new Thickness(0, 6, 0, 0);
         _backupPart.Children.Add(help);
@@ -129,7 +136,7 @@ public sealed partial class SyncJobDialog
         if (job.Kind != SyncJobKind.Restic) return null;
         var pass = _bPassword.Password;
         if (pass.Length == 0)
-            return SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(job)) == true ? null : L.T("Podaj hasło repozytorium restic.");
+            return SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(job)) == true ? null : L.T("Podaj hasło kopii.");
         if (SyncBackups.Secrets == null) return L.T("Brak magazynu haseł systemu (Menedżer poświadczeń).");
         try
         {

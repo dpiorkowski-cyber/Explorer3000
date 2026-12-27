@@ -31,6 +31,32 @@ public static class WindowRaise
         });
     }
 
+    /// <summary>
+    /// Własne okno na wierzch. Przy natywnym Waylandzie program sam nie przywróci zminimalizowanego okna (xdg-shell
+    /// nie ma takiej prośby, a Avalonia nie obsługuje tokenu aktywacji), więc np. po Super+E prosi o to KWin.
+    /// </summary>
+    public static void Self()
+    {
+        if (!Available) return;
+        _ = Task.Run(async () =>
+        {
+            try { await RunScriptAsync(SelfScript(Environment.ProcessId), secondTry: false); }
+            catch (Exception ex) { ErrorLog.Write(ex, "WindowRaise"); }
+        });
+    }
+
+    /// <summary>Skrypt KWin 6: przywraca okna procesu i aktywuje to najwyżej w stosie (okno dialogowe nad głównym).</summary>
+    // i18n: bez tłumaczenia - kod JavaScript dla KWin
+    internal static string SelfScript(int pid) => $$"""
+        let top = null;
+        for (const w of workspace.stackingOrder) {
+            if (w.pid !== {{pid}} || !(w.normalWindow || w.dialog)) continue;
+            if (w.minimized) w.minimized = false;
+            top = w;
+        }
+        if (top) workspace.activeWindow = top;
+        """;
+
     const int SecondTryMs = 2500;
 
     /// <summary>Skrypt KWin 6: okno programu (najwyżej w stosie; z nazwą pliku w tytule ma pierwszeństwo).</summary>
@@ -73,7 +99,7 @@ public static class WindowRaise
         again.start();
         """;
 
-    static async Task RunScriptAsync(string script)
+    static async Task RunScriptAsync(string script, bool secondTry = true)
     {
         var dir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } r ? r : Path.GetTempPath();
         var name = "explorer3000-raise-" + Guid.NewGuid().ToString("N")[..12];
@@ -86,7 +112,7 @@ public static class WindowRaise
             // „start” uruchamia wszystko, co czeka. Po numerze (/Scripting/Script<n>) się nie da: KWin bierze go z liczby
             // skryptów, więc przy kilku plikach naraz trafia na numer innego, jeszcze działającego skryptu.
             await DbusSend("/Scripting", "org.kde.kwin.Scripting.start");
-            await Task.Delay(SecondTryMs + 500); // usunięty wcześniej skrypt nie zrobiłby drugiej próby
+            await Task.Delay(secondTry ? SecondTryMs + 500 : 500); // usunięty wcześniej skrypt nie zrobiłby drugiej próby
             await DbusSend("/Scripting", "org.kde.kwin.Scripting.unloadScript", "string:" + name);
         }
         finally

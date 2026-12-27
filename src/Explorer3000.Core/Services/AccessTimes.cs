@@ -92,7 +92,7 @@ public static class AccessTimes
     /// <summary>
     /// Otwiera plik do czytania tak, żeby czytanie nie zmieniło daty ostatniego dostępu: szukanie duplikatów czyta
     /// wiele starych plików i bez tego „nieotwierane od 2 lat” stawałoby się „otwarte dzisiaj”. Linux: O_NOATIME
-    /// (tylko własne pliki), Windows: SetFileTime z samymi jedynkami. Gdy się nie da - zwykłe otwarcie.
+    /// (tylko własne pliki), Windows: -1 w datach uchwytu. Gdy się nie da - zwykłe otwarcie.
     /// </summary>
     internal static FileStream OpenKeepingAccessTime(string path, int bufferSize, FileOptions options)
     {
@@ -123,8 +123,9 @@ public static class AccessTimes
             handle.Dispose();
             return null;
         }
-        long keep = -1; // FILETIME 0xFFFFFFFF:0xFFFFFFFF = nie aktualizuj przy operacjach na tym uchwycie
-        SetFileTime(handle, IntPtr.Zero, ref keep, IntPtr.Zero);
+        // -1 = nie aktualizuj przy operacjach na tym uchwycie. Także czas zmiany wpisu: po nim Cofnij poznaje zmieniony plik.
+        var keep = new WinFileId.FILE_BASIC_INFO { LastAccessTime = -1, ChangeTime = -1 };
+        SetFileInformationByHandle(handle, 0, ref keep, Marshal.SizeOf<WinFileId.FILE_BASIC_INFO>());
         return handle;
     }
 
@@ -132,7 +133,7 @@ public static class AccessTimes
     static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool SetFileTime(SafeFileHandle file, IntPtr creation, ref long lastAccess, IntPtr lastWrite);
+    static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref WinFileId.FILE_BASIC_INFO info, int size);
 
     static int? NtfsSetting() => OperatingSystem.IsWindows() ? ReadNtfsSetting() : null;
 

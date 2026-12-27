@@ -23,6 +23,9 @@ public static class TreeDelete
         Directory.Delete(path, recursive: true);
     }
 
+    /// <summary>Czy w tym folderze (Linux) wolno tworzyć i usuwać pliki.</summary>
+    public static bool CanChange(string folder) => access(folder, CanWrite | CanEnter) == 0;
+
     /// <summary>
     /// Usunięcie na zawsze potwierdzone przez użytkownika: własne foldery bez prawa zapisu (np. skopiowane z płyty)
     /// dostają je przed usuwaniem. Gdy czegoś nie da się usunąć (cudzy folder, brak prawa w folderze nadrzędnym), nie
@@ -79,6 +82,17 @@ public static class TreeDelete
         return null;
     }
 
+    /// <summary>Czy ten użytkownik może tworzyć i usuwać elementy w folderze.</summary>
+    internal static bool CanWriteTo(string folder) => OperatingSystem.IsWindows() || access(folder, CanWrite | CanEnter) == 0;
+
+    /// <summary>
+    /// Folder na dysku tylko do odczytu (obraz dysku, płyta, migawka): nikt w nim niczego nie zapisze. Zwykły brak praw
+    /// to co innego (wtedy program proponuje przejęcie dysku).
+    /// </summary>
+    public static bool IsReadOnlyDisk(string folder) =>
+        !OperatingSystem.IsWindows() && access(folder, CanWrite) != 0 && System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == EROFS;
+
+    const int EROFS = 30;
     const int CanEnter = 1, CanWrite = 2, CanRead = 4; // X_OK, W_OK, R_OK
 
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "access", SetLastError = true)]

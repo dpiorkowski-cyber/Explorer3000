@@ -255,11 +255,11 @@ public static class ResticBackup
     /// <summary>Najdłuższy czas bez postępu kopii albo przywracania.</summary>
     internal static TimeSpan StallLimit = TimeSpan.FromHours(12);
 
-    static Dictionary<string, string> Env(SyncJob job)
+    internal static Dictionary<string, string> Env(SyncJob job)
     {
         var pass = SyncBackups.Secrets?.Get(PasswordTarget(job));
         if (string.IsNullOrEmpty(pass))
-            throw new InvalidOperationException(L.T("Brak hasła repozytorium restic w magazynie haseł systemu - ustaw je w edytorze zadania."));
+            throw new InvalidOperationException(L.T("Brak hasła kopii w magazynie haseł systemu - ustaw je w edytorze zadania."));
         return new() { ["RESTIC_REPOSITORY"] = job.Backup!.Target.Trim(), ["RESTIC_PASSWORD"] = pass };
     }
 
@@ -286,21 +286,70 @@ public static class ResticBackup
     static string? InitRefusal(SyncJob job, bool scheduled)
     {
         var target = job.Backup!.Target.Trim();
+        if (DiskMissing(target) is { } disk) return disk;
         // Zadanie sprzed tej wersji ma udaną kopię, ale nie ma zapisanego adresu: nowe repozytorium tylko z okna (▶).
         if (IsKnown(job) || scheduled && SyncFreshness.LastSuccessUtc(SyncRunner.LoadStatus(job)) != null)
             return L.F("W {0} nie ma repozytorium, z którego to zadanie korzystało. Sprawdź, czy dysk jest podłączony. Nic nie skopiowano. Jeśli repozytorium ma powstać od nowa, podaj w zadaniu inny folder albo użyj polecenia restic init.", target);
-        if (Path.IsPathFullyQualified(target) && !Directory.Exists(target)
-            && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(target)) is { } parent && !Directory.Exists(parent))
-            return L.F("Folder {0} nie istnieje. Podłącz dysk albo utwórz ten folder - repozytorium powstanie w nim przy następnym uruchomieniu.", parent);
+        if (MissingFolder(job) is { } parent)
+            return L.F("Folder {0} nie istnieje. Uruchom kopię z okna (▶), a program zapyta, czy go utworzyć. Jeśli ma być na innym dysku, najpierw go podłącz.", parent);
         return null;
+    }
+
+    /// <summary>Komunikat, gdy miejsce kopii leży na dysku, którego teraz nie ma (testy podmieniają sprawdzenie); null = jest.</summary>
+    public static string? DiskMissing(string target) => Path.IsPathFullyQualified(target.Trim()) && NotMounted(target.Trim()) is { } disk
+        ? L.F("Dysk z folderu {0} nie jest podłączony albo zamontowany. Podłącz go i spróbuj jeszcze raz. Nic nie skopiowano.", disk) : null;
+
+    internal static Func<string, string?> NotMounted = MountTable.NotMounted;
+
+    /// <summary>
+    /// Folder, w którym ma powstać repozytorium, a którego nie ma: okno pyta, czy go utworzyć, harmonogram nigdy go nie
+    /// zakłada. Null, gdy folder jest, repozytorium nie jest folderem (sftp, rclone, s3) albo zadanie już z niego
+    /// korzystało (wtedy brak to odłączony dysk, a nie powód do zakładania).
+    /// </summary>
+    public static string? MissingFolder(SyncJob job)
+    {
+        var target = job.Backup?.Target.Trim() ?? "";
+        return job.Kind is SyncJobKind.Restic or SyncJobKind.AppBackup && Path.IsPathFullyQualified(target) && !Directory.Exists(target) && !IsKnown(job)
+            && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(target)) is { } parent && !Directory.Exists(parent) ? parent : null;
     }
 
     public static void Run(SyncJob job, SyncResult result, CancellationToken ct, IProgress<string>? progress, bool scheduled = false)
     {
         var b = job.Backup!;
-        var restic = ExternalTool.Exe("restic");
         var env = Env(job);
 
+        EnsureRepository(job, result, env, ct, progress, scheduled);
+
+        var args = new List<string> { "--exclude-caches" };
+        if (OperatingSystem.IsWindows()) args.Add("--use-fs-snapshot"); // VSS: spójne pliki otwarte w innych programach (wymaga uprawnień administratora - bez nich restic zgłosi błąd)
+        var (code, summary, err) = Backup(job, env, ct, progress, args, b.Sources);
+        if (summary != null)
+        {
+            result.Copied = summary.FilesNew;
+            result.Overwritten = summary.FilesChanged;
+            result.Bytes = summary.DataAdded;
+            SyncBackups.Log(result, L.F("Kopia {0}: nowe pliki {1}, zmienione {2}, bez zmian {3}", summary.SnapshotId, summary.FilesNew, summary.FilesChanged, summary.FilesUnmodified), b.Target, summary.DataAdded);
+        }
+        if (code == 3)
+        {
+            SyncBackups.Fail(result, L.T("Odczyt"), "", L.T("Migawka powstała, ale części plików nie udało się odczytać: ") + LastLine(err));
+            // „keep-daily” zostawia najnowszą z dnia - niepełna migawka wyparłaby pełną.
+            SyncBackups.Log(result, L.T("Retencja pominięta, bo migawka jest niepełna - starsze migawki zostają"), b.Target);
+        }
+        else Retention(job, result, env, ct, progress);
+
+        if (b.Check) CheckRepository(job, result, env, ct, progress);
+    }
+
+    /// <summary>
+    /// Repozytorium istnieje i nie ma po nikim blokady; gdy go nie ma, powstaje (<paramref name="scheduled"/> i
+    /// <see cref="InitRefusal"/> pilnują, żeby nie powstało w złym miejscu; <paramref name="neverScheduledInit"/>:
+    /// z harmonogramu nigdy).
+    /// </summary>
+    internal static void EnsureRepository(SyncJob job, SyncResult result, IDictionary<string, string> env, CancellationToken ct,
+        IProgress<string>? progress, bool scheduled, bool neverScheduledInit = false)
+    {
+        var restic = ExternalTool.Exe("restic");
         progress?.Report(L.T("Sprawdzanie repozytorium…"));
         // Bez blokady: przerwane „prune” zostawia blokadę wyłączną i samo sprawdzenie kończyłoby się błędem.
         var (code, _, err) = ExternalTool.Run(restic, new[] { "cat", "config", "--no-lock" }, ct, env, timeout: TimeSpan.FromMinutes(10));
@@ -314,22 +363,33 @@ public static class ResticBackup
             if (code == 10 || err.Contains("does not exist", StringComparison.OrdinalIgnoreCase) || err.Contains("Is there a repository", StringComparison.OrdinalIgnoreCase))
             {
                 if (InitRefusal(job, scheduled) is { } refusal) throw new IOException(refusal);
+                if (scheduled && neverScheduledInit)
+                    throw new IOException(L.F("W {0} nie ma jeszcze żadnej kopii. Pierwszą uruchom z okna (▶), następne zrobi harmonogram.", job.Backup!.Target.Trim()));
                 ExternalTool.Check(restic, new[] { "init" }, ct, env, timeout: TimeSpan.FromMinutes(10));
-                SyncBackups.Log(result, L.T("Utworzono repozytorium"), b.Target);
+                SyncBackups.Log(result, L.T("Utworzono repozytorium"), job.Backup!.Target);
             }
             else if (code == 12 || err.Contains("wrong password", StringComparison.OrdinalIgnoreCase))
-                throw new IOException(L.T("Złe hasło repozytorium restic."));
+                throw new IOException(L.T("Złe hasło kopii."));
             else throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
         }
-
         Remember(job);
+    }
 
-        var args = new List<string> { "backup", "--json", "--exclude-caches", "--tag", Tag(job) };
-        if (OperatingSystem.IsWindows()) args.Add("--use-fs-snapshot"); // VSS: spójne pliki otwarte w innych programach (wymaga uprawnień administratora - bez nich restic zgłosi błąd)
+    /// <summary>
+    /// <c>restic backup</c> folderów ze znacznikiem zadania. Kod 0 albo 3 (części plików nie udało się odczytać);
+    /// inny to wyjątek. Po braku miejsca sprzątane są dane niedokończonej kopii (same <c>forget --prune</c> ich nie usuwa).
+    /// </summary>
+    internal static (int Code, Summary? Summary, string Stderr) Backup(SyncJob job, IDictionary<string, string> env, CancellationToken ct,
+        IProgress<string>? progress, IEnumerable<string> options, IEnumerable<string> paths)
+    {
+        var restic = ExternalTool.Exe("restic");
+        var args = new List<string> { "backup", "--json" };
+        args.AddRange(options);
+        args.AddRange(new[] { "--tag", Tag(job) });
         args.Add("--");
-        args.AddRange(b.Sources);
+        args.AddRange(paths);
         Summary? summary = null;
-        (code, _, err) = ExternalTool.Run(restic, args, ct, env, line =>
+        var (code, _, err) = ExternalTool.Run(restic, args, ct, env, line =>
         {
             if (ParseLine(line) is { } m)
             {
@@ -339,42 +399,46 @@ public static class ResticBackup
         }, timeout: StallLimit, progressed: Progressed(), gentle: true); // duża pierwsza kopia trwa dłużej: limit tylko na brak postępu
         if (code == 3 && OperatingSystem.IsWindows() && err.Contains("VSS", StringComparison.OrdinalIgnoreCase))
             err += "\n" + L.T("Migawka VSS wymaga uruchomienia programu jako administrator.");
-        if (code is not (0 or 3)) throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
-        if (summary != null)
+        if (code is not (0 or 3))
         {
-            result.Copied = summary.FilesNew;
-            result.Overwritten = summary.FilesChanged;
-            result.Bytes = summary.DataAdded;
-            SyncBackups.Log(result, L.F("Migawka {0}: nowe pliki {1}, zmienione {2}, bez zmian {3}", summary.SnapshotId, summary.FilesNew, summary.FilesChanged, summary.FilesUnmodified), b.Target, summary.DataAdded);
+            if (err.Contains("no space left", StringComparison.OrdinalIgnoreCase) || err.Contains("not enough space", StringComparison.OrdinalIgnoreCase))
+            {
+                progress?.Report(L.T("Zabrakło miejsca, sprzątanie po niedokończonej kopii…"));
+                // --max-repack-size 0: tylko usuwa nieużywane paczki, nie przepisuje ich (na to nie ma miejsca).
+                var prune = ExternalTool.Run(restic, new[] { "prune", "--max-repack-size", "0" }, ct, env, gentle: true, timeout: TimeSpan.FromHours(1));
+                err += "\n" + (prune.Code == 0 ? L.T("Brak miejsca: usunięto dane niedokończonej kopii, starsze kopie są całe.")
+                    : L.T("Brak miejsca: nie udało się posprzątać po niedokończonej kopii."));
+            }
+            throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
         }
-        if (code == 3)
-        {
-            SyncBackups.Fail(result, L.T("Odczyt"), "", L.T("Migawka powstała, ale części plików nie udało się odczytać: ") + LastLine(err));
-            // „keep-daily” zostawia najnowszą z dnia - niepełna migawka wyparłaby pełną.
-            SyncBackups.Log(result, L.T("Retencja pominięta, bo migawka jest niepełna - starsze migawki zostają"), b.Target);
-        }
+        return (code, summary, err);
+    }
+
+    /// <summary><c>forget --prune</c> migawek tego zadania według retencji dzienne / tygodniowe / miesięczne.</summary>
+    internal static void Retention(SyncJob job, SyncResult result, IDictionary<string, string> env, CancellationToken ct, IProgress<string>? progress)
+    {
+        var b = job.Backup!;
+        progress?.Report(L.T("Retencja (forget --prune)…"));
+        var args = new[] { "forget", "--prune", "--json",
+            "--keep-daily", b.KeepDaily.ToString(), "--keep-weekly", b.KeepWeekly.ToString(), "--keep-monthly", b.KeepMonthly.ToString(),
+            "--tag", Tag(job) };
+        var forget = ExternalTool.Run(ExternalTool.Exe("restic"), args, ct, env, gentle: true);
+        if (forget.Code != 0) SyncBackups.Fail(result, L.T("Retencja"), b.Target, LastLine(forget.Stderr));
         else
         {
-            progress?.Report(L.T("Retencja (forget --prune)…"));
-            var forget = ExternalTool.Run(restic, new[] { "forget", "--prune", "--json",
-                "--keep-daily", b.KeepDaily.ToString(), "--keep-weekly", b.KeepWeekly.ToString(), "--keep-monthly", b.KeepMonthly.ToString(),
-                "--tag", Tag(job) }, ct, env, gentle: true);
-            if (forget.Code != 0) SyncBackups.Fail(result, L.T("Retencja"), b.Target, LastLine(forget.Stderr));
-            else
-            {
-                int removed = CountRemoved(forget.Stdout);
-                result.Deleted += removed;
-                if (removed > 0) SyncBackups.Log(result, L.F("Usunięto stare migawki (retencja): {0}", removed), b.Target);
-            }
+            int removed = CountRemoved(forget.Stdout);
+            result.Deleted += removed;
+            if (removed > 0) SyncBackups.Log(result, L.F("Usunięto stare migawki (retencja): {0}", removed), b.Target);
         }
+    }
 
-        if (b.Check)
-        {
-            progress?.Report(L.T("Sprawdzanie repozytorium (check)…"));
-            var check = ExternalTool.Run(restic, new[] { "check" }, ct, env, gentle: true);
-            if (check.Code != 0) SyncBackups.Fail(result, L.T("Sprawdzanie repozytorium"), b.Target, LastLine(check.Stderr + "\n" + check.Stdout));
-            else SyncBackups.Log(result, L.T("Repozytorium sprawdzone - bez błędów"), b.Target);
-        }
+    internal static void CheckRepository(SyncJob job, SyncResult result, IDictionary<string, string> env, CancellationToken ct,
+        IProgress<string>? progress, params string[] options)
+    {
+        progress?.Report(L.T("Sprawdzanie repozytorium (check)…"));
+        var check = ExternalTool.Run(ExternalTool.Exe("restic"), new[] { "check" }.Concat(options), ct, env, gentle: true);
+        if (check.Code != 0) SyncBackups.Fail(result, L.T("Sprawdzanie repozytorium"), job.Backup!.Target, LastLine(check.Stderr + "\n" + check.Stdout));
+        else SyncBackups.Log(result, L.T("Repozytorium sprawdzone - bez błędów"), job.Backup!.Target);
     }
 
     public static List<ResticSnapshot> Snapshots(SyncJob job, CancellationToken ct = default) =>
@@ -477,5 +541,5 @@ public static class ResticBackup
         return list.OrderByDescending(s => s.Time).ToList();
     }
 
-    static string LastLine(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
+    internal static string LastLine(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
 }

@@ -157,6 +157,16 @@ public sealed class App : Application
         {
             try
             {
+                // Aktualizacja w terminalu przy otwartym programie: treść błędu nic nie mówi, pomaga tylko ponowne uruchomienie.
+                if (LinuxUpdates.ReplacedWhileRunning
+                    && (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows.OfType<MainWindow>().FirstOrDefault() is { } main)
+                {
+                    if (await Dialogs.Choose(owner, "Explorer3000",
+                            L.T("Program został zaktualizowany, gdy był otwarty. To okno działa jeszcze w starej wersji i część funkcji w nim zawodzi, tak jak teraz. Uruchom program ponownie, a wszystko wróci do normy."),
+                            L.T("Uruchom ponownie"), L.T("Później")) == 0)
+                        main.RestartApplication();
+                    return;
+                }
                 if (await Dialogs.Choose(owner, "Explorer3000",
                         log != null
                             ? L.T($"Nieoczekiwany błąd:\n\n{e.Exception.Message}\n\nSzczegóły: {log}")
@@ -212,6 +222,8 @@ public sealed class App : Application
                 Explorer3000.Linux.Services.SyncScheduler.Retarget(jobs);
             });
 
+        if (!AdminMode.Active) Task.Run(TempFiles.CleanUp); // pliki robocze po przerwanej pracy i stare wypakowane z archiwów
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // Zamykaniem steruje okno: w trybie pracy w tle zamknięcie je chowa, a program kończy "Zakończ" z zasobnika.
@@ -235,10 +247,14 @@ public sealed class App : Application
                 window.StartBackgroundServices();
                 ShareUi.StartAuto(); // tylko udostępnienia z „uruchamiaj razem z Explorer3000”
                 desktop.Exit += (_, _) => ShareUi.StopAll();
+                NativeWayland.AfterStart(Config, confirm => desktop.Exit += (_, _) => confirm());
             }
+            bool sharedDone = false;
             window.Opened += (_, _) =>
             {
                 if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);
+                if (!sharedDone) SharedSettingsUi.OnStart(); // wspólne ustawienia drugiego komputera
+                sharedDone = true;
             };
             if (!AdminMode.Active)
                 SingleInstance.StartServer(message =>
@@ -297,6 +313,7 @@ public sealed class App : Application
         HostLaunch.Install(); // własne rodzaje połączeń (Programy połączeń) widoczne dla Core
         // Hasła udostępnionych folderów tam, gdzie hasła hostów; pełna kopia (eksport, kopie zapasowe) zawiera config.json.
         Explorer3000.Services.Sharing.ShareManager.Secrets = Remote.Secrets;
+        Explorer3000.Services.Sharing.HttpsShareServer.Thumbnailer = ShareThumbnailer.Make; // widok na telewizor
         HostsVault.ProgramConfig = () => Config;
         _main = main;
         Remote.ConnectionChanged = c => Avalonia.Threading.Dispatcher.UIThread.Post(() =>

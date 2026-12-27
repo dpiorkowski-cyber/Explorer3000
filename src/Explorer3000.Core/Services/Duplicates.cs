@@ -487,7 +487,7 @@ static class WinFileId
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct FILE_BASIC_INFO
+    internal struct FILE_BASIC_INFO
     {
         public long CreationTime, LastAccessTime, LastWriteTime, ChangeTime;
         public uint FileAttributes;

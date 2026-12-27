@@ -60,6 +60,7 @@ public sealed class RecommendedWindow : DialogWindow
             FontSize = 13,
         });
         Body.Children.Add(_list);
+        Body.MinHeight = 640; // lista programów dochodzi po otwarciu
         AddButton(L.T("Zamknij"), () => Close(), primary: true);
         Opened += async (_, _) => await RefreshAsync();
     }

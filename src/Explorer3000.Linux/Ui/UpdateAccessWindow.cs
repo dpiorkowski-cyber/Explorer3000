@@ -48,7 +48,9 @@ public sealed class UpdateAccessWindow : DialogWindow
         _note.Text = L.T("To token z dostępem do całego konta. Bezpieczniejszy jest token „fine-grained” tylko do odczytu jednego repozytorium.");
         _note.IsVisible = false;
         Body.Children.Add(_note);
+        Reserve(_note);
         _error.Foreground = Look.Error;
+        _error.MinHeight = 36; // potwierdzenie i błędy GitHuba: dwie linie
         Body.Children.Add(_error);
         _token.TextChanged += (_, _) => _note.IsVisible = UpdateAccess.IsBroadToken(_token.Text);
 

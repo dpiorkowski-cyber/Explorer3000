@@ -10,7 +10,10 @@ url="https://github.com/dpiorkowski-cyber/Explorer3000"
 license=('MIT')
 depends=('icu' 'fontconfig' 'ttf-font' 'libx11' 'libice' 'libsm' 'gnutls' 'openssl' 'libsecret' 'xdg-utils')
 optdepends=('plocate: wyszukiwanie na całym komputerze'
-            'libxtst: pasek folderów przy oknach otwierania i zapisu (X11)')
+            'libxtst: pasek folderów przy oknach otwierania i zapisu (X11)'
+            'wayland: natywny Wayland (próba)'
+            'libxkbcommon: natywny Wayland (próba)'
+            'restic: kopie zapasowe folderów i aplikacji')
 provides=('explorer3000')
 conflicts=('explorer3000')
 options=('!strip' '!debug')
@@ -27,4 +30,18 @@ package() {
   install -Dm644 "${srcdir}/explorer3000/portal/explorer3000.portal" "${pkgdir}/usr/share/xdg-desktop-portal/portals/explorer3000.portal"
   install -Dm644 "${srcdir}/explorer3000/portal/org.freedesktop.impl.portal.desktop.explorer3000.service" "${pkgdir}/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.explorer3000.service"
   install -Dm644 "${srcdir}/explorer3000/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  # Komunikat po aktualizacji, gdy program jest otwarty. Archiwa sprzed 3.0.0 (powrót na starszą wersję) nie mają skryptu.
+  if [ -f "${srcdir}/explorer3000/after-update.sh" ]; then
+    install -Dm644 /dev/stdin "${pkgdir}/usr/share/libalpm/hooks/explorer3000.hook" <<'HOOK'
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = explorer3000-bin
+
+[Action]
+Description = Checking for a running Explorer3000...
+When = PostTransaction
+Exec = /opt/explorer3000/after-update.sh
+HOOK
+  fi
 }

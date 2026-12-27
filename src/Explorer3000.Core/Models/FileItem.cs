@@ -87,6 +87,7 @@ public sealed class FileItem : INotifyPropertyChanged
     }
 
     bool _isCut, _isDropTarget, _isRenaming;
+    GitState? _git;
 
     /// <summary>Trwa zmiana nazwy w miejscu - napis w wierszu jest schowany pod polem edycji.</summary>
     public bool IsRenaming
@@ -97,6 +98,32 @@ public sealed class FileItem : INotifyPropertyChanged
             if (_isRenaming == value) return;
             _isRenaming = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRenaming)));
+        }
+    }
+
+    LabelInfo? _labels;
+
+    /// <summary>Etykiety i komentarz z atrybutów pliku (Linux); null = jeszcze nie czytane.</summary>
+    public LabelInfo? Labels
+    {
+        get => _labels;
+        set
+        {
+            if (Equals(_labels, value)) return;
+            _labels = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Labels)));
+        }
+    }
+
+    /// <summary>Stan w repozytorium gita (znacznik przy nazwie); null = bez zmian albo poza repozytorium.</summary>
+    public GitState? Git
+    {
+        get => _git;
+        set
+        {
+            if (_git == value) return;
+            _git = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Git)));
         }
     }
 

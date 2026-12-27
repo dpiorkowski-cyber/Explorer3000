@@ -175,7 +175,8 @@ public sealed class SyncRunDialog : DialogBase
         buttons.Children.Add(_primary);
         buttons.Children.Add(_cancel);
 
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        // Podgląd zmian, potem postęp i wynik.
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MinHeight = job.IsFolders ? 540 : 330 };
         body.Children.Add(_title);
         body.Children.Add(_info);
         body.Children.Add(_bar);
@@ -185,7 +186,19 @@ public sealed class SyncRunDialog : DialogBase
         body.Children.Add(buttons);
         SetBody(body);
 
-        Loaded += async (_, _) => await AnalyzeAsync();
+        // Długi komunikat zawija się zamiast wychodzić poza okno.
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        var line = new FrameworkElementFactory(typeof(TextBlock));
+        line.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+        line.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        _list.ItemTemplate = new DataTemplate { VisualTree = line };
+
+        Loaded += async (_, _) =>
+        {
+            // Kolejka nie pyta, a folder zakładamy przed poleceniem „przed”.
+            if (!AutoCloseOnSuccess) BackupFolder.Offer(this, _job);
+            await AnalyzeAsync();
+        };
         Closing += (_, e) =>
         {
             if (_running)
@@ -468,6 +481,7 @@ public sealed class SyncRunDialog : DialogBase
         _bar.Visibility = Visibility.Collapsed;
         _progress.Visibility = Visibility.Visible;
         _progress.Start();
+        Look.TwoLines(_info, on: true);
         _title.Text = L.T("Synchronizacja…");
 
         var progress = new LatestProgress<SyncProgress>(p =>
@@ -546,10 +560,11 @@ public sealed class SyncRunDialog : DialogBase
     {
         ReleaseLock(); // skończone: otwarte okno z wynikiem nie może blokować harmonogramu
         _title.Text = title;
+        if (_progress.Visibility == Visibility.Visible) Look.TwoLines(_info, on: false);
         _info.Text = ""; // czas i prędkości pokazuje panel postępu
         _bar.Visibility = Visibility.Collapsed;
         _list.Items.Clear();
-        foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(e);
+        foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(SystemMessages.Explain(e));
         _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _primary.Visibility = Visibility.Collapsed;
         _override.Visibility = Visibility.Collapsed;

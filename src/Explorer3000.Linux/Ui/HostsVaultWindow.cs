@@ -134,6 +134,8 @@ public static class VaultDialogs
         warning.IsVisible = error.IsVisible = false;
         w.Body.Children.Add(warning);
         w.Body.Children.Add(error);
+        warning.MinHeight = 32;
+        w.Reserve(warning);
         fresh.TextChanged += (_, _) =>
         {
             var msg = HostsVault.PasswordWarning(fresh.Text ?? "");
@@ -237,7 +239,7 @@ public sealed class HostsVaultWindow : DialogWindow
     readonly CheckBox _bEnabled = new() { Content = L.T("Rób kopie automatycznie") };
     readonly CheckBox _bStartup = new() { Content = L.T("przy starcie programu"), Margin = new Thickness(0, 0, 16, 0) };
     readonly CheckBox _bDaily = new() { Content = L.T("raz na dobę"), Margin = new Thickness(0, 0, 16, 0) };
-    readonly CheckBox _bAllKeys = new() { Content = L.T("z wszystkimi kluczami z .ssh") };
+    readonly CheckBox _bAllKeys = new() { Content = L.T("także klucze z .ssh, których hosty nie używają") };
     readonly TextBox _bFolder = new() { IsReadOnly = true };
     readonly TextBox _bKeep = new() { Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
     readonly TextBlock _bPwState = Look.Text("", 12, muted: true);
@@ -293,6 +295,9 @@ public sealed class HostsVaultWindow : DialogWindow
         Body.Children.Add(Look.Text(L.T("Pełna kopia jest zaszyfrowana osobnym hasłem (może być inne niż hasło główne) - bez niego nikt jej nie odczyta, łącznie z listą hostów. Przenosi bazę na inny komputer, także między Linuksem i Windows."), 12, muted: true));
 
         // --- kopie zapasowe
+        Body.Children.Add(Look.Text(L.T("Na kilku komputerach"), 14, bold: true));
+        Body.Children.Add(new WrapPanel { Children = { Small(L.T("Wspólne ustawienia…"), () => _ = new SharedSettingsWindow().ShowDialog<bool>(this), L.T("Hosty, ulubione, motywy, skróty i wyszukiwania przez zaszyfrowany plik w wybranym folderze")) } });
+
         Body.Children.Add(Look.Text(L.T("Kopie zapasowe"), 14, bold: true));
         foreach (var c in new[] { _bEnabled, _bStartup, _bDaily, _bAllKeys })
             c.IsCheckedChanged += (_, _) => SaveBackupSettings();

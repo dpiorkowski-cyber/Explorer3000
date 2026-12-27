@@ -44,57 +44,80 @@ public static class ArchiveUi
         }
     }
 
-    /// <summary>
-    /// Elementy z archiwum → folder tymczasowy (z kartą postępu). Zwraca ścieżki wypakowanych elementów (w tej samej
-    /// kolejności) i folder do usunięcia po użyciu; null = anulowano albo błąd (komunikat już pokazany).
-    /// </summary>
-    public static async Task<(List<string> Paths, string Temp)?> ExtractToTempAsync(IReadOnlyList<string> sources)
+    /// <summary>Elementy wypakowane do folderu roboczego, gotowe do przeniesienia na miejsce.</summary>
+    /// <param name="Paths">Wypakowane elementy z <paramref name="Temp"/>.</param>
+    /// <param name="Beside">Folder roboczy leży w folderze docelowym.</param>
+    /// <param name="Row">Wiersz, w którym trwa cała operacja, od wypakowania po podsumowanie.</param>
+    public sealed record Extracted(IReadOnlyList<string> Paths, string Temp, bool Beside, string Archive, OperationRow Row, CancellationTokenSource Abort, TimeSpan Elapsed)
     {
-        var temp = Path.Combine(Archives.TempRoot, "kopia-" + Guid.NewGuid().ToString("N")[..8]);
-        using var card = App.Ops.StartProgress(L.T("Wypakowywanie z archiwum"), delayMs: 400);
-        var skipped = new List<string>();
+        /// <summary>Ścieżka do pokazania: archiwum zamiast folderu roboczego.</summary>
+        public string Shown(string path) => PathUtil.Rebase(path, Temp, Archive);
+    }
+
+    /// <summary>
+    /// Wypakowuje elementy z archiwów, z postępem w oknie operacji. Duże od razu w folderze docelowym (<see cref="Archives.NewTemp"/>).
+    /// Null: anulowano albo błąd, o którym użytkownik już wie.
+    /// </summary>
+    public static async Task<Extracted?> ExtractToTempAsync(IReadOnlyList<string> sources, string targetDir)
+    {
+        var groups = sources.GroupBy(s => Archives.TrySplit(s, out var a, out _) ? a : "", PathUtil.Comparer).ToList();
+        (long Bytes, int Files) size = default;
+        (string Folder, bool Beside) temp;
+        long? free;
         try
         {
-            bool done = await WithPasswordAsync(async () =>
-            {
-                skipped.Clear(); // ponowienie po haśle zaczyna od nowa
-                // Każde archiwum osobno (zaznaczenie z jednego panelu jest zwykle z jednego archiwum).
-                foreach (var group in sources.GroupBy(s => Archives.TrySplit(s, out var a, out _) ? a : "", PathUtil.Comparer))
+            // Hasło przed otwarciem okna postępu: pytanie zadane później zostawało pod nim.
+            if (!await WithPasswordAsync(() => Task.Run(() =>
                 {
-                    var progress = new Progress<(long Bytes, long Total, string Name)>(p =>
-                        card.Report(p.Name, p.Total > 0 ? (double)p.Bytes / p.Total : null));
-                    skipped.AddRange(await Archives.ExtractAsync(group.ToList(), temp, progress, card.Token));
-                }
-            });
-            if (!done)
+                    Archives.RequirePassword(sources);
+                    size = Archives.Measure(sources);
+                }))) return null;
+            (temp, free) = await Task.Run(() =>
             {
-                TryDelete(temp);
-                return null;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            TryDelete(temp);
-            App.Ops.Status(L.T("Anulowano"));
-            return null;
+                var place = Archives.NewTemp(sources, targetDir, size.Bytes);
+                // Bez miejsca w folderze docelowym też nie ma po co zaczynać, nawet gdy pliki idą przez inny dysk.
+                var there = PackSize.FreeSpace(targetDir);
+                return (place, PackSize.MayNotFit(size.Bytes, there) ? there : PackSize.FreeSpace(Path.GetDirectoryName(place.Folder)!));
+            });
         }
         catch (Exception ex)
         {
-            TryDelete(temp);
             App.Ops.Warn(L.T($"Nie udało się wypakować:\n{ex.Message}"));
             return null;
         }
-        if (Archives.SkippedLinksText(skipped) is { } text) App.Ops.Warn(text);
-        // Wskazane dowiązanie, którego nie utworzono, nie ma czego kopiować (mówi o nim komunikat wyżej).
-        var paths = sources.Select(s => Path.Combine(temp, Path.GetFileName(Path.TrimEndingDirectorySeparator(s))))
-            .Where(p => skipped.Count == 0 || Path.Exists(p) || new FileInfo(p).LinkTarget != null).ToList();
-        return (paths, temp);
+        if (PackSize.MayNotFit(size.Bytes, free))
+        {
+            await Task.Run(() => TryDelete(temp.Folder));
+            App.Ops.Warn(L.F("Za mało miejsca, żeby wypakować: potrzeba {0}, a wolne jest {1}.", Fmt.Size(size.Bytes), Fmt.Size(free!.Value)));
+            return null;
+        }
+        var skipped = new List<string>();
+        var name = Path.GetFileName(groups[0].Key);
+        Extracted? result = null;
+        await App.Ops.WorkAsync(L.T("Wypakowywanie"), groups.Count == 1 ? $"„{name}”" : Fmt.Count(sources.Count), PathUtil.DisplayName(targetDir),
+            [Path.GetDirectoryName(groups[0].Key)!, targetDir], _ => size, async work =>
+            {
+                bool ok = await WithPasswordAsync(async () =>
+                {
+                    skipped.Clear(); // ponowienie po haśle zaczyna od nowa
+                    foreach (var group in groups)
+                        skipped.AddRange(await work.RunAsync(() => Archives.ExtractAsync(group.ToList(), temp.Folder, Archives.ShowTarget(work.Progress, temp.Folder, targetDir), work.Token, work.Checkpoint)));
+                });
+                return ok ? L.F("Wypakowano: {0}", name) : null;
+            }, L.T("Nie udało się wypakować."), L.T("Anulowano"), next: (row, abort, elapsed) =>
+            {
+                // Wskazane dowiązanie, którego nie utworzono, nie ma czego przenosić (mówi o nim komunikat niżej).
+                var paths = sources.Select(s => Path.Combine(temp.Folder, Path.GetFileName(Path.TrimEndingDirectorySeparator(s))))
+                    .Where(p => skipped.Count == 0 || Path.Exists(p) || new FileInfo(p).LinkTarget != null).ToList();
+                result = new Extracted(paths, temp.Folder, temp.Beside, groups[0].Key, row, abort, elapsed);
+            });
+        if (result == null) await Task.Run(() => TryDelete(temp.Folder));
+        else if (Archives.SkippedLinksText(skipped) is { } text) App.Ops.Warn(text);
+        return result;
     }
 
-    public static void TryDelete(string dir)
-    {
-        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
-    }
+    /// <summary>Usuwa folder roboczy; nieudane usuwanie to nie błąd operacji.</summary>
+    public static void TryDelete(string dir) => TempFiles.Delete(dir);
 
     /// <summary>Otwiera plik z archiwum programem (wypakowanie do folderu tymczasowego). Zwraca ścieżkę albo null.</summary>
     public static async Task<string?> ExtractForOpenAsync(string path)
@@ -159,32 +182,32 @@ public static class ArchiveUi
         var suggested = sources.Count == 1
             ? StripArchiveExtension(Path.GetFileName(Path.TrimEndingDirectorySeparator(sources[0])))
             : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } f ? f : L.T("Archiwum");
-        var dlg = new PackDialog(suggested) { Owner = Owner };
+        var dlg = new PackDialog(suggested, sources, folder) { Owner = Owner };
         if (dlg.ShowDialog() != true) return;
-        var dest = Path.Combine(folder, dlg.FileName + Archives.Extension(dlg.Format));
+        // Odczyt tutaj: pakowanie idzie w tle, a kontrolki okna wolno czytać tylko z wątku okna.
+        var (format, keepLinks) = (dlg.Format, dlg.KeepLinks);
+        var dest = Path.Combine(folder, dlg.FileName + Archives.Extension(format));
         if (File.Exists(dest))
         {
             App.Ops.Warn(L.T($"Plik {Path.GetFileName(dest)} już istnieje - wybierz inną nazwę."));
             return;
         }
-        using var card = App.Ops.StartProgress(L.T($"Pakowanie → {Path.GetFileName(dest)}"), delayMs: 300);
-        try
-        {
-            var progress = new Progress<(long Bytes, long Total, string Name)>(p =>
-                card.Report(p.Name, p.Total > 0 ? (double)p.Bytes / p.Total : null));
-            var unrestorable = new List<string>();
-            var warnings = await Archives.PackAsync(sources, dest, dlg.Format, progress, card.Token, dlg.KeepLinks, unrestorable);
-            App.Ops.Status(L.T($"Utworzono {Path.GetFileName(dest)}"));
-            if (Archives.PackReport(Path.GetFileName(dest), warnings, unrestorable) is { } report) App.Ops.Warn(report);
-        }
-        catch (OperationCanceledException)
-        {
-            App.Ops.Status(L.T("Anulowano"));
-        }
-        catch (Exception ex)
-        {
-            App.Ops.Warn(L.T($"Nie udało się spakować:\n{ex.Message}"));
-        }
+        long before = 0;
+        var warnings = new List<string>();
+        var unrestorable = new List<string>();
+        bool packed = await App.Ops.WorkAsync(L.T("Pakowanie"), sources.Count == 1 ? $"„{Path.GetFileName(Path.TrimEndingDirectorySeparator(sources[0]))}”" : Fmt.Count(sources.Count),
+            Path.GetFileName(dest), [folder, folder], ct =>
+            {
+                var count = PackSize.Measure(sources, null, ct);
+                before = count.Bytes;
+                return (count.Bytes, (int)Math.Min(count.Files, int.MaxValue));
+            }, async work =>
+            {
+                warnings.AddRange(await work.RunAsync(() => Archives.PackAsync(sources, dest, format, work.Progress, work.Token, keepLinks, unrestorable, work.Checkpoint)));
+                return PackSize.Done(dest, before);
+            }, L.T("Nie udało się spakować."), L.T("Przerwano pakowanie, niedokończone archiwum usunięto."),
+            canPause: format != Archives.PackFormat.SevenZip); // 7-Zip to osobny program
+        if (packed && Archives.PackReport(Path.GetFileName(dest), warnings, unrestorable) is { } report) App.Ops.Warn(report);
         App.Ops.RefreshPanes();
     }
 }
@@ -195,14 +218,20 @@ public sealed class PackDialog : DialogBase
     readonly TextBox _name = new() { Margin = new Thickness(0, 6, 0, 0) };
     readonly ComboBox _format = new() { Margin = new Thickness(0, 6, 0, 0), MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left };
     readonly TextBlock _error;
-    readonly CheckBox _links = new() { Content = L.T("Dowiązania symboliczne zapisuj jako dowiązania"), Margin = new Thickness(0, 12, 0, 0) };
+    readonly TextBlock _size, _linksHint;
+    readonly CancellationTokenSource _stop = new();
+    long? _free;
+    PackCount _counted;
+    bool _counting = true;
+    readonly CheckBox _links = new() { ToolTip = PackCount.LinksTip };
+    readonly StackPanel _linksBox = new() { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
     bool _wantLinks = App.Config.PackKeepLinks;
 
-    public bool KeepLinks => _links.IsEnabled && _wantLinks;
+    public bool KeepLinks => _counted.HasLinks && _links.IsEnabled && _wantLinks;
     public string FileName => _name.Text.Trim();
     public Archives.PackFormat Format => (Archives.PackFormat)((ComboBoxItem)_format.SelectedItem).Tag;
 
-    public PackDialog(string suggested) : base(L.T("Spakuj"), 460)
+    public PackDialog(string suggested, IReadOnlyList<string> sources, string folder) : base(L.T("Spakuj"), 460)
     {
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -221,19 +250,24 @@ public sealed class PackDialog : DialogBase
         body.Children.Add(_format);
         if (!SevenZip.Available)
             body.Children.Add(Label(L.T("Format 7z jest dostępny po zainstalowaniu 7-Zip (7-zip.org)."), secondary: true, size: 12));
-        body.Children.Add(_links);
-        var linksHint = Label(Archives.LinksUnavailableText, secondary: true, size: 12);
-        body.Children.Add(linksHint);
-        void UpdateLinks()
-        {
-            bool can = Archives.CanStoreLinks(Format);
-            _links.IsEnabled = can;
-            _links.IsChecked = can && _wantLinks;
-            linksHint.Visibility = can ? Visibility.Collapsed : Visibility.Visible;
-        }
-        UpdateLinks();
-        _format.SelectionChanged += (_, _) => UpdateLinks();
+        _format.SelectionChanged += (_, _) => Update();
         _links.Click += (_, _) => _wantLinks = _links.IsChecked == true;
+        // Dwa wiersze od początku, żeby okno nie zmieniało rozmiaru w czasie liczenia.
+        _size = Label("", secondary: true, size: 12);
+        _size.TextWrapping = TextWrapping.Wrap;
+        _size.MinHeight = 34;
+        _size.Margin = new Thickness(0, 12, 0, 0);
+        body.Children.Add(_size);
+        _linksHint = Label("", secondary: true, size: 12);
+        _linksHint.TextWrapping = TextWrapping.Wrap;
+        _linksHint.MinHeight = 66; // teksty różnej długości, jeden rozmiar okna
+        _linksBox.Children.Add(_links);
+        _linksBox.Children.Add(_linksHint);
+        body.Children.Add(_linksBox);
+        Reserve(_linksBox);
+        Update();
+        Loaded += async (_, _) => await CountAsync(sources, folder);
+        Closed += (_, _) => _stop.Cancel();
         _error = Label("", size: 13);
         _error.Foreground = Look.Error;
         _error.Visibility = Visibility.Collapsed;
@@ -252,6 +286,35 @@ public sealed class PackDialog : DialogBase
             _name.Focus();
             _name.SelectAll();
         };
+    }
+
+    void Update()
+    {
+        _size.Text = PackSize.Text(_counted, _counting, _free);
+        bool can = Archives.CanStoreLinks(Format);
+        _links.IsEnabled = can;
+        _links.IsChecked = can && _wantLinks;
+        _links.Content = _counted.LinksLabel;
+        _linksHint.Text = can ? _counted.LinksHint : Archives.LinksUnavailableText;
+        _linksBox.Visibility = _counted.HasLinks ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    async Task CountAsync(IReadOnlyList<string> sources, string folder)
+    {
+        var report = new Progress<PackCount>(c =>
+        {
+            if (!_counting) return;
+            _counted = c;
+            Update();
+        });
+        try
+        {
+            _free = await Task.Run(() => PackSize.FreeSpace(folder));
+            _counted = await Task.Run(() => PackSize.Measure(sources, report, _stop.Token));
+            _counting = false;
+            Update();
+        }
+        catch (OperationCanceledException) { }
     }
 
     void Submit()

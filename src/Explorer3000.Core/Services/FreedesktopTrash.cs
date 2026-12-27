@@ -376,15 +376,19 @@ public sealed class FreedesktopTrash
         else
         {
             FileCopy.CopySafe(src, dst, overwrite: false, _ => { }, default, clone: true);
-            DeleteSource(src, dst);
+            DeleteSource(src, dst, confirm: true);
         }
         return true;
     }
 
-    /// <summary>Po kopii: gdy źródła nie da się usunąć, kopia znika - element zostaje w jednym miejscu.</summary>
-    static void DeleteSource(string src, string copy)
+    /// <summary>Po kopii: gdy nie da się jej zapisać na dysk albo usunąć źródła, kopia znika - element zostaje w jednym miejscu.</summary>
+    static void DeleteSource(string src, string copy, bool confirm = false)
     {
-        try { File.Delete(src); }
+        try
+        {
+            if (confirm) WriteOut.Sync(copy);
+            File.Delete(src);
+        }
         catch
         {
             try { File.Delete(copy); } catch { }

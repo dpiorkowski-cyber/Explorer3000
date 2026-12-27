@@ -46,6 +46,9 @@
     <!-- Kestrel nie działa na Androidzie: w miejsce strony HTTPS zaślepka HttpsShareServer.Android.cs. -->
     <Compile Remove="Services\Sharing\HttpsShareServer.cs" />
     <Compile Remove="Services\Sharing\HttpsShareServer.Dav.cs" />
+    <Compile Remove="Services\Sharing\HttpsShareServer.Tv.cs" />
+    <Compile Remove="Services\Sharing\TvPage.cs" />
+    <Compile Remove="Services\Sharing\TvThumbnails.cs" />
     <!-- Jednorazowe linki to też serwer Kestrel: zaślepka ShareLinks.Android.cs. -->
     <Compile Remove="Services\Sharing\ShareLinks.cs" />
     <!-- Klient SMB (udziały Windows, Samba, NAS) - tylko na Androidzie; desktop otwiera udziały przez system.
@@ -63,6 +66,8 @@
     <EmbeddedResource Include="Localization\en\android\*.json" />
     <!-- Obrazek w tle okna z motywu Świątecznego (własny rysunek, na licencji programu). -->
     <EmbeddedResource Include="Assets\zimowa-noc.png" LogicalName="zimowa-noc.png" />
+    <!-- Pomocnik kopii aplikacji w Podmanie: uruchamiany lokalnie albo instalowany na serwerze. -->
+    <EmbeddedResource Include="Services\Sync\pomocnik-kopii.sh" LogicalName="pomocnik-kopii.sh" />
   </ItemGroup>
 
 </Project>

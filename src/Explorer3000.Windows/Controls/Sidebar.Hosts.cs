@@ -249,7 +249,7 @@ public sealed partial class Sidebar
             else if (dlg.MakeDefault == false) r.IsDefault = false;
         }
         HostEdit.Prepare(copy, before);
-        if (HostEdit.Problem(copy) is { } problem)
+        if (HostEdit.Problem(copy, before) is { } problem)
         {
             App.Ops.Warn(problem);
             return;
@@ -530,6 +530,12 @@ public sealed partial class Sidebar
             HideLabel();
             if (Plan(e) is { } plan) Dispatcher.InvokeAsync(() => HostActions.Save(plan.Apply));
         };
+    }
+
+    /// <summary>Host z palety poleceń: domyślna metoda, jak dwuklik w pasku.</summary>
+    public void OpenHostById(string id)
+    {
+        if (!App.Hosts.IsLocked && App.Hosts.Database.Hosts.FirstOrDefault(h => h.Id == id) is { } host) OpenHost(host, HostEdit.DefaultMethod(host), newWorkspace: false);
     }
 
     void OpenHost(HostEntry h, HostMethod? m, bool newWorkspace)

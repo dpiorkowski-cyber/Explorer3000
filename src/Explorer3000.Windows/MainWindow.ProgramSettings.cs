@@ -163,6 +163,7 @@ public partial class MainWindow
             {
                 Cfg.TotalCommanderKeys = tc.IsChecked == true;
                 _main.ScheduleSave();
+                Keys.Reload();
             };
 
             // --- Kopiowanie i menu ---

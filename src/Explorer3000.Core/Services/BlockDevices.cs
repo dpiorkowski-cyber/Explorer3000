@@ -18,6 +18,9 @@ public sealed record BlockDevice(
 
     /// <summary>Zaszyfrowany kontener LUKS (odblokowanie zostaje po stronie systemu).</summary>
     public bool IsLocked => FsType == "crypto_LUKS";
+
+    /// <summary>Podłączony plik z obrazem dysku (albo coś w nim), a nie prawdziwy dysk.</summary>
+    public bool IsImage => Disk.StartsWith("/dev/loop", StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -28,7 +31,7 @@ public sealed record BlockDevice(
 public static class BlockDevices
 {
     /// <summary>Kolumny dla <c>lsblk -J -b -o …</c>.</summary>
-    public const string LsblkColumns = "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,UUID,RM,HOTPLUG,TYPE,MODEL,PARTLABEL,PARTTYPE,TRAN";
+    public const string LsblkColumns = "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,UUID,RM,HOTPLUG,TYPE,VENDOR,MODEL,PARTLABEL,PARTTYPE,TRAN";
 
     static readonly HashSet<string> TechnicalFs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -50,7 +53,7 @@ public static class BlockDevices
         if (!doc.RootElement.TryGetProperty("blockdevices", out var devices)) return list;
         void Walk(JsonElement e, string? model, bool parentRemovable, string? disk, string? transport)
         {
-            var m = Str(e, "model") ?? model;
+            var m = Model(Str(e, "vendor"), Str(e, "model")) ?? model;
             var path = Str(e, "path") ?? "/dev/" + Str(e, "name");
             disk ??= path;
             transport = Str(e, "tran") ?? transport;
@@ -71,6 +74,15 @@ public static class BlockDevices
         foreach (var d in devices.EnumerateArray()) Walk(d, null, false, null, null);
         return list;
 
+        // Obudowy USB podają producenta osobno (lsblk: „KINGSTON” i „DT100”), a sam model nic nie mówi. „ATA” i „USB”
+        // to nazwa złącza, nie producent.
+        static string? Model(string? vendor, string? model)
+        {
+            (vendor, model) = (vendor?.Trim(), model?.Trim());
+            if (string.IsNullOrEmpty(model)) return null;
+            return string.IsNullOrEmpty(vendor) || vendor is "ATA" or "USB" or "NVMe" || model.StartsWith(vendor, StringComparison.OrdinalIgnoreCase)
+                ? model : $"{vendor} {model}";
+        }
         static string? Str(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         static bool Bool(JsonElement e, string name) =>
@@ -160,12 +172,34 @@ public static class BlockDevices
         }
     }
 
-    /// <summary>Nazwa do pokazania: etykieta, etykieta partycji albo „Dysk 500 GB (sdb1)”.</summary>
-    public static string DisplayName(BlockDevice d, Func<long, string> size)
+    /// <summary>
+    /// Nazwa do pokazania: etykieta, etykieta partycji albo „Dysk 500 GB (sdb1)”. Zaszyfrowany prawie nigdy nie ma
+    /// etykiety, więc dostaje nazwę modelu: „KINGSTON DT100 (zaszyfrowany)”.
+    /// </summary>
+    public static string DisplayName(BlockDevice d, Func<long, string> size) =>
+        d.IsLocked ? L.T($"{LockedName(d, size)} (zaszyfrowany)")
+        : d.IsImage ? L.T($"{LabelOf(d) ?? L.T($"Dysk {size(d.Size)}")} ({d.Name}, obraz dysku)")
+        : LabelOf(d) is { } label ? $"{label} ({d.Name})"
+        : L.T($"Dysk {size(d.Size)} ({d.Name})");
+
+    /// <summary>
+    /// Nazwy dysków pokazywanych obok siebie, według ścieżki urządzenia. Dwie zaszyfrowane partycje jednego dysku mają
+    /// ten sam model, więc dopiero one dostają nazwę urządzenia.
+    /// </summary>
+    public static Dictionary<string, string> DisplayNames(IReadOnlyCollection<BlockDevice> shown, Func<long, string> size)
     {
-        var label = !string.IsNullOrWhiteSpace(d.Label) ? d.Label : !string.IsNullOrWhiteSpace(d.PartLabel) ? d.PartLabel : null;
-        return label != null ? $"{label} ({d.Name})" : L.T($"Dysk {size(d.Size)} ({d.Name})");
+        var names = shown.ToDictionary(d => d.Path, d => DisplayName(d, size), StringComparer.Ordinal);
+        foreach (var d in shown.Where(d => d.IsLocked && names.Values.Count(n => n == DisplayName(d, size)) > 1).ToList())
+            names[d.Path] = L.T($"{LockedName(d, size)} (zaszyfrowany, {d.Name})");
+        return names;
     }
+
+    /// <summary>Nazwa zaszyfrowanego dysku bez dopisku, do zdań: etykieta, model albo „Dysk 500 GB”.</summary>
+    public static string LockedName(BlockDevice d, Func<long, string> size) =>
+        LabelOf(d) ?? (string.IsNullOrWhiteSpace(d.Model) ? L.T($"Dysk {size(d.Size)}") : d.Model.Trim());
+
+    static string? LabelOf(BlockDevice d) =>
+        !string.IsNullOrWhiteSpace(d.Label) ? d.Label.Trim() : !string.IsNullOrWhiteSpace(d.PartLabel) ? d.PartLabel.Trim() : null;
 
     /// <summary>Punkt montowania na stałe: <c>/mnt/&lt;etykieta&gt;</c> (litery, cyfry, „.-_”), bez etykiety - początek UUID.</summary>
     public static string SuggestedMountPoint(BlockDevice d)

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -30,15 +31,27 @@ static class UnbufferedCopy
     /// </summary>
     public static bool TryCopy(string src, string dst, Action<long> onBytes, CancellationToken ct)
     {
+        ExceptionDispatchInfo? failure = null;
         CopyProgressRoutine callback = (_, done, _, _, _, _, _, _, _) =>
         {
             if (ct.IsCancellationRequested) return PROGRESS_CANCEL;
-            onBytes(done);
+            // Wyjątek (np. przerwanie operacji, która stoi wstrzymana) nie może przejść przez kod systemu: zamknąłby program.
+            try { onBytes(done); }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+                return PROGRESS_CANCEL;
+            }
             return PROGRESS_CONTINUE;
         };
         bool ok = CopyFileEx(LongPath(src), LongPath(dst), callback, IntPtr.Zero, IntPtr.Zero, COPY_FILE_NO_BUFFERING);
         int error = ok ? 0 : Marshal.GetLastWin32Error();
         GC.KeepAlive(callback);
+        if (failure != null)
+        {
+            FileCopy.TryDelete(dst);
+            failure.Throw();
+        }
         if (ok) return true;
         if (error == ERROR_REQUEST_ABORTED && ct.IsCancellationRequested)
         {
@@ -49,7 +62,7 @@ static class UnbufferedCopy
     }
 
     /// <summary>Ścieżka dla funkcji Win32 bez limitu 260 znaków (.NET robi to sam, P/Invoke nie).</summary>
-    static string LongPath(string path)
+    internal static string LongPath(string path)
     {
         if (path.Length < 248 || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
         return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;

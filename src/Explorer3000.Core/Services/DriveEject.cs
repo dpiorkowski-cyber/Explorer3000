@@ -7,6 +7,9 @@ namespace Explorer3000.Services;
 /// <param name="Unlocked">Otwarte kontenery LUKS do zamknięcia (ich wnętrza są już wtedy odmontowane).</param>
 public sealed record DriveEject(string Disk, string Name, IReadOnlyList<BlockDevice> Mounted, IReadOnlyList<BlockDevice> Unlocked)
 {
+    /// <summary>To podłączony plik z obrazem dysku: po odmontowaniu odłącza się plik, a nie wyłącza zasilanie.</summary>
+    public bool Image { get; init; }
+
     // Dysk, z którego działa system: „bezpieczne odłączenie” skończyłoby się zawieszeniem komputera.
     static readonly HashSet<string> SystemMounts = new(StringComparer.Ordinal)
     {
@@ -17,26 +20,27 @@ public sealed record DriveEject(string Disk, string Name, IReadOnlyList<BlockDev
     static readonly HashSet<string> InternalTransports = new(StringComparer.OrdinalIgnoreCase) { "sata", "ata", "sas", "nvme", "virtio" };
 
     /// <summary>
-    /// Dysk, na którym leży urządzenie <paramref name="device"/> (partycja, wnętrze LUKS albo cały dysk). Null, gdy go nie
-    /// ma, nie jest wymienny albo działa z niego system.
+    /// Dysk, na którym leży urządzenie <paramref name="device"/> (partycja, wnętrze LUKS albo cały dysk), także podłączony
+    /// obraz dysku. Null, gdy go nie ma, nie jest wymienny albo działa z niego system.
     /// </summary>
     /// <param name="all">Wszystkie urządzenia z <see cref="BlockDevices.Parse"/>.</param>
     public static DriveEject? For(IReadOnlyList<BlockDevice> all, string device, Func<long, string> size)
     {
         var self = all.FirstOrDefault(d => d.Path == device || d.MountPoints.Contains(device));
-        if (self is not { Removable: true } || self.Transport != null && InternalTransports.Contains(self.Transport)) return null;
+        if (self == null || !self.IsImage && (!self.Removable || self.Transport != null && InternalTransports.Contains(self.Transport))) return null;
         var parts = all.Where(d => d.Disk == self.Disk).ToList();
-        if (parts.Any(d => d.Type is "loop" or "rom" || d.MountPoints.Any(SystemMounts.Contains))) return null;
+        // squashfs: paczki snap i systemy z płyty, też podłączone jako obrazy.
+        if (parts.Any(d => d.Type == "rom" || d.FsType == "squashfs" || d.MountPoints.Any(SystemMounts.Contains))) return null;
         // Lista idzie od dysku w głąb, więc od końca: najpierw wnętrze, potem to, w czym leży.
         parts.Reverse();
-        var named = parts.Where(BlockDevices.HasUserData).ToList();
+        var named = self.IsImage ? DiskImages.Volumes(all, self.Disk) : parts.Where(BlockDevices.HasUserData).ToList();
         var model = parts[^1].Model?.Trim();
         var name = named is [var only] && Label(only) is { } label ? label
             : named.Count(d => !d.IsLocked) == 1 && Label(named.First(d => !d.IsLocked)) is { } inside ? inside
             : !string.IsNullOrEmpty(model) ? model
             : L.T($"Dysk {size(parts[^1].Size)}");
         return new DriveEject(self.Disk, name, parts.Where(d => d.IsMounted).ToList(),
-            parts.Where(d => d.IsLocked && BlockDevices.Unlocked(all, d.Path) != null).ToList());
+            parts.Where(d => d.IsLocked && BlockDevices.Unlocked(all, d.Path) != null).ToList()) { Image = self.IsImage };
 
         static string? Label(BlockDevice d) =>
             !string.IsNullOrWhiteSpace(d.Label) ? d.Label.Trim() : !string.IsNullOrWhiteSpace(d.PartLabel) ? d.PartLabel.Trim() : null;
@@ -54,6 +58,26 @@ public sealed record DriveEject(string Disk, string Name, IReadOnlyList<BlockDev
 /// <summary>Programy, które trzymają pliki albo foldery pod danym miejscem (Linux) - to one nie pozwalają odmontować dysku.</summary>
 public static class MountUsers
 {
+    /// <summary>
+    /// Co zrobić, żeby dysk dało się odłączyć: własna praca programu ma pierwszeństwo, bo rada „zamknij pliki w tym
+    /// programie” nic wtedy nie mówi. Null, gdy nic go nie trzyma.
+    /// </summary>
+    /// <param name="working">Operacje tego programu na dysku, np. „Kopiowanie: „a.zip” → pendrive”.</param>
+    /// <param name="users">Programy z <see cref="Find"/>.</param>
+    /// <param name="self">Numer procesu tego programu.</param>
+    public static string? Reason(string drive, IReadOnlyCollection<string> working, IReadOnlyCollection<(int Pid, string Name)> users, int self)
+    {
+        if (working.Count > 0)
+            return L.F("Na dysku „{0}” trwa jeszcze praca:", drive) + "\n" + string.Join("\n", working) + "\n\n"
+                   + L.T("Poczekaj, aż się skończy, albo ją przerwij, a potem odłącz dysk jeszcze raz. Postęp pokazuje Ctrl+J.");
+        var others = users.Where(u => u.Pid != self).Select(u => u.Name).Distinct().ToList();
+        if (others.Count > 0)
+            return L.F("Dysku „{0}” używa teraz: {1}.", drive, string.Join(", ", others)) + "\n\n"
+                   + L.T("Zamknij tam pliki i foldery z tego dysku i spróbuj ponownie.");
+        return users.Count == 0 ? null
+            : L.F("Explorer3000 jeszcze czyta z dysku „{0}”, np. do podglądu albo liczenia rozmiarów. Zamknij podgląd i spróbuj ponownie za chwilę.", drive);
+    }
+
     /// <summary>
     /// Nazwy programów z otwartym plikiem albo folderem pod jednym z <paramref name="mountPoints"/>. Widać tylko programy tego
     /// samego użytkownika, bo cudzych system nie pokazuje.

@@ -91,6 +91,22 @@ public sealed class SyncProgressPanel : StackPanel
 
     public void Stop() => _timer.Stop();
 
+    /// <summary>Wstrzymana operacja: czas i prędkość stoją.</summary>
+    public void Pause()
+    {
+        if (!_timer.IsEnabled) return;
+        _timer.Stop();
+        _clock.Stop();
+        _bytes.Rate.Text = _items.Rate.Text = "";
+    }
+
+    public void Resume()
+    {
+        if (_timer.IsEnabled || _clock.Elapsed == TimeSpan.Zero) return;
+        _clock.Start();
+        _timer.Start();
+    }
+
     static TextBlock Text(double size, bool secondary = false, bool bold = false)
     {
         var t = new TextBlock { FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };

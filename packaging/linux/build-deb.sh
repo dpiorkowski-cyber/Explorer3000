@@ -36,8 +36,8 @@ Architecture: amd64
 Maintainer: dpiorkowski-cyber <dpiorkowski-cyber@users.noreply.github.com>
 Installed-Size: $SIZE_KB
 Depends: @DEPENDS@
-Recommends: xdg-utils, plocate, libxtst6, pkexec | policykit-1
-Suggests: samba
+Recommends: xdg-utils, plocate, libxtst6, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, pkexec | policykit-1
+Suggests: samba, restic
 Homepage: https://github.com/dpiorkowski-cyber/Explorer3000
 Description: File explorer with workspaces and multiple panes (English and Polish)
  Workspaces in a tab bar, 12 pane layouts, a sidebar with pinned folders,
@@ -54,6 +54,7 @@ cat > "$DEB/DEBIAN/postinst" <<'POSTINST'
 set -e
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
 gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+/opt/explorer3000/after-update.sh || true
 POSTINST
 cat > "$DEB/DEBIAN/postrm" <<'POSTRM'
 #!/bin/sh

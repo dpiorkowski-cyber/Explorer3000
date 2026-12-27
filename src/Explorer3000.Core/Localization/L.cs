@@ -42,6 +42,18 @@ public static class L
     {
         Language = Resolve(setting);
         _en = IsEnglish ? LoadEnglish() : null;
+        if (FormatsFor(Language, CultureInfo.CurrentCulture) is { } formats) CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = formats;
+    }
+
+    /// <summary>
+    /// Polskie okna na systemie w innym języku pokazywały „414,385 plików, 622.0 GB”: liczby, daty i kolejność
+    /// alfabetyczna idą za językiem okien. Null: zostają z systemu, także przy angielskich oknach na polskim systemie.
+    /// </summary>
+    internal static CultureInfo? FormatsFor(string language, CultureInfo system)
+    {
+        if (language != Polish || system.TwoLetterISOLanguageName == Polish) return null;
+        try { return CultureInfo.GetCultureInfo("pl-PL"); }
+        catch (CultureNotFoundException) { return null; } // system bez danych o językach (libicu)
     }
 
     /// <summary>Język dla ustawienia: <c>pl</c> i <c>en</c> wprost, inaczej język systemu (polski tylko przy polskim systemie).</summary>

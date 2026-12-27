@@ -306,10 +306,7 @@ public static class Updates
     public static string DownloadDir()
     {
         if (!OperatingSystem.IsLinux()) return Path.Combine(Path.GetTempPath(), "Explorer3000-update");
-        var cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        if (string.IsNullOrEmpty(cache) || !Path.IsPathFullyQualified(cache))
-            cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-        var dir = Path.Combine(cache, "Explorer3000", "update");
+        var dir = Path.Combine(TempFiles.CacheHome, "Explorer3000", "update");
         Directory.CreateDirectory(dir);
         File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return dir;

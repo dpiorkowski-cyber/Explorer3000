@@ -100,6 +100,9 @@ public sealed class PropertiesWindow : DialogWindow
         Row(L.T("Zmodyfikowany"), FileDate.Text(() => fsi.LastWriteTime, "dd.MM.yyyy HH:mm:ss"));
         Row(L.T("Ostatni dostęp"), FileDate.Text(() => fsi.LastAccessTime, "dd.MM.yyyy HH:mm:ss"));
         if (FileItem.Visible(fsi.Attributes, fsi.Name, false) == false) Row(L.T("Ukryty"), L.T("tak (nazwa zaczyna się od kropki)"));
+        var labels = FileLabels.Read(path);
+        if (labels.Tags.Count > 0) Row(L.T("Etykiety"), string.Join(", ", labels.Tags));
+        if (labels.Comment.Length > 0) Row(L.T("Komentarz"), labels.Comment);
         var (owner, group) = OwnerOf(path);
         Row(L.T("Właściciel"), owner);
         Row(L.T("Grupa"), group);
@@ -141,6 +144,7 @@ public sealed class PropertiesWindow : DialogWindow
         Body.Children.Add(octalRow);
         if (!dir)
             Body.Children.Add(Look.Text(L.T("Skrypt albo program uruchomisz po zaznaczeniu „Wykonanie” dla właściciela."), 12, muted: true));
+        _status.MinHeight = 32; // błąd zapisu ma dwie linie
         Body.Children.Add(_status);
 
         try

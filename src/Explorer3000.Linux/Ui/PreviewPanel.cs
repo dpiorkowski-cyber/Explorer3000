@@ -26,9 +26,10 @@ public sealed class PreviewPanel : UserControl
     CancellationTokenSource? _cts;
     FileItem? _pending;
     int _pendingCount;
-    (string, DateTime, long?)? _shown;
+    (string, DateTime, long?, LabelInfo?)? _shown;
 
-    static (string, DateTime, long?)? Key(FileItem? item) => item == null ? null : (item.FullPath, item.Modified, item.Size);
+    // Etykiety i komentarz nie zmieniają daty pliku, więc są częścią klucza.
+    static (string, DateTime, long?, LabelInfo?)? Key(FileItem? item) => item == null ? null : (item.FullPath, item.Modified, item.Size, item.Labels is { IsEmpty: false } labels ? labels : null);
 
     public PreviewPanel()
     {
@@ -97,6 +98,13 @@ public sealed class PreviewPanel : UserControl
         if (!item.IsDirectory && item.Size is long size) AddInfo(L.T("Rozmiar"), $"{Fmt.Size(size)} ({size:N0} B)");
         AddInfo(L.T("Zmodyfikowany"), item.ModifiedText);
         AddInfo("Folder", item.ParentFolder);
+        if (FileLabels.Supported && !RemotePath.IsRemote(item.FullPath))
+        {
+            var labels = await Task.Run(() => FileLabels.Read(item.FullPath));
+            if (ct.IsCancellationRequested) return;
+            if (labels.Tags.Count > 0) AddInfo(L.T("Etykiety"), string.Join(", ", labels.Tags));
+            if (labels.Comment.Length > 0) AddInfo(L.T("Komentarz"), labels.Comment);
+        }
 
         try
         {
@@ -116,7 +124,7 @@ public sealed class PreviewPanel : UserControl
                 {
                     var (text, truncated) = await Task.Run(() => Preview.ReadText(item.FullPath), ct);
                     if (ct.IsCancellationRequested) return;
-                    ShowText(text, truncated);
+                    ShowTextFile(item.Name, text, truncated);
                     break;
                 }
                 case PreviewKind.Folder:
@@ -131,6 +139,11 @@ public sealed class PreviewPanel : UserControl
                 }
                 default:
                 {
+                    if (SandboxPreview.KindOf(item.FullPath) is { } media && !RemotePath.IsRemote(item.FullPath) && !Archives.IsEntry(item.FullPath))
+                    {
+                        await ShowMediaAsync(item.FullPath, media, ct);
+                        break;
+                    }
                     var thumb = await Task.Run(() => CachedThumbnail(item.FullPath), ct);
                     if (ct.IsCancellationRequested) return;
                     if (thumb != null) ShowImage(thumb);
@@ -144,6 +157,57 @@ public sealed class PreviewPanel : UserControl
         {
             if (!ct.IsCancellationRequested) ShowMessage(L.T("Nie można odczytać pliku:\n") + ex.Message);
         }
+    }
+
+    /// <summary>Jeden program na raz: przy szybkim chodzeniu po liście filmów nie startuje ich kilkanaście.</summary>
+    static readonly SemaphoreSlim Renderer = new(1);
+
+    /// <summary>Pierwsza strona PDF albo klatka filmu (w piaskownicy, <see cref="SandboxPreview"/>).</summary>
+    async Task ShowMediaAsync(string path, SandboxPreview.Media media, CancellationToken ct)
+    {
+        // Miniatura z pulpitu od razu, własny obraz chwilę później, gdy się zrobi.
+        var thumb = await Task.Run(() => CachedThumbnail(path), ct);
+        if (ct.IsCancellationRequested) return;
+        if (thumb != null) ShowImage(thumb);
+        else ShowMessage(L.T("Przygotowywanie podglądu…"));
+        var missing = await Task.Run(() => SandboxPreview.Missing(media), ct);
+        if (ct.IsCancellationRequested) return;
+        if (missing.Count > 0)
+        {
+            if (thumb == null) ShowMessage(L.T($"Do tego podglądu potrzebne są programy: {string.Join(", ", missing)}. Zainstaluj je z repozytorium systemu."));
+            return;
+        }
+        var blocked = await Task.Run(SandboxPreview.Blocked, ct);
+        if (ct.IsCancellationRequested) return;
+        if (blocked != null)
+        {
+            if (thumb == null)
+                ShowMessage(L.T($"System nie pozwala uruchomić piaskownicy (bwrap), więc nie ma podglądu. Obcego pliku program bez niej nie otwiera. Co zrobić, opisuje Pomoc.\n\n{blocked}"));
+            return;
+        }
+        await Renderer.WaitAsync(ct);
+        (Bitmap? Image, int Width, int Height, TimeSpan? Duration) made = default;
+        try
+        {
+            made = await Task.Run(() =>
+            {
+                using var r = SandboxPreview.Render(path, 1200, ct);
+                return r == null ? default : (LoadBitmap(r.Image, 1200), r.Width, r.Height, r.Duration);
+            }, ct);
+        }
+        finally { Renderer.Release(); }
+        if (ct.IsCancellationRequested) return;
+        if (made.Image == null)
+        {
+            if (thumb == null) ShowMessage(L.T("Nie udało się przygotować podglądu."));
+            return;
+        }
+        if (media == SandboxPreview.Media.Video)
+        {
+            if (made.Width > 0) InsertInfo(2, L.T("Wymiary"), $"{made.Width} × {made.Height} px");
+            if (made.Duration is { } d) InsertInfo(3, L.T("Długość"), SandboxPreview.DurationText(d));
+        }
+        ShowImage(made.Image);
     }
 
     static Bitmap? LoadBitmap(string path, int width)
@@ -192,9 +256,58 @@ public sealed class PreviewPanel : UserControl
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    void ShowText(string text, bool truncated) => _view.Content = new TextBox
+    /// <summary>Markdown jako dokument, znane języki z kolorami, reszta jako zwykły tekst.</summary>
+    void ShowTextFile(string name, string text, bool truncated)
     {
-        Text = truncated ? text + L.T("\n\n… (podgląd pokazuje początek pliku)") : text,
+        if (truncated) text += L.T("\n\n… (podgląd pokazuje początek pliku)");
+        var ext = Path.GetExtension(name);
+        if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase) || ext.Equals(".markdown", StringComparison.OrdinalIgnoreCase))
+            ShowMarkdown(text);
+        else if (CodeColors.LanguageFor(name) is { } language && text.Length <= MaxColoredChars)
+            ShowCode(text, language);
+        else
+            ShowText(text);
+    }
+
+    /// <summary>Powyżej tego kolorowanie (tysiące kawałków tekstu) trwałoby dłużej niż samo przeczytanie.</summary>
+    const int MaxColoredChars = 60_000;
+    const int MaxBlocks = 600;
+    bool _markdownSource;
+
+    void ShowMarkdown(string text)
+    {
+        var toggle = new Button { Content = _markdownSource ? L.T("Pokaż dokument") : L.T("Pokaż źródło"), FontSize = 11, Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Right };
+        toggle.Click += (_, _) =>
+        {
+            _markdownSource = !_markdownSource;
+            ShowMarkdown(text);
+        };
+        var dock = new DockPanel();
+        DockPanel.SetDock(toggle, Dock.Top);
+        dock.Children.Add(toggle);
+        if (_markdownSource)
+            dock.Children.Add(PlainBox(text));
+        else
+        {
+            var body = new StackPanel { Margin = new Thickness(6, 4, 10, 4) };
+            foreach (var block in MarkdownLite.Parse(text, document: true).Take(MaxBlocks)) body.Children.Add(MarkdownView.Render(block, narrow: true));
+            dock.Children.Add(new ScrollViewer { Content = body });
+        }
+        _view.Content = dock;
+    }
+
+    void ShowCode(string text, string language)
+    {
+        var code = new SelectableTextBlock { FontFamily = CodeText.Mono, FontSize = 12, Margin = new Thickness(6, 4) };
+        code.Inlines = CodeText.Inlines(text, language);
+        _view.Content = new ScrollViewer { Content = code, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+    }
+
+    void ShowText(string text) => _view.Content = PlainBox(text);
+
+    static TextBox PlainBox(string text) => new TextBox
+    {
+        Text = text,
         IsReadOnly = true,
         FontFamily = new FontFamily("monospace"),
         FontSize = 12,

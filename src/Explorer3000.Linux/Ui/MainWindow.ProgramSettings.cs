@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Explorer3000.Linux.Services;
+using Explorer3000.Linux.Services.X11;
 using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
@@ -159,15 +160,22 @@ public partial class MainWindow
             ScheduleSave();
         };
         w.Body.Children.Add(Row(L.T("Terminal"), terminal));
+        AddNativeWayland(w);
         // --- Klawiatura ---
         w.Body.Children.Add(Section(L.T("Klawiatura")));
         var tc = Option(w, L.T("Skróty w stylu Total Commandera"), Cfg.TotalCommanderKeys,
-            L.T("F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń. Odświeżanie wtedy Ctrl+R."));
+            L.T("F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń, Tab następny panel, Num + i Num - zaznaczanie po wzorcu. Odświeżanie wtedy Ctrl+R."));
         tc.Click += (_, _) =>
         {
             Cfg.TotalCommanderKeys = tc.IsChecked == true;
+            Keys.Reload();
             ScheduleSave();
         };
+        // To samo da się przełączyć w oknie skrótów.
+        void SyncCommander() => tc.IsChecked = Cfg.TotalCommanderKeys;
+        Keys.Changed += SyncCommander;
+        w.Closed += (_, _) => Keys.Changed -= SyncCommander;
+        w.Body.Children.Add(Row(L.T("Własne skróty"), Look.Button(L.T("Skróty klawiszowe…"), () => ShortcutsWindow.ShowFor(w, ScheduleSave))));
         // --- Edytory („Edytuj” w menu pliku) ---
         w.Body.Children.Add(Section(L.T("Edytory")));
         var editors = Editors.Installed;
@@ -234,6 +242,22 @@ public partial class MainWindow
 
         w.AddButton(L.T("Zamknij"), () => w.Close(true), primary: true);
         w.Show(this);
+    }
+
+    /// <summary>„Natywny Wayland (próba)”: tylko w sesji Waylanda, z informacją, którędy okno działa teraz.</summary>
+    void AddNativeWayland(DialogWindow w)
+    {
+        if (!Xlib.IsWaylandSession && !Cfg.NativeWayland) return;
+        var now = TryGetPlatformHandle()?.HandleDescriptor == "XID" ? L.T("Teraz okno działa przez X11 (XWayland).") : L.T("Teraz okno działa przez natywny Wayland.");
+        var wayland = Option(w, L.T("Natywny Wayland (próba)"), Cfg.NativeWayland,
+            L.T("Okno bez XWayland, ostrzejsze przy skalowaniu ekranu. To próba: gdy program się tak nie uruchomi, sam wraca do X11 i wyłącza tę opcję. Poza KDE okno może po Super+E nie wyjść samo na wierzch, a czytniki ekranu go nie widzą. Jednorazowy start przez X11: explorer3000 --x11.") + "\n" + now);
+        wayland.Click += async (_, _) =>
+        {
+            Cfg.NativeWayland = wayland.IsChecked == true;
+            ConfigService.Save(Cfg);
+            if (await Dialogs.Confirm(w, "Explorer3000", L.T("Zmiana zadziała po ponownym uruchomieniu programu. Uruchomić ponownie teraz?"), L.T("Uruchom ponownie"), L.T("Później")))
+                RestartApplication();
+        };
     }
 
     static TextBlock Section(string text)

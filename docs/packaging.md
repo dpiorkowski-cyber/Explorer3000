@@ -78,3 +78,8 @@ tar.gz wydania (SHA-256), buduje pakiet z wbudowanego `packaging/aur/PKGBUILD.in
 i instaluje `pkexec pacman -U`. Dzięki temu działa też kanał testowy, którego AUR nie dostaje. Zmiana szablonu
 PKGBUILD zmienia więc też pakiet budowany przy aktualizacji (`options` zawiera `!debug`, żeby makepkg.conf z
 `debug` nie dokładał pakietu `-debug`).
+
+Po aktualizacji przy otwartym programie pakiety (postinst w deb, `%posttrans` w rpm, hook pacmana z PKGBUILD) wołają
+`/opt/explorer3000/after-update.sh`: gdy działa proces ze starego pliku, wypisuje prośbę o ponowne uruchomienie. Nic nie
+zamyka, bo mogłoby przerwać kopiowanie. Program sam też to zauważa (`LinuxUpdates.ReplacedWhileRunning`) i zamiast błędu
+o brakującej bibliotece pokazuje przycisk „Uruchom ponownie”.

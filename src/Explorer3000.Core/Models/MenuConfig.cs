@@ -113,6 +113,9 @@ public sealed class MenuConfig
         X("compare");
         X("diskUsage");
         X("duplicates");
+        X("tidy");
+        X("sums");
+        X("versions");
         m.Entries.Add(new MenuEntry { Kind = MenuEntryKind.AnalystGroup, Id = "analyst" });
         X("hash", analyst: true);
         X("virustotal", analyst: true);
@@ -222,6 +225,9 @@ public static class MenuCatalog
         ["compare"] = (L.T("Porównaj…"), L.T("Dwa zaznaczone foldery albo pliki, albo element zaznaczony tu z elementem zaznaczonym w drugim panelu")),
         ["diskUsage"] = (L.T("Analizuj zajętość…"), L.T("Drzewo folderów od największego, największe pliki i typy plików")),
         ["duplicates"] = (L.T("Znajdź duplikaty…"), L.T("Pliki o identycznej treści w zaznaczonych folderach, usuwanie kopii do Kosza")),
+        ["tidy"] = (L.T("Porządki…"), L.T("Przegląd starego folderu albo dysku: co masz już gdzie indziej, co jest śmieciem, a o czym trzeba zdecydować")),
+        ["sums"] = (L.T("Utwórz listę sum / Sprawdź sumy…"), L.T("Plik SHA256SUMS dla zaznaczonych, a na takiej liście sprawdzenie, czy pliki się nie zmieniły")),
+        ["versions"] = (L.T("Wcześniejsze wersje…"), L.T("Ten plik albo folder z kopii restic i z synchronizacji, z przywracaniem")),
         ["hash"] = (L.T("Oblicz hash"), L.T("SHA-256, SHA-1 i MD5 z kopiowaniem")),
         ["virustotal"] = (L.T("Sprawdź w VirusTotal"), L.T("Wyszukuje sam hash SHA-256, plik nie jest wysyłany")),
         ["signature"] = (L.T("Sprawdź podpis cyfrowy"), L.T("Wystawca, ważność i łańcuch certyfikatów")),

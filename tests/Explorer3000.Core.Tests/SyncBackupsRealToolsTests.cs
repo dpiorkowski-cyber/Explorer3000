@@ -107,6 +107,35 @@ public sealed class SyncBackupsRealToolsTests : SyncTestBase, IDisposable
     }
 
     [Fact]
+    public void Real_restic_finds_and_extracts_earlier_versions_also_with_pattern_characters_in_the_name()
+    {
+        if (!Has("restic", "version")) return;
+        var src = Dir("źródło wersji", 0);
+        var name = OperatingSystem.IsWindows() ? "raport [1].txt" : @"raport [1] *a? \b.txt";
+        var file = Path.Combine(src, "sub", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(Path.Combine(src, "sub", "raport 1 xa.txt"), "inny plik"); // pasowałby do wzorca
+        var job = ResticJob(src, Path.Combine(Root, "repo wersji"));
+        var first = new DateTime(2026, 12, 14, 9, 0, 0);
+        foreach (var (text, day) in new[] { ("pierwsza", 0), ("druga wersja", 1) })
+        {
+            File.WriteAllText(file, text);
+            File.SetLastWriteTime(file, first.AddDays(day));
+            Assert.True(SyncRunner.RunUnattended(job, new DeletingTrash())!.Ok);
+        }
+        File.WriteAllText(file, "trzecia");
+
+        var source = Assert.Single(FileVersions.Sources(file, [job]));
+        var found = FileVersions.Merge(source.Find!(CancellationToken.None), file);
+        Assert.Equal([first.AddDays(1), first], found.Select(v => v.Modified));
+        var into = Dir("wyjęte", 0);
+        var restored = found[1].Extract!(into, CancellationToken.None);
+        Assert.Equal((name, "pierwsza", first), (Path.GetFileName(restored), File.ReadAllText(restored), File.GetLastWriteTime(restored)));
+        Assert.Single(Directory.GetFiles(into, "*", SearchOption.AllDirectories));
+        Assert.Empty(FileVersions.Sources(Path.Combine(Root, "obok.txt"), [job]));
+    }
+
+    [Fact]
     public void Real_restic_missing_disk_is_an_error_not_a_new_empty_repository()
     {
         if (!Has("restic", "version")) return;

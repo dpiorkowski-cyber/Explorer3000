@@ -216,6 +216,14 @@ public static class HostDialogs
         row(L.T("Grupa"), group, null);
         row(L.T("Użytkownik"), user, null);
         row(L.T("Plik klucza"), key, keyButtons);
+        if (HostEdit.MissingKeyNote(h.KeyPath) is { } missing)
+        {
+            // Zostaje w oknie do końca (najwyżej niewidoczna), żeby okno nie zmieniało rozmiaru.
+            var note = new TextBlock { Text = missing, FontSize = 12, Foreground = Look.Warning, TextWrapping = TextWrapping.Wrap };
+            row("", note, null);
+            Grid.SetColumnSpan(note, 2); // także pod przyciskami obok pola: mniej wierszy
+            key.TextChanged += (_, _) => note.Opacity = HostEdit.MissingKeyNote(key.Text) != null ? 1 : 0;
+        }
         row(L.T("Notatki"), notes, null);
 
         var list = new ListBox { Height = 184 }; // 4 sposoby naraz, przy 5+ przewijanie
@@ -405,7 +413,7 @@ public static class HostDialogs
             HostEdit.Prepare(h, before);
             // Instalacja klucza z tego okna zapisała w bazie zaufany klucz serwera - „Zapisz” go nie usuwa.
             if (before != null && App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) is { } stored) HostEdit.KeepLearnedTrust(h, before, stored);
-            if (HostEdit.Problem(h) is { } problem)
+            if (HostEdit.Problem(h, before) is { } problem)
             {
                 Show(error, problem);
                 return;
@@ -466,7 +474,7 @@ public static class HostDialogs
         var keyBrowse = new Button { Content = L.T("Przeglądaj…") };
         ToolTip.SetTip(keyBrowse, L.T("Wybierz plik klucza prywatnego (zwykle w ~/.ssh)"));
         // Co ssh wie o tym adresie (~/.ssh/config) i stan agenta SSH - widać, skąd program weźmie klucz.
-        var sshInfo = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.Muted, IsVisible = false };
+        var sshInfo = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Look.Muted, IsVisible = false, MinHeight = 32 };
         var start = new TextBox { Text = c.StartPath, PlaceholderText = L.T("puste = katalog domowy") };
         var url = new TextBox { Text = m.Url ?? "", PlaceholderText = L.T("puste = ") + "https://" + host.Address };
         var share = new TextBox { Text = m.Share ?? "", PlaceholderText = L.T("np. dane albo dane/zdjęcia; puste = lista udziałów serwera") };
@@ -801,6 +809,7 @@ public static class HostDialogs
         w.Body.Children.Add(smbBox);
         w.Body.Children.Add(webGrid);
         w.Body.Children.Add(customBox);
+        w.Reserve(filesBox, keyRow, sshInfo, ftpWarning); // najwyższy z rodzajów
         CheckBox? makeDefault = null;
         if (extras != null && !isNew)
         {
@@ -870,7 +879,7 @@ public static class HostDialogs
                     Show(error, L.T("Wskaż plik klucza prywatnego albo wybierz logowanie „Automatycznie” lub „Agent SSH”."));
                     return;
                 }
-                if (kf.Length > 0 && SshKeys.CheckPrivateKeyFile(kf) is { } keyProblem)
+                if (HostEdit.MethodKeyProblem(kf, original.KeyPath) is { } keyProblem)
                 {
                     Show(error, keyProblem);
                     return;

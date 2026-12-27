@@ -6,6 +6,15 @@ using Explorer3000.Models;
 
 namespace Explorer3000.Services.Sync;
 
+/// <summary>Brak programu zewnętrznego: komunikat z poleceniem instalacji, a okno może pokazać przycisk.</summary>
+public sealed class MissingProgramException(string program) : IOException(SystemPackages.Missing(NameOf(program)))
+{
+    /// <summary>Sama nazwa (np. „restic”), także gdy ścieżkę podmieniono zmienną środowiska.</summary>
+    public string Program { get; } = NameOf(program);
+
+    static string NameOf(string program) => Path.GetFileNameWithoutExtension(program);
+}
+
 /// <summary>Uruchomienie programu zewnętrznego (virsh, qemu-img, restic) z listą argumentów, bez powłoki.</summary>
 public static class ExternalTool
 {
@@ -35,7 +44,7 @@ public static class ExternalTool
         try { p = Process.Start(psi) ?? throw new IOException(exe); }
         catch (System.ComponentModel.Win32Exception)
         {
-            throw new IOException(L.F("Brak programu {0} - zainstaluj go.", exe));
+            throw new MissingProgramException(exe);
         }
         var limit = timeout ?? TimeSpan.FromHours(12);
         using (p)
@@ -121,6 +130,7 @@ public static class SyncBackups
         SyncJobKind.BtrfsSend => L.T("Migawki btrfs (snapper)"),
         SyncJobKind.Libvirt => L.T("Maszyna wirtualna (libvirt)"),
         SyncJobKind.Restic => L.T("Repozytorium restic"),
+        SyncJobKind.AppBackup => L.T("Aplikacja w Podmanie"),
         _ => L.T("Synchronizacja folderów"),
     };
 
@@ -129,14 +139,24 @@ public static class SyncBackups
         SyncJobKind.BtrfsSend => "📸",
         SyncJobKind.Libvirt => "🖥",
         SyncJobKind.Restic => "🗄",
+        SyncJobKind.AppBackup => "📦",
         _ => "",
     };
 
-    /// <summary>Rodzaje dostępne na tym systemie (btrfs i libvirt tylko na Linuksie).</summary>
+    /// <summary>Rodzaje dostępne na tym systemie (btrfs, libvirt i Podman tylko na Linuksie).</summary>
     public static IReadOnlyList<SyncJobKind> Kinds() =>
-        OperatingSystem.IsLinux() ? new[] { SyncJobKind.Folders, SyncJobKind.BtrfsSend, SyncJobKind.Libvirt, SyncJobKind.Restic }
+        OperatingSystem.IsLinux() ? new[] { SyncJobKind.Folders, SyncJobKind.BtrfsSend, SyncJobKind.Libvirt, SyncJobKind.Restic, SyncJobKind.AppBackup }
         : OperatingSystem.IsWindows() ? new[] { SyncJobKind.Folders, SyncJobKind.Restic }
         : new[] { SyncJobKind.Folders };
+
+    /// <summary>Programy, bez których zadanie nie ruszy (nazwy poleceń); <paramref name="localApp"/>: aplikacja na tym komputerze.</summary>
+    public static IReadOnlyList<string> Programs(SyncJobKind kind, bool localApp = true) => kind switch
+    {
+        SyncJobKind.Libvirt => ["virsh"],
+        SyncJobKind.Restic => ["restic"],
+        SyncJobKind.AppBackup => ["restic", localApp ? "podman" : "ssh"],
+        _ => [],
+    };
 
     /// <summary>Jednolinijkowy opis zadania-kopii (lista zadań, raport).</summary>
     public static string Describe(SyncJob job)
@@ -147,6 +167,7 @@ public static class SyncBackups
             SyncJobKind.BtrfsSend => $"{b.Source} → {b.Target}",
             SyncJobKind.Libvirt => $"{b.Source} ({b.Connection}) → {b.Target}",
             SyncJobKind.Restic => $"{string.Join(", ", b.Sources)} → {b.Target}",
+            SyncJobKind.AppBackup => $"{(b.App?.Host is { Length: > 0 } h ? h + ": " : "")}{b.App?.Project} → {b.Target}",
             _ => string.Join(", ", job.Pairs.Select(p => $"{p.Left} → {p.Right}")),
         };
     }
@@ -157,10 +178,15 @@ public static class SyncBackups
         var b = job.Backup;
         if (job.IsFolders) return null;
         if (b == null) return L.T("Brak ustawień kopii.");
-        if (job.Kind == SyncJobKind.Restic)
+        if (job.Kind == SyncJobKind.AppBackup)
+        {
+            if (AppBackup.SettingsError(b.App) is { } app) return app;
+            if (string.IsNullOrWhiteSpace(b.Target)) return L.T("Podaj, gdzie zapisać kopię.");
+        }
+        else if (job.Kind == SyncJobKind.Restic)
         {
             if (b.Sources.Count == 0 || b.Sources.Any(s => !Path.IsPathFullyQualified(s))) return L.T("Podaj foldery do kopii (pełne ścieżki).");
-            if (string.IsNullOrWhiteSpace(b.Target)) return L.T("Podaj repozytorium restic.");
+            if (string.IsNullOrWhiteSpace(b.Target)) return L.T("Podaj, gdzie zapisać kopię.");
         }
         else
         {
@@ -186,6 +212,7 @@ public static class SyncBackups
                 case SyncJobKind.BtrfsSend: BtrfsBackup.Run(job, result, ct, progress); break;
                 case SyncJobKind.Libvirt: LibvirtBackup.Run(job, result, ct, progress); break;
                 case SyncJobKind.Restic: ResticBackup.Run(job, result, ct, progress, scheduled); break;
+                case SyncJobKind.AppBackup: AppBackup.Run(job, result, ct, progress, scheduled); break;
                 default: throw new InvalidOperationException(job.Kind.ToString());
             }
         }
@@ -197,6 +224,7 @@ public static class SyncBackups
         {
             result.Errors.Add(ex.Message);
             result.Log.Add(new SyncLogItem(DateTime.Now, L.T("Błąd"), "", 0, ex.Message));
+            result.MissingProgram = (ex as MissingProgramException)?.Program;
         }
         result.Duration = sw.Elapsed;
         return result;

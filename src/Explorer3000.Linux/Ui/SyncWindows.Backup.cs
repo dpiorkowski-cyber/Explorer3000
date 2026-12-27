@@ -27,6 +27,7 @@ public sealed partial class SyncJobWindow
     readonly TextBox _bDaily = new() { Width = 50 }, _bWeekly = new() { Width = 50 }, _bMonthly = new() { Width = 50 };
     readonly TextBlock _bHelp = Look.Text("", 12, muted: true);
     readonly CheckBox _snapshotSource = new();
+    readonly MissingProgramsPanel _missing = new();
     Control? _rowSource, _rowSources, _rowConnection, _rowPassword, _rowDomains;
     TextBlock? _sourceLabel, _targetLabel;
     readonly WrapPanel _domains = new() { Orientation = Orientation.Horizontal };
@@ -53,12 +54,12 @@ public sealed partial class SyncJobWindow
         _bTarget.Text = b.Target;
         _bConnection.Text = b.Connection;
         _bCheck.IsChecked = b.Check;
-        _bCheck.Content = L.T("Po kopii sprawdź repozytorium (restic check)");
+        _bCheck.Content = L.T("Po kopii sprawdź, czy da się ją odczytać");
         _bDaily.Text = b.KeepDaily.ToString();
         _bWeekly.Text = b.KeepWeekly.ToString();
         _bMonthly.Text = b.KeepMonthly.ToString();
         _bPassword.PlaceholderText = SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(src)) == true
-            ? L.T("zapisane - wpisz, aby zmienić") : L.T("hasło repozytorium (zapisywane w magazynie haseł systemu)");
+            ? L.T("zapisane - wpisz, aby zmienić") : L.T("wymyśl hasło i zapisz je też poza komputerem - bez niego kopii nie odczytasz");
 
         _sourceLabel = Look.Text("", 13);
         _targetLabel = Look.Text("", 13);
@@ -66,7 +67,7 @@ public sealed partial class SyncJobWindow
         _rowDomains = _domains;
         _rowSources = new StackPanel { Spacing = 4, Children = { Look.Text(L.T("Foldery do kopii (jeden w wierszu, pełne ścieżki):"), 13), _bSources } };
         _rowConnection = Labeled(Look.Text(L.T("Połączenie:"), 13), _bConnection);
-        _rowPassword = Labeled(Look.Text(L.T("Hasło repozytorium:"), 13), _bPassword);
+        _rowPassword = Labeled(Look.Text(L.T("Hasło kopii:"), 13), _bPassword);
         var browse = Look.Button("…", async () =>
         {
             if (await FolderPickerWindow.PickAsync(this, L.T("Folder kopii"), _bTarget.Text) is { } p) _bTarget.Text = p;
@@ -82,7 +83,9 @@ public sealed partial class SyncJobWindow
         }
         _bHelp.TextWrapping = TextWrapping.Wrap;
         _backupPart.Children.Add(Header(L.T("Kopia")));
-        foreach (var c in new[] { _rowSource, _rowDomains, _rowSources, _rowConnection, targetRow, _rowPassword, _bCheck, keep, _bHelp }) _backupPart.Children.Add(c);
+        _backupPart.Children.Add(_missing);
+        AddAppFields(src);
+        foreach (var c in new[] { _rowSource, _rowDomains, _rowSources, _rowConnection, _appPart, targetRow, _rowPassword, _bCheck, keep, _bHelp }) _backupPart.Children.Add(c);
         Body.Children.Add(_backupPart);
         _kind.SelectionChanged += (_, _) => UpdateKind();
         // Lista maszyn należy do połączenia: po wpisaniu innego wczytuje się od nowa.
@@ -134,8 +137,12 @@ public sealed partial class SyncJobWindow
         }
     }
 
+    /// <summary>Programy potrzebne wybranej kopii: brak widać od razu, a nie dopiero po uruchomieniu.</summary>
+    void CheckPrograms() => _missing.Show(SyncBackups.Programs(SelectedKind, localApp: AppHostText.Length == 0));
+
     void UpdateKind()
     {
+        CheckPrograms();
         var kind = SelectedKind;
         bool backup = kind != SyncJobKind.Folders;
         foreach (var c in _folderControls) c.IsVisible = !backup;
@@ -143,17 +150,24 @@ public sealed partial class SyncJobWindow
         if (!backup) return;
         _rowSource!.IsVisible = kind is SyncJobKind.BtrfsSend or SyncJobKind.Libvirt;
         _rowDomains!.IsVisible = kind == SyncJobKind.Libvirt && _domains.Children.Count > 0;
-        _rowSources!.IsVisible = _rowPassword!.IsVisible = _bCheck.IsVisible = kind == SyncJobKind.Restic;
+        _rowSources!.IsVisible = _bCheck.IsVisible = kind == SyncJobKind.Restic;
+        _rowPassword!.IsVisible = kind is SyncJobKind.Restic or SyncJobKind.AppBackup;
+        _appPart.IsVisible = kind == SyncJobKind.AppBackup;
+        // Kopia aplikacji: 14 dziennych i 12 miesięcznych zamiast domyślnych dla folderów (zmienione pola zostają).
+        var unchanged = new SyncBackupSettings();
+        if (kind == SyncJobKind.AppBackup && Result.Backup == null && _bDaily.Text == unchanged.KeepDaily.ToString() && _bWeekly.Text == unchanged.KeepWeekly.ToString())
+            (_bDaily.Text, _bWeekly.Text, _bMonthly.Text) = ("14", "0", "12");
         _rowConnection!.IsVisible = kind == SyncJobKind.Libvirt;
         _sourceLabel!.Text = kind == SyncJobKind.Libvirt ? L.T("Maszyna wirtualna:") : L.T("Podwolumen (snapper):");
-        _targetLabel!.Text = kind == SyncJobKind.Restic ? L.T("Repozytorium:") : L.T("Folder kopii:");
-        _bTarget.PlaceholderText = kind == SyncJobKind.Restic ? L.T("folder, sftp:ja@serwer:/kopie, rclone:remote:kopie, s3:…") : L.T("folder na dysku kopii");
+        _targetLabel!.Text = kind is SyncJobKind.Restic or SyncJobKind.AppBackup ? L.T("Gdzie zapisać kopię:") : L.T("Folder kopii:");
+        _bTarget.PlaceholderText = kind is SyncJobKind.Restic or SyncJobKind.AppBackup ? L.T("folder, sftp:ja@serwer:/kopie, rclone:remote:kopie, s3:…") : L.T("folder na dysku kopii");
         if (kind == SyncJobKind.BtrfsSend && string.IsNullOrWhiteSpace(_bSource.Text)) _bSource.Text = "/";
         _bHelp.Text = kind switch
         {
             SyncJobKind.BtrfsSend => L.T("Najnowsza migawka snappera trafia do folderu kopii (btrfs send / receive), przyrostowo od poprzedniej. Folder kopii musi być na btrfs i być wpisany jako cel pomocnika roota.") + " " + RootHelper.InstallHint,
             SyncJobKind.Libvirt => L.T("Kopiowana jest tylko wyłączona maszyna: definicja XML, dyski plikowe (z zachowaniem dziur) i NVRAM, do <folder>/<maszyna>/<data>. Do wyłączenia i włączenia maszyny służą polecenia przed / po (np. virsh shutdown --mode acpi)."),
-            SyncJobKind.Restic => L.T("Kopie przyrostowe z deduplikacją i szyfrowaniem; brak repozytorium = utworzenie. Hasło jest w magazynie haseł systemu i trafia do restic przez zmienną środowiska. Przywracanie: menu zadania → „Przywróć z restic…”."),
+            SyncJobKind.Restic => L.T("Kopia jest zaszyfrowana, a kolejne zapisują tylko to, co się zmieniło. Hasło jest w magazynie haseł systemu. Przywracanie: menu zadania → „Przywróć z restic…”."),
+            SyncJobKind.AppBackup => L.T("Bazy, pliki i konfiguracja trafiają do jednej zaszyfrowanej kopii (restic), a aplikacja działa w tym czasie dalej. Najlepiej zapisuj ją na innym dysku niż ten z aplikacją. Gdy danych nagle ubędzie, stare kopie nie są usuwane. Pierwszą kopię uruchom ręcznie. Przywracanie: menu zadania → „Przywróć aplikację…”."),
             _ => "",
         };
         if (kind == SyncJobKind.Libvirt && _domains.Children.Count == 0) _ = LoadDomainsAsync();
@@ -181,8 +195,9 @@ public sealed partial class SyncJobWindow
         static string Path(string? t) => (t ?? "").Trim().Trim('"', '\'') is var s && s.StartsWith('~') ? KnownPaths.Profile + s[1..] : (t ?? "").Trim().Trim('"', '\'');
         if (!int.TryParse(_bDaily.Text?.Trim(), out var d) || !int.TryParse(_bWeekly.Text?.Trim(), out var w) || !int.TryParse(_bMonthly.Text?.Trim(), out var m) || d < 0 || w < 0 || m < 0)
             return (null, L.T("Retencja: liczby kopii dziennych, tygodniowych i miesięcznych (0 lub więcej)."));
-        var target = SelectedKind == SyncJobKind.Restic ? (_bTarget.Text ?? "").Trim() : Path(_bTarget.Text);
-        if (SelectedKind == SyncJobKind.Restic && target.StartsWith('~')) target = KnownPaths.Profile + target[1..];
+        bool repository = SelectedKind is SyncJobKind.Restic or SyncJobKind.AppBackup;
+        var target = repository ? (_bTarget.Text ?? "").Trim() : Path(_bTarget.Text);
+        if (repository && target.StartsWith('~')) target = KnownPaths.Profile + target[1..];
         var b = new SyncBackupSettings
         {
             Source = SelectedKind == SyncJobKind.BtrfsSend ? Path(_bSource.Text) : (_bSource.Text ?? "").Trim(),
@@ -193,6 +208,7 @@ public sealed partial class SyncJobWindow
             KeepDaily = d,
             KeepWeekly = w,
             KeepMonthly = m,
+            App = SelectedKind == SyncJobKind.AppBackup ? ReadApp() : null,
         };
         return (b, null);
     }
@@ -200,10 +216,10 @@ public sealed partial class SyncJobWindow
     /// <summary>Po zapisie zadania restic: nowe hasło do magazynu haseł systemu (puste pole = bez zmian).</summary>
     string? SaveBackupSecret(SyncJob job)
     {
-        if (job.Kind != SyncJobKind.Restic) return null;
+        if (job.Kind is not (SyncJobKind.Restic or SyncJobKind.AppBackup)) return null;
         var pass = _bPassword.Text ?? "";
         if (pass.Length == 0)
-            return SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(job)) == true ? null : L.T("Podaj hasło repozytorium restic.");
+            return SyncBackups.Secrets?.Exists(ResticBackup.PasswordTarget(job)) == true ? null : L.T("Podaj hasło kopii.");
         if (SyncBackups.Secrets == null) return L.T("Brak magazynu haseł systemu (Secret Service).");
         try
         {

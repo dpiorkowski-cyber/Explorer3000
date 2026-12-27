@@ -133,6 +133,8 @@ public sealed partial class FavoritesPanel : UserControl
             Avalonia.Threading.Dispatcher.UIThread.Post(Rebuild);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         // Skrypt uruchomiony bez terminala ruszył albo się skończył: znacznik „działa” i „Zatrzymaj” w menu.
+        AttachedToVisualTree += (_, _) => SharedSettingsUi.Applied += Rebuild; // ulubione z drugiego komputera
+        DetachedFromVisualTree += (_, _) => SharedSettingsUi.Applied -= Rebuild;
         AttachedToVisualTree += (_, _) => ScriptRunner.Changed += OnRunningChanged;
         DetachedFromVisualTree += (_, _) => ScriptRunner.Changed -= OnRunningChanged;
         // Spóźniona albo zmieniona odpowiedź dysku (plik na wolnym udziale).
@@ -464,6 +466,12 @@ public sealed partial class FavoritesPanel : UserControl
     static readonly DataFormat<string> ReorderFormat = DataFormat.CreateInProcessFormat<string>("explorer3000-favorite-drag");
 
     // ---------------------------------------------------------- otwieranie
+
+    /// <summary>Ulubiony plik wybrany w palecie poleceń: to samo co kliknięcie go w panelu.</summary>
+    public void OpenFavorite(string path)
+    {
+        if (App.Config.Favorites.FirstOrDefault(f => f.Path == path) is { } fav) Open(fav);
+    }
 
     async void Open(FavoriteFile fav, bool? terminal = null)
     {

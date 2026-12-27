@@ -170,6 +170,8 @@ public sealed class NewPasswordDialog : DialogBase
         _warning.Visibility = _error.Visibility = Visibility.Collapsed;
         body.Children.Add(_warning);
         body.Children.Add(_error);
+        _warning.MinHeight = 32;
+        Reserve(_warning);
         _new.PasswordChanged += (_, _) =>
         {
             var w = HostsVault.PasswordWarning(_new.Password);
@@ -286,7 +288,7 @@ public sealed class HostsVaultDialog : DialogBase
     readonly CheckBox _bEnabled = new() { Content = L.T("Rób kopie automatycznie") };
     readonly CheckBox _bStartup = new() { Content = L.T("przy starcie programu"), Margin = new Thickness(0, 0, 16, 0) };
     readonly CheckBox _bDaily = new() { Content = L.T("raz na dobę"), Margin = new Thickness(0, 0, 16, 0) };
-    readonly CheckBox _bAllKeys = new() { Content = L.T("z wszystkimi kluczami z .ssh") };
+    readonly CheckBox _bAllKeys = new() { Content = L.T("także klucze z .ssh, których hosty nie używają") };
     readonly TextBox _bFolder = new() { IsReadOnly = true };
     // Bez HorizontalAlignment.Left (szablon WPF-UI kurczyłby obramowanie do tekstu); do lewej trzyma StackPanel.
     readonly TextBox _bKeep = new() { Width = 70 };
@@ -345,6 +347,12 @@ public sealed class HostsVaultDialog : DialogBase
         _body.Children.Add(io);
         _body.Children.Add(_exportAllKeys);
         _body.Children.Add(VaultUi.Note(L.T("Pełna kopia jest zaszyfrowana osobnym hasłem (może być inne niż hasło główne) - bez niego nikt jej nie odczyta, łącznie z listą hostów. Przenosi bazę na inny komputer, także między Windows i Linuksem.")));
+
+        _body.Children.Add(Header(L.T("Na kilku komputerach")));
+        var share = new WrapPanel();
+        share.Children.Add(Small(L.T("Wspólne ustawienia…"), () => new SharedSettingsDialog { Owner = this }.ShowDialog(),
+            L.T("Hosty, ulubione, motywy, skróty i wyszukiwania przez zaszyfrowany plik w wybranym folderze")));
+        _body.Children.Add(share);
 
         // --- kopie zapasowe
         _body.Children.Add(Header(L.T("Kopie zapasowe")));

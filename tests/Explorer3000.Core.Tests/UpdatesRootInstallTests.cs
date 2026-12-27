@@ -65,6 +65,7 @@ public sealed class UpdatesRootInstallTests : IDisposable
         File.WriteAllText(Path.Combine(src, "portal", "explorer3000.portal"), marker);
         File.WriteAllText(Path.Combine(src, "portal", "org.freedesktop.impl.portal.desktop.explorer3000.service"), marker);
         File.WriteAllText(Path.Combine(src, "explorer3000.png"), marker);
+        if (OperatingSystem.IsLinux()) File.Copy(Path.Combine(RepoRoot(), "packaging", "linux", "after-update.sh"), Path.Combine(src, "after-update.sh"), overwrite: true); // z prawem wykonywania
         if (complete)
         {
             File.WriteAllText(Path.Combine(src, "LICENSE"), "MIT");
@@ -157,6 +158,13 @@ public sealed class UpdatesRootInstallTests : IDisposable
         return (p.ExitCode, o + err.Result);
     }
 
+    // Program otwarty w czasie aktualizacji: pakiet ma o tym powiedzieć, bo stary proces z podmienionym plikiem zaczyna
+    // zawodzić. Udaje go bash pod nazwą programu, a znak D jest w wyniku tylko wtedy, gdy komunikat się pojawił.
+    const string OpenProgram = "install -m755 /bin/bash /opt/explorer3000/explorer3000; (/opt/explorer3000/explorer3000 -c 'sleep 900; :' >/dev/null 2>&1 &); sleep 1; ";
+    const string OldVersionNote = "Explorer3000 is still running the old version";
+
+    static string Noted(string log, string mark) => $"if grep -q '{OldVersionNote}' {log}; then echo {mark}=note; else echo {mark}=silent; fi; ";
+
     [Fact]
     public void AptInstall_DowngradeFlagAndNoOptionsFromPackages()
     {
@@ -190,8 +198,8 @@ public sealed class UpdatesRootInstallTests : IDisposable
         var debs = BuildDebs();
         string v3 = "/r/explorer3000_1.5.0-experimental.3_amd64.deb", v4 = "/r/explorer3000_1.5.0-experimental.4_amd64.deb";
         var (code, output) = Podman(image, debs, "set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null; " +
-            Sh(UpdateCommands.AptInstall("/usr/bin/apt", new[] { v3 }, false)) + " >/dev/null 2>&1; dpkg-query -W -f='A=${Version}\n' explorer3000; " +
-            Sh(UpdateCommands.AptInstall("/usr/bin/apt", new[] { v4 }, false)) + " >/dev/null 2>&1; dpkg-query -W -f='B=${Version}\n' explorer3000; " +
+            Sh(UpdateCommands.AptInstall("/usr/bin/apt", new[] { v3 }, false)) + " >/tmp/a 2>&1; dpkg-query -W -f='A=${Version}\n' explorer3000; " + Noted("/tmp/a", "D") + OpenProgram +
+            Sh(UpdateCommands.AptInstall("/usr/bin/apt", new[] { v4 }, false)) + " >/tmp/b 2>&1; dpkg-query -W -f='B=${Version}\n' explorer3000; " + Noted("/tmp/b", "E") +
             Sh(UpdateCommands.AptInstall("/usr/bin/apt", new[] { v3 }, true)) + " >/dev/null 2>&1; dpkg-query -W -f='C=${Version}\n' explorer3000; " +
             "cat /opt/explorer3000/explorer3000; echo; test -x /usr/bin/secret-tool && echo secret-tool-ok");
         Assert.True(code == 0, output);
@@ -199,6 +207,8 @@ public sealed class UpdatesRootInstallTests : IDisposable
         Assert.Contains("B=1.5.0~experimental.4", output);
         Assert.Contains("C=1.5.0~experimental.3", output);
         Assert.Contains("secret-tool-ok", output);
+        Assert.Contains("D=silent", output); // pierwsza instalacja, nic nie działa
+        Assert.Contains("E=note", output);
     }
 
     [Fact]
@@ -216,8 +226,8 @@ public sealed class UpdatesRootInstallTests : IDisposable
         }
 
         var (code, output) = Podman("docker.io/library/archlinux:latest", pkgs, "set -e; pacman -Sy --noconfirm >/dev/null; " + // obraz bez bazy repozytoriów (zależności z core/extra)
-            Sh(UpdateCommands.PacmanInstall("/r/v3.pkg.tar.zst")) + " >/dev/null; pacman -Q explorer3000-bin | sed 's/^/A=/'; " +
-            Sh(UpdateCommands.PacmanInstall("/r/v4.pkg.tar.zst")) + " >/dev/null; pacman -Q explorer3000-bin | sed 's/^/B=/'; " +
+            Sh(UpdateCommands.PacmanInstall("/r/v3.pkg.tar.zst")) + " >/tmp/a; pacman -Q explorer3000-bin | sed 's/^/A=/'; " + Noted("/tmp/a", "D") + OpenProgram +
+            Sh(UpdateCommands.PacmanInstall("/r/v4.pkg.tar.zst")) + " >/tmp/b; pacman -Q explorer3000-bin | sed 's/^/B=/'; " + Noted("/tmp/b", "E") +
             Sh(UpdateCommands.PacmanInstall("/r/v3.pkg.tar.zst")) + " >/dev/null 2>&1; pacman -Q explorer3000-bin | sed 's/^/C=/'; " +
             "cat /opt/explorer3000/explorer3000; echo; readlink /usr/bin/explorer3000; test -x /usr/bin/secret-tool && echo secret-tool-ok");
         Assert.True(code == 0, output);
@@ -226,6 +236,8 @@ public sealed class UpdatesRootInstallTests : IDisposable
         Assert.Contains("C=explorer3000-bin 1.5.0experimental.3-1", output);
         Assert.Contains("/opt/explorer3000/explorer3000", output);
         Assert.Contains("secret-tool-ok", output);
+        Assert.Contains("D=silent", output); // pierwsza instalacja, nic nie działa
+        Assert.Contains("E=note", output);
     }
 
     static string Sh(string[] cmd) => string.Join(' ', cmd.Select(a => "'" + a + "'"));
@@ -249,16 +261,18 @@ public sealed class UpdatesRootInstallTests : IDisposable
 
         string v3 = "/r/explorer3000-1.5.0-experimental.3-1.x86_64.rpm", v4 = "/r/explorer3000-1.5.0-experimental.4-1.x86_64.rpm";
         // zypper: 106 to pominięte repozytorium z błędnymi metadanymi, pakiet jest zainstalowany (sprawdza to rpm -q).
-        var ok = tool == UpdateCommands.Zypper ? " >/dev/null || [ $? = 106 ]" : " >/dev/null";
+        string Ok(string log) => $" >{log} 2>&1" + (tool == UpdateCommands.Zypper ? " || [ $? = 106 ]" : "");
         var (code, output) = Podman(image, rpms, prepare + "set -e; " +
-            Sh(UpdateCommands.RpmInstall(tool, v3, false)) + ok + "; rpm -q --qf 'A=%{VERSION}\\n' explorer3000; " +
-            Sh(UpdateCommands.RpmInstall(tool, v4, false)) + ok + "; rpm -q --qf 'B=%{VERSION}\\n' explorer3000; " +
-            Sh(UpdateCommands.RpmInstall(tool, v3, true)) + ok + "; rpm -q --qf 'C=%{VERSION}\\n' explorer3000; " +
+            Sh(UpdateCommands.RpmInstall(tool, v3, false)) + Ok("/tmp/a") + "; rpm -q --qf 'A=%{VERSION}\\n' explorer3000; " + Noted("/tmp/a", "D") + OpenProgram +
+            Sh(UpdateCommands.RpmInstall(tool, v4, false)) + Ok("/tmp/b") + "; rpm -q --qf 'B=%{VERSION}\\n' explorer3000; " + Noted("/tmp/b", "E") +
+            Sh(UpdateCommands.RpmInstall(tool, v3, true)) + Ok("/dev/null") + "; rpm -q --qf 'C=%{VERSION}\\n' explorer3000; " +
             "cat /opt/explorer3000/explorer3000; echo; test -x /usr/bin/secret-tool && echo secret-tool-ok");
         Assert.True(code == 0, output);
         Assert.Contains("A=1.5.0~experimental.3", output);
         Assert.Contains("B=1.5.0~experimental.4", output);
         Assert.Contains("C=1.5.0~experimental.3", output);
         Assert.Contains("secret-tool-ok", output);
+        Assert.Contains("D=silent", output); // pierwsza instalacja, nic nie działa
+        Assert.Contains("E=note", output);
     }
 }

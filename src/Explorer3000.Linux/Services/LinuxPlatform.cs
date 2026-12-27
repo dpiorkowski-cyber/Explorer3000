@@ -9,7 +9,9 @@ namespace Explorer3000.Linux.Services;
 /// <summary>Punkt montowania widoczny w "Ten komputer" i na pasku bocznym.</summary>
 /// <param name="Cloud">Dysk w chmurze zamontowany przez rclone (albo google-drive-ocamlfuse, onedriver) - trafia do „Chmura”.</param>
 /// <param name="Source">Źródło z /proc/mounts, np. <c>gdrive:</c> (zdalny dysk rclone).</param>
-public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "", string FsType = "");
+/// <param name="Image">Plik, gdy to otwarty obraz dysku, a nie prawdziwy dysk.</param>
+public sealed record MountInfo(string Name, string Root, string Type, long Free, long Total, bool Removable, bool Network = false, bool Cloud = false, string Source = "", string FsType = "",
+    string? Image = null);
 
 /// <summary>
 /// Udział podłączony przez gvfs (menedżer plików Minta, <c>gio mount</c>): katalog w
@@ -378,6 +380,10 @@ public static class Mounts
         foreach (var e in table) entries[e.Root] = e; // ostatni wpis wygrywa (montowanie na wierzchu)
         // Ten sam dysk w kilku miejscach (podwolumeny btrfs: /home, /root, /var/log…) - tylko najpłytszy punkt.
         var duplicates = MountTable.Duplicates(table);
+        // Udziały i chmury pytane naraz: cztery wolne po kolei wstrzymałyby listę na 8 s, a z nią dysk podłączony przed chwilą.
+        var remote = entries.Values.Where(e => MountTable.IsNetwork(e.FsType) && !IgnoredFs.Contains(e.FsType)).ToDictionary(e => e.Root, e =>
+            Task.Factory.StartNew(() => Remote.TryRead(e.Root, () => Measure(e.Root), out var s) ? s : null,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default), StringComparer.Ordinal);
         foreach (var entry in entries.Values)
         {
             try
@@ -391,20 +397,20 @@ public static class Mounts
                 if ((root == "/run" || root.StartsWith("/run/")) && !root.StartsWith("/run/media/")) continue;
                 if (root is "/tmp" or "/var/tmp" or "/dev/shm") continue;
                 // Udział, który nie odpowiada, wypada z listy - reszta dysków pokazuje się normalnie.
-                Space space;
-                if (!MountTable.IsNetwork(format)) space = Measure(root);
-                else if (!Remote.TryRead(root, () => Measure(root), out space)) continue;
-                if (!space.Ready) continue;
+                var space = remote.TryGetValue(root, out var asked) ? asked.Result : Measure(root);
+                if (space is not { Ready: true }) continue;
                 bool cloud = CloudFs.Contains(format);
                 // Chmura bez limitu (np. Proton przez rclone) zgłasza rozmiar 0 - i tak ją pokazujemy.
                 if (space.Total <= 0 && !cloud) continue;
 
                 bool removable = !cloud && (root.StartsWith("/media/") || root.StartsWith("/run/media/"));
                 bool network = !cloud && MountTable.IsNetwork(format);
-                string type = root == "/" ? "System" : cloud ? L.T("Chmura") : removable ? L.T("Dysk wymienny") : network ? L.T("Udział sieciowy") : L.T("Dysk lokalny");
+                var image = network || cloud || root == "/" ? null : DiskImages.FileOf(entry.Source);
+                string type = root == "/" ? "System" : image != null ? L.T("Obraz dysku") : cloud ? L.T("Chmura") : removable ? L.T("Dysk wymienny") : network ? L.T("Udział sieciowy") : L.T("Dysk lokalny");
                 string folder = Path.GetFileName(root.TrimEnd('/'));
-                string name = root == "/" ? "System (/)" : cloud ? folder : $"{folder} ({root})";
-                list.Add(new MountInfo(name, root, type, space.Free, space.Total, removable, network, cloud, entry.Source, format));
+                string name = root == "/" ? "System (/)" : cloud ? folder
+                    : image != null ? DiskImages.MountedName(folder, entry.IsReadOnly) : $"{folder} ({root})";
+                list.Add(new MountInfo(name, root, type, space.Free, space.Total, removable, network, cloud, entry.Source, format, image));
             }
             catch
             {

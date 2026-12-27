@@ -24,7 +24,7 @@ public static class CopyMode
     internal static bool ApplyToFile(string source, string copy, string? replaces)
     {
         if (OperatingSystem.IsWindows()) return false;
-        var mode = File.GetUnixFileMode(source);
+        var mode = CopyOwner.Allowed(File.GetUnixFileMode(source));
         UnixFileMode? old = replaces != null && FsEntry.LinkTarget(replaces) == null && File.Exists(replaces) ? File.GetUnixFileMode(replaces) : null;
         // Najczęstszy przypadek (rw-r--r--) nie wymaga pytania o system plików: wynik byłby ten sam.
         if (old == null && mode == Ordinary(mode, Umask) || !FromForeign(source, copy))

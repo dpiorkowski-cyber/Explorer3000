@@ -218,6 +218,16 @@ public static class ConfigService
         }
     }
 
+    /// <summary>Czy zmiany ustawień trafią do pliku (nie: nieczytelny plik, przywracanie kopii, proces tylko do odczytu).</summary>
+    public static bool CanSave => !Frozen && !ReadOnly && LoadProblem == null;
+
+    /// <summary>Jak <see cref="Save"/>, ale mówi, czy ustawienia są w pliku.</summary>
+    public static bool TrySave(AppConfig cfg)
+    {
+        Save(cfg);
+        return CanSave && !_saveFailing;
+    }
+
     public static void Save(AppConfig cfg)
     {
         var path = FilePath;

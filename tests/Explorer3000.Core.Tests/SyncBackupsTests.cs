@@ -480,6 +480,30 @@ public sealed class SyncBackupsTests : SyncTestBase, IDisposable
         Assert.DoesNotContain(File.ReadAllLines(log), l => l.StartsWith("forget "));
     }
 
+    [Fact]
+    public void Restic_out_of_space_prunes_the_unfinished_packs()
+    {
+        if (!Linux) return;
+        var log = Path.Combine(Root, "restic.log");
+        Env("EXPLORER3000_RESTIC", Stub("restic", $$"""
+            echo "$*" >> '{{log}}'
+            case "$1" in
+              backup) echo 'Fatal: unable to save snapshot: write /x: no space left on device' >&2; exit 1 ;;
+            esac
+            """));
+        var secrets = new MemSecretStore();
+        SyncBackups.Secrets = secrets;
+        var job = new SyncJob { Name = "restic", Kind = SyncJobKind.Restic, Backup = new SyncBackupSettings { Sources = { "/x" }, Target = Path.Combine(Root, "repo") } };
+        secrets.Set(ResticBackup.PasswordTarget(job), "restic", "tajne");
+
+        var r = SyncRunner.RunUnattended(job, new DeletingTrash())!;
+
+        Assert.False(r.Ok);
+        var lines = File.ReadAllLines(log);
+        Assert.Contains("prune --max-repack-size 0", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("forget ")); // starsze migawki zostają
+    }
+
     [Theory]
     [InlineData(true)]  // liczniki rosną: kopia trwa dłużej niż limit i ma się skończyć
     [InlineData(false)] // status się powtarza (restic stoi): przerwać
@@ -530,5 +554,34 @@ public sealed class SyncBackupsTests : SyncTestBase, IDisposable
         Assert.Equal(SyncJobKind.Restic, back.Kind);
         Assert.Equal("sftp:ja@serwer:/kopie", back.Backup!.Target);
         Assert.Contains("\"Restic\"", System.Text.Json.JsonSerializer.Serialize(job));
+    }
+
+    /// <summary>
+    /// Folder kopii, którego nie ma: okno pyta, czy go utworzyć. Zadanie, które już z niego korzystało, i dysk, którego
+    /// nie ma, to co innego: nowy folder powstałby na dysku systemowym i kopia trafiłaby nie tam, gdzie trzeba.
+    /// </summary>
+    [Fact]
+    public void Missing_backup_folder_is_told_from_a_missing_disk()
+    {
+        var home = Directory.CreateDirectory(Path.Combine(Root, "kopie")).FullName;
+        SyncJob Job(string target, SyncJobKind kind = SyncJobKind.Restic) => new() { Name = "kopia", Kind = kind, Backup = new SyncBackupSettings { Target = target } };
+
+        Assert.Null(ResticBackup.MissingFolder(Job(Path.Combine(home, "repo"))));                 // folder jest, repozytorium powstanie w nim
+        Assert.Null(ResticBackup.MissingFolder(Job(home)));
+        Assert.Equal(Path.Combine(home, "nowy"), ResticBackup.MissingFolder(Job(Path.Combine(home, "nowy", "repo"))));
+        Assert.Equal(Path.Combine(home, "nowy"), ResticBackup.MissingFolder(Job(Path.Combine(home, "nowy", "repo") + "/", SyncJobKind.AppBackup)));
+        Assert.Null(ResticBackup.MissingFolder(Job(Path.Combine(home, "nowy", "repo"), SyncJobKind.Libvirt)));
+        Assert.Null(ResticBackup.MissingFolder(Job("sftp:ola@nas:/kopie")));
+        Assert.Null(ResticBackup.MissingFolder(Job("rclone:chmura:kopie")));
+
+        var old = ResticBackup.NotMounted;
+        try
+        {
+            ResticBackup.NotMounted = path => path.StartsWith("/mnt/dysk", StringComparison.Ordinal) ? "/mnt/dysk" : null;
+            if (!OperatingSystem.IsWindows()) Assert.Contains("/mnt/dysk", ResticBackup.DiskMissing(" /mnt/dysk/kopie/repo "));
+            Assert.Null(ResticBackup.DiskMissing(home));
+            Assert.Null(ResticBackup.DiskMissing("sftp:ola@nas:/mnt/dysk"));
+        }
+        finally { ResticBackup.NotMounted = old; }
     }
 }

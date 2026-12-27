@@ -84,11 +84,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _sidebar.NavigateRequested += NavigateActivePane;
         _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
         _sidebar.ConfigChanged += ScheduleSave;
+        _sidebar.SavedSearchRequested += RunSavedSearch;
         SidebarHost.Content = _sidebar;
         ApplySidebarVisibility();
 
         _favorites = new FavoritesPanel(Cfg);
         _favorites.ConfigChanged += ScheduleSave;
+        SharedSettingsUi.Applied += OnSharedSettings;
         _favorites.ShowInFolderRequested += ShowFileInActivePane;
         FavoritesHost.Content = _favorites;
         FavoritesSplitter.Target = FavoritesColumn;
@@ -160,7 +162,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         RebuildTabs();
         ShowWorkspace();
 
-        PreviewKeyDown += Window_PreviewKeyDown;
+        InitCommands();
         Closing += (_, e) =>
         {
             if (TryHideInsteadOfClose() || AskBeforeInterrupting())
@@ -416,79 +418,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     // =====================================================================
-    // Skróty globalne
-    // =====================================================================
-
-    void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        // Alt+P: okienko podglądu (jak w Eksploratorze). Alt przychodzi jako Key.System.
-        if (Keyboard.Modifiers == ModifierKeys.Alt && e.Key == Key.System && e.SystemKey == Key.P)
-        {
-            TogglePreview();
-            e.Handled = true;
-            return;
-        }
-        // „Odśwież (F5), żeby spróbować jeszcze raz” - także wtedy, gdy zamiast listy jest ten komunikat.
-        if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5 && CurrentView?.Active is { ShowsError: true } failed)
-        {
-            failed.Retry();
-            e.Handled = true;
-            return;
-        }
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-        int n = Cfg.Workspaces.Count;
-
-        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        bool inText = Keyboard.FocusedElement is TextBox;
-
-        if (shift && !inText && (e.Key == Key.Left || e.Key == Key.Right))
-        {
-            int i = LayoutTemplates.IndexOf(CurrentWorkspace.Template);
-            int count = LayoutTemplates.All.Length;
-            int next = ((i + (e.Key == Key.Right ? 1 : -1)) % count + count) % count;
-            ApplyTemplate(LayoutTemplates.All[next].Id);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.B && !shift && !inText)
-        {
-            ToggleSidebar();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.B && shift && !inText)
-        {
-            ToggleFavorites();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Z && !shift && !inText)
-        {
-            App.Ops.Undo();
-            e.Handled = true;
-        }
-        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText)
-        {
-            App.Ops.Redo();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.H && !shift && !inText)
-        {
-            ToggleHidden();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Tab)
-        {
-            int dir = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
-            SwitchWorkspace(((Cfg.ActiveWorkspace + dir) % n + n) % n);
-            e.Handled = true;
-        }
-        else if (e.Key >= Key.D1 && e.Key <= Key.D9 && Keyboard.FocusedElement is not TextBox)
-        {
-            int i = e.Key - Key.D1;
-            if (i < n) SwitchWorkspace(i);
-            e.Handled = true;
-        }
-    }
-
-    // =====================================================================
     // Obszary robocze: widoki
     // =====================================================================
 
@@ -710,6 +639,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (ViewOf(p) is { } v) SetActivePane(v, p);
         };
         pane.StateChanged += ScheduleSave;
+        pane.SaveSearchRequested += AddSavedSearch;
         pane.InfoChanged += p =>
         {
             if (CurrentView is { } v && v.Active == p)
@@ -1190,6 +1120,31 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     Workspace CurrentWorkspace => Cfg.Workspaces[Cfg.ActiveWorkspace];
 
+    void AddSavedSearch(SavedSearch saved)
+    {
+        int at = Cfg.SavedSearches.FindIndex(s => string.Equals(s.Name, saved.Name, StringComparison.CurrentCultureIgnoreCase));
+        if (at >= 0) Cfg.SavedSearches[at] = saved;
+        else Cfg.SavedSearches.Add(saved);
+        Cfg.SidebarSearchesExpanded = true;
+        ScheduleSave();
+        _sidebar.Rebuild();
+    }
+
+    void ShowSharedSettings() => new SharedSettingsDialog { Owner = this }.ShowDialog();
+
+    /// <summary>Ulubione, wyszukiwania i motywy z drugiego komputera: odświeżyć to, co je pokazuje.</summary>
+    void OnSharedSettings()
+    {
+        ThemeService.Apply(Cfg.ThemeMode);
+        _sidebar.Rebuild();
+        _favorites.Rebuild();
+    }
+
+    void RunSavedSearch(SavedSearch saved)
+    {
+        if (ActivePane is { } pane && !pane.RunSaved(saved)) App.Ops.Warn(L.T($"Nie można otworzyć:\n{saved.Folder}"));
+    }
+
     void NavigateActivePane(string path)
     {
         var view = CurrentView;
@@ -1409,9 +1364,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             cm.Items.Add(mi);
             return mi;
         }
-        Toggle(L.T("Pokaż ukryte pliki i foldery"), "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
+        Toggle(L.T("Pokaż ukryte pliki i foldery"), Keys.Label(Cmd.Hidden), Cfg.ShowHidden, ToggleHidden);
         Toggle(L.T("Pokaż rozszerzenia nazw plików"), "", Cfg.ShowExtensions, ToggleExtensions);
-        Toggle(L.T("Okienko podglądu"), "Alt+P", Cfg.PreviewVisible, TogglePreview);
+        Toggle(L.T("Okienko podglądu"), Keys.Label(Cmd.Preview), Cfg.PreviewVisible, TogglePreview);
         Toggle(L.T("Rozmiary folderów"), "", Cfg.ShowFolderSizes, ToggleFolderSizes);
         cm.IsOpen = true;
     }
@@ -1822,7 +1777,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         var t = LayoutTemplates.Get(CurrentWorkspace.Template);
         LayoutButton.Content = BuildThumb(t, 24, 16, true);
-        LayoutButton.ToolTip = L.T($"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)");
+        LayoutButton.ToolTip = LayoutTip(t.DisplayName);
     }
 
     void LayoutButton_Click(object sender, RoutedEventArgs e)
@@ -1992,6 +1947,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var firstRun = new MenuItem { Header = L.T("Kreator pierwszego uruchomienia…") };
         firstRun.Click += (_, _) => ShowFirstRun(firstRun: false);
         cm.Items.Add(firstRun);
+        var shortcuts = new MenuItem { Header = L.T("Skróty klawiszowe…"), InputGestureText = Keys.Label(Cmd.Shortcuts) };
+        shortcuts.Click += (_, _) => ShortcutsDialog.ShowFor(this, ScheduleSave);
+        cm.Items.Add(shortcuts);
+        var palette = new MenuItem { Header = L.T("Paleta poleceń"), InputGestureText = Keys.Label(Cmd.Palette) };
+        palette.Click += (_, _) => ShowPalette();
+        cm.Items.Add(palette);
         var recommended = new MenuItem { Header = L.T("Polecane programy…") };
         recommended.Click += (_, _) => ShowRecommended();
         cm.Items.Add(recommended);

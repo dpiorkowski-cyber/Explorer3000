@@ -365,6 +365,19 @@ public static class LinuxUpdates
               .LastOrDefault(l => !l.StartsWith("WARNING: apt does not have a stable CLI", StringComparison.Ordinal));
 
     /// <summary>
+    /// Plik programu podmieniono, gdy program działał (aktualizacja systemu w terminalu). .NET dociąga biblioteki z pliku
+    /// programu dopiero przy pierwszym użyciu, a w nowym pliku leżą gdzie indziej, więc kolejne funkcje zaczynają padać.
+    /// </summary>
+    public static bool ReplacedWhileRunning
+    {
+        get
+        {
+            try { return new FileInfo("/proc/self/exe").LinkTarget?.EndsWith(" (deleted)", StringComparison.Ordinal) == true; }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>
     /// Zainstalowana właśnie wersja do uruchomienia. Pakiet (.deb, pacman, RPM): polecenie z PATH
     /// (/usr/bin/explorer3000). tar.gz: ten sam plik, który właśnie podmieniliśmy.
     /// </summary>

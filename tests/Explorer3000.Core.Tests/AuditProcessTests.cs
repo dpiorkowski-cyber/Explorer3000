@@ -291,7 +291,7 @@ public sealed class AuditProcessTests : IDisposable
         File.WriteAllText(Path.Combine(src, "kat*", "w środku.txt"), "w");
         Directory.CreateDirectory(Path.Combine(src, "katalog"));
         File.WriteAllText(Path.Combine(src, "katalog", "inny.txt"), "i");
-        List<string> Names(string archive) => SevenZip.List(archive, null).Select(e => e.Key.Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+        List<string> Names(string archive) => SevenZip.List(archive, null).Entries.Select(e => e.Key.Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
 
         var chosen = Path.Combine(_dir, "wybrane.7z");
         void Pack(string archive, params string[] sources) => SevenZip.Pack(

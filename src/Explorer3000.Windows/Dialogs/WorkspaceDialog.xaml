@@ -17,7 +17,9 @@
                       SelectionChanged="TemplateBox_SelectionChanged" />
 
             <TextBlock Text="{l:T 'Foldery domowe paneli (przycisk ⌂ w panelu wraca do nich)'}" />
-            <StackPanel x:Name="PanesHost" Margin="0,6,0,0" />
+            <ScrollViewer Height="250" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="PanesHost" />
+            </ScrollViewer>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <ui:Button Content="{l:T 'Zapisz'}" Appearance="Primary" IsDefault="True" MinWidth="100"

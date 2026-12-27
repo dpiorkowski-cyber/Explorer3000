@@ -230,11 +230,14 @@ public sealed class SshServerFixture : IDisposable
     public const string Passphrase = "tajne hasło 123";
     readonly Process? _sshd, _agent;
 
+    /// <summary>Gdzie indziej niż w Archu (np. /usr/sbin/sshd w Ubuntu) testy ruszają dopiero po wskazaniu serwera.</summary>
+    public static string Sshd => Environment.GetEnvironmentVariable("E3K_TEST_SSHD") ?? "/usr/bin/sshd";
+
     public string Key(string name) => Path.Combine(Dir, name);
 
     public SshServerFixture()
     {
-        if (OperatingSystem.IsWindows() || !File.Exists("/usr/bin/sshd") || !File.Exists("/usr/bin/ssh-agent") || SshKeys.FindSshKeygen() == null) return;
+        if (OperatingSystem.IsWindows() || !File.Exists(Sshd) || !File.Exists("/usr/bin/ssh-agent") || SshKeys.FindSshKeygen() == null) return;
         Dir = Directory.CreateTempSubdirectory("e3k-sshd").FullName;
         Keygen("host_ed25519", "ed25519", "");
         Keygen("host2_ed25519", "ed25519", "");
@@ -257,7 +260,13 @@ public sealed class SshServerFixture : IDisposable
             MaxStartups 100
             Subsystem sftp internal-sftp
             """);
-        _sshd = Start("/usr/bin/sshd", "-D", "-e", "-f", Key("sshd_config"));
+        // OpenSSH starszy niż 9.8 nie zna tej opcji i z nią nie rusza.
+        using (var check = Start(Sshd, "-t", "-f", Key("sshd_config")))
+        {
+            check.WaitForExit();
+            if (check.ExitCode != 0) File.WriteAllLines(Key("sshd_config"), File.ReadAllLines(Key("sshd_config")).Where(l => !l.StartsWith("PerSourcePenalties", StringComparison.Ordinal)));
+        }
+        _sshd = Start(Sshd, "-D", "-e", "-f", Key("sshd_config"));
         AgentSocket = Key("agent.sock");
         _agent = Start("/usr/bin/ssh-agent", "-D", "-a", AgentSocket);
         for (int i = 0; i < 50 && !(File.Exists(AgentSocket) && PortOpen()); i++) Thread.Sleep(100);
@@ -422,7 +431,7 @@ public sealed class SftpLoginTests : IDisposable
     public void Server_runs_where_sshd_is_installed()
     {
         // Pozostałe testy na Linuksie z sshd nie mogą się cicho pomijać.
-        if (!OperatingSystem.IsWindows() && File.Exists("/usr/bin/sshd") && File.Exists("/usr/bin/ssh-agent")) Assert.True(_s.Available);
+        if (!OperatingSystem.IsWindows() && File.Exists(SshServerFixture.Sshd) && File.Exists("/usr/bin/ssh-agent")) Assert.True(_s.Available);
     }
 
     [Fact]

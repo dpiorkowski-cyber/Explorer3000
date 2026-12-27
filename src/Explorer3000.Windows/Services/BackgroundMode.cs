@@ -35,6 +35,37 @@ public static class Autostart
     }
 }
 
+/// <summary>
+/// Powiadomienie systemu, które można kliknąć. Windows pokazuje je w imieniu ikony przy zegarze i chowa razem z nią,
+/// więc ikona zostaje do <see cref="Dispose"/>: powiadomienie działa też z listy powiadomień, a kliknięcie ikony robi to samo.
+/// </summary>
+public sealed class ClickBalloon : IDisposable
+{
+    readonly Forms.NotifyIcon _icon;
+
+    public ClickBalloon(string title, string text, Action clicked)
+    {
+        _icon = new Forms.NotifyIcon
+        {
+            Text = title.Length > 63 ? title[..62] + "…" : title, // limit systemu
+            Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application,
+            Visible = true,
+        };
+        _icon.BalloonTipClicked += (_, _) => clicked();
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) clicked();
+        };
+        _icon.ShowBalloonTip(15_000, title, text, Forms.ToolTipIcon.Info);
+    }
+
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+    }
+}
+
 /// <summary>Ikona przy zegarze dla trybu pracy w tle.</summary>
 public sealed class TrayIcon : IDisposable
 {

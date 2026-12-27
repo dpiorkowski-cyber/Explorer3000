@@ -1,7 +1,10 @@
 namespace Explorer3000.Services;
 
 /// <summary>Wiersz z <c>/proc/mounts</c> (Linux): źródło, punkt montowania, system plików, opcje.</summary>
-public sealed record MountLine(string Source, string Root, string FsType, string Options);
+public sealed record MountLine(string Source, string Root, string FsType, string Options)
+{
+    public bool IsReadOnly => Options.Split(',').Contains("ro");
+}
 
 /// <summary>
 /// Tabela montowań Linuksa bez dostępu do systemu (testowalna): odczyt <c>/proc/mounts</c> i wybór punktów, które
@@ -67,6 +70,43 @@ public static class MountTable
         return table.Count > 0
             ? table.Select(e => e.Root).Distinct(StringComparer.Ordinal).ToList()
             : DriveInfo.GetDrives().Select(d => d.Name).ToList();
+    }
+
+    /// <summary>
+    /// Punkt montowania dysku, na którym ma leżeć <paramref name="path"/>, a który teraz nie jest zamontowany; null, gdy
+    /// jest albo nie wiadomo o żadnym. Liczą się wpisy z fstab i foldery dysków wymiennych (<c>/run/media/ola/DYSK</c>,
+    /// <c>/media/DYSK</c>): zapis w takim miejscu trafiłby na dysk systemowy.
+    /// </summary>
+    /// <param name="inUse">Folder dysku wymiennego istnieje i coś w nim jest: zwykły folder, a nie pusty punkt montowania.</param>
+    public static string? NotMounted(string path, IEnumerable<string> fstab, IEnumerable<string> mounted, Func<string, bool>? inUse = null)
+    {
+        var full = Path.TrimEndingDirectorySeparator(path);
+        bool Under(string root) => root == "/" || full == root || full.StartsWith(root + "/", StringComparison.Ordinal);
+        var there = mounted.Where(Under).OrderByDescending(r => r.Length).FirstOrDefault() ?? "/";
+        // Punkt głębszy niż to, co jest zamontowane na tej ścieżce.
+        bool Missing(string root) => Under(root) && root.Length > there.Length;
+        var entry = Parse(fstab.Where(l => !l.TrimStart().StartsWith('#')).Select(l => string.Join(' ', l.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))))
+            .Select(e => Path.TrimEndingDirectorySeparator(e.Root))
+            .Where(r => r.StartsWith('/') && Missing(r)).OrderByDescending(r => r.Length).FirstOrDefault();
+        if (entry != null) return entry;
+        var f = full.Split('/'); // "", "run", "media", "ola", "DYSK"
+        var removable = f is ["", "run", "media", _, _, ..] ? string.Join('/', f[..5]) : f is ["", "media", _, ..] ? string.Join('/', f[..3]) : null;
+        // /media/ola/DYSK (Debian, Ubuntu): wystarczy, że zamontowane jest coś poniżej /media.
+        return removable != null && !there.StartsWith("/media/", StringComparison.Ordinal) && Missing(removable) && inUse?.Invoke(removable) != true ? removable : null;
+    }
+
+    /// <summary>To samo dla tego komputera (poza Linuksem zawsze null).</summary>
+    public static string? NotMounted(string path)
+    {
+        if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(path) || Read() is not { Count: > 0 } table) return null;
+        string[] fstab;
+        try { fstab = File.ReadAllLines("/etc/fstab"); }
+        catch { fstab = []; }
+        return NotMounted(path, fstab, table.Select(e => e.Root), folder =>
+        {
+            try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
+            catch { return false; }
+        });
     }
 
     /// <summary>Wpisy z <c>/proc/mounts</c> albo pusta lista (inny system, brak dostępu).</summary>

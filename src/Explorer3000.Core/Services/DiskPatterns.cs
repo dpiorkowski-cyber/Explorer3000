@@ -161,6 +161,14 @@ public static partial class DiskPatterns
     /// <summary>Nazwa folderu; korzeń skanowania ma w <see cref="DiskNode.Name"/> całą ścieżkę.</summary>
     internal static string NameOf(DiskNode n) => n.Parent != null ? n.Name : Path.GetFileName(n.FullPath);
 
+    /// <summary>Folder albo któryś nad nim ma nazwę kopii („backup”, „stare”).</summary>
+    internal static bool LooksLikeBackup(DiskNode n)
+    {
+        for (var at = n; at.Parent != null; at = at.Parent)
+            if (BackupFolder().IsMatch(at.Name)) return true;
+        return false;
+    }
+
     static string ParentName(DiskNode n) =>
         n.Parent != null ? NameOf(n.Parent) : Path.GetFileName(Path.GetDirectoryName(n.FullPath) ?? "");
 

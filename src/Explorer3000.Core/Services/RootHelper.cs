@@ -106,12 +106,16 @@ public static class RootHelper
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         var (code, stdout, stderr) = Runner(args, ct);
-        if (code == 0) return stdout;
+        return code == 0 ? stdout : throw Failed(code, stderr);
+    }
+
+    static RootHelperException Failed(int code, string stderr)
+    {
         var msg = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(l => l.StartsWith(ErrorPrefix, StringComparison.Ordinal) ? l[ErrorPrefix.Length..] : l).LastOrDefault();
         if (code is 126 or 127)
             msg = L.T("Brak zgody na operację roota (anulowane okno hasła albo pomocnik niezainstalowany).") + (msg != null ? " " + msg : "");
-        throw new RootHelperException(msg ?? L.T($"Pomocnik roota zakończył się kodem {code}"), code);
+        return new RootHelperException(msg ?? L.T($"Pomocnik roota zakończył się kodem {code}"), code);
     }
 
     /// <summary>Nowa migawka tylko do odczytu podwolumenu <paramref name="source"/>; wynik: jej ścieżka.</summary>
@@ -131,6 +135,94 @@ public static class RootHelper
         LastLine(Run(ct, "send", snapshot, parent ?? "-", target));
 
     public static void DeleteReceived(string target, string id, CancellationToken ct = default) => Run(ct, "delete-received", target, id);
+
+    // ------------------------------------------------------------------ wcześniejsze wersje plików
+
+    /// <summary>Czy pomocnik ma pozwolenie na ten podwolumen (konfigurację może czytać każdy).</summary>
+    public static bool HasSource(string source)
+    {
+        try
+        {
+            return File.ReadLines(ConfigPath).Select(l => l.Trim()).Where(l => l.StartsWith("source=", StringComparison.Ordinal))
+                .Any(l => PathUtil.SamePath(l["source=".Length..].Split(" #")[0].Trim(), source));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Wersje pliku w migawkach, których ten użytkownik sam nie przejrzy. Pomocnik czyta z jego prawami, nie z prawami roota.</summary>
+    internal static IReadOnlyList<FileVersion> Versions(string source, string relative, CancellationToken ct)
+    {
+        string output;
+        try { output = Run(ct, "versions", source, relative); }
+        catch (RootHelperException ex) when (ex.Message.StartsWith("nieznana operacja", StringComparison.Ordinal)) // i18n: bez tłumaczenia
+        {
+            throw new RootHelperException(L.T("Zainstalowany pomocnik roota jest starszy i nie czyta wersji plików. Zainstaluj go jeszcze raz tym samym poleceniem."), ex.ExitCode);
+        }
+        return ParseVersions(output, source, relative);
+    }
+
+    /// <summary>Wiersze „rodzaj\tid\tdata\trozmiar\tczas modyfikacji\tprawa\tf albo d”.</summary>
+    internal static List<FileVersion> ParseVersions(string output, string source, string relative)
+    {
+        var found = new List<FileVersion>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var f = line.Split('\t');
+            if (f.Length != 7 || !long.TryParse(f[3], out var size) || !long.TryParse(f[4], out var seconds)) continue;
+            var (kind, id, mode) = (f[0], f[1], f[5]);
+            bool snapper = kind == "snapper", folder = f[6] == "d";
+            if ((snapper ? SnapshotVersions.SnapperTime(f[2]) : SnapshotVersions.OwnTime(id)) is not { } taken) continue;
+            var modified = FileDate.FromUnix(seconds);
+            found.Add(new FileVersion(SnapshotVersions.Name(snapper, id), taken, modified, folder ? 0 : size, folder)
+            {
+                Extract = folder ? null : (into, ct) =>
+                {
+                    var target = Path.Combine(into, Path.GetFileName(relative));
+                    ReadTo(target, ct, "read", source, kind, id, relative);
+                    File.SetLastWriteTime(target, modified);
+                    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(target, (UnixFileMode)(Convert.ToInt32(mode, 8) & 0x1FF));
+                    return target;
+                },
+            });
+        }
+        return found;
+    }
+
+    /// <summary>Uruchomienie, którego wyjście idzie do pliku (testy podmieniają jak <see cref="Runner"/>).</summary>
+    internal static Func<IReadOnlyList<string>, ProcessStartInfo> Start = args =>
+    {
+        var psi = new ProcessStartInfo("pkexec");
+        psi.ArgumentList.Add(HelperPath);
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        return psi;
+    };
+
+    static void ReadTo(string target, CancellationToken ct, params string[] args)
+    {
+        var psi = Start(args);
+        psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+        psi.UseShellExecute = false;
+        psi.StandardErrorEncoding = Encoding.UTF8;
+        using var p = Process.Start(psi) ?? throw new IOException(L.T("Nie udało się uruchomić pkexec."));
+        var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            using var file = new FileStream(target, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = OperatingSystem.IsWindows() ? null : UnixFileMode.UserRead | UnixFileMode.UserWrite });
+            p.StandardOutput.BaseStream.CopyToAsync(file, 1 << 20, ct).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // Roota nie da się zabić, ale po zamknięciu wyjścia sam się skończy.
+            p.StandardOutput.Close();
+            try { p.Kill(true); } catch { }
+            File.Delete(target);
+            throw;
+        }
+        p.WaitForExit();
+        if (p.ExitCode == 0) return;
+        File.Delete(target);
+        throw Failed(p.ExitCode, errors.GetAwaiter().GetResult());
+    }
 
     static string LastLine(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
 

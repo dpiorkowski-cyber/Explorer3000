@@ -113,6 +113,18 @@ public static class FileSystems
         }
     }
 
+    /// <summary>System plików, na którym leży folder („ext4”, „vfat”, na Windows „NTFS”, „FAT32”); null, gdy nie wiadomo.</summary>
+    public static string? TypeOf(string folder)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows()) return MountOf(FsEntry.RealPath(folder), Mounts())?.FsType;
+            var root = Path.GetPathRoot(Path.GetFullPath(folder));
+            return string.IsNullOrEmpty(root) || root.StartsWith(@"\\") ? null : new DriveInfo(root).DriveFormat;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
     /// <summary>
     /// Czy istniejący folder rozróżnia wielkość liter w nazwach: próbny plik z małymi literami w nazwie
     /// i sprawdzenie, czy widać go pod nazwą z wielkimi. Gdy próby nie da się zrobić (brak zapisu) - po typie

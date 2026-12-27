@@ -414,5 +414,18 @@
   "Samba nie pozwala na udziały dla gości (usershare allow guests).\n\n{0}": "Samba doesn't allow guest shares (usershare allow guests).\n\n{0}",
   "Brak Samby, a w tym systemie program jej nie zainstaluje. Zainstaluj ją sam: {0}": "Samba is missing and the app can't install it on this system. Install it yourself: {0}",
   "Instalacja Samby nie powiodła się: {0}": "Installing Samba failed: {0}",
-  "SELinux nie wpuści serwera Samby do tego folderu - inne urządzenia dostaną odmowę dostępu. Wpisz w terminalu:": "SELinux won't let the Samba server into this folder - other devices will be denied access. Run in a terminal:"
+  "SELinux nie wpuści serwera Samby do tego folderu - inne urządzenia dostaną odmowę dostępu. Wpisz w terminalu:": "SELinux won't let the Samba server into this folder - other devices will be denied access. Run in a terminal:",
+  "Widok na telewizor": "TV view",
+  "Elementów: {0}": "Items: {0}",
+  "strona {0} z {1}": "page {0} of {1}",
+  "Folder wyżej": "Parent folder",
+  "Pokaz zdjęć": "Slideshow",
+  "Poprzednia strona": "Previous page",
+  "Następna strona": "Next page",
+  "Zatrzymaj pokaz": "Stop slideshow",
+  "◀ ▶ zmiana · OK pokaz zdjęć · ▲ ▼ przyciski": "◀ ▶ previous / next · OK slideshow · ▲ ▼ buttons",
+  "◀ ▶ przewijanie · OK pauza · ▲ ▼ przyciski": "◀ ▶ seek · OK pause · ▲ ▼ buttons",
+  "Ta przeglądarka nie pokazuje tego pliku.": "This browser can't show this file.",
+  "Otwórz sam plik": "Open the file itself",
+  "Na telewizorze (po zalogowaniu kodem albo z „?tv=1” na końcu adresu) strona pokazuje duże kafelki ze zdjęciami i „Pokaz zdjęć”; do obsługi wystarczą strzałki i OK na pilocie. „Zwykły widok” wraca do listy.": "On a TV (after signing in with the code, or with “?tv=1” at the end of the address) the page shows large photo tiles and a “Slideshow”; the arrows and OK on the remote are enough. “Normal view” goes back to the list."
 }

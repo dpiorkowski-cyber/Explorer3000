@@ -42,10 +42,14 @@ public static class FileCopy
     /// na dysku psuje oryginał razem z klonem.
     /// </param>
     public static CopyLoss Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces = null, bool clone = false) =>
-        Copy(src, dst, onBytes, ct, replaces, clone, reserved: null);
+        Copy(src, dst, onBytes, ct, replaces, clone, reserved: null, resume: null);
+
+    /// <summary>Dziennik operacji zapisuje postęp dużego pliku; <paramref name="From"/>: tyle danych już jest w kopii.</summary>
+    sealed record Resume(TransferJournal Journal, string Dest, long From);
 
     /// <param name="reserved">Otwarty, pusty plik <paramref name="dst"/> (drugie otwarcie przy każdym z tysięcy małych plików to jedna trzecia czasu).</param>
-    static CopyLoss Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces, bool clone, FileStream? reserved)
+    static CopyLoss Copy(string src, string dst, Action<long> onBytes, CancellationToken ct, string? replaces, bool clone, FileStream? reserved,
+        Resume? resume)
     {
         using var opened = reserved; // zamknięty także po błędzie, zanim ktoś go usunie
         var info = new FileInfo(src);
@@ -53,20 +57,31 @@ public static class FileCopy
         bool known = UnixNative.Stat(src, follow: true, out var st);
         if (known && st.IsSpecial)
             throw new IOException(SpecialFileText(src));
-        if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold)
+        // Zaczęty wcześniej plik dokańcza zwykła kopia niżej: system kopiuje tylko od początku.
+        if (OperatingSystem.IsWindows() && info.Length >= UnbufferedThreshold && resume is not { From: > 0 })
         {
             reserved?.Dispose();
             reserved = null;
-            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) return CopyLoss.None; // czasy i atrybuty kopiuje sam system
+            resume?.Journal.Part(src, resume.Dest, dst); // po nagłym wyłączeniu wiadomo, co usunąć
+            if (UnbufferedCopy.TryCopy(src, dst, onBytes, ct)) // czasy i atrybuty kopiuje sam system
+            {
+                onBytes(info.Length); // system nie zawsze woła na końcu (Wine wcale)
+                return CopyLoss.None;
+            }
             TryDelete(dst); // np. plik otwarty przez inny program albo cel bez obsługi - zwykła kopia niżej
         }
         // FileShare.ReadWrite: da się skopiować plik otwarty przez inny program (np. w AppData), jeśli ten na to pozwala.
         using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0, FileOptions.SequentialScan))
         using (var target = reserved ?? new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None, 0))
         {
-            if (clone && info.Length > 0 && UnixCopy.TryClone(input.SafeFileHandle, target.SafeFileHandle)) onBytes(info.Length);
+            if (clone && info.Length > 0 && resume is not { From: > 0 } && UnixCopy.TryClone(input.SafeFileHandle, target.SafeFileHandle)) onBytes(info.Length);
             // Zajmuje mniej, niż wynosi rozmiar: są w nim puste miejsca (obraz dysku maszyny, plik w trakcie pobierania).
-            else CopyData(input, target, info.Length, known && UnixCopy.Supported && st.Blocks * 512 < st.Size, onBytes, ct);
+            else
+            {
+                if (info.Length < FlushEvery) resume = null; // mały plik szybciej skopiować od nowa
+                resume?.Journal.Part(src, resume.Dest, dst);
+                CopyData(input, target, info.Length, known && UnixCopy.Supported && st.Blocks * 512 < st.Size, onBytes, ct, resume);
+            }
         }
         File.SetLastWriteTimeUtc(dst, FileDate.Utc(info));
         var loss = CopyLoss.None;
@@ -74,6 +89,7 @@ public static class FileCopy
         {
             var attributes = UnixAttributes.Read(src);
             if (attributes.Count > 0 && !UnixAttributes.WriteUser(dst, attributes)) loss |= CopyLoss.Attributes;
+            CopyOwner.Apply(src, dst, replaces); // przed prawami: zmiana właściciela zabiera setuid
             try { if (CopyMode.ApplyToFile(src, dst, replaces)) loss |= CopyLoss.Execute; } catch { }
             if (attributes.Count > 0 && !UnixAttributes.WriteAcl(dst, attributes)) loss |= CopyLoss.Attributes;
         }
@@ -89,13 +105,15 @@ public static class FileCopy
     }
 
     /// <summary>Przepisuje treść. <paramref name="sparse"/>: puste miejsca omija, w kopii też nie zajmą dysku.</summary>
-    static void CopyData(FileStream input, FileStream output, long length, bool sparse, Action<long> onBytes, CancellationToken ct)
+    static void CopyData(FileStream input, FileStream output, long length, bool sparse, Action<long> onBytes, CancellationToken ct, Resume? resume)
     {
+        long total = resume?.From ?? 0, unflushed = 0;
         if (length > 0) output.SetLength(length);
+        input.Position = output.Position = total;
         var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Clamp(length, 1 << 12, 1 << 20));
         try
         {
-            long total = 0, unflushed = 0, dataEnd = sparse ? 0 : long.MaxValue;
+            long dataEnd = sparse ? total : long.MaxValue;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -120,10 +138,17 @@ public static class FileCopy
                 {
                     output.Flush(flushToDisk: true);
                     unflushed = 0;
+                    resume?.Journal.Synced(total);
                 }
                 onBytes(total);
             }
             if (output.Length != total) output.SetLength(total);
+        }
+        catch (OperationCanceledException) when (resume?.Journal.KeepForLater == true)
+        {
+            output.Flush(flushToDisk: true);
+            resume.Journal.Synced(total);
+            throw;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
@@ -132,22 +157,25 @@ public static class FileCopy
     /// Kopia przez plik tymczasowy obok celu (<see cref="PartSuffix"/>), potem podmiana: przerwanie albo błąd
     /// w połowie nie zostawia uciętego pliku i nie niszczy pliku, który miał zostać zastąpiony. Wynik jak w <see cref="Copy"/>.
     /// </summary>
-    public static CopyLoss CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct, bool clone = false)
+    /// <param name="journal">Dziennik operacji: duży plik da się potem dokończyć od miejsca przerwania.</param>
+    public static CopyLoss CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct, bool clone = false,
+        TransferJournal? journal = null)
     {
         WinNames.Check(src);
         WinNames.Check(dst);
         if (!overwrite && PathUtil.Exists(dst)) throw new IOException(L.T($"Plik „{Path.GetFileName(dst)}” już istnieje."));
-        var (part, reserved) = ReservePart(dst);
+        var started = journal?.TakeStarted(src, dst);
+        var (part, reserved) = started is { } s ? (s.Path, s.Open) : ReservePart(dst);
         try
         {
-            var loss = Copy(src, part, onBytes, ct, overwrite ? dst : null, clone, reserved);
+            var loss = Copy(src, part, onBytes, ct, overwrite ? dst : null, clone, reserved, journal == null ? null : new Resume(journal, dst, started?.From ?? 0));
             if (overwrite) MoveOver(part, dst);
             else PathUtil.Move(part, dst); // nie zastąpi nawet pliku, który pojawił się w trakcie kopiowania
             return loss;
         }
-        catch
+        catch (Exception ex)
         {
-            TryDelete(part);
+            if (!(ex is OperationCanceledException && journal?.Keeps(part) == true)) TryDelete(part);
             throw;
         }
     }
@@ -191,12 +219,15 @@ public static class FileCopy
     /// </summary>
     static (string Path, FileStream Open) ReservePart(string dst)
     {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0 };
+        // Prawa oryginału dostaje na końcu: do tego czasu prywatny plik byłby czytelny dla wszystkich.
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         while (true)
         {
             var part = PartName(dst);
             try
             {
-                return (part, new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0));
+                return (part, new FileStream(part, options));
             }
             catch (IOException) when (FsEntry.Exists(part)) { } // ktoś był szybszy - następna nazwa jest losowa
         }
@@ -205,7 +236,7 @@ public static class FileCopy
     internal static string SpecialFileText(string path) =>
         L.T($"„{Path.GetFileName(path)}” to potok, gniazdo albo urządzenie - nie da się go skopiować");
 
-    static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {

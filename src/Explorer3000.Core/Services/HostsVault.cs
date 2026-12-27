@@ -311,6 +311,7 @@ public static class HostsVault
         }
         foreach (var c in extra ?? Array.Empty<RemoteConnection>()) list.Add((c.CredentialTarget, c.User));
         list.Add((BackupSecretTarget, ""));
+        list.Add((SharedSettingsSync.SecretTarget, ""));
         return list;
     }
 
@@ -479,6 +480,7 @@ public static class HostsVault
             // Tylko hasła hostów z tej paczki (po zmianie ścieżek kluczy) - obca paczka nie nadpisze innych wpisów.
             var allowed = HostsBundle.TargetsOf(incoming);
             allowed.Remove(HostsVault.BackupSecretTarget);
+            allowed.Remove(SharedSettingsSync.SecretTarget);
             restored = HostsBundle.RestoreSecrets(content, target, overwrite: policy == DuplicatePolicy.Replace, allowed);
         }
         return new HostsImportSummary(merge, restored, written.Values.Distinct().Count(), renamed) { PreviousCopy = previous, KeysFailed = failed, KeysKept = kept };

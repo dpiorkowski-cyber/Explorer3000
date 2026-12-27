@@ -19,8 +19,20 @@ public static class MenuActions
     static string BuiltinLabel(string id)
     {
         var (label, gesture) = MenuCatalog.Builtins[id];
+        // Skrót z ustawień (własny albo z zestawu Total Commandera), nie tylko domyślny.
+        if (CommandOf(id) is { } command) gesture = Keys.Label(command);
         return gesture.Length > 0 ? $"{label}\t{gesture}" : label;
     }
+
+    static string? CommandOf(string builtin) => builtin switch
+    {
+        "open" => Cmd.Open, "cut" => Cmd.Cut, "copy" => Cmd.Copy, "paste" => Cmd.Paste, "pasteShortcut" => Cmd.PasteShortcut,
+        "rename" => Cmd.Rename, "createShortcut" => Cmd.CreateShortcut, "delete" => Cmd.Delete, "deletePermanent" => Cmd.DeletePermanently,
+        "copyPath" => Cmd.CopyPath, "newFolder" => Cmd.NewFolder, "refresh" => Cmd.Refresh,
+        _ => null,
+    };
+
+    static string WithKey(string label, string command) => Keys.Label(command) is { Length: > 0 } key ? $"{label}\t{key}" : label;
 
     static string X(string id) => MenuCatalog.Extras[id].Label;
 
@@ -43,7 +55,7 @@ public static class MenuActions
             case "copy" when items && files:
                 return new MenuAction(BuiltinLabel(id), () => App.Ops.CopyToClipboard(t.Paths, cut: false));
             case "paste" when files:
-                return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), Operations.ClipboardHasFiles());
+                return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.PasteAsync(t.FolderTarget ?? t.Folder), App.Ops.CanPaste);
             case "pasteShortcut" when files:
                 return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.PasteShortcutsAsync(t.FolderTarget ?? t.Folder), App.Ops.CanPasteShortcut);
             case "createShortcut" when items && files:
@@ -51,13 +63,13 @@ public static class MenuActions
             case "rename" when t.Single != null && files:
                 return new MenuAction(BuiltinLabel(id), pane.RenameSelected);
             case "rename" when t.Items.Count > 1 && files && !t.Items.Any(i => i.IsDrive):
-                return new MenuAction(L.T($"Zmień nazwy ({t.Items.Count})…\tF2"), pane.RenameSelected);
+                return new MenuAction(WithKey(L.T($"Zmień nazwy ({t.Items.Count})…"), Cmd.Rename), pane.RenameSelected);
             case "delete" when items && files:
                 return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: false));
             case "deletePermanent" when items && files:
                 return new MenuAction(BuiltinLabel(id), () => _ = App.Ops.DeleteAsync(t.Paths, permanent: true));
             case "copyPath":
-                return new MenuAction(items && t.Items.Count > 1 ? L.T("Kopiuj ścieżki\tCtrl+Shift+C") : BuiltinLabel(id), pane.CopyPathsAsText);
+                return new MenuAction(items && t.Items.Count > 1 ? WithKey(L.T("Kopiuj ścieżki"), Cmd.CopyPath) : BuiltinLabel(id), pane.CopyPathsAsText);
             case "pin" when t.FolderTarget is string folder:
                 return App.Ops.IsPinned(folder)
                     ? new MenuAction(L.T("Odepnij z paska"), () => App.Ops.Unpin(folder))
@@ -68,7 +80,7 @@ public static class MenuActions
                 var favFiles = t.Items.Where(i => !i.IsDirectory && !i.IsDrive).Select(i => i.FullPath).ToList();
                 return favFiles.Count == 1 && App.Ops.IsFavorite(favFiles[0])
                     ? new MenuAction(L.T("Usuń z ulubionych"), () => App.Ops.RemoveFavorite(favFiles[0]))
-                    : new MenuAction(L.T("Dodaj do ulubionych\tCtrl+D"), () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
+                    : new MenuAction(WithKey(L.T("Dodaj do ulubionych"), Cmd.AddFavorite), () => App.Ops.AddFavorites(favFiles), favFiles.Any(f => !App.Ops.IsFavorite(f)));
             }
             case "addSync" when t.FolderTarget is string syncFolder && SyncRunner.CanShowFolder(syncFolder):
                 return new MenuAction(BuiltinLabel(id), () => App.Ops.AddToSync(syncFolder));
@@ -173,6 +185,18 @@ public static class MenuActions
                 var dirs = t.Items.Count > 0 && t.AllFolders ? t.Paths.ToArray() : t.IsBackground ? new[] { t.Folder } : null;
                 return dirs == null ? null : new MenuAction(X(id), () => DuplicatesDialog.ShowFor(dirs));
             }
+            case "tidy" when !RemotePath.IsRemote(t.Folder) && !Archives.IsInside(t.Folder):
+            {
+                // Zaznaczony folder albo dysk, a na tle: bieżący folder.
+                var dir = single is { IsDirectory: true } d ? d.FullPath : t.IsBackground && !t.IsThisPc ? t.Folder : null;
+                return dir == null ? null : new MenuAction(WithKey(X(id), Cmd.Tidy), () => TidyDialog.ShowFor(dir));
+            }
+            case "sums" when t.Items.Count > 0 && !t.IsThisPc && !RemotePath.IsRemote(t.Folder) && !Archives.IsInside(t.Folder):
+                return singleFile && Checksums.IsList(single!.Name)
+                    ? new MenuAction(WithKey(L.T("Sprawdź sumy…"), Cmd.VerifySums), () => _ = t.Pane.OpenChecksumsAsync(single.FullPath))
+                    : new MenuAction(WithKey(L.T("Utwórz listę sum"), Cmd.CreateSums), t.Pane.CreateChecksums);
+            case "versions" when !t.IsThisPc && t.Items.Count <= 1 && single is not { IsDrive: true } && !RemotePath.IsRemote(t.Folder) && !Archives.IsInside(t.Folder):
+                return new MenuAction(WithKey(X(id), Cmd.Versions), () => EarlierVersionsDialog.ShowFor(single?.FullPath ?? t.Folder));
             case "hash" when singleFile:
                 return new MenuAction(X(id), () => ShowHashes(single!.FullPath, owner));
             case "virustotal" when singleFile:
@@ -208,6 +232,8 @@ public static class MenuActions
         }
     }
 
+    public static void OpenAsText(string path) => Start(AppDetect.NotepadPlusPlus ?? SystemTools.Notepad, Quote(path));
+
     public static void OpenUrl(string url)
     {
         try
@@ -220,7 +246,7 @@ public static class MenuActions
         }
     }
 
-    static void OpenTerminal(string dir)
+    internal static void OpenTerminal(string dir)
     {
         var wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\wt.exe");
         try

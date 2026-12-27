@@ -44,8 +44,12 @@ public sealed class AuditRootTests : IDisposable
         psi.Environment["PATH"] = _bin + ":" + Environment.GetEnvironmentVariable("PATH");
         foreach (var (n, v) in env) psi.Environment[n] = v;
         using var p = Process.Start(psi)!;
-        if (input != null) p.StandardInput.Write(input);
-        p.StandardInput.Close();
+        try
+        {
+            if (input != null) p.StandardInput.Write(input);
+            p.StandardInput.Close();
+        }
+        catch (IOException) { } // polecenie skończyło, zanim przyszła reszta: wynik jest w kodzie i na stderr
         var err = p.StandardError.ReadToEndAsync();
         var output = p.StandardOutput.ReadToEnd();
         Assert.True(p.WaitForExit(20000));

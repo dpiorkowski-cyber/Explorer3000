@@ -84,6 +84,7 @@ public static class BatchRenameWindow
         // Kolizje „plik na plik” (np. „pc (1).txt” → „pc.txt”): zastąpić starszy - za jednym razem albo w wierszu.
         var replaceAll = new CheckBox { Content = L.T("Przy kolizji z istniejącym plikiem zastąp starszy plik (starszy trafia do kosza, Ctrl+Z cofa)"), IsVisible = false };
         w.Body.Children.Add(replaceAll);
+        w.Reserve(replaceAll);
         var summary = Look.Text("", 13, muted: true);
         w.Body.Children.Add(summary);
 

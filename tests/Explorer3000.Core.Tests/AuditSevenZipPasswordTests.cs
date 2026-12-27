@@ -36,18 +36,38 @@ public sealed class AuditSevenZipPasswordTests : SyncTestBase
 
     const string Secret = "Tajne zażółć \"$x\" ";
 
-    string Encrypted(string name, bool hideNames)
+    string Encrypted(string name, bool hideNames, string password = Secret)
     {
         var folder = Dir("src-" + name);
         File.WriteAllText(Path.Combine(folder, "a.txt"), "treść");
         var archive = Path.Combine(Root, name);
         var psi = new System.Diagnostics.ProcessStartInfo(Real!) { WorkingDirectory = folder, RedirectStandardOutput = true };
-        foreach (var a in new[] { "a", "-y", "-p" + Secret, hideNames ? "-mhe=on" : "-mtc=off", archive, "a.txt" }) psi.ArgumentList.Add(a);
+        foreach (var a in new[] { "a", "-y", "-p" + password, hideNames ? "-mhe=on" : "-mtc=off", archive, "a.txt" }) psi.ArgumentList.Add(a);
         using var p = System.Diagnostics.Process.Start(psi)!;
         p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         Assert.Equal(0, p.ExitCode);
         return archive;
+    }
+
+    /// <summary>Pytanie zadane dopiero w trakcie wypakowywania zostawało pod oknem postępu.</summary>
+    [Theory]
+    [InlineData("a.zip", false)]
+    [InlineData("a.7z", false)]
+    [InlineData("a.7z", true)]
+    public void Password_is_required_before_extracting_starts(string name, bool hideNames)
+    {
+        if (Real == null) return;
+        const string secret = "tajne"; // zip przyjmuje tylko ASCII
+        var archive = Encrypted(name, hideNames, secret);
+        var inside = Archives.Combine(archive, "a.txt");
+        Assert.False(Assert.Throws<ArchivePasswordException>(() => Archives.RequirePassword([inside])).Wrong);
+        Archives.SetPassword(archive, secret);
+        Archives.RequirePassword([inside]);
+
+        var open = Path.Combine(Root, "jawne.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(open, System.IO.Compression.ZipArchiveMode.Create)) zip.CreateEntry("a.txt");
+        Archives.RequirePassword([Archives.Combine(open, "a.txt")]);
     }
 
     [Theory]
@@ -60,7 +80,7 @@ public sealed class AuditSevenZipPasswordTests : SyncTestBase
         var target = Dir("out");
         var args = WithFake(null, _ =>
         {
-            Assert.Equal("a.txt", Assert.Single(SevenZip.List(archive, Secret)).Key);
+            Assert.Equal("a.txt", Assert.Single(SevenZip.List(archive, Secret).Entries).Key);
             SevenZip.Extract(archive, Secret, ["a.txt"], target, key => Path.Combine(target, key), default);
 
             var wrong = Assert.Throws<ArchivePasswordException>(() => SevenZip.Extract(archive, "złe", ["a.txt"], Dir("o2"), key => Path.Combine(Root, "o2", key), default));
@@ -80,7 +100,7 @@ public sealed class AuditSevenZipPasswordTests : SyncTestBase
         if (Real == null) return;
         var archive = Encrypted("b.7z", hideNames: true);
         var args = WithFake("7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21", _ =>
-            Assert.Single(SevenZip.List(archive, Secret)));
+            Assert.Single(SevenZip.List(archive, Secret).Entries));
         Assert.Contains(args, line => line.Contains("-p" + Secret));
     }
 }

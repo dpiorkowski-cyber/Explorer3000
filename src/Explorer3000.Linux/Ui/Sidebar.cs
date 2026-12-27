@@ -20,6 +20,7 @@ public sealed partial class Sidebar : UserControl
     public event Action<string>? NavigateRequested;
     public event Action<string>? OpenInNewWorkspaceRequested;
     public event Action? ConfigChanged;
+    public event Action<SavedSearch>? SavedSearchRequested;
 
     readonly AppConfig _cfg;
     readonly StackPanel _rows = new() { Margin = new Thickness(4, 6, 4, 6) };
@@ -31,6 +32,7 @@ public sealed partial class Sidebar : UserControl
     List<MountInfo> _mounts = new();
     List<GvfsMount> _gvfs = new();
     List<BlockDevice> _unmounted = new(), _devices = new();
+    Dictionary<string, string> _unmountedNames = new();
     CloudRemotesState _cloud = CloudRemotesState.None;
     DateTime _cloudLoaded = DateTime.MinValue;
     bool _cloudLoading;
@@ -226,34 +228,44 @@ public sealed partial class Sidebar : UserControl
         }
     }
 
-    /// <summary>Wczytuje punkty montowania w tle. Zwraca true, gdy lista się zmieniła (np. podłączono pendrive).</summary>
-    public async void RefreshMounts()
+    /// <summary>Wczytuje dyski w tle i przebudowuje pasek, gdy coś się zmieniło (np. podłączono pendrive).</summary>
+    /// <param name="now">
+    /// Lista właśnie się zmieniła (montowanie, odblokowanie, odłączenie): nowy odczyt od razu, nawet gdy poprzedni jeszcze
+    /// czeka na zawieszony udział.
+    /// </param>
+    public async void RefreshMounts(bool now = false)
     {
         if (DateTime.UtcNow - _cloudLoaded > TimeSpan.FromMinutes(1)) RefreshCloud();
         // Zawieszony udział potrafi trzymać odczyt minutami: bez tego co 3 s przybywałby zablokowany wątek.
         // Po pół minuty kolejna próba (udział mógł zostać odłączony, a stary odczyt nadal wisi).
-        if (_mountsLoading && Environment.TickCount64 - _mountsStarted < 30_000)
-        {
-            _mountsAgain |= _mountsSignature.Length == 0; // po zamontowaniu nie czekamy na następny odczyt co 3 s
-            return;
-        }
+        if (_mountsLoading && !now && Environment.TickCount64 - _mountsStarted < 30_000) return;
+        int run = ++_mountsRun;
         _mountsLoading = true;
         _mountsStarted = Environment.TickCount64;
         try
         {
             // Najpierw niezamontowane: dysk zamontowany w trakcie odczytu jest wtedy na obu listach, a nie na żadnej.
             var (devices, mounts, gvfs) = await Task.Run(() => (Drives.All(), Mounts.List(), Gvfs.List()));
+            // Dłużej trwający, starszy odczyt nie może przywrócić kłódki przy dysku, który tymczasem otwarto.
+            if (run < _mountsShown) return;
+            _mountsShown = run;
             var unmounted = BlockDevices.Unmounted(devices);
             var sources = mounts.Select(m => m.Source).ToHashSet(StringComparer.Ordinal);
             unmounted.RemoveAll(d => sources.Contains(d.Path));
-            // Dysków też dotyczy: świeżo otwarty LUKS bywa odczytany, zanim system skończy go opisywać, i nie dałoby się go odłączyć.
-            var sig = string.Join("|", mounts.Select(m => m.Root).Concat(gvfs.Select(g => g.Path)).Concat(unmounted.Select(d => d.Path))
-                .Concat(mounts.Where(m => DriveEject.For(devices, m.Source, Fmt.Size) != null).Select(m => "⏏" + m.Source)));
-            if (sig == _mountsSignature && _mounts.Count > 0) return;
+            var names = BlockDevices.DisplayNames(unmounted, Fmt.Size);
+            // Nazwy i napęd ⏏ też: świeżo podłączony albo otwarty dysk bywa odczytany, zanim system skończy go opisywać.
+            // Zostałby wtedy z nazwą techniczną i nie dałoby się go odłączyć.
+            // „|” na początku: odczyt bez żadnego dysku to nie to samo co „jeszcze nie wczytane” (pusty napis). Inaczej
+            // pasek budowałby się od nowa co 3 s i zamykał otwarte menu (system z korzeniem na overlayfs, np. z płyty).
+            // Źródło i nazwa: w tym samym miejscu może chwilę później stać inny dysk albo obraz z taką samą etykietą.
+            var sig = "|" + string.Join("|", mounts.Select(m => $"{m.Root}={m.Source}={m.Name}").Concat(gvfs.Select(g => g.Path)).Concat(unmounted.Select(d => $"{d.Path}={names[d.Path]}"))
+                .Concat(mounts.Where(m => DriveEject.For(devices, DeviceOf(devices, m), Fmt.Size) != null).Select(m => "⏏" + m.Source)));
+            if (sig == _mountsSignature) return;
             _mountsSignature = sig;
             _mounts = mounts;
             _gvfs = gvfs;
             _unmounted = unmounted;
+            _unmountedNames = names;
             _devices = devices;
             Rebuild();
             MountsChanged?.Invoke();
@@ -261,17 +273,12 @@ public sealed partial class Sidebar : UserControl
         catch { }
         finally
         {
-            _mountsLoading = false;
-            if (_mountsAgain)
-            {
-                _mountsAgain = false;
-                _mountsSignature = "";
-                RefreshMounts();
-            }
+            if (run == _mountsRun) _mountsLoading = false;
         }
     }
 
-    bool _mountsLoading, _mountsAgain;
+    bool _mountsLoading;
+    int _mountsRun, _mountsShown;
     long _mountsStarted;
 
     public event Action? MountsChanged;
@@ -410,10 +417,12 @@ public sealed partial class Sidebar : UserControl
         {
             AddSection("pc", _mounts.Where(m => !m.Network && !m.Cloud).Select(m => (m.Root, (Func<Border>)(() => // udziały sieciowe są w „Sieć”
             {
-                var row = MakeRow(1, m.Name, Look.DriveIcon(m.Root == "/", m.Removable), null, null, L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}"));
+                var tip = L.T($"{m.Root}\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}");
+                if (m.Image != null) tip = L.T($"Zawartość pliku {m.Image}, a nie prawdziwy dysk") + "\n" + tip;
+                var row = MakeRow(1, m.Name, Look.DriveIcon(m.Root == "/", m.Removable, image: m.Image != null), null, null, tip);
                 AttachNavigation(row, m.Root, pinnable: true, drive: m);
                 AttachFileDrop(row, m.Root, m.Name);
-                if (CanEject(m.Source)) AddEjectButton(row, m.Source);
+                if (DeviceOf(_devices, m) is var device && CanEject(device)) AddEjectButton(row, device, m.Image != null);
                 return row;
             }))).Concat(_unmounted.Select(d => ("dev:" + d.Path, (Func<Border>)(() => UnmountedRow(d))))));
         }
@@ -552,6 +561,9 @@ public sealed partial class Sidebar : UserControl
             }
         }
 
+        // Zapisane wyszukiwania (z menu „Filtry” przy polu szukania); bez nich sekcji nie ma.
+        if (!PickerMode) AddSearchesSection();
+
         // Hosty (serwery SFTP/FTP, terminal SSH, pulpit zdalny…) - Sidebar.Hosts.cs
         if (_showHosts) AddHostsSection();
 
@@ -687,8 +699,7 @@ public sealed partial class Sidebar : UserControl
                 _cfg.NetworkPlaces.Add(Gvfs.WithoutUser(uri));
             _cfg.SidebarNetworkExpanded = true;
             ConfigChanged?.Invoke();
-            _mountsSignature = "";
-            RefreshMounts();
+            RefreshMounts(now: true);
             mounted = path;
             w.Close(true);
         }, primary: true);
@@ -718,8 +729,7 @@ public sealed partial class Sidebar : UserControl
         App.Ops.Status(L.T($"Łączenie z {shareUri}…"));
         if (await Gvfs.TryMountQuietAsync(shareUri) && Gvfs.PathFor(shareUri) is { } quiet)
         {
-            _mountsSignature = "";
-            RefreshMounts();
+            RefreshMounts(now: true);
             return quiet;
         }
         // Serwer pokazuje listę udziałów bez logowania (np. Samba z gościem), a tego udziału na niej nie ma.
@@ -908,19 +918,18 @@ public sealed partial class Sidebar : UserControl
             return;
         }
         App.Ops.Status(L.T($"Podłączono {remote} w {dir}"));
-        _mountsSignature = "";
-        RefreshMounts();
+        RefreshMounts(now: true);
         NavigateRequested?.Invoke(dir);
     }
 
     /// <summary>Niezamontowana partycja: wyszarzona; klik = zamontuj (udisks) i otwórz, prawy klik = menu montowania.</summary>
     Border UnmountedRow(BlockDevice d)
     {
-        var name = BlockDevices.DisplayName(d, Fmt.Size);
+        var name = _unmountedNames.GetValueOrDefault(d.Path) ?? BlockDevices.DisplayName(d, Fmt.Size);
         var tip = d.IsLocked
-            ? L.T($"{d.Path}\nZaszyfrowany (LUKS) - kliknij, aby odblokować")
+            ? L.T($"{d.Path} · {Fmt.Size(d.Size)}\nZaszyfrowany (LUKS) - kliknij, aby odblokować")
             : L.T($"{d.Path} · {d.FsType} · {Fmt.Size(d.Size)}\nNiezamontowany - kliknij, aby zamontować");
-        var icon = d.IsLocked ? Look.Symbol(Look.Sym.Lock, 16, Look.Muted) : Look.DriveIcon(false, d.Removable);
+        var icon = d.IsLocked ? Look.Symbol(Look.Sym.Lock, 16, Look.Muted) : Look.DriveIcon(false, d.Removable, image: d.IsImage);
         icon.Opacity = 0.6;
         var row = MakeRow(1, name, icon, null, null, tip);
         row.Opacity = 0.75;
@@ -935,7 +944,7 @@ public sealed partial class Sidebar : UserControl
                 var mount = new MenuItem { Header = d.IsLocked ? L.T("Odblokuj…") : L.T("Zamontuj") };
                 mount.Click += (_, _) => _ = MountAndOpenAsync(d);
                 cm.Items.Add(mount);
-                if (!d.IsLocked)
+                if (!d.IsLocked && !d.IsImage)
                 {
                     var permanent = new MenuItem { Header = L.T("Zamontuj na stałe…") };
                     permanent.Click += (_, _) => _ = MountPermanentlyAsync(d);
@@ -943,7 +952,7 @@ public sealed partial class Sidebar : UserControl
                 }
                 if (CanEject(d.Path))
                 {
-                    var eject = new MenuItem { Header = L.T("Bezpiecznie odłącz") };
+                    var eject = new MenuItem { Header = EjectText(d.IsImage) };
                     eject.Click += (_, _) => _ = EjectAsync(d.Path);
                     cm.Items.Add(eject);
                 }
@@ -966,30 +975,36 @@ public sealed partial class Sidebar : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
         var root = await Drives.MountAsync(owner, d);
-        _mountsSignature = "";
-        RefreshMounts();
+        RefreshMounts(now: true);
         if (root != null) NavigateRequested?.Invoke(root);
     }
 
     /// <summary>Dysk na USB albo karta, z którego nie działa system (z ostatniego odczytu listy dysków).</summary>
     bool CanEject(string device) => DriveEject.For(_devices, device, Fmt.Size) != null;
 
+    /// <summary>
+    /// Urządzenie tego dysku na liście z lsblk. Jądro podaje czasem inną nazwę niż lsblk (wnętrze LUKS z btrfs:
+    /// <c>/dev/dm-0</c> zamiast <c>/dev/mapper/kopie</c>), wtedy wskazuje je punkt montowania.
+    /// </summary>
+    static string DeviceOf(IReadOnlyList<BlockDevice> devices, MountInfo m) => devices.Any(d => d.Path == m.Source) ? m.Source : m.Root;
+
+    static string EjectText(bool image) => image ? L.T("Odłącz obraz") : L.T("Bezpiecznie odłącz");
+
     async Task EjectAsync(string device)
     {
         if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
         await Drives.EjectAsync(window, device);
-        _mountsSignature = "";
-        RefreshMounts();
+        RefreshMounts(now: true);
     }
 
-    /// <summary>Znak ⏏ na końcu wiersza dysku wymiennego, jak w innych menedżerach plików.</summary>
-    void AddEjectButton(Border row, string device)
+    /// <summary>Znak ⏏ na końcu wiersza dysku wymiennego i otwartego obrazu, jak w innych menedżerach plików.</summary>
+    void AddEjectButton(Border row, string device, bool image)
     {
         var icon = Look.Icon(Look.EjectGeo, Look.Muted, 11);
         // Przycisk, a nie sam obrazek: tylko wtedy widzą go czytniki ekranu. Klik nie otwiera przy okazji dysku.
         var hit = new Button { Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(8, 4), MinHeight = 0, Content = icon, Focusable = false, Name = "Eject" };
-        ToolTip.SetTip(hit, L.T("Bezpiecznie odłącz"));
-        Avalonia.Automation.AutomationProperties.SetName(hit, L.T("Bezpiecznie odłącz"));
+        ToolTip.SetTip(hit, EjectText(image));
+        Avalonia.Automation.AutomationProperties.SetName(hit, EjectText(image));
         hit.Click += (_, _) => _ = EjectAsync(device);
         DockPanel.SetDock(hit, Dock.Right);
         var dock = (DockPanel)row.Child!;
@@ -1000,8 +1015,7 @@ public sealed partial class Sidebar : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
         var root = await Drives.MountPermanentlyAsync(owner, d);
-        _mountsSignature = "";
-        RefreshMounts();
+        RefreshMounts(now: true);
         if (root != null) NavigateRequested?.Invoke(root);
     }
 
@@ -1080,25 +1094,28 @@ public sealed partial class Sidebar : UserControl
                 }, exists);
             Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
             Add(L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(path), exists);
+            Add(L.T("Porządki…"), () => TidyWindow.ShowFor(path), exists);
         }
         // Zamontowany dysk (nie systemowy): odmontowanie przez udisks i montowanie na stałe (fstab).
         if (drive is { Root: not "/" } && drive.Source.StartsWith("/dev/", StringComparison.Ordinal))
         {
             var device = drive.Source;
+            var whole = DeviceOf(_devices, drive);
+            bool image = drive.Image != null;
             cm.Items.Add(new Separator());
-            if (CanEject(device)) Add(L.T("Bezpiecznie odłącz"), () => _ = EjectAsync(device));
-            Add(L.T("Odmontuj"), async () =>
+            if (CanEject(whole)) Add(EjectText(image), () => _ = EjectAsync(whole));
+            if (!image || !CanEject(whole)) Add(L.T("Odmontuj"), async () =>
             {
-                if (await Drives.UnmountAsync(device) is { } error) App.Ops.Warn(L.T($"Nie udało się odmontować:\n{error}"));
-                _mountsSignature = "";
-                RefreshMounts();
+                if (await Drives.UnmountAsync(device) is { } error)
+                    App.Ops.Warn(await Drives.InUseAsync(drive.Name, [drive.Root]) ?? L.T($"Nie udało się odmontować:\n{error}"));
+                RefreshMounts(now: true);
             });
-            Add(L.T("Zamontuj na stałe…"), async () =>
+            if (!image) Add(L.T("Zamontuj na stałe…"), async () =>
             {
                 if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
             });
             // ext4 / btrfs sformatowany jako root: katalog główny bez prawa zapisu dla użytkownika.
-            if (DriveTakeoverUi.Candidate(drive.Root) is { } takeover)
+            if (!image && DriveTakeoverUi.Candidate(drive.Root) is { } takeover)
                 Add(L.T("Przejmij dysk…"), async () =>
                 {
                     if (TopLevel.GetTopLevel(this) is Window owner && await DriveTakeoverUi.OfferAsync(owner, takeover))
@@ -1119,8 +1136,7 @@ public sealed partial class Sidebar : UserControl
                         && await CloudRemotes.UnmountAsync(fuseMount, lazy: true) is { } again)
                         App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{again}"));
                 }
-                _mountsSignature = "";
-                RefreshMounts();
+                RefreshMounts(now: true);
             });
         }
         if (gvfs != null)
@@ -1130,8 +1146,7 @@ public sealed partial class Sidebar : UserControl
             {
                 string? error = await Gvfs.UnmountAsync(gvfs.Path);
                 if (!string.IsNullOrEmpty(error)) App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{error}"));
-                _mountsSignature = "";
-                RefreshMounts();
+                RefreshMounts(now: true);
             });
         }
         AddOrderMenu(cm, anchor);

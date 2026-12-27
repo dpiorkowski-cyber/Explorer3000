@@ -94,6 +94,7 @@ public sealed class ShareDialog : DialogBase
         body.Children.Add(protoRow);
         _protoHelp = Label("", secondary: true, size: 13);
         _protoHelp.Margin = new Thickness(0, 6, 0, 0);
+        _protoHelp.MinHeight = 36; // opisy sposobów mają jedną albo dwie linie
         body.Children.Add(_protoHelp);
 
         // --- dostęp i logowanie
@@ -154,6 +155,7 @@ public sealed class ShareDialog : DialogBase
             _passwordBlock.Children.Add(kept);
         }
         body.Children.Add(_passwordBlock);
+        Reserve(_passwordBlock);
 
         // --- port i start
         body.Children.Add(Header(L.T("Port")));

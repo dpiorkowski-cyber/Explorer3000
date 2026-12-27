@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
@@ -13,6 +15,10 @@ namespace Explorer3000.Linux.Ui;
 /// <summary>Okno dialogowe budowane w kodzie: treść + przyciski na dole.</summary>
 public class DialogWindow : Window
 {
+    readonly ScrollViewer _scroll = new() { MaxHeight = 700 };
+    readonly List<Control> _later = new();
+    double _height;
+
     public readonly StackPanel Body = new() { Spacing = 10, Margin = new Thickness(20, 16, 20, 12) };
     public readonly StackPanel Footer = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 0, 20, 18) };
 
@@ -30,11 +36,14 @@ public class DialogWindow : Window
         var dock = new DockPanel();
         DockPanel.SetDock(Footer, Dock.Bottom);
         dock.Children.Add(Footer);
-        dock.Children.Add(new ScrollViewer { Content = Body, MaxHeight = 700 });
+        dock.Children.Add(_scroll);
+        _scroll.Content = Body;
         Content = dock;
         // Niski ekran (np. 900x600): okno wyższe niż pulpit chowało przyciski pod dolną krawędzią.
         Opened += (_, _) =>
         {
+            Height = _height;
+            SizeToContent = SizeToContent.Manual;
             if (Screens.ScreenFromWindow(this) is not { Scaling: > 0 } screen) return;
             double max = screen.WorkingArea.Height / screen.Scaling - 40; // pasek tytułu od systemu
             if (max < MaxHeight) MaxHeight = max;
@@ -43,6 +52,35 @@ public class DialogWindow : Window
         {
             if (e.Key == Key.Escape) Close(false);
         };
+    }
+
+    /// <summary>
+    /// Okno ma jeden rozmiar od otwarcia do zamknięcia: klikanie w środku go nie zmienia, a dłuższa treść się przewija.
+    /// Wysokość bierze się z treści przy otwarciu razem z tym, co pokaże się później: ukrytymi komunikatami o błędach
+    /// (same) i elementami podanymi tutaj. Miejsce na treść, której przy otwarciu jeszcze nie ma, daje <c>MinHeight</c>.
+    /// </summary>
+    public void Reserve(params Control[] later) => _later.AddRange(later);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Układ liczy się kilka razy, zanim okno się pokaże: wysokość z pierwszego razu obowiązuje do końca.
+        if (_height > 0)
+        {
+            var again = base.MeasureOverride(availableSize);
+            return SizeToContent == SizeToContent.Manual ? again : again.WithHeight(_height);
+        }
+        var errors = Body.GetLogicalDescendants().OfType<TextBlock>().Where(t => !t.IsVisible && ReferenceEquals(t.Foreground, Look.Error)).ToList();
+        foreach (var error in errors)
+            error.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty && error.IsVisible) Dispatcher.UIThread.Post(error.BringIntoView, DispatcherPriority.Background);
+            };
+        var hidden = _later.Concat(errors).Where(c => !c.IsVisible).ToList();
+        foreach (var c in hidden) c.IsVisible = true;
+        var size = base.MeasureOverride(availableSize);
+        foreach (var c in hidden) c.IsVisible = false;
+        _height = size.Height;
+        return size;
     }
 
     /// <summary>
@@ -410,7 +448,7 @@ public static class Dialogs
         return b;
     }
 
-    static void AddText(DialogWindow w, string text) => w.Body.Children.Add(Look.Text(text));
+    static void AddText(DialogWindow w, string text) => w.Body.Children.Add(Look.Text(SystemMessages.Explain(text)));
 
 }
 

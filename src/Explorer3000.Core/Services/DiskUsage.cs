@@ -750,6 +750,8 @@ static class UnixNative
         public ulong Ino { get; init; }
         public ulong Links { get; init; }
         public uint Mode { get; init; }
+        public uint Uid { get; init; }
+        public uint Gid { get; init; }
         /// <summary>Ostatni dostęp (0 = nieznany).</summary>
         public long ATimeTicks { get; init; }
         /// <summary>Czas zmiany i-węzła (ctime) - programy nie potrafią go cofnąć, w przeciwieństwie do daty pliku.</summary>
@@ -854,7 +856,9 @@ static class UnixNative
             Dev = _lastDev,
             Ino = BitConverter.ToUInt64(buf, 8),
             Links = x64 ? BitConverter.ToUInt64(buf, 16) : BitConverter.ToUInt32(buf, 20),
-            Mode = x64 ? BitConverter.ToUInt32(buf, 24) : BitConverter.ToUInt32(buf, 16),
+            Mode = BitConverter.ToUInt32(buf, x64 ? 24 : 16),
+            Uid = BitConverter.ToUInt32(buf, x64 ? 28 : 24),
+            Gid = BitConverter.ToUInt32(buf, x64 ? 32 : 28),
             ATimeTicks = accessed,
         };
         return true;

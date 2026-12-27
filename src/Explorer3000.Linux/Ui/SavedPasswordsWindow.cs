@@ -28,8 +28,10 @@ public sealed class SavedPasswordsWindow : DialogWindow
     public SavedPasswordsWindow() : base(L.T("Zapisane hasła"), 680)
     {
         Body.Children.Add(Look.Text(L.T("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. Samych haseł lista nie pokazuje ani nie kopiuje. Każdy sposób połączenia ma własny wpis (np. pliki SFTP na dwóch portach to dwa hasła)."), 12, muted: true));
-        _frame.Child = new ScrollViewer { Content = _list, MaxHeight = 460 };
+        _frame.Child = new ScrollViewer { Content = _list, Height = 400 };
         Body.Children.Add(_frame);
+        _note.MinHeight = 32;
+        _actions.MinHeight = 36;
         Body.Children.Add(_note);
         Body.Children.Add(_actions);
         AddButton(L.T("Zamknij"), () => Close(true), primary: true);

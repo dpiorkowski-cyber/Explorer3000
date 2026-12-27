@@ -259,7 +259,7 @@ public sealed partial class Sidebar
             else if (extras.MakeDefault == false) result.IsDefault = false;
         }
         HostEdit.Prepare(copy, before);
-        if (HostEdit.Problem(copy) is { } problem)
+        if (HostEdit.Problem(copy, before) is { } problem)
         {
             App.Ops.Warn(problem);
             return;
@@ -523,6 +523,12 @@ public sealed partial class Sidebar
             Mark(0);
             if (Plan(e) is { } plan) Dispatcher.UIThread.Post(() => HostActions.Save(plan.Apply));
         });
+    }
+
+    /// <summary>Host wybrany w palecie poleceń: to samo co kliknięcie go na pasku.</summary>
+    public void OpenHostById(string id)
+    {
+        if (!App.Hosts.IsLocked && App.Hosts.Database.Hosts.FirstOrDefault(h => h.Id == id) is { } host) OpenHost(host, HostEdit.DefaultMethod(host), newWorkspace: false);
     }
 
     void OpenHost(HostEntry h, HostMethod? m, bool newWorkspace)

@@ -219,9 +219,9 @@ public sealed class RecoveredHostLaunchersTests : IDisposable
         legacySettings.Normalize();
         var rl = HostLaunchers.Resolve(legacySettings, host, new HostMethod { Kind = HostMethodKind.Vnc });
         Assert.True(rl.Source == LaunchSource.SettingsProgram && !rl.NeedsApproval, "dawne ustawienie VNC przed migracją działa bez zgody (jak dawniej)");
-        Assert.True(HostEdit.Problem(new HostEntry { Address = "a", Methods = { new HostMethod { Kind = HostMethodKind.Custom } } }) != null, "Custom bez programu i rodzaju = błąd");
+        Assert.True(HostEdit.Problem(new HostEntry { Address = "a", Methods = { new HostMethod { Kind = HostMethodKind.Custom } } }, null) != null, "Custom bez programu i rodzaju = błąd");
         var withLauncher = new HostMethod { Kind = HostMethodKind.Custom, LauncherId = "x", LauncherName = "X" };
-        Assert.True(HostEdit.Problem(new HostEntry { Address = "a", Methods = { withLauncher } }) == null, "Custom z rodzajem bez programu = OK");
+        Assert.True(HostEdit.Problem(new HostEntry { Address = "a", Methods = { withLauncher } }, null) == null, "Custom z rodzajem bez programu = OK");
         Assert.True(HostCommand.NeedsApproval(legacy), "stare NeedsApproval bez zmian");
     }
 

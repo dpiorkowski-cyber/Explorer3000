@@ -714,12 +714,34 @@ public static class HostEdit
         }
     }
 
-    /// <summary>Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>.</summary>
-    public static string? Problem(HostEntry h)
+    /// <summary>
+    /// Uwaga pod polem klucza: zapisany klucz nie leży na tym komputerze. Tak jest zwykle przy hoście ze wspólnych ustawień,
+    /// bo one przenoszą samą ścieżkę, bez klucza. Null = klucz jest albo host go nie ma.
+    /// </summary>
+    public static string? MissingKeyNote(string? keyPath) =>
+        string.IsNullOrWhiteSpace(keyPath) || File.Exists(keyPath.Trim()) ? null
+            : L.T("Tego klucza nie ma na tym komputerze. Hosta możesz zmieniać i zapisać, ale logowanie tym kluczem zadziała tu dopiero, gdy plik znajdzie się w tym miejscu.");
+
+    /// <summary>
+    /// Co jest nie tak z własnym kluczem sposobu połączenia; null = w porządku. Niezmieniony klucz, którego nie ma na tym
+    /// komputerze, nie przeszkadza w zapisie (jak w <see cref="Problem"/>).
+    /// </summary>
+    /// <param name="before">Klucz sprzed otwarcia okna.</param>
+    public static string? MethodKeyProblem(string keyFile, string? before) =>
+        keyFile.Length == 0 || (SameKey(keyFile, SshConfig.Expand(before ?? "")) && !File.Exists(keyFile)) ? null : SshKeys.CheckPrivateKeyFile(keyFile);
+
+    static bool SameKey(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.Ordinal);
+
+    /// <summary>
+    /// Co nie pozwala zapisać hosta; null = w porządku. Wołać po <see cref="Prepare"/>. Brak pliku klucza zatrzymuje tylko
+    /// nowo wpisaną ścieżkę (literówka): host z innego komputera ma ścieżkę klucza, którego tu nie ma, i musi dać się zmienić.
+    /// </summary>
+    /// <param name="before">Host sprzed zmiany; null = nowy.</param>
+    public static string? Problem(HostEntry h, HostEntry? before)
     {
         if (h.Address.Length == 0) return L.T("Podaj adres hosta (nazwę DNS albo IP).");
         if (h.Address.Any(char.IsWhiteSpace)) return L.T("Adres hosta nie może zawierać spacji.");
-        if (h.KeyPath != null && !File.Exists(h.KeyPath)) return L.T($"Plik klucza nie istnieje: {h.KeyPath}");
+        if (h.KeyPath != null && !SameKey(h.KeyPath, before?.KeyPath) && !File.Exists(h.KeyPath)) return L.T($"Plik klucza nie istnieje: {h.KeyPath}");
         foreach (var m in h.Methods)
         {
             if (m.Port is int p && p is < 1 or > 65535) return L.T($"{m.DisplayName}: port musi być liczbą od 1 do 65535.");

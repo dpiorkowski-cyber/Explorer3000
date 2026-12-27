@@ -18,7 +18,7 @@ if [ $# -gt 0 ]; then parts=("$n~$1")
 else
   # Osobno najwolniejsze testy (każdy na wolnych portach i własnych nazwach, więc mogą iść naraz).
   # Ostatnia część = wszystko, czego nie ma w poprzednich: nowe testy trafiają tam same.
-  slow=(Real_restic Real_libvirt UpdatesPacman RecoveredShareLinks Tv_code_login "RecoveredHosts|SftpLogin|RecoveredSshKeys")
+  slow=(Real_restic Real_libvirt AppBackupRealTests AuditRandomTransfer UpdatesPacman RecoveredShareLinks Tv_code_login "RecoveredHosts|SftpLogin|RecoveredSshKeys")
   parts=(); rest=
   for s in "${slow[@]}"; do
     parts+=("$n~${s//|/|$n~}")

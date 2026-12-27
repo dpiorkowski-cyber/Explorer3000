@@ -61,6 +61,14 @@ public sealed class HostDialog : DialogBase
         keyButtons.Children.Add(browse);
         keyButtons.Children.Add(keys);
         row(L.T("Plik klucza"), _key, keyButtons);
+        if (HostEdit.MissingKeyNote(_h.KeyPath) is { } missing)
+        {
+            // Zostaje w oknie do końca (najwyżej niewidoczna), żeby okno nie zmieniało rozmiaru.
+            var note = new TextBlock { Text = missing, FontSize = 12, Foreground = Look.Warning, TextWrapping = TextWrapping.Wrap };
+            row("", note, null);
+            Grid.SetColumnSpan(note, 2); // także pod przyciskami obok pola: mniej wierszy
+            _key.TextChanged += (_, _) => note.Opacity = HostEdit.MissingKeyNote(_key.Text) != null ? 1 : 0;
+        }
         row(L.T("Notatki"), _notes, null);
         _address.ToolTip = L.T("Nazwa DNS albo adres IP, bez portu (port ma każdy sposób połączenia)");
         _group.ToolTip = L.T("Ukośnik tworzy podgrupę, np. Klienci/ACME");
@@ -294,7 +302,7 @@ public sealed class HostDialog : DialogBase
         HostEdit.Prepare(_h, _before);
         // Instalacja klucza z tego okna zapisała w bazie zaufany klucz serwera - „Zapisz” go nie usuwa.
         if (_before != null && App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == _h.Id) is { } stored) HostEdit.KeepLearnedTrust(_h, _before, stored);
-        if (HostEdit.Problem(_h) is { } problem)
+        if (HostEdit.Problem(_h, _before) is { } problem)
         {
             MessageBox.Show(this, problem, Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -469,7 +477,7 @@ public sealed class HostMethodDialog : DialogBase
     // plik klucza sposobu (pusty = klucz hosta; przy „Automatycznie” agent i klucze z .ssh) i stan ~/.ssh/config + agenta
     readonly Wpf.Ui.Controls.TextBox _keyFile = new();
     readonly FrameworkElement _keyRow;
-    readonly TextBlock _sshInfo = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+    readonly TextBlock _sshInfo = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, MinHeight = 32, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     string? _sshInfoFor;
     // terminal SSH: klucz hosta albo hasło
     readonly ComboBox _sshAuth = new();
@@ -789,6 +797,7 @@ public sealed class HostMethodDialog : DialogBase
             }
             left = actions;
         }
+        Reserve(filesBox, _keyRow, _sshInfo, _ftpWarning); // najwyższy z rodzajów
         body.Children.Add(RemoteUi.Footer(title != null ? L.T("Zapisz w Hostach") : isNew ? L.T("Dodaj") : L.T("Zapisz"), Save, left: left));
         SetBody(body);
         _shownDefault = DefaultPort;
@@ -988,7 +997,7 @@ public sealed class HostMethodDialog : DialogBase
         {
             var keyProblem = Auth == RemoteAuth.Key && keyFile.Length == 0 && _host.KeyPath == null
                 ? L.T("Wskaż plik klucza prywatnego albo wybierz logowanie „Automatycznie” lub „Agent SSH”.")
-                : keyFile.Length > 0 ? SshKeys.CheckPrivateKeyFile(keyFile) : null;
+                : HostEdit.MethodKeyProblem(keyFile, _original.KeyPath);
             if (keyProblem != null)
             {
                 MessageBox.Show(this, keyProblem, Title, MessageBoxButton.OK, MessageBoxImage.Information);

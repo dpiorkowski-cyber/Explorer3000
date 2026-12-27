@@ -20,6 +20,11 @@ public partial class MainWindow
         UpdateWinEHook();
         UpdateFileDialogBar();
         StartShellWindowRegistration(); // „Pokaż w folderze” z przeglądarki zaznacza plik u nas
+        SharedNewsNotifications.Start(() => // nowe wspólne ustawienia z drugiego komputera
+        {
+            BringToFront();
+            Dialogs.SharedSettingsDialog.OpenAndSync(this);
+        });
     }
 
     FileDialogBar? _fileDialogBar;
@@ -114,7 +119,12 @@ public partial class MainWindow
     /// <summary>Zamknięcie w trakcie operacji na plikach: najpierw pytanie, potem przerwanie i chwila na posprzątanie.</summary>
     bool AskBeforeInterrupting()
     {
-        if (_closeAnyway || !App.Ops.IsBusy || App.SessionEnded) return false;
+        if (_closeAnyway || !App.Ops.IsBusy) return false;
+        if (App.SessionEnded)
+        {
+            App.Ops.FinishLater(wait: true); // na pytanie nie ma czasu, resztę zaproponujemy po włączeniu
+            return false;
+        }
         if (!_asking) _ = Dispatcher.InvokeAsync(AskThenCloseAsync);
         return true;
     }
@@ -129,16 +139,32 @@ public partial class MainWindow
         try
         {
             if (!IsVisible) Show(); // „Zakończ” z zasobnika przy schowanym oknie
-            if (MessageBox.Show(this,
+            var title = L.T("Trwa operacja na plikach");
+            bool later = false, close;
+            if (App.Ops.CanFinishLater is var resumable and not Resumable.None)
+            {
+                var text = L.T("Kopiowanie albo przenoszenie jeszcze trwa. Program może je dokończyć po ponownym uruchomieniu, od miejsca, w którym przerwie.");
+                if (resumable == Resumable.Some) text += "\n\n" + L.T("Pozostałe operacje (np. usuwanie, pakowanie, synchronizacja) zostaną przerwane w połowie.");
+                int choice = Dialogs.ChoiceDialog.Ask(this, title, text + "\n\n" + L.T("Zamknąć mimo to?"),
+                    L.T("Dokończ później"), L.T("Przerwij i zamknij"), L.T("Nie zamykaj"));
+                later = choice == 0;
+                close = choice is 0 or 1;
+            }
+            else
+            {
+                close = MessageBox.Show(this,
                     L.T("Kopiowanie, przenoszenie, usuwanie, pakowanie albo synchronizacja jeszcze trwa. Zamknięcie programu przerwie je w połowie.\n\nZamknąć mimo to?"),
-                    L.T("Trwa operacja na plikach"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            }
+            if (!close)
             {
                 App.IsExiting = false;
                 CancelPendingRestart();
                 return;
             }
             // Przerwana kopia usuwa swój niedokończony plik - dajemy jej na to chwilę.
-            App.Ops.CancelRunning();
+            if (later) App.Ops.FinishLater(wait: false);
+            else App.Ops.CancelRunning();
             for (int i = 0; i < 100 && App.Ops.IsBusy; i++) await Task.Delay(100);
         }
         finally { _asking = false; }
@@ -161,6 +187,8 @@ public partial class MainWindow
         _tray?.Dispose();
         _tray = null;
         StopShellWindowRegistration();
+        SharedNewsNotifications.Stop();
+        App.Ops.SaveUndoHistory();
     }
 
     /// <summary>Praca w tle z autostartem. Wspólne dla „Ustawienia programu” i okna powitalnego; błąd pokazuje i zostawia stary stan.</summary>

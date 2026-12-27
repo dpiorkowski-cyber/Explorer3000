@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -124,7 +125,7 @@ public sealed class PreviewPanel : UserControl
                 {
                     var (text, truncated) = await Task.Run(() => Preview.ReadText(item.FullPath), ct);
                     if (ct.IsCancellationRequested) return;
-                    ShowText(text, truncated);
+                    ShowTextFile(item.Name, text, truncated);
                     break;
                 }
                 case PreviewKind.Folder:
@@ -196,24 +197,74 @@ public sealed class PreviewPanel : UserControl
         _view.Content = image;
     }
 
-    void ShowText(string text, bool truncated)
+    /// <summary>Markdown jako dokument, znane języki z kolorami, reszta jako zwykły tekst.</summary>
+    void ShowTextFile(string name, string text, bool truncated)
     {
-        var box = new TextBox
-        {
-            Text = truncated ? text + L.T("\n\n… (podgląd pokazuje początek pliku)") : text,
-            IsReadOnly = true,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 12,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            TextWrapping = TextWrapping.NoWrap,
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Padding = new Thickness(4),
-            AcceptsReturn = true,
-        };
-        _view.Content = box;
+        if (truncated) text += L.T("\n\n… (podgląd pokazuje początek pliku)");
+        var ext = Path.GetExtension(name);
+        if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase) || ext.Equals(".markdown", StringComparison.OrdinalIgnoreCase))
+            ShowMarkdown(text);
+        else if (CodeColors.LanguageFor(name) is { } language && text.Length <= MaxColoredChars)
+            ShowCode(text, language);
+        else
+            ShowText(text);
     }
+
+    /// <summary>Powyżej tego kolorowanie (tysiące kawałków tekstu) trwałoby dłużej niż samo przeczytanie.</summary>
+    const int MaxColoredChars = 60_000;
+    const int MaxBlocks = 600;
+    bool _markdownSource;
+
+    void ShowMarkdown(string text)
+    {
+        var toggle = new Button { Content = _markdownSource ? L.T("Pokaż dokument") : L.T("Pokaż źródło"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Right };
+        toggle.Click += (_, _) =>
+        {
+            _markdownSource = !_markdownSource;
+            ShowMarkdown(text);
+        };
+        var dock = new DockPanel();
+        DockPanel.SetDock(toggle, Dock.Top);
+        dock.Children.Add(toggle);
+        dock.Children.Add(_markdownSource ? PlainBox(text) : DocumentView(MarkdownDocument.Render(text, file: true, narrow: true, maxBlocks: MaxBlocks)));
+        _view.Content = dock;
+    }
+
+    void ShowCode(string text, string language)
+    {
+        var code = new System.Windows.Documents.Paragraph { Margin = new Thickness(0) };
+        code.Inlines.AddRange(CodeText.Inlines(text, language));
+        var doc = new FlowDocument(code) { FontFamily = CodeText.Mono, FontSize = 12, PagePadding = new Thickness(6, 4, 10, 4), TextAlignment = TextAlignment.Left };
+        doc.SetResourceReference(FlowDocument.ForegroundProperty, "TextFillColorPrimaryBrush");
+        // Kod bez zawijania: strona szeroka jak najdłuższy wiersz (znak Consolas 12 to ok. 6,6 punktu), przewijana w bok.
+        doc.MinPageWidth = Math.Min(8000, text.Split('\n').Max(line => line.Length) * 6.7 + 24);
+        _view.Content = DocumentView(doc);
+    }
+
+    static FlowDocumentScrollViewer DocumentView(FlowDocument doc) => new()
+    {
+        Document = doc,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        IsToolBarVisible = false,
+    };
+
+    void ShowText(string text) => _view.Content = PlainBox(text);
+
+    static TextBox PlainBox(string text) => new()
+    {
+        Text = text,
+        IsReadOnly = true,
+        FontFamily = CodeText.Mono,
+        FontSize = 12,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        TextWrapping = TextWrapping.NoWrap,
+        BorderThickness = new Thickness(0),
+        Background = Brushes.Transparent,
+        Padding = new Thickness(4),
+        AcceptsReturn = true,
+    };
 
     void ShowMessage(string text)
     {

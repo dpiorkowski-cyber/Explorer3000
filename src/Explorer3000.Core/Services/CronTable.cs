@@ -81,10 +81,17 @@ public static class CronTable
         var psi = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-");
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab."));
-        p.StandardInput.Write(string.Join("\n", lines) + "\n");
-        p.StandardInput.Close();
+        bool whole = false;
+        try
+        {
+            p.StandardInput.Write(string.Join("\n", lines) + "\n");
+            p.StandardInput.Close();
+            whole = true;
+        }
+        catch (IOException) { } // crontab skończył, zanim przeczytał całość: powód jest w kodzie wyjścia i na stderr
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit(10_000);
-        if (p.ExitCode != 0) throw new InvalidOperationException("crontab: " + err.Trim());
+        if (p.ExitCode != 0 || !whole)
+            throw new InvalidOperationException("crontab: " + (err.Trim().Length > 0 ? err.Trim() : p.ExitCode.ToString()));
     }
 }

@@ -1,4 +1,5 @@
 using Explorer3000.Services;
+using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Core.Tests;
 
@@ -84,7 +85,9 @@ public sealed class ClickingTests : IDisposable
 
         Assert.True(res.Cancelled);
         Assert.Equal(0, res.Done);
-        Assert.Equal(1, res.Items);
+        // Na btrfs i XFS drugi plik jest już gotowy, gdy przychodzi przerwanie: klon powstaje od razu.
+        Assert.InRange(res.Items, 1, 2);
+        Assert.Equal(Directory.GetFiles(B, "*", SearchOption.AllDirectories).Length, res.Items);
         Assert.Equal(3, res.ItemsTotal);
     }
 
@@ -198,12 +201,13 @@ public sealed class ClickingTests : IDisposable
         Assert.Equal(closed, File.GetUnixFileMode(Path.Combine(result, "prywatny", "pusty")));
     }
 
-    sealed class Now(Action action) : IProgress<(long, long, string)>
+    /// <summary>Raz, w trakcie czytania pliku o tej nazwie: kolejność plików w folderze zależy od systemu plików.</summary>
+    sealed class While(string file, Action action) : IProgress<SyncProgress>
     {
         bool _done;
-        public void Report((long, long, string) value)
+        public void Report(SyncProgress value)
         {
-            if (_done) return;
+            if (_done || Path.GetFileName(value.Current) != file) return;
             _done = true;
             action();
         }
@@ -218,7 +222,7 @@ public sealed class ClickingTests : IDisposable
         var archive = Path.Combine(B, "p.tar.gz");
 
         await Archives.PackAsync(new[] { Path.Combine(A, "folder") }, archive, Archives.PackFormat.TarGz,
-            new Now(() => { using var f = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite); f.Write(new byte[500_000]); }), default);
+            new While("a.log", () => { using var f = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite); f.Write(new byte[500_000]); }), default);
         var target = Path.Combine(B, "wynik");
         await Archives.ExtractAsync(new[] { Archives.Combine(archive, "folder") }, target, null, default);
 
@@ -236,7 +240,7 @@ public sealed class ClickingTests : IDisposable
         var archive = Path.Combine(B, "p.tar.gz");
 
         await Assert.ThrowsAnyAsync<IOException>(() => Archives.PackAsync(new[] { Path.Combine(A, "folder") }, archive, Archives.PackFormat.TarGz,
-            new Now(() => { using var f = new FileStream(log, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); f.SetLength(1_000_000); }), default));
+            new While("a.log", () => { using var f = new FileStream(log, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); f.SetLength(1_000_000); }), default));
 
         Assert.False(File.Exists(archive));
     }

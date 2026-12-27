@@ -512,6 +512,12 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>Skrypt domyślnie w oknie, które zostaje otwarte po zakończeniu (widać wynik), program bez.</summary>
     static bool UseTerminal(FavoriteFile fav, RunKind kind) => fav.RunInTerminal ?? kind == RunKind.Script;
 
+    /// <summary>Ulubiony plik z palety poleceń.</summary>
+    public void OpenFavorite(string path)
+    {
+        if (App.Config.Favorites.FirstOrDefault(f => f.Path == path) is { } fav) Open(fav);
+    }
+
     void Open(FavoriteFile fav, bool? terminal = null)
     {
         var path = FavoritesStore.Resolve(fav, out var source);

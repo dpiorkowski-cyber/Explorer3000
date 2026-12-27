@@ -90,6 +90,9 @@ public sealed class AppConfig
     /// <summary>Sekcja „Hosty” w pasku bocznym rozwinięta (zwinięte grupy są w bazie hostów).</summary>
     public bool SidebarHostsExpanded { get; set; } = true;
     public bool SidebarSharesExpanded { get; set; } = true;
+    public bool SidebarSearchesExpanded { get; set; } = true;
+    /// <summary>Zapisane wyszukiwania (sekcja „Wyszukiwania” w pasku bocznym).</summary>
+    public List<SavedSearch> SavedSearches { get; set; } = new();
     /// <summary>Grupa „Z systemu” w „Udostępnione” (udziały i serwery ustawione poza programem).</summary>
     public bool SidebarSystemSharesExpanded { get; set; } = true;
 
@@ -102,6 +105,12 @@ public sealed class AppConfig
 
     /// <summary>Okno „Baza hostów”: automatyczna blokada i kopie zapasowe bazy hostów.</summary>
     public HostsVaultSettings HostsVault { get; set; } = new();
+
+    /// <summary>Wspólne ustawienia dla kilku komputerów (folder i czy przy starcie; hasło w magazynie haseł).</summary>
+    public SharedSettingsOptions SharedSettings { get; set; } = new();
+
+    /// <summary>Podpowiedzi lokalnego modelu w Porządkach (domyślnie wyłączone).</summary>
+    public LocalModelOptions LocalModel { get; set; } = new();
 
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
     public bool ShowFolderSizes { get; set; }
@@ -187,6 +196,15 @@ public sealed class AppConfig
     /// </summary>
     public bool TotalCommanderKeys { get; set; }
 
+    /// <summary>
+    /// Własne skróty: identyfikator polecenia (<see cref="Services.Cmd"/>) → zmiany wobec zestawu domyślnego. <c>Ctrl+E</c> = dodany,
+    /// <c>-F2</c> = wyłączony. Zapisują się tylko różnice, więc nowe domyślne skróty z następnej wersji działają od razu.
+    /// </summary>
+    public Dictionary<string, List<string>> KeyShortcuts { get; set; } = new();
+
+    /// <summary>Ostatnio użyte w palecie poleceń, najnowsze na początku (<see cref="Services.PaletteItem.Key"/>).</summary>
+    public List<string> PaletteRecent { get; set; } = new();
+
     /// <summary>Rozmiar miniatur w pikselach (suwak w nagłówku panelu, Ctrl+kółko).</summary>
     public int ThumbSize { get; set; } = ViewPrefs.DefaultSize;
 
@@ -235,6 +253,9 @@ public sealed class AppConfig
 
     /// <summary>Linux: powiadomienie pulpitu o podłączonym dysku USB z przyciskiem, który go montuje i otwiera.</summary>
     public bool NotifyNewDrives { get; set; } = true;
+
+    /// <summary>Linux, próba: okno na natywnym Waylandzie zamiast XWayland. Czytane przy starcie programu.</summary>
+    public bool NativeWayland { get; set; }
 
     /// <summary>Okno postępu kopiowania / przenoszenia zamyka się samo po zakończeniu bez błędów (domyślnie zostaje z podsumowaniem).</summary>
     public bool TransferAutoClose { get; set; }
@@ -333,6 +354,11 @@ public sealed class AppConfig
         SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
         Editors ??= new();
+        KeyShortcuts ??= new();
+        foreach (var id in KeyShortcuts.Keys.ToList())
+            if ((KeyShortcuts[id] = (KeyShortcuts[id] ?? new()).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList()).Count == 0) KeyShortcuts.Remove(id);
+        SavedSearches = SavedSearch.Normalize(SavedSearches);
+        PaletteRecent = (PaletteRecent ?? new()).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().Take(Services.PaletteSearch.MaxRecent).ToList();
         DiskReport ??= new();
         DiskReport.Normalize();
         Favorites ??= new();
@@ -420,7 +446,18 @@ public sealed class AppConfig
         HostViewers ??= new();
         HostViewers.Normalize();
         (HostsVault ??= new()).Normalize();
+        SharedSettings ??= new();
+        (LocalModel ??= new()).Ignored ??= new();
     }
+}
+
+public sealed class SharedSettingsOptions
+{
+    /// <summary>Pola z nowszej wersji programu - zapisywane bez zmian.</summary>
+    [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
+
+    public string? Folder { get; set; }
+    public bool AtStart { get; set; }
 }
 
 /// <summary>Kiedy pokazywać okno postępu kopiowania / przenoszenia.</summary>
@@ -515,6 +552,9 @@ public sealed class PaneState
     /// <summary>Włączony "Widok analityka".</summary>
     public bool AnalystView { get; set; }
 
+    /// <summary>Linux: widok kolumnowy (foldery obok siebie) w tym panelu.</summary>
+    public bool ColumnsView { get; set; }
+
     /// <summary>Widoczne kolumny (poza Nazwą) w zwykłym widoku i w widoku analityka.</summary>
     public List<string>? NormalColumns { get; set; }
     public List<string>? AnalystColumns { get; set; }
@@ -601,6 +641,39 @@ public sealed class PinnedFolder
     /// <summary>Grupa w „Przypiętych” („Praca”, „Praca/Klienci” - ukośnik = podgrupa); null = bez grupy.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Group { get; set; }
+}
+
+/// <summary>Wyszukiwanie zapamiętane w pasku bocznym: tekst z pola (z filtrami), zasięg i folder.</summary>
+public sealed class SavedSearch
+{
+    /// <summary>Pola z nowszej wersji programu - zapisywane bez zmian.</summary>
+    [JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string Query { get; set; } = "";
+
+    /// <summary>Jak na liście przy polu szukania: 0 ten folder, 1 z podfolderami, 2 cały komputer (plocate), 3 w treści plików.</summary>
+    public int Scope { get; set; }
+
+    /// <summary>Folder, w którym szukać; puste = folder otwarty w panelu.</summary>
+    public string Folder { get; set; } = "";
+
+    /// <summary>Bez pustych i powtórzonych (nazwa jest kluczem, jak przy zapisywaniu).</summary>
+    public static List<SavedSearch> Normalize(List<SavedSearch>? list)
+    {
+        var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        var result = new List<SavedSearch>();
+        foreach (var s in list ?? new())
+        {
+            if (s == null || string.IsNullOrWhiteSpace(s.Query)) continue;
+            if (string.IsNullOrWhiteSpace(s.Name)) s.Name = s.Query;
+            if (s.Scope is < 0 or > 3) s.Scope = 0;
+            s.Folder ??= "";
+            if (names.Add(s.Name)) result.Add(s);
+        }
+        return result;
+    }
 }
 
 /// <summary>Plik przypięty w panelu ulubionych. Domyślnie link do oryginału, na życzenie z kopią zapasową.</summary>

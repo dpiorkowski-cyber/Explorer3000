@@ -251,7 +251,7 @@ public static class SyncRunner
     {
         SyncEngine.ForgetState(job);
         SyncTargets.ForgetLearned(job.Id);
-        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job), ScanFile(job), ResticBackup.KnownFile(job) })
+        foreach (var f in new[] { StatusFile(job), LogFile(job), LegacyLogFile(job), ScanFile(job), ResticBackup.KnownFile(job), AppBackup.StateFile(job) })
         {
             try { if (File.Exists(f)) File.Delete(f); } catch { }
         }

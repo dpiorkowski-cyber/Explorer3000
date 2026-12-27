@@ -30,7 +30,7 @@ public sealed class ShareLinkDialog : DialogBase
         SizeToContent = SizeToContent.Height;
         MaxHeight = SystemParameters.WorkArea.Height - 40;
         ResizeMode = ResizeMode.CanResize;
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MinHeight = 680 }; // adres z kodem QR i lista linków
         body.Children.Add(_create);
         body.Children.Add(_result);
         var head = Label(L.T("Aktywne linki"));

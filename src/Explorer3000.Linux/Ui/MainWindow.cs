@@ -124,12 +124,11 @@ public sealed partial class MainWindow : Window
             VerticalContentAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 10, 0),
         };
-        ToolTip.SetTip(sidebarToggle, L.T("Pokaż / ukryj pasek boczny (Ctrl+B)"));
+        Keys.SetTip(sidebarToggle, L.T("Pokaż / ukryj pasek boczny"), Cmd.Sidebar);
         sidebarToggle.Click += (_, _) => ToggleSidebar();
         ToolTip.SetTip(_settingsButton, L.T("Ustawienia"));
         _settingsButton.Click += (_, _) => ShowSettings();
-        ToolTip.SetTip(_layoutButton, L.T("Układ paneli (Ctrl+Shift+← / →)"));
-        ToolTip.SetTip(_favoritesButton, L.T("Pokaż / ukryj ulubione i synchronizację (Ctrl+Shift+B)"));
+        Keys.SetTip(_favoritesButton, L.T("Pokaż / ukryj ulubione i synchronizację"), Cmd.Favorites);
         _favoritesButton.Click += (_, _) => ToggleFavorites();
         ToolTip.SetTip(_sortButton, L.T("Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)"));
         _sortButton.Content = new StackPanel
@@ -220,12 +219,7 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_diskUsageButton, L.T("Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka"));
         _diskUsageButton.Click += (_, _) => ShowDiskUsagePicker();
         UpdateViewButton();
-        _topmostButton.Click += (_, _) =>
-        {
-            Cfg.AlwaysOnTop = !Cfg.AlwaysOnTop;
-            ApplyTopmost();
-            ScheduleSave();
-        };
+        _topmostButton.Click += (_, _) => ToggleTopmost();
         ApplyTopmost();
         // Nazwa programu wyśrodkowana względem okna, jak tytuł w wersji Windows (systemowego paska tytułu na Linuksie
         // nie zmieniamy - rysuje go menedżer okien). Osobna warstwa nad paskiem, bez łapania kliknięć; chowa się,
@@ -276,6 +270,7 @@ public sealed partial class MainWindow : Window
         FilePane.MountSmb = _sidebar.MountTypedAsync;
         _sidebar.OpenInNewWorkspaceRequested += OpenInNewWorkspace;
         _sidebar.ConfigChanged += ScheduleSave;
+        _sidebar.SavedSearchRequested += RunSavedSearch;
         _sidebar.MountsChanged += () =>
         {
             foreach (var v in _views.Values)
@@ -414,6 +409,8 @@ public sealed partial class MainWindow : Window
         var layers = new Panel();
         layers.Children.Add(_background);
         layers.Children.Add(root);
+        layers.Children.Add(_palette);
+        layers.Children.Add(_quickLook);
         Content = layers;
 
         ApplySidebarVisibility();
@@ -430,9 +427,13 @@ public sealed partial class MainWindow : Window
         _toastTimer.Tick += (_, _) => HideToast();
         _mountTimer.Tick += (_, _) => _sidebar.RefreshMounts(); // podłączony / odłączony pendrive
         _mountTimer.Start();
+        void MountsChanged() => _sidebar.RefreshMounts(now: true); // zamontowany, także przez inny program
+        MountTableWatch.Start();
+        MountTableWatch.Changed += MountsChanged;
         StaleWatch.Start(); // „kopia nieaktualna” - raz na proces
 
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
+        Keys.Changed += () => Keys.RefreshTips(this);
         Closing += (_, e) =>
         {
             if (TryHideInsteadOfClose(e) || AskBeforeInterrupting(e) || TryInstallOnClose(e))
@@ -465,6 +466,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _remoteTimer.Stop();
+            MountTableWatch.Changed -= MountsChanged;
             _syncHistoryWatch?.Dispose();
         };
         Opened += (_, _) =>
@@ -544,6 +546,9 @@ public sealed partial class MainWindow : Window
 
     readonly StackPanel _progressHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 18) };
 
+    /// <summary>Prawy dolny róg okna: karty tego, co trwa.</summary>
+    public Panel ProgressHost => _progressHost;
+
     /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
     public ProgressCard StartProgress(string title, int delayMs = 0)
     {
@@ -608,17 +613,17 @@ public sealed partial class MainWindow : Window
     void ShowViewMenu()
     {
         var cm = new ContextMenu();
-        void Toggle(string header, string? gesture, bool on, Action click)
+        void Toggle(string header, string command, bool on, Action click)
         {
             var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
-            if (gesture != null) mi.InputGesture = KeyGesture.Parse(gesture);
+            mi.InputGesture = Keys.Gesture(command);
             mi.Click += (_, _) => click();
             cm.Items.Add(mi);
         }
-        Toggle(L.T("Pokaż ukryte pliki i foldery"), "Ctrl+H", Cfg.ShowHidden, ToggleHidden);
-        Toggle(L.T("Pokaż rozszerzenia nazw plików"), null, Cfg.ShowExtensions, ToggleExtensions);
-        Toggle(L.T("Okienko podglądu"), "Alt+P", Cfg.PreviewVisible, TogglePreview);
-        Toggle(L.T("Rozmiary folderów"), null, Cfg.ShowFolderSizes, ToggleFolderSizes);
+        Toggle(L.T("Pokaż ukryte pliki i foldery"), Cmd.Hidden, Cfg.ShowHidden, ToggleHidden);
+        Toggle(L.T("Pokaż rozszerzenia nazw plików"), Cmd.Extensions, Cfg.ShowExtensions, ToggleExtensions);
+        Toggle(L.T("Okienko podglądu"), Cmd.Preview, Cfg.PreviewVisible, TogglePreview);
+        Toggle(L.T("Rozmiary folderów"), Cmd.FolderSizes, Cfg.ShowFolderSizes, ToggleFolderSizes);
         cm.Open(_viewButton);
     }
 
@@ -715,48 +720,6 @@ public sealed partial class MainWindow : Window
             Cfg.WindowWidth = Width;
             Cfg.WindowHeight = Height;
         }
-    }
-
-    void Window_KeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.P)
-        {
-            TogglePreview();
-            e.Handled = true;
-            return;
-        }
-        // „Odśwież (F5), żeby spróbować jeszcze raz” - także wtedy, gdy zamiast listy jest ten komunikat.
-        if (e.KeyModifiers == KeyModifiers.None && e.Key == Key.F5 && CurrentView?.Active is { ShowsError: true } failed)
-        {
-            failed.Retry();
-            e.Handled = true;
-            return;
-        }
-        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
-        bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
-        bool inText = FocusManager?.GetFocusedElement() is TextBox;
-        int n = Cfg.Workspaces.Count;
-
-        if (shift && !inText && e.Key is Key.Left or Key.Right)
-        {
-            int i = LayoutTemplates.IndexOf(CurrentWorkspace.Template);
-            int count = LayoutTemplates.All.Length;
-            ApplyTemplate(LayoutTemplates.All[((i + (e.Key == Key.Right ? 1 : -1)) % count + count) % count].Id);
-        }
-        else if (e.Key == Key.B && !shift && !inText) ToggleSidebar();
-        else if (e.Key == Key.B && shift && !inText) ToggleFavorites();
-        else if (e.Key == Key.Z && !shift && !inText) App.Ops.Undo();
-        else if ((e.Key == Key.Y && !shift || e.Key == Key.Z && shift) && !inText) App.Ops.Redo();
-        else if (e.Key == Key.H && !shift && !inText) ToggleHidden();
-        else if (e.Key == Key.A && shift && !inText && (CurrentView?.Active ?? CurrentView?.Panes.FirstOrDefault()) is { } analystPane) analystPane.ToggleAnalystView();
-        else if (e.Key == Key.Tab) SwitchWorkspace(((Cfg.ActiveWorkspace + (shift ? -1 : 1)) % n + n) % n);
-        else if (e.Key >= Key.D1 && e.Key <= Key.D9 && !inText)
-        {
-            int i = e.Key - Key.D1;
-            if (i < n) SwitchWorkspace(i);
-        }
-        else return;
-        e.Handled = true;
     }
 
     // =====================================================================
@@ -924,6 +887,7 @@ public sealed partial class MainWindow : Window
             if (ViewOf(p) is { } v) SetActivePane(v, p);
         };
         pane.StateChanged += ScheduleSave;
+        pane.SaveSearchRequested += AddSavedSearch;
         pane.InfoChanged += p =>
         {
             if (CurrentView is { } v && v.Active == p)
@@ -1055,7 +1019,7 @@ public sealed partial class MainWindow : Window
             Background = active ? Look.Accent : Look.Card,
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        ToolTip.SetTip(tab, L.T($"{ws.Name}  (Ctrl+{index + 1})\nDwuklik: zmień nazwę · Prawy klik: opcje"));
+        Keys.SetTip(tab, () => (Keys.Map.First(Cmd.WorkspaceNumber + (index + 1)) is { } key ? $"{ws.Name}  ({key.Label})" : ws.Name) + "\n" + L.T("Dwuklik: zmień nazwę · Prawy klik: opcje"));
         tab.PointerPressed += async (_, e) =>
         {
             var props = e.GetCurrentPoint(tab).Properties;
@@ -1271,6 +1235,7 @@ public sealed partial class MainWindow : Window
         Activate();
         Topmost = true;
         Topmost = Cfg.AlwaysOnTop;
+        if (NativeWayland.Requested) WindowRaise.Self();
     }
 
     void OpenInNewWorkspace(string path)
@@ -1279,6 +1244,23 @@ public sealed partial class MainWindow : Window
         ws.Normalize();
         Cfg.Workspaces.Add(ws);
         SwitchWorkspace(Cfg.Workspaces.Count - 1);
+    }
+
+    void AddSavedSearch(SavedSearch saved)
+    {
+        int at = Cfg.SavedSearches.FindIndex(s => string.Equals(s.Name, saved.Name, StringComparison.CurrentCultureIgnoreCase));
+        if (at >= 0) Cfg.SavedSearches[at] = saved;
+        else Cfg.SavedSearches.Add(saved);
+        Cfg.SidebarSearchesExpanded = true;
+        ScheduleSave();
+        _sidebar.Rebuild();
+    }
+
+    void RunSavedSearch(SavedSearch saved)
+    {
+        var view = CurrentView;
+        var pane = view?.Active ?? view?.Panes.FirstOrDefault();
+        if (pane != null && !pane.RunSaved(saved)) App.Ops.Warn(L.T($"Nie można otworzyć:\n{saved.Folder}"));
     }
 
     void NavigateActivePane(string path)
@@ -1737,7 +1719,7 @@ public sealed partial class MainWindow : Window
     {
         var t = LayoutTemplates.Get(CurrentWorkspace.Template);
         _layoutButton.Content = Thumb(t, 24, 16, true);
-        ToolTip.SetTip(_layoutButton, L.T($"Układ: {t.DisplayName}  (Ctrl+Shift+← / →)"));
+        Keys.SetTip(_layoutButton, () => LayoutTip(t.DisplayName));
     }
 
     Control BuildLayoutPicker(Flyout flyout)
@@ -1873,11 +1855,7 @@ public sealed partial class MainWindow : Window
         cm.Items.Add(BuildUpdatesMenu());
 
         cm.Items.Add(new Separator());
-        Add(cm, L.T("Otwórz folder konfiguracji"), () =>
-        {
-            Directory.CreateDirectory(ConfigService.Dir);
-            NavigateActivePane(ConfigService.Dir);
-        });
+        Add(cm, L.T("Otwórz folder konfiguracji"), OpenConfigFolder);
         Add(cm, L.T("Zgłoś błąd…"), () => new BugReportWindow().Show(this));
         Add(cm, L.T("Pomoc - jak korzystać…"), () => new HelpWindow().Show(this));
         cm.Open(_settingsButton);

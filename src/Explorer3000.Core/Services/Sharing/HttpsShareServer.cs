@@ -255,6 +255,11 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
                 c.Response.Headers.CacheControl = "private, max-age=3600";
                 await c.Response.WriteAsync(SharePage.Css).ConfigureAwait(false);
                 return;
+            case "tv.css":
+                c.Response.ContentType = "text/css; charset=utf-8";
+                c.Response.Headers.CacheControl = "private, max-age=3600";
+                await c.Response.WriteAsync(TvPage.Css).ConfigureAwait(false);
+                return;
             case CertificateAsset:
                 // Sam certyfikat (część publiczna - i tak wysyłana przy każdym połączeniu TLS): do zainstalowania na
                 // komputerze, który podłącza folder jako dysk Windows (klient WebDAV Windows wymaga zaufanego certyfikatu).
@@ -297,7 +302,7 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
             {
                 Guard.Succeeded(ip);
                 Log.Add(ShareEventKind.LoggedIn, ip, L.T("Zalogowano kodem dla telewizora."));
-                StartSession(c);
+                TvByDefault(StartSession(c)); // kod jest dla telewizora: od razu duże kafelki
                 Redirect(c, back);
                 return;
             }
@@ -399,7 +404,7 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
         return false;
     }
 
-    void StartSession(HttpContext c)
+    string StartSession(HttpContext c)
     {
         var now = DateTime.UtcNow;
         foreach (var old in _sessions.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _sessions.TryRemove(old, out _);
@@ -409,6 +414,7 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
         var o = CookieOptions();
         o.MaxAge = SessionTime;
         c.Response.Cookies.Append(_cookie, token, o);
+        return token;
     }
 
     /// <summary>
@@ -476,6 +482,11 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
 
     async Task ListAsync(HttpContext c, DirectoryInfo dir, string urlPath)
     {
+        if (IsTv(c))
+        {
+            await TvListAsync(c, dir, urlPath).ConfigureAwait(false);
+            return;
+        }
         var sort = SortOf(c);
         var entries = SharePage.Sort(Entries(dir), sort);
         int uploaded = int.TryParse(c.Request.Query["ok"], out var n) ? n : -1;
@@ -485,15 +496,25 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
 
     async Task FileAsync(HttpContext c, IPAddress ip, FileInfo file)
     {
+        if (c.Request.Query.ContainsKey("thumb"))
+        {
+            await ThumbAsync(c, ip, file).ConfigureAwait(false);
+            return;
+        }
         // „?view”: strona podglądu (zdjęcie / film / muzyka) z ‹ › po plikach tego rodzaju w folderze.
         if (c.Request.Query.ContainsKey("view") && SharePage.MediaKind(file.Name) is { } kind && file.Directory is { } folder)
         {
+            var path = c.Request.Path.Value ?? "/";
+            var folderUrl = EscapePath(path[..(path.LastIndexOf('/') + 1)]);
+            if (IsTv(c))
+            {
+                await TvViewAsync(c, file, folder, folderUrl).ConfigureAwait(false);
+                return;
+            }
             var media = SharePage.Sort(Entries(folder).OfType<FileInfo>()
                 .Where(f => SharePage.MediaKind(f.Name) != null), SortOf(c))
                 .Select(f => f.Name).ToList();
             int i = media.FindIndex(n => n == file.Name);
-            var path = c.Request.Path.Value ?? "/";
-            var folderUrl = EscapePath(path[..(path.LastIndexOf('/') + 1)]);
             var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
             var html = SharePage.Viewer(_share, folderUrl, file.Name, kind,
                 i > 0 ? media[i - 1] : null, i >= 0 && i + 1 < media.Count ? media[i + 1] : null, Math.Max(0, i), media.Count, nonce);
@@ -501,12 +522,18 @@ public sealed partial class HttpsShareServer : IAsyncDisposable
                 $"default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; script-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'").ConfigureAwait(false);
             return;
         }
+        await SendFileAsync(c, ip, file, log: true).ConfigureAwait(false);
+    }
+
+    /// <summary>Sam plik: do pokazania w przeglądarce albo do pobrania, z zakresami (przewijanie filmów).</summary>
+    async Task SendFileAsync(HttpContext c, IPAddress ip, FileInfo file, bool log)
+    {
         var (type, inline) = ContentType(file.Name);
         bool download = !inline || c.Request.Query.ContainsKey("dl");
         // Plik otwarty w przeglądarce nie może wykonać skryptu jako ta strona (np. wysłać pliku do udostępnienia).
         if (type != "application/pdf") c.Response.Headers.ContentSecurityPolicy = "sandbox";
         var range = c.Request.Headers.Range.ToString();
-        if (HttpMethods.IsGet(c.Request.Method) && (range.Length == 0 || range.StartsWith("bytes=0-", StringComparison.Ordinal)))
+        if (log && HttpMethods.IsGet(c.Request.Method) && (range.Length == 0 || range.StartsWith("bytes=0-", StringComparison.Ordinal)))
             Log.Add(ShareEventKind.Transfer, ip, L.T($"Pobieranie: {Relative(file.FullName)}"));
         await Results.File(file.FullName, type, download ? file.Name : null, SharePage.Written(file) ?? DateTime.UnixEpoch, enableRangeProcessing: true)
             .ExecuteAsync(c).ConfigureAwait(false);

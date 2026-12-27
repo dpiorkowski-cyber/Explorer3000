@@ -159,6 +159,35 @@ public static class Udisks
             e is object?[] and ["crypttab", Dictionary<object, object?> details]
             && Text(details.GetValueOrDefault("passphrase-path")) is { Length: > 0 } file && !file.StartsWith("/dev", StringComparison.Ordinal));
 
+    // ------------------------------------------------------------------ obrazy dysków
+
+    /// <summary>
+    /// Podłączony obraz sam się odłączy, gdy nikt go już nie używa: po odmontowaniu, także z Dolphina. Ustawiane po
+    /// zamontowaniu, bo wcześniej system odłączyłby go od razu.
+    /// </summary>
+    public static async Task ReleaseLoopWhenUnusedAsync(string loop)
+    {
+        try
+        {
+            using var conn = await ConnectAsync();
+            if (conn != null) await conn.CallMethodAsync(SetAutoclear(conn, Root + "/block_devices/" + Path.GetFileName(loop)));
+        }
+        catch (DBusExceptionBase ex) { ErrorLog.Write(ex, "udisks SetAutoclear"); } // obraz zostanie podłączony do restartu
+
+        static MessageBuffer SetAutoclear(DBusConnection conn, string path)
+        {
+            var w = conn.GetMessageWriter();
+            try
+            {
+                w.WriteMethodCallHeader(Service, path, Service + ".Loop", "SetAutoclear", "ba{sv}", MessageFlags.None);
+                w.WriteBool(true);
+                w.WriteDictionaryEnd(w.WriteDictionaryStart());
+                return w.CreateMessage();
+            }
+            finally { w.Dispose(); }
+        }
+    }
+
     // ------------------------------------------------------------------ odłączanie
 
     /// <summary>Napęd urządzenia <paramref name="device"/> albo null, gdy udisks go nie zna (albo nie działa).</summary>

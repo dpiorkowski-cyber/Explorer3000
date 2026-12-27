@@ -7,7 +7,7 @@ using Explorer3000.Models;
 namespace Explorer3000.Services;
 
 /// <summary>Operacje na plikach wywoływane z paneli: przenoszenie, kopiowanie, schowek, usuwanie.</summary>
-public sealed class Operations
+public sealed partial class Operations
 {
     readonly MainWindow _w;
 
@@ -56,264 +56,6 @@ public sealed class Operations
     public void AddFavorites(IReadOnlyList<string> paths) => _w.AddFavorites(paths);
     public void AddToSync(string folder) => _w.AddToSync(folder);
     public void RemoveFavorite(string path) => _w.RemoveFavorite(path);
-
-    // ---------------------------------------------------------- przenieś / kopiuj
-
-    public async Task<bool> TransferAsync(IReadOnlyList<string> sources, string targetDir, bool isMove, bool temporarySource = false)
-    {
-        if (sources.Count == 0) return true;
-        // Archiwa są tylko do odczytu (decyzja D1): do archiwum nic nie trafia, z archiwum tylko kopia (wypakowanie
-        // do folderu tymczasowego, potem zwykłe kopiowanie z konfliktami, postępem i Cofnij).
-        if (Archives.IsInside(targetDir))
-        {
-            Warn(ArchiveReadOnlyText);
-            return false;
-        }
-        var fromArchive = sources.Where(Archives.IsEntry).ToList();
-        if (fromArchive.Count > 0)
-        {
-            // Mieszana partia: elementy z dysku idą zwykłą drogą, wypakowanie dotyczy tylko tych z archiwum.
-            bool rest = fromArchive.Count == sources.Count || await TransferAsync(sources.Where(s => !Archives.IsEntry(s)).ToList(), targetDir, isMove);
-            if (await ArchiveUi.ExtractToTempAsync(fromArchive) is not { } extracted) return false;
-            // Kopia z folderu tymczasowego: po operacji go nie ma, a Cofnij ma działać.
-            try { return await TransferAsync(extracted.Paths, targetDir, isMove: false, temporarySource: true) && rest; }
-            finally { ArchiveUi.TryDelete(extracted.Temp); }
-        }
-        if (RemoteTransfer.Involves(sources, targetDir)) return await TransferRemoteAsync(sources, targetDir, isMove);
-        if (isMove) sources = PathUtil.TopLevel(sources); // element z przenoszonego folderu idzie razem z nim
-        if (!Directory.Exists(targetDir))
-        {
-            Warn(L.T("Folder docelowy nie istnieje."));
-            return false;
-        }
-
-        string noun = isMove ? L.T("Przenoszenie") : L.T("Kopiowanie");
-        Status(L.T($"{noun}: przygotowanie..."));
-
-        // Usunięte przed chwilą czekają w ukrytym folderze obok: przed przeniesieniem idą do Kosza,
-        // żeby nie pojechały razem z folderem.
-        if (isMove)
-        {
-            try { await DeleteService.Instance.CommitAsync(); }
-            catch (Exception ex) { ErrorLog.Write(ex, "DeleteService.CommitAsync"); }
-        }
-
-        // Od tej chwili operacja trwa (przeglądanie dużego drzewa też): zamknięcie programu najpierw zapyta.
-        using var abort = new CancellationTokenSource();
-        Dialogs.TransferProgressDialog? window = null;
-        using var busy = Busy(() =>
-        {
-            abort.Cancel();
-            window?.Cancel();
-        });
-
-        TransferPlan plan;
-        try
-        {
-            plan = await Task.Run(() => Transfer.Plan(sources, targetDir, isMove, abort.Token, keepLinks: temporarySource));
-            // W przenoszonym folderze jest podłączony dysk albo serwer: przenieść resztę czy nic.
-            if (plan.Mounted.Count > 0)
-            {
-                if (new Dialogs.CautionDialog(L.T("Podłączony dysk w przenoszonym folderze"), Transfer.MountedQuestion(plan.Mounted),
-                        L.T("Przenieś resztę, dysk zostaw")) { Owner = _w }.ShowDialog() != true || abort.IsCancellationRequested)
-                {
-                    Status(L.T("Anulowano"));
-                    return false;
-                }
-                plan = await Task.Run(() => Transfer.Plan(sources, targetDir, isMove, abort.Token, leaveMounted: true));
-            }
-            plan.TemporarySource = temporarySource;
-        }
-        catch (OperationCanceledException)
-        {
-            Status(L.T("Anulowano"));
-            return false;
-        }
-        catch (Exception ex)
-        {
-            Status(L.T("Gotowe"));
-            Warn(ex.Message);
-            return false;
-        }
-
-        if (plan.IsEmpty)
-        {
-            Status(L.T("Nic do zrobienia"));
-            return false;
-        }
-
-        var conflicts = plan.Steps.Where(s => s.IsConflict).ToList();
-        if (conflicts.Count > 0)
-        {
-            var dlg = new ConflictDialog(conflicts, plan.Steps.Count, plan.TargetDir) { Owner = _w };
-            if (dlg.ShowDialog() != true)
-            {
-                Status(L.T("Anulowano"));
-                return false;
-            }
-        }
-
-        // Okno postępu jak w synchronizacji. Kiedy się pokazuje - ⚙ „Okno postępu kopiowania…”: zawsze, nigdy albo
-        // według kryteriów (rozmiar / liczba plików po policzeniu, a przy wolnym dysku po 2 s).
-        var mode = App.Config.TransferProgress;
-        string what = sources.Count == 1 ? L.T($"„{Path.GetFileName(sources[0].TrimEnd('\\', '/'))}”") : Fmt.Count(sources.Count);
-        if (abort.IsCancellationRequested) return false;
-        var progressDlg = window = new Dialogs.TransferProgressDialog(noun, what, PathUtil.DisplayName(plan.TargetDir), App.Config, _w.ScheduleSave) { Owner = _w };
-        bool finished = false;
-        void ShowProgress()
-        {
-            if (!finished && mode != TransferProgressMode.Never && !progressDlg.IsVisible) progressDlg.Show();
-        }
-        var showTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(AppConfig.TransferProgressSlowSeconds) };
-        showTimer.Tick += (_, _) =>
-        {
-            showTimer.Stop();
-            ShowProgress();
-        };
-        if (mode == TransferProgressMode.Always) ShowProgress();
-        else if (mode == TransferProgressMode.Criteria) showTimer.Start();
-        var progress = new LatestProgress<Services.Sync.SyncProgress>(p =>
-        {
-            if (finished) return;
-            progressDlg.Report(p);
-            Status($"{noun}: {p.ItemsDone}/{p.ItemsTotal}");
-        });
-
-        TransferResult result;
-        try
-        {
-            var size = await Task.Run(() => Transfer.Measure(plan, progressDlg.Token));
-            if (App.Config.TransferProgressMeets(size.Bytes, size.Items)) ShowProgress();
-            progressDlg.Started();
-            result = await Task.Run(() => Transfer.Execute(plan, progress, progressDlg.Token, size));
-        }
-        catch (OperationCanceledException)
-        {
-            result = new TransferResult(0, 0, new List<string>()) { Cancelled = true };
-        }
-        finally
-        {
-            finished = true;
-            showTimer.Stop();
-        }
-
-        // Przerwana kopia: ile plików zdążyło (Done to skończone pozycje z zaznaczenia - przy folderze 0).
-        string files = L.Pl(result.ItemsTotal, "pliku", "plików", "plików");
-        var summary = result.Cancelled && result.ItemsTotal > 0
-            ? isMove ? L.T($"przeniesiono {result.Items:N0} z {result.ItemsTotal:N0} {files}") : L.T($"skopiowano {result.Items:N0} z {result.ItemsTotal:N0} {files}")
-            : isMove ? L.T($"Przeniesiono {Fmt.Count(result.Done)}") : L.T($"Skopiowano {Fmt.Count(result.Done)}");
-        if (result.Bytes > 0) summary += $" ({Fmt.Size(result.Bytes)})";
-        if (result.Skipped > 0) summary += L.T($", pominięto {result.Skipped}");
-        if (result.Errors.Count > 0) summary += L.T($", błędy: {result.Errors.Count}");
-        if (result.Left.Count > 0) summary += L.T(", podłączone dyski zostały w źródle");
-        if (result.Cancelled) summary = L.T($"Przerwano: {summary}");
-        if (result.Completed.Count > 0)
-        {
-            PushUndo(new TransferUndo(isMove, result.Completed, PathUtil.DisplayName(plan.TargetDir)));
-            _w.ShowToast($"{summary} → {PathUtil.DisplayName(plan.TargetDir)}", L.T("Cofnij"), Undo);
-            summary += L.T(" (Ctrl+Z cofa)");
-        }
-        Status(summary);
-        _w.RefreshVisiblePanes();
-
-        // Okno postępu zostaje z podsumowaniem (i błędami), chyba że zamyka się samo; gdy się nie pokazało - osobne okno z błędami.
-        bool shown = progressDlg.Done(summary, result.Errors.Count == 0 && !result.Cancelled, result.Bytes, result.Items, result.Duration, result.Errors);
-        if (result.Errors.Count > 0 && !shown)
-            ShowErrors(L.T($"{noun} zakończone z błędami:"), result.Errors);
-        if (result.Left.Count > 0) Warn(Transfer.LeftMountedText(result.Left));
-        return !result.Cancelled && result.Errors.Count == 0 && result.Skipped == 0 && result.Left.Count == 0;
-    }
-
-    /// <summary>
-    /// Kopiowanie albo przenoszenie z udziałem serwera (wysyłanie, pobieranie, między serwerami).
-    /// Bez cofania Ctrl+Z: na serwerze nie ma Kosza. Oryginały lokalne przy przenoszeniu idą do Kosza.
-    /// </summary>
-    async Task<bool> TransferRemoteAsync(IReadOnlyList<string> sources, string targetDir, bool isMove)
-    {
-        string noun = isMove ? L.T("Przenoszenie") : L.T("Kopiowanie");
-        string targetName = PathUtil.DisplayName(targetDir);
-        Status(L.T($"{noun}: przygotowanie..."));
-        // Karta z „Przerwij” już na czas przygotowania: przeglądanie dużego drzewa na serwerze też trwa.
-        using var card = _w.StartProgress($"{noun} → {targetName}");
-        card.Report(L.T("Przygotowanie…"), null);
-        RemotePlan plan;
-        try
-        {
-            if (!RemotePath.IsRemote(targetDir) && !Directory.Exists(targetDir))
-                throw new InvalidOperationException(L.T("Folder docelowy nie istnieje."));
-            plan = await RemoteTransfer.PlanAsync(sources, targetDir, isMove, card.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            Status(L.T("Anulowano"));
-            return false;
-        }
-        catch (Exception ex)
-        {
-            Status(L.T("Gotowe"));
-            Warn(ex.Message);
-            return false;
-        }
-        if (plan.Steps.Count == 0)
-        {
-            Status(L.T("Nic do zrobienia"));
-            return false;
-        }
-
-        bool overwrite = false;
-        if (plan.Conflicts > 0)
-        {
-            var answer = MessageBox.Show(_w,
-                L.T($"W folderze docelowym są już pliki o tych samych nazwach: {Fmt.Count(plan.Conflicts)}.\n\nTak - zastąp je\nNie - pomiń je, skopiuj resztę\nAnuluj - nic nie rób"),
-                noun, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-            if (answer == MessageBoxResult.Cancel || card.Token.IsCancellationRequested)
-            {
-                Status(L.T("Anulowano"));
-                return false;
-            }
-            overwrite = answer == MessageBoxResult.Yes;
-        }
-
-        bool finished = false;
-        var progress = new Progress<(long Bytes, long Total, string Name)>(p =>
-        {
-            if (finished) return;
-            var pct = p.Total > 0 ? $" {p.Bytes * 100 / p.Total}%" : "";
-            Status(L.T($"{noun}:{pct} {p.Name} ({Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)})"));
-            card.Report(L.T($"{p.Name} · {Fmt.Size(p.Bytes)} z {Fmt.Size(p.Total)}{pct}"), p.Total > 0 ? (double)p.Bytes / p.Total : null);
-        });
-        Task DeleteLocal(IReadOnlyList<string> paths) => _w.Dispatcher.InvokeAsync(async () =>
-        {
-            var refused = new List<string>();
-            var free = await Task.Run(() => DeleteService.WithoutMounted(paths, refused));
-            var (_, errs) = free.Count > 0 ? DeleteService.Instance.Stage(free) : (0, []);
-            errs.InsertRange(0, refused);
-            if (errs.Count > 0) ShowErrors(L.T("Skopiowano, ale nie udało się usunąć oryginałów:"), errs);
-        }).Task.Unwrap();
-
-        RemoteResult result;
-        try
-        {
-            result = await RemoteTransfer.ExecuteAsync(plan, overwrite, progress, DeleteLocal, card.Token);
-        }
-        catch (Exception ex)
-        {
-            finished = true;
-            Status(L.T("Przerwano"));
-            Warn(L.T($"{noun} przerwane:\n{ex.Message}"));
-            _w.RefreshVisiblePanes();
-            return false;
-        }
-        finished = true;
-        card.Dispose();
-        var summary = RemoteTransfer.Summary(result, isMove, targetName);
-        Status(summary);
-        if (result.Cancelled) _w.ShowToast(summary, null, null);
-        _w.RefreshVisiblePanes();
-        if (RemoteTransfer.IncompleteWarning(result) is { } warning) Warn(warning);
-        if (result.Errors.Count > 0) ShowErrors(L.T($"{noun} zakończone z błędami:"), result.Errors);
-        return !result.Cancelled && !result.SourcesKept && result.Errors.Count == 0 && result.Skipped == 0 && result.Incomplete is not { Count: > 0 };
-    }
 
     // ---------------------------------------------------------- schowek
 
@@ -392,7 +134,7 @@ public sealed class Operations
         return false;
     }
 
-    public bool CanPaste => RemoteClipValid() || ClipboardHasFiles();
+    public bool CanPaste => RemoteClipValid() || ClipboardHasFiles() || ClipboardHasImage();
 
     public static string ArchiveReadOnlyText => L.T("Archiwum jest tylko do odczytu. Wypakuj pliki (skopiuj je do zwykłego folderu) albo utwórz nowe archiwum („Spakuj…”).");
 
@@ -471,7 +213,11 @@ public sealed class Operations
         }
         try
         {
-            if (!Clipboard.ContainsFileDropList()) return;
+            if (!Clipboard.ContainsFileDropList())
+            {
+                await PasteImageAsync(targetDir);
+                return;
+            }
             files = Clipboard.GetFileDropList().Cast<string>().ToList();
             if (Clipboard.GetData("Preferred DropEffect") is MemoryStream ms)
             {
@@ -681,7 +427,7 @@ public sealed class Operations
         if (ok > 0)
         {
             // Poprzednie usunięcie trafia teraz do Kosza - jego cofnięcie przywróci je stamtąd.
-            PushUndo(new DeleteUndo(DeleteService.Instance.LastBatch!, DeleteService.Instance.LastBatchUtc));
+            PushUndo(new TrashUndo(DeleteService.Instance.LastTrashed()));
             string text = ok == 1 && paths.Count == 1 ? L.T($"Usunięto {what}") : L.T($"Usunięto {Fmt.Count(ok)}");
             _w.ShowToast(text, L.T("Cofnij"), Undo);
             Status(text + L.T(" (Ctrl+Z cofa)"));
@@ -738,7 +484,7 @@ public sealed class Operations
         var result = Renamer.Apply(steps);
         if (result.Done.Count > 0)
         {
-            PushUndo(new RenameUndo(result.Done));
+            PushUndo(RenameUndo.Of(result.Done));
             var text = result.Done.Count == 1
                 ? L.T($"Zmieniono nazwę na „{Path.GetFileName(result.Done[0].To)}”")
                 : L.T($"Zmieniono nazwy: {Fmt.Count(result.Done.Count)}");
@@ -771,7 +517,7 @@ public sealed class Operations
         errors.AddRange(result.Errors);
         if (batch != null || result.Done.Count > 0)
         {
-            PushUndo(new ReplaceUndo(result.Done, batch, DeleteService.Instance.LastBatchUtc));
+            PushUndo(ReplaceUndo.Of(result.Done, batch != null ? DeleteService.Instance.LastTrashed() : []));
             var text = BatchRename.ReplaceMessage(result.Done, trashed.ToList());
             _w.ShowToast(text, L.T("Cofnij"), Undo);
             Status(text + L.T(" (Ctrl+Z cofa)"));
@@ -797,186 +543,12 @@ public sealed class Operations
         return true;
     }
 
-    // ---------------------------------------------------------- cofanie (Ctrl+Z)
-
-    abstract record UndoEntry;
-    sealed record RenameUndo(List<RenameStep> Done) : UndoEntry;
-    sealed record DeleteUndo(IReadOnlyList<DeleteService.Staged> Batch, DateTime DeletedUtc) : UndoEntry;
-    sealed record TransferUndo(bool IsMove, List<TransferDone> Steps, string TargetName) : UndoEntry;
-    sealed record ReplaceUndo(List<RenameStep> Done, IReadOnlyList<DeleteService.Staged>? Batch, DateTime DeletedUtc) : UndoEntry;
-    sealed record ShortcutsUndo(List<ShortcutItem> Created) : UndoEntry;
-
-    /// <summary>Cofnięta operacja do ponowienia (Ctrl+Y).</summary>
-    abstract record RedoEntry;
-    sealed record RenameRedo(List<RenameStep> Steps) : RedoEntry;
-    sealed record DeleteRedo(List<string> Paths) : RedoEntry;
-    sealed record TransferRedo(bool IsMove, List<TransferDone> Steps, string TargetName) : RedoEntry;
-    sealed record ShortcutsRedo(List<ShortcutItem> Items) : RedoEntry;
-
-    const int MaxUndo = 20;
-    readonly List<UndoEntry> _undo = new();
-    readonly List<RedoEntry> _redo = new();
-    bool _redoing;
-
-    /// <summary>Nowa operacja zamyka drogę do ponowień (jak w każdym edytorze) - chyba że sama jest ponowieniem.</summary>
-    void PushUndo(UndoEntry entry)
-    {
-        _undo.Add(entry);
-        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
-        if (!_redoing) _redo.Clear();
-    }
-
-    void PushRedo(RedoEntry entry)
-    {
-        _redo.Add(entry);
-        if (_redo.Count > MaxUndo) _redo.RemoveAt(0);
-    }
-
-    /// <summary>Ponawia ostatnio cofniętą operację: zmianę nazw, usunięcie, przeniesienie albo kopiowanie.</summary>
-    public async void Redo()
-    {
-        if (_redo.Count == 0)
-        {
-            Status(L.T("Nie ma czego ponowić"));
-            return;
-        }
-        var entry = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
-        _redoing = true;
-        try
-        {
-            switch (entry)
-            {
-                case RenameRedo r:
-                    Rename(r.Steps);
-                    break;
-                case DeleteRedo d:
-                    await DeleteAsync(d.Paths.Where(PathUtil.Exists).ToList(), permanent: false);
-                    break;
-                case ShortcutsRedo s:
-                {
-                    var result = await Task.Run(() => Shortcuts.Redo(s.Items));
-                    ShortcutsCreated(result, toast: true);
-                    if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się ponowić:"), result.Errors);
-                    break;
-                }
-                case TransferRedo t:
-                {
-                    Status(t.IsMove ? L.T("Ponawianie przeniesienia...") : L.T("Ponawianie kopiowania..."));
-                    using var busy = Busy();
-                    var result = await Task.Run(() => Transfer.Redo(t.IsMove, t.Steps));
-                    if (result.Completed.Count > 0) PushUndo(new TransferUndo(t.IsMove, result.Completed, t.TargetName));
-                    var text = (t.IsMove ? L.T($"Ponowiono przeniesienie do „{t.TargetName}”: ") : L.T($"Ponowiono kopiowanie do „{t.TargetName}”: "))
-                               + Fmt.Count(result.Done);
-                    if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (cel już zajęty)");
-                    _w.ShowToast(text, L.T("Cofnij"), Undo);
-                    Status(text + L.T(" (Ctrl+Z cofa)"));
-                    _w.RefreshVisiblePanes();
-                    if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się ponowić:"), result.Errors);
-                    break;
-                }
-            }
-        }
-        finally
-        {
-            _redoing = false;
-        }
-    }
-
-    /// <summary>Cofa ostatnią operację: usunięcie (do minuty), przeniesienie albo kopiowanie.</summary>
-    public async void Undo()
-    {
-        if (_undo.Count == 0)
-        {
-            Status(L.T("Nie ma czego cofnąć"));
-            return;
-        }
-        var entry = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
-
-        switch (entry)
-        {
-            case RenameUndo r:
-            {
-                var result = Renamer.Undo(r.Done);
-                // Cofnięte kroki to odwrócone oryginały - ponowienie robi je jeszcze raz w pierwotną stronę.
-                if (result.Done.Count > 0) PushRedo(new RenameRedo(result.Done.Select(s => new RenameStep(s.To, s.From)).ToList()));
-                var text = r.Done.Count == 1
-                    ? L.T($"Cofnięto zmianę nazwy: „{Path.GetFileName(r.Done[0].From)}”")
-                    : L.T($"Cofnięto zmianę nazw: {Fmt.Count(result.Done.Count)}");
-                _w.ShowToast(text, L.T("Ponów"), Redo);
-                Status(text + " (Ctrl+Y ponawia)");
-                _w.RefreshVisiblePanes();
-                if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystkie nazwy udało się przywrócić:"), result.Errors);
-                break;
-            }
-            case ReplaceUndo r:
-            {
-                // Najpierw nazwy (zwalniają miejsce), potem starsze pliki z Kosza na swoje miejsca.
-                var result = Renamer.Undo(r.Done);
-                var errors = new List<string>(result.Errors);
-                int restored = 0;
-                if (r.Batch != null)
-                {
-                    var (ok, errs, _) = await DeleteService.Instance.UndoAsync(r.Batch, r.DeletedUtc);
-                    restored = ok;
-                    errors.AddRange(errs);
-                }
-                var text = L.T($"Cofnięto zastąpienie: nazwy {Fmt.Count(result.Done.Count)}, z kosza {Fmt.Count(restored)}");
-                _w.ShowToast(text, null, null);
-                Status(text);
-                _w.RefreshVisiblePanes();
-                if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się cofnąć:"), errors);
-                break;
-            }
-            case DeleteUndo d:
-            {
-                Status(L.T("Przywracanie..."));
-                var (ok, errors, restored) = await DeleteService.Instance.UndoAsync(d.Batch, d.DeletedUtc);
-                if (restored.Count > 0) PushRedo(new DeleteRedo(restored));
-                _w.ShowToast(L.T($"Przywrócono {Fmt.Count(ok)}"), L.T("Ponów"), Redo);
-                Status(L.T($"Przywrócono {Fmt.Count(ok)} (Ctrl+Y ponawia usunięcie)"));
-                _w.RefreshVisiblePanes();
-                if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się przywrócić:"), errors);
-                break;
-            }
-            case ShortcutsUndo s:
-            {
-                var (done, errors) = await Task.Run(() => Shortcuts.Undo(s.Created));
-                if (done.Count > 0) PushRedo(new ShortcutsRedo(done));
-                var text = L.T($"Usunięto utworzone skróty: {done.Count}");
-                _w.ShowToast(text, done.Count > 0 ? L.T("Ponów") : null, done.Count > 0 ? Redo : null);
-                Status(text);
-                _w.RefreshVisiblePanes();
-                if (errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się cofnąć:"), errors);
-                break;
-            }
-            case TransferUndo t:
-            {
-                Status(t.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
-                using var busy = Busy();
-                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
-                if (result.Completed.Count > 0) PushRedo(new TransferRedo(t.IsMove, result.Completed, t.TargetName));
-                var text = t.IsMove
-                    ? L.T($"Cofnięto przeniesienie do „{t.TargetName}”: {Fmt.Count(result.Done)} wróciło na miejsce")
-                    : L.T($"Cofnięto kopiowanie do „{t.TargetName}”: usunięto {Fmt.Count(result.Done)} kopii");
-                if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (zastąpiły istniejące pliki albo oryginału już nie ma)");
-                if (result.Kept > 0) text += L.T($". Zostawiono to, co po kopiowaniu zmieniono lub dodano, i kopie plików, których oryginał się zmienił ({Fmt.Count(result.Kept)})");
-                _w.ShowToast(text, result.Completed.Count > 0 ? L.T("Ponów") : null, result.Completed.Count > 0 ? Redo : null);
-                Status(text);
-                _w.RefreshVisiblePanes();
-                if (result.Errors.Count > 0) ShowErrors(L.T("Nie wszystko udało się cofnąć:"), result.Errors);
-                break;
-            }
-        }
-    }
-
     // ---------------------------------------------------------- komunikaty
 
     public void Warn(string message) =>
         MessageBox.Show(_w, message, "Explorer3000", MessageBoxButton.OK, MessageBoxImage.Warning);
 
-    void ShowErrors(string header, List<string> errors)
+    public void ShowErrors(string header, IReadOnlyList<string> errors)
     {
         var lines = errors.Take(15).ToList();
         if (errors.Count > 15) lines.Add(L.T($"...i {errors.Count - 15} więcej"));

@@ -23,6 +23,9 @@ static class UnixAttributes
     [DllImport("libc", EntryPoint = "setxattr", SetLastError = true)]
     static extern int setxattr_([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, byte[] value, nint size, int flags);
 
+    [DllImport("libc", EntryPoint = "removexattr", SetLastError = true)]
+    static extern int removexattr_([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
     static bool IsAcl(string name) => name is Acl or FolderAcl;
 
     /// <summary>Atrybuty do przeniesienia; pusta lista także wtedy, gdy system plików ich nie ma.</summary>
@@ -60,6 +63,13 @@ static class UnixAttributes
             if (Marshal.GetLastPInvokeError() != ERANGE) return null;
         }
         return null;
+    }
+
+    /// <summary>Usuwa atrybut; gdy go nie było, to też sukces.</summary>
+    public static bool Remove(string path, string name)
+    {
+        const int ENODATA = 61;
+        return removexattr_(path, name) == 0 || Marshal.GetLastPInvokeError() == ENODATA;
     }
 
     /// <summary>

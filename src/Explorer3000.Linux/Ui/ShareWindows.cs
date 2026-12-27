@@ -717,6 +717,8 @@ public static class ShareDialog
         foreach (var (rb, _) in protos) rb.IsCheckedChanged += (_, _) => Update();
         loginGuest.IsCheckedChanged += (_, _) => Update();
         Update();
+        protoHelp.MinHeight = 36; // opisy sposobów mają jedną albo dwie linie
+        w.Reserve(passBlock);
 
         Result? result = null;
         void Save(bool startNow)
@@ -784,6 +786,7 @@ public sealed class ShareDetailsWindow : DialogWindow
         _id = share.Id;
         ShowInTaskbar = true;
         CanResize = true;
+        Body.MinHeight = share.Protocol == ShareProtocol.Https ? 700 : 520; // adresy, hasło i kody dochodzą po otwarciu
         Body.Children.Add(_state);
         Body.Children.Add(_info);
         Body.Children.Add(Look.Text(L.T("Dziennik połączeń (od uruchomienia programu)"), 14, bold: true));

@@ -51,6 +51,7 @@ public sealed class ResticRestoreDialog : DialogBase
         body.Children.Add(row);
         _status = Label("", secondary: true, size: 13);
         _status.Margin = new Thickness(0, 8, 0, 0);
+        _status.MinHeight = 54; // wynik bywa w trzech liniach
         body.Children.Add(_status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         _restore.SetResourceReference(BackgroundProperty, "E3AccentBrush");

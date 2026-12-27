@@ -72,7 +72,7 @@ public static class HostActions
         var before = existing ? App.Hosts.Database.Hosts.FirstOrDefault(x => x.Id == h.Id) : null;
         HostEdit.Prepare(h, before);
         HostEntry result = h;
-        if (HostEdit.Problem(h) is { } problem)
+        if (HostEdit.Problem(h, before) is { } problem)
         {
             App.Ops.Warn(problem);
             var dlg = new Dialogs.HostDialog(h, isNew: !existing, HostsTree.AllGroups(App.Hosts.Database));
@@ -168,8 +168,9 @@ public static class HostActions
         }
         if (!string.IsNullOrEmpty(key) && !File.Exists(key))
         {
-            App.Ops.Warn(L.T($"Plik klucza nie istnieje:\n{key}"));
-            return;
+            // Host ze wspólnych ustawień: samo ssh ma tu swoje klucze (~/.ssh, agent) i hasło.
+            App.Ops.Status(L.T($"Klucza {Path.GetFileName(key)} nie ma na tym komputerze, ssh spróbuje innych kluczy albo hasła"));
+            key = null;
         }
         var ssh = SshExe();
         if (ssh == null)

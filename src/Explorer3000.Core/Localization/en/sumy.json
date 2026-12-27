@@ -25,5 +25,7 @@
   "Zapisano sumy: {0} → {1}": "Checksums saved: {0} → {1}",
   "Nie udało się zapisać listy sum:\n{0}": "Could not save the checksum list:\n{0}",
   "Nie wszystkie pliki udało się odczytać:": "Some files could not be read:",
-  "Nie ma tu plików, dla których można policzyć sumy.": "There are no files here to calculate checksums for."
+  "Nie ma tu plików, dla których można policzyć sumy.": "There are no files here to calculate checksums for.",
+  "Utwórz listę sum / Sprawdź sumy…": "Create a checksum list / Verify checksums…",
+  "Plik SHA256SUMS dla zaznaczonych, a na takiej liście sprawdzenie, czy pliki się nie zmieniły": "A SHA256SUMS file for the selected items, and on such a list a check whether the files have changed"
 }

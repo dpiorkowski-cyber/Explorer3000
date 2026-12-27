@@ -54,6 +54,34 @@ public sealed class BlockDevicesTests
     }
 
     [Fact]
+    public void Locked_disk_is_named_after_its_model()
+    {
+        // Obudowa USB podaje producenta osobno, dysk SATA wpisuje tam nazwę złącza, a pendrive „USB”.
+        var all = BlockDevices.Parse("""
+            {"blockdevices":[
+              {"name":"sda","path":"/dev/sda","size":1000,"mountpoints":[null],"type":"disk","vendor":"KINGSTON","model":"DT100","tran":"usb","children":[
+                {"name":"sda1","path":"/dev/sda1","fstype":"crypto_LUKS","size":1000,"mountpoints":[null],"type":"part"}]},
+              {"name":"sdb","path":"/dev/sdb","size":9000,"mountpoints":[null],"type":"disk","vendor":"ATA     ","model":"WD Blue","tran":"sata","children":[
+                {"name":"sdb1","path":"/dev/sdb1","fstype":"crypto_LUKS","size":4000,"mountpoints":[null],"type":"part"},
+                {"name":"sdb2","path":"/dev/sdb2","fstype":"crypto_LUKS","size":4000,"mountpoints":[null],"type":"part"},
+                {"name":"sdb3","path":"/dev/sdb3","fstype":"crypto_LUKS","size":4000,"mountpoints":[null],"type":"part","label":"Kopie"},
+                {"name":"sdb4","path":"/dev/sdb4","fstype":"ext4","size":4000,"mountpoints":[null],"type":"part"}]},
+              {"name":"sdc","path":"/dev/sdc","fstype":"crypto_LUKS","size":500,"mountpoints":[null],"type":"disk","vendor":" USB","model":" Cruzer Blade","tran":"usb"},
+              {"name":"sdd","path":"/dev/sdd","fstype":"crypto_LUKS","size":500,"mountpoints":[null],"type":"disk"}
+            ]}
+            """);
+        var names = BlockDevices.DisplayNames(BlockDevices.Unmounted(all), b => $"{b} B");
+        Assert.Equal("KINGSTON DT100 (zaszyfrowany)", names["/dev/sda1"]);
+        Assert.Equal("WD Blue (zaszyfrowany, sdb1)", names["/dev/sdb1"]); // dwie takie same: dopiero wtedy nazwa urządzenia
+        Assert.Equal("WD Blue (zaszyfrowany, sdb2)", names["/dev/sdb2"]);
+        Assert.Equal("Kopie (zaszyfrowany)", names["/dev/sdb3"]);
+        Assert.Equal("Dysk 4000 B (sdb4)", names["/dev/sdb4"]);
+        Assert.Equal("Cruzer Blade (zaszyfrowany)", names["/dev/sdc"]);
+        Assert.Equal("Dysk 500 B (zaszyfrowany)", names["/dev/sdd"]);
+        Assert.Equal("KINGSTON DT100", BlockDevices.LockedName(all.Single(d => d.Name == "sda1"), b => $"{b} B"));
+    }
+
+    [Fact]
     public void Fstab_lines_per_filesystem()
     {
         var all = BlockDevices.Parse(Json);

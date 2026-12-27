@@ -40,7 +40,8 @@ public sealed class ShareDetailsDialog : DialogBase
         MaxHeight = SystemParameters.WorkArea.Height - 40;
         ResizeMode = ResizeMode.CanResize;
 
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        // Adresy, hasło i kody dochodzą po otwarciu.
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MinHeight = share.Protocol == ShareProtocol.Https ? 700 : 520 };
         _state.FontWeight = FontWeights.SemiBold;
         _state.FontSize = 15;
         body.Children.Add(_state);

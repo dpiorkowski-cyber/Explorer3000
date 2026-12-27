@@ -51,7 +51,7 @@ public sealed class RecommendedDialog : DialogBase
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(intro);
-        body.Children.Add(new ScrollViewer { Content = _list, MaxHeight = 620, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        body.Children.Add(new ScrollViewer { Content = _list, Height = 600, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         body.Children.Add(close);
         SetBody(body);
 

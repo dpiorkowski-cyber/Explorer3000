@@ -66,7 +66,7 @@ public sealed class ProcessCaptureTests : IDisposable
     }
 
     /// <summary>Atrapa crontaba; <paramref name="list"/>: co robi <c>crontab -l</c> (domyślnie jak cronie).</summary>
-    string Crontab(string? table, string? list = null, string remove = "rm \"$t\"")
+    string Crontab(string? table, string? list = null, string remove = "rm \"$t\"", string write = "cat > \"$t\"")
     {
         if (table != null) File.WriteAllText(Table, table);
         list ??= "if [ -f \"$t\" ]; then cat \"$t\"; else echo 'no crontab for jan' >&2; exit 1; fi";
@@ -76,7 +76,7 @@ public sealed class ProcessCaptureTests : IDisposable
             case "$1" in
               -l) {list} ;;
               -r) {remove} ;;
-              -) cat > "$t" ;;
+              -) {write} ;;
             esac
             """);
     }
@@ -205,6 +205,20 @@ public sealed class ProcessCaptureTests : IDisposable
         var ex = Assert.Throws<InvalidOperationException>(() => CronTable.RemoveJob("abc", crontab));
         Assert.Contains("brak miejsca", ex.Message);
         Assert.Equal(Ours, File.ReadAllText(Table));
+    }
+
+    [Theory]
+    [InlineData("echo 'crontab: zly wpis' >&2; exit 1", "zly wpis")]
+    [InlineData("exit 0", "crontab")] // skończył bez błędu, ale nie przeczytał całości
+    public void Crontab_that_stops_reading_is_reported_with_its_own_reason(string write, string reason)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        // Więcej, niż mieści potok: zapis zawsze trafia na zamknięte wejście, nie tylko na zajętym komputerze.
+        var table = string.Concat(Enumerable.Repeat(Foreign, 300_000 / Foreign.Length));
+        var crontab = Crontab(table, write: write);
+        var ex = Assert.Throws<InvalidOperationException>(() => CronTable.SetJob("abc", [NewEntry], crontab));
+        Assert.Contains(reason, ex.Message);
+        Assert.Equal(table, File.ReadAllText(Table));
     }
 
     // ------------------------------------------------------------------ inne odczyty

@@ -107,6 +107,7 @@ public sealed class SyncProgressPanel : StackPanel
         _items.Bar.Value = p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal * 1000 : 0;
         _bytes.Amount.Text = p.BytesTotal > 0 ? L.T($"{Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}") : L.T("nic do kopiowania");
         _items.Amount.Text = L.T($"{p.ItemsDone:N0} z {p.ItemsTotal:N0}");
+        _items.Root.IsVisible = p.ItemsTotal > 0; // serwer podaje tylko bajty
     }
 
     void Sample()
@@ -146,6 +147,22 @@ public sealed class SyncProgressPanel : StackPanel
     }
 
     public void Stop() => _timer.Stop();
+
+    /// <summary>Wstrzymane: czas stoi, więc przerwa nie psuje prędkości ani szacunku do końca.</summary>
+    public void Pause()
+    {
+        if (!_timer.IsEnabled) return;
+        _timer.Stop();
+        _clock.Stop();
+        _bytes.Rate.Text = _items.Rate.Text = "";
+    }
+
+    public void Resume()
+    {
+        if (_timer.IsEnabled || _clock.Elapsed == TimeSpan.Zero) return;
+        _clock.Start();
+        _timer.Start();
+    }
 
     sealed class Metric
     {

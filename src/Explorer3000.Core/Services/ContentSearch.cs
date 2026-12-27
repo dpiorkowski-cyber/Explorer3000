@@ -11,11 +11,15 @@ public sealed record ContentHit(string Path, long Size, DateTime Modified, int L
 }
 
 /// <summary>Dlaczego plik nie został przeszukany.</summary>
-public enum ContentSkip { None, Binary, TooLarge, Error }
+public enum ContentSkip { None, Binary, TooLarge, Error, NoTool }
 
 /// <summary>Liczniki do paska stanu (kopia z chwili odczytu).</summary>
 public sealed record ContentSearchProgress(long Files, long Searched, long Binary, long TooLarge, long Errors, long Hits, long Bytes,
-    string CurrentPath, bool Running, bool Cancelled);
+    string CurrentPath, bool Running, bool Cancelled)
+{
+    /// <summary>PDF-y pominięte, bo brakuje programu do ich czytania (<c>pdftotext</c>, <c>bwrap</c>).</summary>
+    public long NoTool { get; init; }
+}
 
 public sealed class ContentSearchOptions
 {
@@ -25,6 +29,8 @@ public sealed class ContentSearchOptions
     public bool SkipHidden { get; init; } = true;
     /// <summary>Po tylu trafieniach szukanie się kończy (jak limit wyników zwykłego szukania).</summary>
     public int MaxHits { get; init; } = 5000;
+    /// <summary>Filtry z pola szukania (typ, rozmiar, data): pliki spoza nich nie są nawet czytane.</summary>
+    public Func<DiskFile, bool>? Filter { get; init; }
     /// <summary>Większe pliki są pomijane (domyślnie <see cref="ContentSearch.MaxFileSize"/>).</summary>
     public long MaxFileSize { get; init; } = ContentSearch.MaxFileSize;
 }
@@ -33,7 +39,8 @@ public sealed class ContentSearchOptions
 /// Szukanie tekstu w zawartości plików folderu i podfolderów (D8: dyski lokalne i udziały sieciowe; serwery nie).
 /// Foldery czyta skaner analizy zajętości (te same reguły: bez dowiązań, punktów montowania i folderów chmury),
 /// pliki czyta kilka wątków naraz, a trafienia idą do odbiorcy od razu, w trakcie szukania.
-/// <para>Tylko pliki wyglądające na tekstowe: bajt zerowy w pierwszych <see cref="ProbeBytes"/> bajtach (bez BOM UTF-16)
+/// <para>Dokumenty (docx, xlsx, pptx, odt, ods, odp, PDF) czytane są przez <see cref="DocumentText"/>.</para>
+/// <para>Poza nimi tylko pliki wyglądające na tekstowe: bajt zerowy w pierwszych <see cref="ProbeBytes"/> bajtach (bez BOM UTF-16)
 /// oznacza plik binarny; znane rozszerzenia binarne (obrazy, archiwa, programy) są pomijane bez czytania.
 /// Kodowanie: BOM UTF-8 / UTF-16 / UTF-32, bez BOM poprawny UTF-8, a jeśli nie - Windows-1250.</para>
 /// <para>Bez rozróżniania wielkości liter (także polskich: „Ż” = „ż”), ale z rozróżnianiem znaków diakrytycznych
@@ -91,7 +98,7 @@ public sealed class ContentSearch
     readonly string _root;
     readonly string _text;
     readonly ContentSearchOptions _opt;
-    long _files, _searched, _binary, _large, _errors, _hits, _bytes;
+    long _files, _searched, _binary, _large, _errors, _hits, _bytes, _noTool;
     DiskUsageScanner? _scanner;
     volatile string _current = "";
     volatile bool _running, _cancelled;
@@ -106,7 +113,10 @@ public sealed class ContentSearch
     public ContentSearchProgress Progress => new(
         Interlocked.Read(ref _files), Interlocked.Read(ref _searched), Interlocked.Read(ref _binary), Interlocked.Read(ref _large),
         // Foldery bez dostępu to też błędy odczytu: ich plików nie przeszukano, a „brak trafień” wyglądał na pewny.
-        Interlocked.Read(ref _errors) + (_scanner?.Progress.Denied ?? 0), Interlocked.Read(ref _hits), Interlocked.Read(ref _bytes), _current, _running, _cancelled);
+        Interlocked.Read(ref _errors) + (_scanner?.Progress.Denied ?? 0), Interlocked.Read(ref _hits), Interlocked.Read(ref _bytes), _current, _running, _cancelled)
+    {
+        NoTool = Interlocked.Read(ref _noTool),
+    };
 
     /// <summary>
     /// Szuka do końca, do <see cref="ContentSearchOptions.MaxHits"/> trafień albo do przerwania. <paramref name="onHit"/>
@@ -132,6 +142,7 @@ public sealed class ContentSearch
                 foreach (var f in files)
                 {
                     if (token.IsCancellationRequested) return;
+                    if (_opt.Filter?.Invoke(f) == false) continue;
                     Interlocked.Increment(ref _files);
                     try { queue.Add(f, token); }
                     catch (OperationCanceledException) { return; }
@@ -186,12 +197,13 @@ public sealed class ContentSearch
     ContentHit? SearchOne(DiskFile f)
     {
         if (f.Size == 0) return null;
-        if (BinaryExtensions.Contains(Path.GetExtension(f.Name)))
+        bool document = DocumentText.Supports(f.Name);
+        if (!document && BinaryExtensions.Contains(Path.GetExtension(f.Name)))
         {
             Interlocked.Increment(ref _binary);
             return null;
         }
-        if (f.Size > _opt.MaxFileSize)
+        if (f.Size > (document ? DocumentText.MaxDocumentSize : _opt.MaxFileSize))
         {
             Interlocked.Increment(ref _large);
             return null;
@@ -204,6 +216,7 @@ public sealed class ContentSearch
             case ContentSkip.Binary: Interlocked.Increment(ref _binary); break;
             case ContentSkip.TooLarge: Interlocked.Increment(ref _large); break;
             case ContentSkip.Error: Interlocked.Increment(ref _errors); break;
+            case ContentSkip.NoTool: Interlocked.Increment(ref _noTool); break;
             default:
                 Interlocked.Increment(ref _searched);
                 Interlocked.Add(ref _bytes, f.Size);
@@ -219,7 +232,7 @@ public sealed class ContentSearch
     /// <summary>Szuka w jednym pliku; null = brak trafienia albo plik pominięty (<paramref name="skip"/>).</summary>
     public static ContentHit? SearchFile(string path, string text, long maxSize, out ContentSkip skip)
     {
-        var content = ReadText(path, maxSize, out skip);
+        var content = DocumentText.Supports(path) ? DocumentText.Read(path, out skip) : ReadText(path, maxSize, out skip);
         if (content == null) return null;
         var found = Find(content, text);
         if (found is not { } m) return null;
