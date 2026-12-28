@@ -220,7 +220,7 @@ public static class AppCommands
             yield return new(Cmd.WorkspaceNumber + i, w, L.T($"Obszar roboczy {i}")) { Keys = K("Ctrl+" + i), Also = K("Ctrl+Shift+" + i), Window = true, HiddenInPalette = true };
 
         const CommandGroup p = CommandGroup.Program;
-        yield return new(Cmd.Palette, p, L.T("Paleta poleceń")) { Keys = K("Ctrl+Shift+P"), Window = true, InText = true, HiddenInPalette = true };
+        yield return new(Cmd.Palette, p, L.T("Paleta poleceń")) { Keys = K("Ctrl+K", "Ctrl+Shift+P"), Window = true, InText = true, HiddenInPalette = true };
         yield return new(Cmd.Undo, p, L.T("Cofnij ostatnią operację")) { Keys = K("Ctrl+Z"), Window = true, When = c => c.CanUndo };
         yield return new(Cmd.Redo, p, L.T("Ponów cofniętą operację")) { Keys = K("Ctrl+Y", "Ctrl+Shift+Z"), Window = true, When = c => c.CanRedo };
         yield return new(Cmd.Operations, p, L.T("Pokaż operacje na plikach")) { Keys = K("Ctrl+J"), Window = true, Words = L.T("kopiowanie przenoszenie kolejka postęp wstrzymaj") };

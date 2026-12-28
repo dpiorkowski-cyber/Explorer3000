@@ -31,6 +31,11 @@ public static class FavoritesStore
 
     public static bool IsFavorite(AppConfig cfg, string path) => Find(cfg, path) != null;
 
+    /// <summary>Napis o pliku, którego nie dodano, bo już jest: razem z grupą, bo bywa zwinięta.</summary>
+    public static string AlreadyThere(FavoriteFile fav) => fav.Group.Length == 0
+        ? L.T($"„{DisplayName(fav)}” już jest w ulubionych")
+        : L.T($"„{DisplayName(fav)}” już jest w ulubionych, w grupie „{fav.Group.Replace("/", " › ")}”");
+
     /// <summary>Przypina plik (foldery przypina się na pasku bocznym). Zwraca false, gdy to nie plik albo już jest.</summary>
     public static bool Add(AppConfig cfg, string path)
     {

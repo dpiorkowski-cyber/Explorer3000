@@ -264,7 +264,7 @@ public static class HelpContent
         }));
         list.Insert(2, new(L.T("Paleta poleceń, skróty i zaznaczanie"), new[]
             {
-                L.T("Ctrl+Shift+P otwiera paletę poleceń: wpisz kilka liter funkcji, folderu, hosta, ulubionego pliku albo zadania synchronizacji (znajdzie też bez polskich znaków) i naciśnij Enter. Ścieżka zaczynająca się od / prowadzi prosto do folderu. Bez wpisanego tekstu na górze są ostatnio używane."),
+                L.T("Ctrl+K (albo Ctrl+Shift+P) otwiera paletę poleceń: wpisz kilka liter funkcji, folderu, hosta, ulubionego pliku albo zadania synchronizacji (znajdzie też bez polskich znaków) i naciśnij Enter. Ścieżka zaczynająca się od / prowadzi prosto do folderu. Bez wpisanego tekstu na górze są ostatnio używane."),
                 L.T("Ctrl+S zaznacza po wzorcu (np. *.jpg;*.png|*kopia*), Ctrl+Shift+I odwraca zaznaczenie, a „Zaznacz pliki tego samego typu” w palecie bierze pliki z tym samym rozszerzeniem. Działa na liście i w miniaturach."),
                 L.T("Skróty są własne: ⚙ → Skróty klawiszowe… (albo z palety). Do każdego polecenia dodasz skrót albo go usuniesz, a gdy skrót ma już inne polecenie, okno to powie."),
                 windows

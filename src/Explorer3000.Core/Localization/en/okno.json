@@ -149,6 +149,8 @@
   "Odpięto: {0}": "Unpinned: {0}",
   "Zapisano własne akcje": "Custom actions saved",
   "Te pliki już są w ulubionych": "These files are already in favorites",
+  "„{0}” już jest w ulubionych": "“{0}” is already in favorites",
+  "„{0}” już jest w ulubionych, w grupie „{1}”": "“{0}” is already in favorites, in the group “{1}”",
   "Do ulubionych można dodać tylko pliki": "Only files can be added to favorites",
   "Dodano do ulubionych: {0}": "Added to favorites: {0}",
   "Usunięto z ulubionych: {0}": "Removed from favorites: {0}",

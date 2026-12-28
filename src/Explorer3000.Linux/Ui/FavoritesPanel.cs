@@ -241,6 +241,24 @@ public sealed partial class FavoritesPanel : UserControl
         }
     }
 
+    FavoriteFile? _shown;
+    readonly Dictionary<FavoriteFile, Border> _favoriteRows = [];
+
+    /// <summary>Pokazuje wpis na liście: rozwija jego grupę, przewija do niego i na chwilę go podświetla.</summary>
+    public void Show(FavoriteFile fav)
+    {
+        FavoritesTree.Expand(_cfg, fav.Group);
+        _shown = fav; // podświetla go każda przebudowa, także spóźniona odpowiedź dysku
+        Changed();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _favoriteRows.GetValueOrDefault(fav)?.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            if (_shown != fav) return;
+            _shown = null;
+            if (_favoriteRows.GetValueOrDefault(fav) is { } row) row.Background = Brushes.Transparent;
+        }, TimeSpan.FromSeconds(4));
+    }
+
     // ---------------------------------------------------------- budowanie
 
     string _signature = "";
@@ -259,6 +277,7 @@ public sealed partial class FavoritesPanel : UserControl
         SyncTree.Normalize(); // przed podpisem, żeby porządkowanie grup nie wywołało zbędnej przebudowy
         _signature = Signature();
         _rows.Children.Clear();
+        _favoriteRows.Clear();
 
         // Najpierw grupy (z podgrupami i plikami), potem pliki bez grupy - jak foldery przed plikami.
         void AddNode(GroupNode<FavoriteFile> node, int depth)
@@ -456,6 +475,8 @@ public sealed partial class FavoritesPanel : UserControl
 
         AttachDrag(row, "f:" + _cfg.Favorites.IndexOf(fav), () => Open(fav), () => ShowMenu(row, fav));
         AttachDrop(row, group, (d, y, h) => ItemDrop(fav, group, next, d, y, h));
+        if (fav == _shown) row.Background = Look.AccentSoft;
+        _favoriteRows[fav] = row;
         return row;
     }
 
@@ -484,11 +505,14 @@ public sealed partial class FavoritesPanel : UserControl
         var dir = source == FavoriteSource.Original ? Path.GetDirectoryName(path) : Path.GetDirectoryName(fav.Path);
         if (dir == null || !Directory.Exists(dir)) dir = KnownPaths.Profile;
 
+        var name = FavoritesStore.DisplayName(fav);
+        if (NeedsPermission(path) && !_opensAsText.Contains(path) && !await AskForPermission(path, name)) return;
         var kind = KindOf(path);
         bool run = kind != RunKind.None;
-        var name = FavoritesStore.DisplayName(fav);
         bool ok = true;
-        if (!run)
+        if (!run && _opensAsText.Contains(path))
+            _ = Editors.EditAsync(path);
+        else if (!run)
             _ = OpenWith.OpenAsync(path); // brak programu dla typu - „Otwórz za pomocą” zamiast ciszy
         else
         {
@@ -528,6 +552,40 @@ public sealed partial class FavoritesPanel : UserControl
         else if (source == FavoriteSource.Backup)
             App.Ops.Status(run ? L.T($"Uruchomiono kopię zapasową: {name} (oryginał zniknął)") : L.T($"Otwarto kopię zapasową: {name} (oryginał zniknął)"));
         else App.Ops.Status(run ? L.T($"Uruchomiono: {name}") : L.T($"Otwarto: {name}"));
+    }
+
+    /// <summary>Skrypty, przy których wybrano „Otwórz w edytorze”: do końca działania programu bez ponownego pytania.</summary>
+    readonly HashSet<string> _opensAsText = [];
+
+    /// <summary>Skrypt albo program, któremu brakuje tylko prawa wykonywania.</summary>
+    static bool NeedsPermission(string path) => Executables.Detect(path) != ExecKind.None && !Executables.IsExecutable(path);
+
+    /// <summary>Kliknięcie skryptu bez prawa wykonywania wyglądało jak brak reakcji albo pytało o program do otwarcia.</summary>
+    /// <returns>Czy otwierać dalej; false = rezygnacja albo prawa nie dało się nadać.</returns>
+    async Task<bool> AskForPermission(string path, string name)
+    {
+        if (DialogOwner is not { } owner) return true;
+        bool script = Executables.Detect(path) == ExecKind.Script; // programu nie ma po co otwierać w edytorze
+        string[] buttons = script ? [L.T("Nadaj prawo i uruchom"), L.T("Otwórz w edytorze"), L.T("Anuluj")] : [L.T("Nadaj prawo i uruchom"), L.T("Anuluj")];
+        int choice = await Dialogs.Choose(owner, L.T("Brak prawa wykonywania"),
+            L.T($"„{name}” to skrypt albo program, ale system nie pozwala go uruchomić, bo plik nie ma prawa wykonywania.\n\nNadać to prawo i uruchomić? Rób to tylko z plikami z zaufanego źródła."),
+            buttons);
+        if (choice != 0)
+        {
+            if (!script || choice != 1) return false;
+            _opensAsText.Add(path);
+            return true;
+        }
+        try { Executables.MakeExecutable(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            App.Ops.Warn(L.T($"Nie udało się nadać prawa wykonywania:\n{ex.Message}"));
+            return false;
+        }
+        Rebuild(); // przy wpisie pojawia się ▶
+        if (Executables.IsExecutable(path)) return true;
+        App.Ops.Warn(L.T($"Ten dysk nie zapisuje prawa wykonywania, więc pliku nie da się stąd uruchomić:\n{path}")); // np. NTFS z fmask
+        return false;
     }
 
     enum RunKind { None, Script, Program }
@@ -584,6 +642,12 @@ public sealed partial class FavoritesPanel : UserControl
         Add(runnable ? (terminal ? L.T("Uruchom w terminalu") : L.T("Uruchom")) : L.T("Otwórz"), () => Open(fav), source != FavoriteSource.Missing);
         if (runnable)
             Add(terminal ? L.T("Uruchom bez terminala") : L.T("Uruchom w terminalu"), () => Open(fav, terminal: !terminal));
+        else if (resolved != null && _opensAsText.Contains(resolved))
+            Add(L.T("Nadaj prawo i uruchom…"), () =>
+            {
+                _opensAsText.Remove(resolved);
+                Open(fav);
+            });
         if (ScriptRunner.IsRunning(fav.Path))
             Add(L.T("Zatrzymaj"), () =>
             {
@@ -949,17 +1013,24 @@ public sealed partial class FavoritesPanel : UserControl
                 });
         });
 
-        string[] Files(DragEventArgs e) => FilePane.PathsFrom(e.DataTransfer).Where(File.Exists).Where(p => !IsFavorite(p)).ToArray();
+        // Pliki do dodania; gdy wszystkie już są, to one: upuszczenie pokazuje wtedy, gdzie leżą.
+        (string[] Files, FavoriteFile? There) Files(DragEventArgs e)
+        {
+            var paths = FilePane.PathsFrom(e.DataTransfer).Where(File.Exists).ToArray();
+            var fresh = paths.Where(p => !IsFavorite(p)).ToArray();
+            return fresh.Length > 0 || paths.Length == 0 ? (fresh, null) : (paths, FavoritesStore.Find(_cfg, paths[0]));
+        }
         void Over(object? sender, DragEventArgs e)
         {
             if (IsReorder(e)) return; // przestawianie - obsłużone wyżej
             var allowed = e.DragEffects;
-            var files = Files(e);
+            var (files, there) = Files(e);
             e.DragEffects = files.Length > 0 ? ((allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy) : DragDropEffects.None;
             e.Handled = true;
             zone.Background = files.Length > 0 ? Look.AccentSoft : Brushes.Transparent;
             var where = fileGroup.Length == 0 ? "" : $" ({GroupLabel(fileGroup)})";
-            if (files.Length > 0) App.Ops.Status((files.Length == 1 ? L.T("Dodaj do ulubionych") : L.T($"Dodaj do ulubionych: {Fmt.Count(files.Length)}")) + where);
+            if (there != null) App.Ops.Status(FavoritesStore.AlreadyThere(there));
+            else if (files.Length > 0) App.Ops.Status((files.Length == 1 ? L.T("Dodaj do ulubionych") : L.T($"Dodaj do ulubionych: {Fmt.Count(files.Length)}")) + where);
         }
         zone.AddHandler(DragDrop.DragEnterEvent, Over);
         zone.AddHandler(DragDrop.DragOverEvent, Over);
@@ -968,12 +1039,12 @@ public sealed partial class FavoritesPanel : UserControl
         {
             zone.Background = Brushes.Transparent;
             var allowed = e.DragEffects;
-            var files = Files(e);
+            var (files, there) = Files(e);
             e.Handled = true;
             if (files.Length == 0) return;
             e.DragEffects = (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
             App.Ops.AddFavorites(files);
-            if (fileGroup.Length == 0) return;
+            if (fileGroup.Length == 0 || there != null) return;
             bool moved = false;
             foreach (var f in files)
                 if (FavoritesStore.Find(_cfg, f) is { } fav && fav.Group.Length == 0)

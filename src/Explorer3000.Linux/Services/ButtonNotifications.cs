@@ -82,7 +82,7 @@ public sealed class ButtonNotifications : IDisposable
                 var hints = w.WriteDictionaryStart();
                 w.WriteDictionaryEntryStart();
                 w.WriteString("desktop-entry");
-                w.WriteVariantString("explorer3000");
+                w.WriteVariantString(DesktopNotify.DesktopEntry);
                 w.WriteDictionaryEnd(hints);
                 w.WriteInt32(ShownMs);
                 return w.CreateMessage();

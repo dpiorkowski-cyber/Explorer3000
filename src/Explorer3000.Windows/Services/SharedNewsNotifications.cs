@@ -43,7 +43,16 @@ public static class SharedNewsNotifications
         if (SharedSettingsUi.Running) return;
         var (folder, secrets, locked) = (App.Config.SharedSettings.Folder, Remote.Secrets, App.Hosts.IsLocked);
         if (!await Task.Run(() => _watch.Check(folder, () => secrets?.Get(SharedSettingsSync.SecretTarget), locked))) return;
-        _shown?.Dispose();
-        _shown = _watch.News is { } news ? new ClickBalloon(news.Title, L.T("Kliknij, żeby zastosować je na tym komputerze."), sync) : null;
+        try
+        {
+            _shown?.Dispose();
+            _shown = null;
+            if (_watch.News is { } news) _shown = new ClickBalloon(news.Title, L.T("Kliknij, żeby zastosować je na tym komputerze."), sync);
+            _watch.Shown();
+        }
+        catch (Exception ex)
+        {
+            if (_watch.News == null || _watch.NotShown()) ErrorLog.Write(ex, "shared-news");
+        }
     }
 }

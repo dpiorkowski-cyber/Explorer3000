@@ -19,11 +19,15 @@ public sealed class SharedNewsWatch(string? stateDir = null)
 {
     static readonly TimeSpan Calm = TimeSpan.FromSeconds(30), Arriving = TimeSpan.FromSeconds(3);
     string? _seen, _handled, _file;
+    SharedNews? _told;
+    int _failed;
+    bool _lost;
 
     /// <summary>Co czeka na synchronizację; null = nic.</summary>
     public SharedNews? News { get; private set; }
 
-    public TimeSpan Next => _seen == _handled ? Calm : Arriving;
+    /// <summary>Po nieudanych próbach coraz rzadziej, do 16 minut: pulpit może w ogóle nie mieć powiadomień.</summary>
+    public TimeSpan Next => _failed > 0 ? Calm * (1 << Math.Min(_failed - 1, 5)) : _seen == _handled ? Calm : Arriving;
 
     /// <summary>Jedno sprawdzenie, poza wątkiem okna.</summary>
     /// <param name="password">Hasło pliku; null = brak albo jest w zablokowanej bazie hostów.</param>
@@ -47,12 +51,44 @@ public sealed class SharedNewsWatch(string? stateDir = null)
             try { News = SharedSettingsSync.FindNews(folder, locked ? null : password(), stateDir); }
             catch (Exception ex) when (ex is SharedSettingsException or WrongPasswordException or InvalidDataException or IOException or UnauthorizedAccessException)
             {
-                return false; // powód pokazuje okno wspólnych ustawień
+                // Powód pokazuje okno wspólnych ustawień. Plik zajęty przez chmurę da się odczytać za chwilę, bez zmiany jego daty.
+                if (ex is IOException or UnauthorizedAccessException || ex.InnerException is IOException or UnauthorizedAccessException) Again();
+                return false;
             }
             bool same = file == _file;
             _file = file;
-            if (same && before != null && News != null) return false; // po odblokowaniu bazy znamy tylko nadawcę tej samej wersji
+            if (same && before != null && News != null) // po odblokowaniu bazy znamy tylko nadawcę tej samej wersji
+            {
+                _failed = 0;
+                return false;
+            }
         }
-        return News?.Revision != before?.Revision;
+        if (News?.Revision == before?.Revision)
+        {
+            _failed = 0;
+            return false;
+        }
+        _told = before;
+        return true;
+    }
+
+    /// <summary>Powiadomienie jest na ekranie albo zniknęło.</summary>
+    public void Shown() => (_failed, _lost) = (0, false);
+
+    /// <summary>Pulpit nie przyjął powiadomienia, np. przy restarcie Plasmy: <see cref="Check"/> powie o tej samej wersji jeszcze raz.</summary>
+    /// <returns>Czy to pierwszy raz z rzędu: tylko wtedy warto pisać do dziennika.</returns>
+    public bool NotShown()
+    {
+        (News, _file) = (_told, null);
+        Again();
+        bool first = !_lost;
+        _lost = true;
+        return first;
+    }
+
+    void Again()
+    {
+        _handled = null;
+        _failed++;
     }
 }

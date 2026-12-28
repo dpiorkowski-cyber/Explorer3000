@@ -15,16 +15,21 @@ public static class DesktopNotify
         ? "explorer3000"
         : Path.Combine(AppContext.BaseDirectory, "explorer3000.png");
 
+    /// <summary>Nazwa wpisu .desktop: bez niej Plasma nie zostawia powiadomienia w historii.</summary>
+    public const string DesktopEntry = "explorer3000";
+
+    public static string Failed => L.T("Nie udało się pokazać powiadomienia pulpitu (brak notify-send i gdbus albo magistrali sesji).");
+
     public static bool Send(string title, string body, string? icon = null)
     {
         icon ??= AppIcon;
         if (Desktop.Which("notify-send") is { } notify
-            && Run(notify, "-a", "Explorer3000", "-i", icon, "--", title, body)) return true; // „--”: treść od „-” to nie opcja
+            && Run(notify, "-a", "Explorer3000", "-i", icon, "-h", "string:desktop-entry:" + DesktopEntry, "--", title, body)) return true; // „--”: treść od „-” to nie opcja
         if (Desktop.Which("gdbus") is { } gdbus
             && Run(gdbus, "call", "--session", "--dest", "org.freedesktop.Notifications",
                 "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-                Variant("Explorer3000"), "0", Variant(icon), Variant(title), Variant(body), "[]", "{}", "int32 -1")) return true; // samo „-1” gdbus bierze za opcję
-        Console.Error.WriteLine(L.T("Nie udało się pokazać powiadomienia pulpitu (brak notify-send i gdbus albo magistrali sesji)."));
+                Variant("Explorer3000"), "0", Variant(icon), Variant(title), Variant(body), "[]", "{'desktop-entry': <" + Variant(DesktopEntry) + ">}", "int32 -1")) return true; // samo „-1” gdbus bierze za opcję
+        Console.Error.WriteLine(Failed);
         return false;
     }
 

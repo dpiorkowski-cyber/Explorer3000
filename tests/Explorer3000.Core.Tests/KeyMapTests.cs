@@ -142,7 +142,7 @@ public class KeyMapTests
     }
 
     /// <summary>Nowe skróty 3.0: tylko w miejscach, które wcześniej były wolne.</summary>
-    static readonly HashSet<string> New = new() { "Ctrl+Shift+P", "Ctrl+S", "Ctrl+A", "Ctrl+Shift+I", "Ctrl+L", "Ctrl+J", "F1", "F6", "Space" };
+    static readonly HashSet<string> New = new() { "Ctrl+K", "Ctrl+Shift+P", "Ctrl+S", "Ctrl+A", "Ctrl+Shift+I", "Ctrl+L", "Ctrl+J", "F1", "F6", "Space" };
     static readonly HashSet<string> NewCommander = new() { "NumPlus", "NumMinus", "NumMultiply", "Alt+NumPlus", "Alt+F7", "Tab", "Shift+F4" };
 
     [Theory]
@@ -193,7 +193,8 @@ public class KeyMapTests
         Assert.Equal("F2, Shift+F6", tc.Text(Cmd.Rename));
         Assert.Equal("", plain.Text(Cmd.CopyToOther));
         Assert.Equal("F5", tc.Text(Cmd.CopyToOther));
-        Assert.Equal("Paleta (Ctrl+Shift+P)", plain.Tip("Paleta", Cmd.Palette));
+        Assert.Equal("Paleta (Ctrl+K)", plain.Tip("Paleta", Cmd.Palette));
+        Assert.Equal("Ctrl+K, Ctrl+Shift+P", tc.Text(Cmd.Palette));
         Assert.Equal("Bez skrótu", plain.Tip("Bez skrótu", Cmd.Home));
     }
 

@@ -45,6 +45,17 @@ public sealed class MimeAssociationsTests
     }
 
     [Fact]
+    public void Script_opens_in_the_text_editor_also_when_the_system_lists_only_the_executable_parent()
+    {
+        // Nowsze shared-mime-info: skrypt powłoki ma w bazie jednego rodzica, application/x-executable.
+        var sub = new Dictionary<string, List<string>> { ["text/x-shellscript"] = ["application/x-executable"] };
+        var list = MimeAssociations.ParseMimeApps(["[Default Applications]", "text/plain=org.kde.kate.desktop"]);
+
+        Assert.Equal(["text/x-shellscript", "application/x-executable", "text/plain"], MimeAssociations.WithParents("text/x-shellscript", sub));
+        Assert.Equal(Kate, MimeAssociations.AppsFor("text/x-shellscript", [Gedit, Kate], [list], sub).Default);
+    }
+
+    [Fact]
     public void Default_for_markdown_beats_text_editor_default_for_plain_text()
     {
         // Zgłoszenie użytkownika: Kate domyślna dla tekstu, Obsidian dla Markdown - .md ma iść do Obsidiana.

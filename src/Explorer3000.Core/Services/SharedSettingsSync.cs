@@ -242,19 +242,39 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
 
     /// <summary>
     /// Zmiany z drugiego komputera, których tu jeszcze nie ma; null = nie ma ich albo ten komputer jeszcze nie synchronizował.
-    /// Bez hasła pliku nie da się otworzyć, więc rozstrzyga data: własny zapis kończy się zapisem stanu, późniejszy jest cudzy.
+    /// Bez hasła pliku nie da się otworzyć, więc rozstrzyga <see cref="SeenPath"/>: czy to ten sam plik co po ostatniej synchronizacji.
     /// </summary>
     internal static SharedNews? FindNews(string folder, string? password, string? stateDir)
     {
         var sync = new SharedSettingsSync(folder, password ?? "", stateDir);
         if (!File.Exists(sync.BasePath)) return null;
         if (string.IsNullOrEmpty(password))
-            return File.GetLastWriteTimeUtc(sync.FilePath) > File.GetLastWriteTimeUtc(sync.BasePath) ? new(FileStamp(folder) ?? "", null) : null;
+        {
+            if (sync.ReadFile() is not { } data) return null;
+            var (now, seen) = (HashText(SHA256.HashData(data)), sync.ReadSeen());
+            // Stan zapisany przez 3.0.0 nie ma skrótu: do pierwszej synchronizacji zostaje data.
+            bool other = seen != null ? seen != now : File.GetLastWriteTimeUtc(sync.FilePath) > File.GetLastWriteTimeUtc(sync.BasePath);
+            return other ? new(now, null) : null;
+        }
         var state = sync.Load();
         return state.HasNews ? new(state.Remote!.Revision, state.Remote.WrittenBy) : null;
     }
 
     string BasePath => Path.Combine(_stateDir, "shared-base.e3k");
+
+    /// <summary>
+    /// Skrót zaszyfrowanego pliku z ostatniej synchronizacji tutaj, do odczytu bez hasła. Data by nie wystarczyła: chmura
+    /// zachowuje tę z drugiego komputera, więc plik, który dotarł później, może być starszy od ostatniej synchronizacji.
+    /// </summary>
+    string SeenPath => Path.Combine(_stateDir, "shared-seen.txt");
+
+    static string HashText(byte[] hash) => Convert.ToHexString(hash);
+
+    string? ReadSeen()
+    {
+        try { return File.ReadAllText(SeenPath).Trim() is { Length: 64 } hash ? hash : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     /// <summary>Poprzednia zawartość wspólnego pliku sprzed usunięć albo konfliktów (na tym komputerze).</summary>
     public string PreviousPath => Path.Combine(_stateDir, "shared-previous.e3ksync");
@@ -438,6 +458,7 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
             if (current == null ? state.Hash != null : state.Hash == null || !SHA256.HashData(current).AsSpan().SequenceEqual(state.Hash))
                 throw new SharedSettingsException(L.T("Wspólny plik zmienił się w trakcie (zapisał go drugi komputer). Synchronizuj jeszcze raz."));
             var file = state.Remote;
+            var hash = state.Hash;
             var ancestors = state.Base?.Ancestors ?? new();
             if (file == null || !Same(file.Items, shared))
             {
@@ -454,7 +475,9 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
                     WrittenBy = _computer,
                     Items = shared,
                 };
-                SafeFile.Write(FilePath, Encrypt(file));
+                var data = Encrypt(file);
+                SafeFile.Write(FilePath, data);
+                hash = SHA256.HashData(data);
                 if (state.Remote is { } read)
                     ancestors = ancestors.Where(a => a.FromOther).Take(1)
                         .Prepend(new AncestorData { Revision = read.Revision, FromOther = read.WrittenBy != _computer, Items = read.Items }).ToList();
@@ -463,6 +486,7 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
             {
                 SetId = file.SetId, Revision = file.Revision, Items = plan.Merge.Base, Waiting = plan.Merge.Waiting.Count, Ancestors = ancestors,
             }));
+            SafeFile.Write(SeenPath, Encoding.ASCII.GetBytes(HashText(hash!)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -485,7 +509,11 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
     /// <summary>Zapomina stan tego komputera (po wyłączeniu synchronizacji albo zmianie folderu).</summary>
     public static void Forget(string? stateDir = null)
     {
-        try { File.Delete(Path.Combine(stateDir ?? ConfigService.Dir, "shared-base.e3k")); }
+        try
+        {
+            foreach (var name in new[] { "shared-base.e3k", "shared-seen.txt" })
+                File.Delete(Path.Combine(stateDir ?? ConfigService.Dir, name));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

@@ -291,8 +291,8 @@ public static class MimeAssociations
             result.Add(t);
             if (subclasses.TryGetValue(t, out var parents))
                 foreach (var p in parents) queue.Enqueue(p);
-            else if (t.StartsWith("text/", StringComparison.OrdinalIgnoreCase) && !t.Equals("text/plain", StringComparison.OrdinalIgnoreCase))
-                queue.Enqueue("text/plain");
+            // Specyfikacja: każdy text/* jest też zwykłym tekstem, nawet gdy baza podaje mu innego rodzica (skrypty powłoki).
+            if (t.StartsWith("text/", StringComparison.OrdinalIgnoreCase)) queue.Enqueue("text/plain");
         }
         return result;
     }

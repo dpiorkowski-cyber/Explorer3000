@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia.Threading;
 using Explorer3000.Services;
 
@@ -25,13 +24,7 @@ public static class SharedNewsNotifications
         {
             timer.Stop();
             try { await CheckAsync(sync); }
-            catch (Exception ex)
-            {
-                // Usługa powiadomień mogła ruszyć od nowa (restart Plasmy): następne powiadomienie połączy się jeszcze raz.
-                Trace.WriteLine("shared-news: " + ex.Message);
-                _bus?.Dispose();
-                _bus = null;
-            }
+            catch (Exception ex) { ErrorLog.Write(ex, "shared-news"); }
             if (_timer != timer) return;
             timer.Interval = _watch.Next;
             timer.Start();
@@ -52,17 +45,33 @@ public static class SharedNewsNotifications
         if (SharedSettingsUi.Running) return;
         var (folder, secrets, locked) = (App.Config.SharedSettings.Folder, Remote.Secrets, App.Hosts.IsLocked);
         if (!await Task.Run(() => _watch.Check(folder, () => secrets?.Get(SharedSettingsSync.SecretTarget), locked))) return;
-        if (_watch.News is not { } news)
+        try
         {
-            var (bus, id) = (_bus, _shown);
-            _shown = 0;
-            if (bus != null && id != 0) await bus.CloseAsync(id);
-            return;
+            if (_watch.News is { } news) await ShowAsync(news, sync);
+            else if (_bus != null && _shown != 0)
+            {
+                var id = _shown;
+                _shown = 0;
+                await _bus.CloseAsync(id);
+            }
+            _watch.Shown();
         }
+        catch (Exception ex)
+        {
+            // Usługa powiadomień mogła ruszyć od nowa (restart Plasmy): następna próba połączy się jeszcze raz.
+            _bus?.Dispose();
+            (_bus, _shown) = (null, 0);
+            if (_watch.News == null || _watch.NotShown()) ErrorLog.Write(ex, "shared-news");
+        }
+    }
+
+    static async Task ShowAsync(SharedNews news, Action sync)
+    {
         _bus ??= await ButtonNotifications.ConnectAsync();
         if (_bus == null)
         {
-            await Task.Run(() => DesktopNotify.Send(news.Title, L.T("Otwórz „Wspólne ustawienia” i kliknij „Synchronizuj teraz”.")));
+            var body = L.T("Otwórz „Wspólne ustawienia” i kliknij „Synchronizuj teraz”.");
+            if (!await Task.Run(() => DesktopNotify.Send(news.Title, body))) throw new IOException(DesktopNotify.Failed);
             return;
         }
         var label = L.T("Synchronizuj");

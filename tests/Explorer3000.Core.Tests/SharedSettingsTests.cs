@@ -376,9 +376,14 @@ public sealed class SharedSettingsTests : OwnConfigFolder
         Assert.Null(watch.News);
     }
 
-    /// <summary>Hasło pliku leży w zablokowanej bazie hostów: wersji nie da się odczytać, zostaje data zapisu.</summary>
-    [Fact]
-    public void Watch_with_a_locked_vault_goes_by_the_date_and_does_not_repeat_after_unlocking()
+    /// <summary>
+    /// Hasło pliku leży w zablokowanej bazie hostów: wersji nie da się odczytać, zostaje skrót pliku. Data nie mówi nic:
+    /// drugi komputer zapisał plik przed synchronizacją tutaj, a chmura dostarczyła go dopiero po niej.
+    /// </summary>
+    [Theory]
+    [InlineData(-3600)]
+    [InlineData(3600)]
+    public void Watch_with_a_locked_vault_sees_a_file_of_any_age_and_does_not_repeat_after_unlocking(int age)
     {
         var pc = Pc();
         pc.AddHost("NAS", "serwer-nas");
@@ -391,15 +396,103 @@ public sealed class SharedSettingsTests : OwnConfigFolder
             Assert.False(watch.Check(_folder, () => Password, locked));
             return watch.Check(_folder, () => Password, locked);
         }
-        File.SetLastWriteTimeUtc(Path.Combine(pc.Dir, "shared-base.e3k"), DateTime.UtcNow); // laptop niczego nie wysłał
-        Assert.False(Told(locked: true));
+        Assert.False(Told(locked: true)); // laptop niczego nie wysłał
+        File.SetLastWriteTimeUtc(pc.Sync.FilePath, DateTime.UtcNow.AddMinutes(1));
+        Assert.False(Told(locked: true)); // ten sam plik z nową datą
         laptop.Edit(h => h.Name = "NAS w piwnicy");
         laptop.Run();
-        File.SetLastWriteTimeUtc(pc.Sync.FilePath, DateTime.UtcNow.AddSeconds(5));
+        File.SetLastWriteTimeUtc(pc.Sync.FilePath, DateTime.UtcNow.AddSeconds(age));
         Assert.True(Told(locked: true));
         Assert.Null(watch.News!.Computer);
         Assert.False(Told(locked: false));
         Assert.Equal("laptop", watch.News!.Computer);
+
+        pc.Run(); // przyjęte tutaj, bez wysyłania: plik zostaje ten z laptopa
+        Assert.True(Told(locked: true));
+        Assert.Null(watch.News);
+        Assert.Null(SharedSettingsSync.FindNews(_folder, null, pc.Dir));
+    }
+
+    /// <summary>Stan z 3.0.0 nie ma skrótu: do pierwszej synchronizacji rozstrzyga data, jak dotąd.</summary>
+    [Fact]
+    public void State_from_before_the_hash_goes_by_the_date()
+    {
+        var pc = Pc();
+        pc.AddHost("NAS", "serwer-nas");
+        pc.Run();
+        var seen = Path.Combine(pc.Dir, "shared-seen.txt");
+        File.Delete(seen);
+        File.SetLastWriteTimeUtc(pc.Sync.FilePath, DateTime.UtcNow.AddHours(-1));
+        Assert.Null(SharedSettingsSync.FindNews(_folder, null, pc.Dir));
+        File.SetLastWriteTimeUtc(pc.Sync.FilePath, DateTime.UtcNow.AddHours(1));
+        Assert.NotNull(SharedSettingsSync.FindNews(_folder, null, pc.Dir));
+        pc.Run(); // bez zmian, ale skrót już jest
+        Assert.True(File.Exists(seen));
+        Assert.Null(SharedSettingsSync.FindNews(_folder, null, pc.Dir));
+        SharedSettingsSync.Forget(pc.Dir);
+        Assert.False(File.Exists(seen));
+        Assert.Null(SharedSettingsSync.FindNews(_folder, null, pc.Dir));
+    }
+
+    /// <summary>Usługa powiadomień nie odpowiada, np. przy restarcie Plasmy: ta sama wersja ma wrócić, coraz rzadziej.</summary>
+    [Fact]
+    public void Watch_repeats_a_notification_that_was_not_shown()
+    {
+        var pc = Pc();
+        pc.AddHost("NAS", "serwer-nas");
+        pc.Run();
+        var laptop = Laptop();
+        laptop.Run();
+        laptop.Edit(h => h.Name = "NAS w piwnicy");
+        laptop.Run();
+        var watch = new SharedNewsWatch(pc.Dir);
+        bool Check() => watch.Check(_folder, () => Password);
+
+        Assert.False(Check());
+        Assert.True(Check());
+        Assert.True(watch.NotShown()); // pierwszy raz: do dziennika
+        Assert.Null(watch.News);
+        Assert.Equal(TimeSpan.FromSeconds(30), watch.Next);
+        Assert.True(Check());
+        Assert.False(watch.NotShown()); // drugi raz z rzędu już nie
+        Assert.Equal(TimeSpan.FromSeconds(60), watch.Next);
+        for (int i = 0; i < 20; i++) watch.NotShown();
+        Assert.Equal(TimeSpan.FromMinutes(16), watch.Next);
+
+        Assert.True(Check());
+        watch.Shown();
+        Assert.Equal("laptop", watch.News!.Computer);
+        Assert.Equal(TimeSpan.FromSeconds(30), watch.Next);
+        Assert.False(Check()); // pokazane: bez powtarzania
+        laptop.Edit(h => h.Name = "NAS na strychu");
+        laptop.Run();
+        Assert.False(Check());
+        Assert.True(Check());
+        Assert.True(watch.NotShown()); // nowa seria
+        Assert.NotNull(watch.News); // na ekranie dalej jest poprzednia wersja
+        pc.Run();
+        Assert.False(Check());
+        Assert.True(Check()); // zsynchronizowane, zanim się udało: poprzednie znika
+        Assert.Null(watch.News);
+    }
+
+    /// <summary>Program chmury trzyma plik otwarty (Windows): data się nie zmieni, więc trzeba spróbować jeszcze raz.</summary>
+    [Fact]
+    public void Watch_returns_to_a_file_that_could_not_be_read()
+    {
+        var pc = Pc();
+        pc.AddHost("NAS", "serwer-nas");
+        pc.Run();
+        var laptop = Laptop();
+        laptop.Run();
+        laptop.Edit(h => h.Name = "NAS w piwnicy");
+        laptop.Run();
+        var watch = new SharedNewsWatch(pc.Dir);
+        bool Check() => watch.Check(_folder, () => Password);
+        Assert.False(Check());
+        using (new FileStream(pc.Sync.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) Assert.False(Check());
+        Assert.Equal(TimeSpan.FromSeconds(30), watch.Next);
+        Assert.True(Check());
     }
 
     /// <summary>Zgłoszenie z testów 3.0: przy pierwszej synchronizacji nazwy szły po przecinku w jednym bloku.</summary>

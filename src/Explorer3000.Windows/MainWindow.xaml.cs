@@ -1335,9 +1335,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     public void AddFavorites(IReadOnlyList<string> paths)
     {
         var added = _favorites.Add(paths);
-        if (added.Count > 0 && !Cfg.FavoritesVisible) ToggleFavorites();
+        var there = added.Count == 0 ? paths.Select(p => FavoritesStore.Find(Cfg, p)).OfType<FavoriteFile>().ToList() : [];
+        if (added.Count + there.Count > 0 && !Cfg.FavoritesVisible) ToggleFavorites();
+        if (there.Count > 0) _favorites.Show(there[0]);
         SetStatus(added.Count switch
         {
+            0 when there.Count == 1 => FavoritesStore.AlreadyThere(there[0]),
             0 => paths.Any(File.Exists) ? L.T("Te pliki już są w ulubionych") : L.T("Do ulubionych można dodać tylko pliki"),
             1 => L.T($"Dodano do ulubionych: {Path.GetFileName(added[0])}"),
             _ => L.T($"Dodano do ulubionych: {Fmt.Count(added.Count)}"),

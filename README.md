@@ -49,7 +49,7 @@ On top of that: a favorites panel for files and scripts, and built-in folder syn
 - **Color themes** (⚙ → Program settings): the default one and seven more, each dark, light or same as the system. “Change colors…” replaces any of the 46 colors and saves your own theme, with export and import to a file. Colors can also come from a `style.css` file, e.g. written by matugen or pywal. You can set your own picture as the window background, one for the whole window or repeated as tiles. The Linux version looks the same as the Windows one (the same Fluent icons and colors).
 - **File operations** (Ctrl+J): one window with a queue, pause, and finishing after the program closes or crashes; Ctrl+Z works after a restart too. On Linux, clones on btrfs and XFS, sparse files and attributes travel with the file, “Do it as administrator” and “Safely remove”. SHA256SUMS checksum lists to check that nothing changed.
 - **Tidying an old drive** (right-click a folder): groups (already elsewhere, junk, photos and videos, large and old), decisions with preview, a plan before anything happens and quarantine instead of permanent deletion. **Earlier versions** of a file from restic backups, sync and (Linux) btrfs snapshots. On Linux **backups of Podman apps** and disk images opened like folders.
-- **Command palette** (Ctrl+Shift+P), your own shortcuts, select by pattern, **quick look** with Space (Markdown, coloured code), `type:` `size:` `date:` filters, search inside documents and saved searches, **column view**, **git** branch and file states. On Linux, tags and comments as in Dolphin.
+- **Command palette** (Ctrl+K), your own shortcuts, select by pattern, **quick look** with Space (Markdown, coloured code), `type:` `size:` `date:` filters, search inside documents and saved searches, **column view**, **git** branch and file states. On Linux, tags and comments as in Dolphin.
 - **Shared settings** on several computers through an encrypted file in a folder (cloud, share) and a **TV view** (large tiles, slideshow, arrow keys only).
 
 ## Shortcuts
@@ -78,7 +78,7 @@ On top of that: a favorites panel for files and scripts, and built-in folder syn
 | Ctrl+D | Add selected files to favorites |
 | Ctrl+F or start typing | Search (Esc closes) |
 | Ctrl+Shift+A | Analyst view |
-| Ctrl+Shift+P | Command palette |
+| Ctrl+K or Ctrl+Shift+P | Command palette |
 | Space | Quick look |
 | Ctrl+J | File operations |
 | Ctrl+S, Ctrl+Shift+I | Select by pattern, invert selection |

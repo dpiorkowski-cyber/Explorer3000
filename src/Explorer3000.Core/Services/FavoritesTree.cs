@@ -20,6 +20,7 @@ public static class FavoritesTree
     public static bool IsCollapsed(AppConfig cfg, string group) => T(cfg).IsCollapsed(group);
     public static void SetCollapsed(AppConfig cfg, string group, bool collapsed) => T(cfg).SetCollapsed(group, collapsed);
     public static void SetAllCollapsed(AppConfig cfg, bool collapsed) => T(cfg).SetAllCollapsed(collapsed);
+    public static void Expand(AppConfig cfg, string group) => T(cfg).Expand(group);
     public static bool AddGroup(AppConfig cfg, string path) => T(cfg).AddGroup(path);
     public static bool RenameGroup(AppConfig cfg, string from, string to) => T(cfg).RenameGroup(from, to);
     public static void DeleteGroup(AppConfig cfg, string path) => T(cfg).DeleteGroup(path);

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Explorer3000.Dialogs;
 using Explorer3000.Models;
 using Explorer3000.Services;
@@ -244,6 +245,27 @@ public sealed partial class FavoritesPanel : UserControl
         }
     }
 
+    FavoriteFile? _shown;
+    readonly Dictionary<FavoriteFile, Border> _favoriteRows = [];
+
+    /// <summary>Pokazuje wpis na liście: rozwija jego grupę, przewija do niego i na chwilę go podświetla.</summary>
+    public void Show(FavoriteFile fav)
+    {
+        FavoritesTree.Expand(_cfg, fav.Group);
+        _shown = fav; // podświetla go każda przebudowa, także spóźniona odpowiedź dysku
+        Changed();
+        Dispatcher.InvokeAsync(() => _favoriteRows.GetValueOrDefault(fav)?.BringIntoView(), DispatcherPriority.Background);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_shown != fav) return;
+            _shown = null;
+            if (_favoriteRows.GetValueOrDefault(fav) is { } row) row.Background = Brushes.Transparent;
+        };
+        timer.Start();
+    }
+
     // =====================================================================
     // Budowanie listy
     // =====================================================================
@@ -264,6 +286,7 @@ public sealed partial class FavoritesPanel : UserControl
         SyncTree.Normalize(); // przed podpisem, żeby porządkowanie grup nie wywołało zbędnej przebudowy
         _signature = Signature();
         _rows.Children.Clear();
+        _favoriteRows.Clear();
 
         // Najpierw grupy (z podgrupami i plikami), potem pliki bez grupy - jak foldery przed plikami.
         void AddNode(GroupNode<FavoriteFile> node, int depth)
@@ -489,6 +512,8 @@ public sealed partial class FavoritesPanel : UserControl
             ShowMenu(row, fav);
         };
         AttachDrop(row, group, (drag, y, h) => ItemDrop(fav, group, next, drag, y, h));
+        if (fav == _shown) row.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
+        _favoriteRows[fav] = row;
         return row;
     }
 
@@ -990,10 +1015,13 @@ public sealed partial class FavoritesPanel : UserControl
             else HideMark();
         }
 
-        string[] Files(DragEventArgs e) =>
-            e.Data.GetData(DataFormats.FileDrop) is string[] paths
-                ? paths.Where(File.Exists).Where(p => !IsFavorite(p)).ToArray()
-                : Array.Empty<string>();
+        // Pliki do dodania; gdy wszystkie już są, to one: upuszczenie pokazuje wtedy, gdzie leżą.
+        (string[] Files, FavoriteFile? There) Files(DragEventArgs e)
+        {
+            var paths = (e.Data.GetData(DataFormats.FileDrop) as string[] ?? []).Where(File.Exists).ToArray();
+            var fresh = paths.Where(p => !IsFavorite(p)).ToArray();
+            return fresh.Length > 0 || paths.Length == 0 ? (fresh, null) : (paths, FavoritesStore.Find(_cfg, paths[0]));
+        }
 
         DragDropEffects Effect(DragEventArgs e) =>
             (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link
@@ -1004,13 +1032,14 @@ public sealed partial class FavoritesPanel : UserControl
         {
             if (IsReorder(e)) return; // przestawianie - obsłużone wyżej
             e.Handled = true;
-            var files = Files(e);
+            var (files, there) = Files(e);
             e.Effects = files.Length > 0 ? Effect(e) : DragDropEffects.None;
             if (e.Effects != DragDropEffects.None)
             {
                 zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
                 var where = fileGroup.Length == 0 ? "" : $" ({GroupLabel(fileGroup)})";
-                App.Ops.Status((files.Length == 1 ? L.T("Dodaj do ulubionych") : L.T($"Dodaj do ulubionych: {Fmt.Count(files.Length)}")) + where);
+                if (there != null) App.Ops.Status(FavoritesStore.AlreadyThere(there));
+                else App.Ops.Status((files.Length == 1 ? L.T("Dodaj do ulubionych") : L.T($"Dodaj do ulubionych: {Fmt.Count(files.Length)}")) + where);
             }
             else
             {
@@ -1025,14 +1054,14 @@ public sealed partial class FavoritesPanel : UserControl
         {
             e.Handled = true;
             zone.Background = Brushes.Transparent;
-            var files = Files(e);
+            var (files, there) = Files(e);
             // Dodanie nie rusza pliku - źródło nie może niczego usuwać (nigdy Move).
             e.Effects = files.Length > 0 ? Effect(e) : DragDropEffects.None;
             if (files.Length == 0) return;
             Dispatcher.InvokeAsync(() =>
             {
                 App.Ops.AddFavorites(files);
-                if (fileGroup.Length == 0) return;
+                if (fileGroup.Length == 0 || there != null) return;
                 bool moved = false;
                 foreach (var f in files)
                     if (FavoritesStore.Find(_cfg, f) is { } fav && fav.Group.Length == 0)

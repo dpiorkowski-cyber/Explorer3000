@@ -129,9 +129,14 @@ public sealed class GroupTree<T> where T : class
         list.Add(path);
         Groups = list;
         Normalize();
-        // Rodzic rozwinięty, żeby nową grupę było widać.
-        for (var p = ParentOf(path); p.Length > 0; p = ParentOf(p)) SetCollapsed(p, false);
+        Expand(ParentOf(path)); // żeby nową grupę było widać
         return true;
+    }
+
+    /// <summary>Rozwija grupę razem z nadrzędnymi, żeby jej zawartość było widać.</summary>
+    public void Expand(string group)
+    {
+        for (var p = NormalizePath(group); p.Length > 0; p = ParentOf(p)) SetCollapsed(p, false);
     }
 
     /// <summary>Czy grupa istnieje (bez względu na wielkość liter).</summary>
