@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Microsoft.Win32;
@@ -49,11 +50,14 @@ public sealed class RdpPasswordDialog : DialogBase
             _box.IsEnabled = false;
             _box.Clear();
         };
+        _remember.Click += (_, _) => Status.Clear();
+        _box.PasswordChanged += (_, _) => Status.Clear();
+        Status.Clear(); // miejsce na błąd
         body.Children.Add(RemoteUi.Footer(L.T("Połącz"), () =>
         {
             if (Remember && _box.Password.Length == 0)
             {
-                MessageBox.Show(this, L.T("Wpisz hasło albo odznacz „Zapamiętaj”."), Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                Status.Error(L.T("Wpisz hasło albo odznacz „Zapamiętaj”."));
                 return;
             }
             DialogResult = true;
@@ -115,8 +119,12 @@ public sealed class HostViewersDialog : DialogBase
 {
     readonly HostViewerSettings _s;
     readonly ComboBox _vnc = new();
-    readonly TextBlock _tightStatus = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
-    readonly ListBox _launchers = new() { Height = 170 };
+    readonly TextBlock _tightStatus = Steady.Lines(new TextBlock { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) }, 3);
+    readonly ListBox _launchers = Pieces.Rows(124);
+    readonly TextBlock _none = Pieces.Empty(L.T("Nie ma jeszcze własnych rodzajów. Dodaj pierwszy przyciskiem „Dodaj”."));
+    readonly Variants _listArea;
+    readonly List<Button> _needLauncher = new();
+    readonly Button _up, _down;
     string? _vncChoice;
     bool _filling;
 
@@ -131,7 +139,7 @@ public sealed class HostViewersDialog : DialogBase
 
         body.Children.Add(Header(L.T("Pulpit zdalny (RDP)")));
         var mstsc = HostLaunch.MstscPath;
-        body.Children.Add(Status(File.Exists(mstsc) ? L.T($"mstsc.exe: wbudowany w Windows ({mstsc})") : L.T("mstsc.exe: nie znaleziono w folderze systemowym"), File.Exists(mstsc)));
+        body.Children.Add(ProgramState(File.Exists(mstsc) ? L.T($"mstsc.exe: wbudowany w Windows ({mstsc})") : L.T("mstsc.exe: nie znaleziono w folderze systemowym"), File.Exists(mstsc)));
 
         body.Children.Add(Header("VNC", top: 16));
         var vncGrid = RemoteUi.Form(out var vrow);
@@ -149,17 +157,21 @@ public sealed class HostViewersDialog : DialogBase
         body.Children.Add(Header(L.T("Własne rodzaje połączeń"), top: 16));
         body.Children.Add(Label(L.T("Rodzaj to program z argumentami, np. TightVNC dla jednych hostów, RealVNC dla innych, PuTTY albo WinSCP. W oknie hosta: „Dodaj ▾” pokazuje rodzaje pod wbudowanymi, a sposób VNC / RDP może wybrać rodzaj jako program."),
                                 secondary: true, size: 12));
-        _launchers.Margin = new Thickness(0, 6, 0, 0);
+        _listArea = new Variants(_launchers, _none);
         _launchers.MouseDoubleClick += (_, _) => EditLauncher();
-        body.Children.Add(_launchers);
+        var card = Card(_listArea);
+        card.Margin = new Thickness(0, 6, 0, 0);
+        body.Children.Add(card);
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var add = Small(L.T("Dodaj ▾"), () => { });
         add.Click += (_, _) => ShowAddMenu(add);
         buttons.Children.Add(add);
-        buttons.Children.Add(Small(L.T("Edytuj…"), EditLauncher));
-        buttons.Children.Add(Small(L.T("Usuń"), RemoveLauncher));
-        buttons.Children.Add(Small(L.T("W górę"), () => MoveLauncher(-1)));
-        buttons.Children.Add(Small(L.T("W dół"), () => MoveLauncher(1)));
+        _needLauncher.Add(Small(L.T("Edytuj…"), EditLauncher));
+        _needLauncher.Add(Small(L.T("Usuń"), RemoveLauncher));
+        _needLauncher.Add(_up = Small(L.T("W górę"), () => MoveLauncher(-1)));
+        _needLauncher.Add(_down = Small(L.T("W dół"), () => MoveLauncher(1)));
+        foreach (var b in _needLauncher) buttons.Children.Add(b);
+        _launchers.SelectionChanged += (_, _) => UpdateButtons();
         body.Children.Add(buttons);
 
         body.Children.Add(Header(L.T("Zgody"), top: 12));
@@ -190,13 +202,23 @@ public sealed class HostViewersDialog : DialogBase
         };
         reset.Click += (_, _) =>
         {
-            if (MessageBox.Show(this, L.T("Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?"), Title,
-                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (!Pieces.Confirm(this, Title, L.T("Każdy własny rodzaj i własny program w hostach zapyta znowu o zgodę przed uruchomieniem. Kontynuować?"), L.T("Cofnij zgody"), L.T("Anuluj"))) return;
             HostLaunch.ResetApprovals();
+            Status.Ok(L.T("Cofnięto zgody. Każdy własny program zapyta przy następnym uruchomieniu."));
         };
 
+        Status.Clear(); // miejsce na wynik
         body.Children.Add(RemoteUi.Footer(L.T("Zapisz"), Save));
         SetBody(body);
+    }
+
+    void UpdateButtons()
+    {
+        var add = L.T("Najpierw dodaj własny rodzaj przyciskiem „Dodaj”.");
+        bool any = _s.Launchers.Count > 0;
+        foreach (var b in _needLauncher) Pieces.Enable(b, any, add);
+        Pieces.Enable(_up, any && _launchers.SelectedIndex > 0, any ? L.T("Ten rodzaj jest już pierwszy na liście.") : add);
+        Pieces.Enable(_down, any && _launchers.SelectedIndex < _s.Launchers.Count - 1, any ? L.T("Ten rodzaj jest już ostatni na liście.") : add);
     }
 
     static Button Small(string text, Action action)
@@ -212,19 +234,27 @@ public sealed class HostViewersDialog : DialogBase
         _launchers.Items.Clear();
         foreach (var l in _s.Launchers)
         {
-            var name = new TextBlock { Text = l.Name, FontWeight = FontWeights.SemiBold };
-            name.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             bool found = HostLaunch.ResolveProgram(l.Program) != null;
-            var info = new TextBlock
-            {
-                Text = $"{HostLauncher.BaseKindName(l.BaseKind)} · :{l.DefaultPort} · {l.Program} {l.Arguments}".Replace(" · :0", ""),
-                FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            info.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Tag = l, Margin = new Thickness(2), ToolTip = $"{l.Program}\n{l.Arguments}" };
+            // Równe kolumny: nazwa, opis i brak programu w każdym wierszu w tym samym miejscu.
+            var line = new Grid { Tag = l, Margin = new Thickness(2), ToolTip = $"{l.Program}\n{l.Arguments}" };
+            foreach (var width in new[] { new GridLength(170), new GridLength(1, GridUnitType.Star), new GridLength(170) })
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            var name = Pieces.Line(l.Name, 14, bold: true);
+            name.Margin = new Thickness(0, 0, 10, 0);
             line.Children.Add(name);
+            var info = Pieces.Line($"{HostLauncher.BaseKindName(l.BaseKind)} · :{l.DefaultPort} · {l.Program} {l.Arguments}".Replace(" · :0", ""), 12, muted: true);
+            info.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(info, 1);
             line.Children.Add(info);
-            if (!found) line.Children.Add(new TextBlock { Text = L.T("nie znaleziono programu"), FontSize = 12, Foreground = StatusMissing, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            if (!found)
+            {
+                var missing = Pieces.Line(L.T("nie znaleziono programu"), 12);
+                missing.Foreground = StatusMissing;
+                missing.VerticalAlignment = VerticalAlignment.Center;
+                missing.Margin = new Thickness(10, 0, 0, 0);
+                Grid.SetColumn(missing, 2);
+                line.Children.Add(missing);
+            }
             _launchers.Items.Add(line);
         }
         if (_s.Launchers.Count > 0) _launchers.SelectedIndex = Math.Clamp(select, 0, _s.Launchers.Count - 1);
@@ -242,6 +272,8 @@ public sealed class HostViewersDialog : DialogBase
         _vnc.SelectedIndex = index;
         _filling = false;
         _vncChoice = index > 0 ? current : null;
+        _listArea.Show(_s.Launchers.Count > 0 ? _launchers : _none);
+        UpdateButtons();
         UpdateTightStatus();
     }
 
@@ -297,7 +329,7 @@ public sealed class HostViewersDialog : DialogBase
         var text = used > 0
             ? L.T($"Usunąć rodzaj „{l.Name}”?\n\nUżywa go {used} {L.Pl(used, "sposób", "sposoby", "sposobów")} w hostach - po usunięciu pokażą „brak programu”, dopóki nie dodasz rodzaju o tej nazwie albo nie wybierzesz innego.")
             : L.T($"Usunąć rodzaj „{l.Name}”?");
-        if (MessageBox.Show(this, text, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!Pieces.Confirm(this, Title, text, L.T("Usuń"), L.T("Anuluj"))) return;
         int i = _s.Launchers.IndexOf(l);
         _s.Launchers.RemoveAt(i);
         RefreshLaunchers(i);
@@ -338,7 +370,7 @@ public sealed class HostViewersDialog : DialogBase
         Text = text, FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, top, 0, 6),
     };
 
-    static TextBlock Status(string text, bool ok) => new()
+    static TextBlock ProgramState(string text, bool ok) => new()
     {
         Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = ok ? StatusOk : StatusMissing,
     };
@@ -371,7 +403,7 @@ public sealed class HostLauncherDialog : DialogBase
     readonly TextBox _args = new() { FontFamily = new FontFamily("Cascadia Mono, Consolas") };
     // Bez HorizontalAlignment.Left (szablon WPF-UI kurczy wtedy obramowanie) - do lewej trzyma poziomy StackPanel.
     readonly TextBox _port = new() { Width = 80 };
-    readonly TextBlock _portHint = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(10, 0, 0, 0) };
+    readonly TextBlock _portHint = Steady.Line(new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(10, 0, 0, 0) });
 
     public HostLauncher Result => _l;
 
@@ -413,7 +445,8 @@ public sealed class HostLauncherDialog : DialogBase
         var browse = new Button { Content = L.T("Przeglądaj…") };
         row(L.T("Program"), _program, browse);
         row(L.T("Argumenty"), _args, null);
-        var portLine = new StackPanel { Orientation = Orientation.Horizontal };
+        var portLine = new DockPanel();
+        DockPanel.SetDock(_port, Dock.Left);
         portLine.Children.Add(_port);
         _portHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         portLine.Children.Add(_portHint);
@@ -441,6 +474,7 @@ public sealed class HostLauncherDialog : DialogBase
             if (_name.Text.Trim().Length == 0) _name.Text = HostLauncher.ProgramName(dlg.FileName);
         };
         UpdateHint();
+        Status.Clear(); // miejsce na błąd
         body.Children.Add(RemoteUi.Footer(isNew ? L.T("Dodaj") : L.T("Zapisz"), Save));
         SetBody(body);
         Loaded += (_, _) => (_name.Text.Length == 0 ? _name : _program).Focus();
@@ -467,7 +501,7 @@ public sealed class HostLauncherDialog : DialogBase
         {
             if (!int.TryParse(pt, out int p) || p is < 1 or > 65535)
             {
-                MessageBox.Show(this, L.T("Port musi być liczbą od 1 do 65535 (albo pusty)."), Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                Status.Error(L.T("Port musi być liczbą od 1 do 65535 (albo pusty)."));
                 return;
             }
             port = p;
@@ -479,10 +513,10 @@ public sealed class HostLauncherDialog : DialogBase
         candidate.Arguments = _args.Text.Trim();
         candidate.Port = port == HostMethod.DefaultPort(Kind) ? null : port;
         var problem = HostLaunchers.Problem(candidate, _all);
-        if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = L.T($"Nie znaleziono programu „{candidate.Program}”.");
+        if (problem == null && HostLaunch.ResolveProgram(candidate.Program) == null) problem = L.T($"Nie znaleziono programu „{candidate.Program}”. Sprawdź nazwę, wskaż plik przyciskiem „Przeglądaj…” albo zainstaluj ten program.");
         if (problem != null)
         {
-            MessageBox.Show(this, problem, Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            Status.Error(problem);
             return;
         }
         candidate.Normalize();

@@ -891,6 +891,9 @@ public static class Archives
         _ => ".7z",
     };
 
+    /// <summary>Czy pracę wykona 7-Zip. To osobny program: nie da się go wstrzymać.</summary>
+    public static bool Uses7Zip(PackFormat format, bool encrypted) => format == PackFormat.SevenZip || encrypted;
+
     /// <summary>Element wskazany do spakowania i nazwa, pod którą trafi do archiwum.</summary>
     internal sealed record PackSource(string Path, string Name, bool IsDirectory);
 
@@ -1089,8 +1092,8 @@ public static class Archives
     }
 
     /// <summary>
-    /// Nowe archiwum z plików i folderów (każdy pod swoją nazwą, foldery z zawartością). zip i tar.gz -
-    /// biblioteki .NET (UTF-8 w nazwach, prawa plików), 7z - zainstalowany 7-Zip. Przerwanie albo błąd: niedokończony plik usuwany.
+    /// Nowe archiwum z plików i folderów (każdy pod swoją nazwą, foldery z zawartością). zip i tar.gz zapisuje program
+    /// (UTF-8 w nazwach, prawa plików), 7z i wszystko z hasłem - zainstalowany 7-Zip. Przerwanie albo błąd: niedokończony plik usuwany.
     /// Potoki i pliki czekające na usunięcie (<c>.e3000-kosz</c>) nie trafiają do archiwum. Dowiązania: domyślnie
     /// pomijane; z <paramref name="keepLinks"/> zapisywane jako dowiązania (nigdy treść celu), o ile format to umie.
     /// Zwraca to, o czym użytkownik powinien wiedzieć (np. nieczytelny folder) - pusta lista, gdy spakowano wszystko.
@@ -1099,8 +1102,10 @@ public static class Archives
     /// <param name="checkpoint">Wołane co kawałek danych (<see cref="QueuedOperation.Checkpoint"/>). 7-Zip go nie zna.</param>
     public static async Task<IReadOnlyList<string>> PackAsync(IReadOnlyList<string> sources, string dest, PackFormat format,
         IProgress<SyncProgress>? progress, CancellationToken ct,
-        bool keepLinks = false, List<string>? unrestorable = null, Action? checkpoint = null)
+        bool keepLinks = false, List<string>? unrestorable = null, Action? checkpoint = null, PackLevel level = PackLevel.Normal, string? password = null)
     {
+        if (string.IsNullOrEmpty(password)) password = null;
+        else if ((PackPassword.Unavailable(format) ?? PackPassword.Problem(format, password, password)) is { } problem) throw new IOException(problem);
         if (File.Exists(dest)) throw new IOException(L.T($"Plik {Path.GetFileName(dest)} już istnieje."));
         var warnings = new List<string>();
         keepLinks = keepLinks && CanStoreLinks(format);
@@ -1110,12 +1115,12 @@ public static class Archives
         long total = files.Sum(f => new FileInfo(f.Full).Length), done = 0;
         int packed = 0;
 
-        if (format == PackFormat.SevenZip)
+        if (Uses7Zip(format, password != null))
         {
             var name = Path.GetFileName(dest);
             // 7-Zip podaje sam procent całości.
             void Percent(double part) => progress?.Report(new SyncProgress((long)(total * part), total, 0, 0, name));
-            await Task.Run(() => SevenZip.Pack(content.Sources, content.Excluded, dest, warnings, ct, keepLinks, Percent), ct).ConfigureAwait(false);
+            await Task.Run(() => SevenZip.Pack(content.Sources, content.Excluded, dest, warnings, ct, keepLinks, Percent, zip: format == PackFormat.Zip, level, password), ct).ConfigureAwait(false);
             progress?.Report(new SyncProgress(total, total, files.Count, files.Count, ""));
         }
         else
@@ -1138,8 +1143,9 @@ public static class Archives
                     using var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write);
                     // Własne zapisujące z .NET: SharpCompress ucinał z nazwy wszystko do „:” („10:30.txt” → „30.txt”,
                     // także razem z folderami, więc pliki się nadpisywały) i zamieniał „\” na folder.
-                    if (format == PackFormat.Zip) WriteZip(fs, files, content.Dirs, content.LinkEntries, Counting, ct);
-                    else WriteTarGz(fs, files, content.Dirs, content.LinkEntries, Counting, ct);
+                    var zlib = PackCompression.ToZlib(level);
+                    if (format == PackFormat.Zip) WriteZip(fs, files, content.Dirs, content.LinkEntries, zlib, Counting, ct);
+                    else WriteTarGz(fs, files, content.Dirs, content.LinkEntries, zlib, Counting, ct);
                 }, ct).ConfigureAwait(false);
             }
             catch
@@ -1154,45 +1160,32 @@ public static class Archives
 
     /// <param name="dirs">Wszystkie foldery (także puste): własny wpis niesie ich prawa.</param>
     static void WriteZip(Stream output, List<(string Full, string Name)> files, List<(string Full, string Name)> dirs,
-        List<(string Full, string Name, string Target)> links, Func<Stream, string, ProgressStream> counting, CancellationToken ct)
+        List<(string Full, string Name, string Target)> links, System.IO.Compression.CompressionLevel level, Func<Stream, string, ProgressStream> counting, CancellationToken ct)
     {
-        // Zip zapisuje czas w zakresie dat DOS.
-        static DateTime ZipTime(DateTime t) => t.Year < 1980 ? new DateTime(1980, 1, 1) : t.Year > 2107 ? new DateTime(2107, 12, 31) : t;
-        using var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create);
+        bool unix = !OperatingSystem.IsWindows();
+        var zip = new PackZip(output);
         // Foldery przed plikami: „unzip” nie zmienia praw folderu, który już istnieje.
         foreach (var (full, name) in dirs)
-        {
-            var entry = zip.CreateEntry(name + "/");
-            entry.LastWriteTime = ZipTime(FileDate.Local(full));
-            if (!OperatingSystem.IsWindows()) entry.ExternalAttributes = unchecked(((0x4000 | (int)PackMode(full)) << 16) | 0x10);
-        }
+            zip.Add(name + "/", FileDate.Local(full), unix ? unchecked(((0x4000 | (int)PackMode(full)) << 16) | 0x10) : 0x10, unix, null, level);
         foreach (var (full, name) in files)
         {
             ct.ThrowIfCancellationRequested();
             using var source = File.OpenRead(full);
-            var entry = zip.CreateEntry(name, PackCompression.LevelFor(source));
-            entry.LastWriteTime = ZipTime(FileDate.Local(full));
             // Zwykły plik z prawami Uniksa (skrypt zostaje wykonywalny, prywatny plik prywatny).
-            if (!OperatingSystem.IsWindows()) entry.ExternalAttributes = unchecked((0x8000 | (int)PackMode(full)) << 16);
-            using var target = entry.Open();
-            counting(source, full).CopyTo(target, 1 << 20);
+            zip.Add(name, FileDate.Local(full), unix ? unchecked((0x8000 | (int)PackMode(full)) << 16) : 0, unix, counting(source, full), PackCompression.LevelFor(source, level));
         }
         // Dowiązania jak w Info-ZIP: typ w prawach Uniksa (S_IFLNK), treścią jest cel. Na końcu, po plikach.
         foreach (var (full, name, linkTarget) in links)
-        {
-            var entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression);
-            entry.LastWriteTime = ZipTime(FileDate.Local(full));
-            entry.ExternalAttributes = unchecked((int)0xA1FF0000);
-            using var target = entry.Open();
-            target.Write(System.Text.Encoding.UTF8.GetBytes(linkTarget));
-        }
+            zip.Add(name, FileDate.Local(full), unchecked((int)0xA1FF0000), true, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(linkTarget)), System.IO.Compression.CompressionLevel.NoCompression);
+        zip.Finish();
     }
 
     static void WriteTarGz(Stream output, List<(string Full, string Name)> files, List<(string Full, string Name)> dirs,
-        List<(string Full, string Name, string Target)> links, Func<Stream, string, ProgressStream> counting, CancellationToken ct)
+        List<(string Full, string Name, string Target)> links, System.IO.Compression.CompressionLevel level, Func<Stream, string, ProgressStream> counting, CancellationToken ct)
     {
         static DateTimeOffset TarTime(DateTime utc) => utc < DateTime.UnixEpoch ? DateTimeOffset.UnixEpoch : new DateTimeOffset(utc, TimeSpan.Zero);
-        using var gz = new PackCompression.Gzip(output);
+        using var gz = new PackGzip(output);
+        gz.Use(level);
         using var tar = new System.Formats.Tar.TarWriter(gz, System.Formats.Tar.TarEntryFormat.Pax);
         foreach (var (full, name) in dirs)
         {
@@ -1205,7 +1198,7 @@ public static class Archives
         {
             ct.ThrowIfCancellationRequested();
             using var source = File.OpenRead(full);
-            gz.Use(PackCompression.LevelFor(source));
+            gz.Use(PackCompression.LevelFor(source, level));
             var entry = TarEntryFor(System.Formats.Tar.TarEntryType.RegularFile, name);
             entry.ModificationTime = TarTime(FileDate.Utc(full));
             var data = counting(source, full);
@@ -1311,10 +1304,13 @@ public static class SevenZip
     public static bool StoresLinks => Available && Modern;
 
     /// <summary>
-    /// Czy zapytany o hasło 7-Zip czyta je ze standardowego wejścia: oficjalny (21+) na Linuksie tak; p7zip 16/17
-    /// pyta przez terminal (uruchomiony z niego - czekałby bez końca), a na Windows nie sprawdzone.
+    /// Czy zapytany o hasło 7-Zip czyta je ze standardowego wejścia: oficjalny (21+) tak, na obu systemach i w kodowaniu
+    /// z <c>-scc</c>. p7zip 16/17 pyta przez terminal (uruchomiony z niego - czekałby bez końca).
     /// </summary>
-    static bool PromptReadsInput => OperatingSystem.IsLinux() && Modern;
+    static bool PromptReadsInput => Modern;
+
+    /// <summary>Hasło przy pakowaniu tylko tą drogą: z argumentu odczytałby je każdy program na tym koncie.</summary>
+    public static bool CanEncrypt => Available && PromptReadsInput;
 
     static IEnumerable<string> PathDirs() =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
@@ -1392,7 +1388,7 @@ public static class SevenZip
         var text = r.Err + r.Out;
         if (text.Contains("Wrong password", StringComparison.OrdinalIgnoreCase) || text.Contains("Can not open encrypted", StringComparison.OrdinalIgnoreCase))
             return new ArchivePasswordException(archive, pw != null);
-        var line = r.Err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"7-Zip zakończył się kodem {r.Code}");
+        var line = r.Err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"7-Zip zgłosił błąd i nie podał przyczyny (kod {r.Code})");
         return new IOException(line);
     }
 
@@ -1505,20 +1501,27 @@ public static class SevenZip
     }
 
     /// <summary>
-    /// Nowe archiwum 7z (<c>7z a -t7z</c>), elementy pod nazwami z <paramref name="sources"/> (praca w folderze
+    /// Nowe archiwum 7z (albo zip, gdy ma mieć hasło), elementy pod nazwami z <paramref name="sources"/> (praca w folderze
     /// nadrzędnym). 7-Zip nie umie dodać pliku pod inną nazwą, więc element z dopiskiem „(2)” jest dodawany pod
     /// swoją i od razu przemianowany - zanim dojdzie właściciel tej nazwy, który inaczej by go zastąpił.
     /// </summary>
     internal static void Pack(IReadOnlyList<Archives.PackSource> sources, IReadOnlyList<(string Parent, string Relative)> excluded,
-        string dest, List<string> warnings, CancellationToken ct, bool keepLinks = false, Action<double>? percent = null)
+        string dest, List<string> warnings, CancellationToken ct, bool keepLinks = false, Action<double>? percent = null,
+        bool zip = false, PackLevel level = PackLevel.Normal, string? password = null)
     {
+        if (password != null && !CanEncrypt) throw new InvalidOperationException(PackPassword.TooOldText);
+        // Pyta raz przy otwieraniu tego, co już zapisał, i raz przy zapisie, a nadmiar nie przeszkadza.
+        var input = password == null ? null : string.Join('\n', Enumerable.Repeat(password, 3));
         int parts = sources.Where(s => s.Name != Path.GetFileName(s.Path)).Count()
             + sources.Where(s => s.Name == Path.GetFileName(s.Path)).GroupBy(ParentOf, PathUtil.Comparer).Count(), part = 0;
         var listFile = Path.Combine(Path.GetTempPath(), "e3k-7z-" + Guid.NewGuid().ToString("N")[..12] + ".txt");
         void Add(string parent, IReadOnlyList<string> names)
         {
             // -spd: nazwy dosłownie (gwiazdka w nazwie pliku to nie wzorzec).
-            var args = new List<string> { "a", "-t7z", "-y", "-sccUTF-8", "-scsUTF-8", "-spd", "-bsp1", "-xr!" + TreeCopy.DeletedStaging };
+            var args = new List<string> { "a", zip ? "-tzip" : "-t7z", "-y", "-sccUTF-8", "-scsUTF-8", "-spd", "-bsp1", "-xr!" + TreeCopy.DeletedStaging, Effort(level) };
+            if (zip) args.Add("-mcu=on"); // nazwy w UTF-8
+            // Samo „-p”: 7-Zip pyta i czyta hasło ze standardowego wejścia. Oba formaty dostają AES-256, a 7z ukrywa też nazwy.
+            if (password != null) args.AddRange(["-p", zip ? "-mem=AES256" : "-mhe=on"]);
             if (keepLinks) args.Add("-snl"); // dowiązanie jako dowiązanie; te spoza „skip” nie są rozwijane
             var skip = excluded.Where(e => PathUtil.SamePath(e.Parent, parent)).Select(e => e.Relative).ToList();
             // Plik z listą 7-Zip czyta po swojemu (obcina spacje i cudzysłowy, łamie na nowej linii): wyjątek by nie
@@ -1533,18 +1536,19 @@ public static class SevenZip
             args.AddRange([dest, "--"]);
             args.AddRange(names);
             int before = part++;
-            var r = Run(args, parent, ct, percent: p => percent?.Invoke((before + p) / parts));
+            var r = Run(args, parent, ct, input, p => percent?.Invoke((before + p) / parts));
             if (r.Code > 1) throw Error(dest, null, r);
             if (r.Code == 1) warnings.AddRange(Warnings(r.Err));
         }
         static string ParentOf(Archives.PackSource s) => Path.GetDirectoryName(s.Path) ?? "";
+        static string Effort(PackLevel level) => level switch { PackLevel.Fast => "-mx=1", PackLevel.Small => "-mx=9", _ => "-mx=5" };
 
         try
         {
             foreach (var s in sources.Where(s => s.Name != Path.GetFileName(s.Path)))
             {
                 Add(ParentOf(s), [Path.GetFileName(s.Path)]);
-                var r = Run(["rn", "-spd", "-y", "-sccUTF-8", "--", dest, Path.GetFileName(s.Path), s.Name], null, ct);
+                var r = Run(["rn", "-spd", "-y", "-sccUTF-8", "--", dest, Path.GetFileName(s.Path), s.Name], null, ct, input);
                 if (r.Code != 0) throw Error(dest, null, r);
             }
             foreach (var g in sources.Where(s => s.Name == Path.GetFileName(s.Path)).GroupBy(ParentOf, PathUtil.Comparer))

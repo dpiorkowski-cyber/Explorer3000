@@ -27,6 +27,13 @@ public sealed class UnfinishedTransfer
     public string TargetDir => _header.TargetDir;
     public DateTime Started => _header.Started.ToLocalTime();
     public IReadOnlyList<string> Sources => _header.Sources;
+    /// <summary>
+    /// Zostały pliki do zastąpienia, których stare wersje miały pójść do kosza. Administrator działa bez kosza użytkownika,
+    /// więc przed oddaniem mu reszty trzeba o tym powiedzieć.
+    /// </summary>
+    public bool WouldLoseReplaced => _header.KeepReplaced
+        && _header.Choices.Any(c => c.Value == ConflictChoice.Replace && FsEntry.Exists(c.Key) && !_completed.Any(s => PathUtil.SamePath(s.Dest, c.Key)));
+
     /// <summary>Ile plików i folderów już powstało albo zostało przeniesionych.</summary>
     public int ItemsDone { get; }
 
@@ -184,6 +191,7 @@ public sealed class UnfinishedTransfer
         foreach (var (item, _) in _items.Where(i => i.Item.IsDirectory && Directory.Exists(i.Item.Path) && Directory.Exists(i.Item.Source)))
             if (known.Add(item.Path)) plan.NewDirs.Add((item.Source, item.Path));
         plan.IsResumed = true;
+        plan.KeepReplaced = _header.KeepReplaced;
         return plan;
     }
 
@@ -200,7 +208,7 @@ public sealed class UnfinishedTransfer
     {
         var choices = new Dictionary<string, ConflictChoice>(_header.Choices);
         foreach (var s in plan.Steps.Where(s => s.IsConflict && s.Already == null)) choices[s.Dest] = s.Choice;
-        var journal = create(_header with { Choices = choices, Boot = TransferJournal.BootId() });
+        var journal = create(_header with { Choices = choices, Boot = TransferJournal.BootId(), KeepReplaced = plan.KeepReplaced });
         if (journal == null) return null;
         foreach (var step in _completed)
         {

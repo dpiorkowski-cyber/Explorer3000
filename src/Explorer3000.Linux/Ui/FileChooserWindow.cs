@@ -33,12 +33,15 @@ public sealed class FileChooserWindow : Window
     readonly TaskCompletionSource<ChooserOutcome> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     readonly TextBox _pathBox = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBox _search = new() { PlaceholderText = L.T("Szukaj w folderze"), Width = 200, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _search = new() { PlaceholderText = L.T("Szukaj w folderze"), Width = 200, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly DataGrid _grid;
     readonly StackPanel _places = new() { Spacing = 1, Margin = new Thickness(4, 6) };
     readonly TextBox _name = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly ComboBox _filter = new() { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _info = Look.Text("", 12, muted: true);
+    readonly TextBlock _picked = Steady.Line(Look.Text("", 13));
+    readonly ComboBox _filter = Steady.Choice(new() { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center, PlaceholderText = L.T("Wszystkie pliki"), Margin = new Thickness(8, 0, 0, 0) }, max: 320);
+    readonly ListMessage _message = new();
+    bool _replaces; // zapis zastąpi istniejący plik
+    readonly TextBlock _hint = Steady.Line(new TextBlock { FontSize = 12, Foreground = Look.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0) });
     readonly Button _accept = new() { MinWidth = 110, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
     readonly List<(PortalChoice Choice, Control Control)> _choiceControls = new();
     readonly Stack<string> _back = new();
@@ -47,6 +50,8 @@ public sealed class FileChooserWindow : Window
     bool _showHidden;
     int _generation;
     List<FileItem> _items = new();
+    int _hidden;
+    bool _loading;
     string _sortKey = "Name";
     bool _sortDesc;
     bool _finished;
@@ -160,7 +165,6 @@ public sealed class FileChooserWindow : Window
         nav.Children.Add(Look.Button("↑", GoUp, L.T("Folder wyżej (Alt+↑)")));
         DockPanel.SetDock(nav, Dock.Left);
         DockPanel.SetDock(_search, Dock.Right);
-        _search.Margin = new Thickness(6, 0, 0, 0);
         top.Children.Add(nav);
         top.Children.Add(_search);
         top.Children.Add(_pathBox);
@@ -179,12 +183,10 @@ public sealed class FileChooserWindow : Window
         {
             _filter.ItemsSource = _r.Filters;
             _filter.SelectedIndex = Math.Max(0, _r.CurrentFilter is { } cf ? _r.Filters.FindIndex(f => f.SameAs(cf)) : 0);
-            _filter.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(_filter, Dock.Right);
             nameRow.Children.Add(_filter);
         }
-        if (IsSave) nameRow.Children.Add(_name);
-        else nameRow.Children.Add(_info);
+        nameRow.Children.Add(IsSave ? _name : _picked);
         bottom.Children.Add(nameRow);
 
         if (_r.Choices.Count > 0)
@@ -201,7 +203,7 @@ public sealed class FileChooserWindow : Window
                 {
                     var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 16, 0) };
                     sp.Children.Add(Look.Text(c.Label + ":", 13));
-                    var combo = new ComboBox { ItemsSource = c.Options.Select(o => o.Label).ToList(), SelectedIndex = Math.Max(0, c.Options.ToList().FindIndex(o => o.Id == c.Initial)) };
+                    var combo = Steady.Choice(new ComboBox { ItemsSource = c.Options.Select(o => o.Label).ToList(), SelectedIndex = Math.Max(0, c.Options.ToList().FindIndex(o => o.Id == c.Initial)) });
                     sp.Children.Add(combo);
                     control = sp;
                 }
@@ -217,18 +219,21 @@ public sealed class FileChooserWindow : Window
         buttons.Children.Add(system);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         _accept.Classes.Add("accent");
+        // układ: napis ustawia się raz, przy budowaniu okna
         _accept.Content = _r.AcceptLabel ?? (IsSave ? L.T("Zapisz") : _r.Mode == ChooserMode.SaveFiles ? L.T("Zapisz tutaj") : _r.Directory ? L.T("Wybierz folder") : L.T("Otwórz"));
         _accept.Click += (_, _) => _ = Accept();
         var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
         cancel.Click += (_, _) => Finish(ChooserOutcome.Done(ChooserResult.Cancel));
         right.Children.Add(_accept);
         right.Children.Add(cancel);
+        DockPanel.SetDock(right, Dock.Right);
         buttons.Children.Add(right);
+        buttons.Children.Add(_hint);
         bottom.Children.Add(buttons);
 
         var places = new ScrollViewer { Content = _places, Width = 220 };
         var split = new Grid { ColumnDefinitions = new ColumnDefinitions("220,*") };
-        var gridBorder = new Border { Child = _grid, BorderBrush = Look.Stroke, BorderThickness = new Thickness(1, 0, 0, 0) };
+        var gridBorder = new Border { Child = new Panel { Children = { _grid, _message } }, BorderBrush = Look.Stroke, BorderThickness = new Thickness(1, 0, 0, 0) };
         Grid.SetColumn(gridBorder, 1);
         split.Children.Add(places);
         split.Children.Add(gridBorder);
@@ -265,6 +270,7 @@ public sealed class FileChooserWindow : Window
 
     void BuildPlaces()
     {
+        // układ: lista miejsc ma stałą szerokość i przewija się w środku, a zmienia się tylko z folderami na dysku
         _places.Children.Clear();
         void Header(string text)
         {
@@ -337,8 +343,8 @@ public sealed class FileChooserWindow : Window
                 {
                     PlaceKind.Home => (Look.HomeGeo, Look.Muted),
                     PlaceKind.UserDir => (Look.FolderGeo, FolderBrush),
-                    PlaceKind.Cloud => (Look.CloudGeo, Look.Accent),
-                    PlaceKind.Network => (Look.DriveGeo, Look.Accent),
+                    PlaceKind.Cloud => (Look.CloudGeo, Look.AccentText),
+                    PlaceKind.Network => (Look.DriveGeo, Look.AccentText),
                     _ => (Look.DriveGeo, Look.Muted),
                 };
                 Place(p.Name, p.Path, icon, brush);
@@ -357,15 +363,12 @@ public sealed class FileChooserWindow : Window
             SortMemberPath = "Name",
             CellTemplate = new FuncDataTemplate<FileItem>((item, _) =>
             {
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 var icon = new AvPath { Width = 16, Height = 16, Stretch = Stretch.Uniform, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
                 icon.Bind(AvPath.DataProperty, new Binding { Converter = new Avalonia.Data.Converters.FuncValueConverter<FileItem?, Geometry>(Look.GeometryFor) });
                 icon.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new Binding { Converter = new Avalonia.Data.Converters.FuncValueConverter<FileItem?, IBrush>(Look.BrushFor) });
                 var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 text.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.Name)));
-                sp.Children.Add(icon);
-                sp.Children.Add(text);
-                return sp;
+                return new ShrinkRow(text, icon, text) { VerticalAlignment = VerticalAlignment.Center };
             }, supportsRecycling: true),
         };
         _grid.Columns.Add(name);
@@ -382,7 +385,8 @@ public sealed class FileChooserWindow : Window
         }
         Text("Modified", L.T("Data modyfikacji"), nameof(FileItem.ModifiedText), 150);
         Text("Type", L.T("Typ"), nameof(FileItem.TypeName), 110);
-        Text("Size", L.T("Rozmiar"), nameof(FileItem.SizeText), 90);
+        Text("Size", L.T("Rozmiar"), nameof(FileItem.SizeText), 100);
+        _grid.SizeChanged += (_, e) => FitColumns(e.NewSize.Width);
     }
 
     static readonly Avalonia.Data.Converters.FuncValueConverter<bool, double> HiddenOpacity = new(h => h ? 0.55 : 1.0);
@@ -448,7 +452,9 @@ public sealed class FileChooserWindow : Window
                 return;
             }
         }
-        _pathBox.Text = _folder;
+        // Wpisany tekst zostaje do poprawienia, a powód stoi na dole.
+        _hint.Foreground = Look.Error;
+        _hint.Text = L.F("Nie ma takiego folderu ani pliku: {0}", PathUtil.Printable(text));
     }
 
     void Load()
@@ -456,17 +462,30 @@ public sealed class FileChooserWindow : Window
         int gen = ++_generation;
         var folder = _folder;
         bool hidden = _showHidden;
-        _info.Text = L.T("Wczytuję…");
+        _loading = true;
+        _items = new List<FileItem>();
+        _grid.ItemsSource = null;
+        _message.Hide();
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_loading && gen == _generation) _message.Show(L.T("Wczytuję folder…"));
+        }, TimeSpan.FromMilliseconds(300)); // krótkie wczytywanie obywa się bez napisu, który by tylko mignął
+        UpdateAccept();
         Task.Run(() =>
         {
             var list = new List<FileItem>();
+            int skipped = 0;
             string? error = null;
             try
             {
                 var dir = new DirectoryInfo(folder);
                 foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false }))
                 {
-                    if (!FileItem.Visible(e.Attributes, e.Name, hidden)) continue;
+                    if (!FileItem.Visible(e.Attributes, e.Name, hidden))
+                    {
+                        skipped++;
+                        continue;
+                    }
                     bool isDir = (e.Attributes & FileAttributes.Directory) != 0;
                     if (!isDir && e.LinkTarget != null)
                     {
@@ -488,14 +507,16 @@ public sealed class FileChooserWindow : Window
             }
             catch (Exception ex)
             {
-                error = ex is UnauthorizedAccessException ? L.T("Brak dostępu do folderu.") : ex.Message;
+                error = ex is UnauthorizedAccessException ? L.T("Brak uprawnień do tego folderu. Należy do innego użytkownika albo jest chroniony.") : SystemMessages.Explain(ex);
             }
             Dispatcher.UIThread.Post(() =>
             {
                 if (gen != _generation) return;
-                _items = list;
+                _loading = false;
+                (_items, _hidden) = (list, skipped);
                 ApplyList();
-                if (error != null) _info.Text = error;
+                if (error != null)
+                    _message.Show(L.T("Nie da się otworzyć tego folderu"), error, Look.Button(L.T("Spróbuj ponownie"), Load), Look.Button(L.T("Przejdź wyżej"), GoUp));
             });
         });
     }
@@ -505,6 +526,7 @@ public sealed class FileChooserWindow : Window
 
     void ApplyList()
     {
+        if (_loading) return;
         var matcher = CurrentMatcher();
         var q = _search.Text?.Trim() ?? "";
         IEnumerable<FileItem> items = _items;
@@ -515,9 +537,19 @@ public sealed class FileChooserWindow : Window
         sorted.Sort((a, b) => FileItem.Compare(a, b, _sortKey, _sortDesc));
         _grid.ItemsSource = sorted;
         UpdateHeaders();
-        int files = sorted.Count(i => !i.IsDirectory), dirs = sorted.Count - files;
-        _info.Text = PicksFolder ? $"{dirs} {L.Pl(dirs, "folder", "foldery", "folderów")}" : $"{dirs} {L.Pl(dirs, "folder", "foldery", "folderów")}, {files} {L.Pl(files, "plik", "pliki", "plików")}";
+        if (sorted.Count > 0) _message.Hide();
+        else if (q.Length > 0) _message.Show(L.T("Nic nie pasuje do wyszukiwania"), "", Look.Button(L.T("Pokaż wszystko"), () => _search.Text = ""));
+        else if (_items.Count > 0 && PicksFolder) _message.Show(L.T("Nie ma tu innych folderów"), L.T("Możesz wybrać ten, który jest otwarty."));
+        else if (_items.Count > 0) _message.Show(L.T("Nie ma tu plików tego rodzaju"), L.F("Lista pokazuje tylko: {0}", _filter.SelectedItem), Look.Button(L.T("Pokaż wszystkie pliki"), () => _filter.SelectedIndex = -1));
+        else if (_hidden > 0) _message.Show(L.T("Są tu tylko ukryte pliki"), L.F("Ukryte pliki i foldery w tym miejscu: {0}. Ich nazwy zaczynają się od kropki.", _hidden), Look.Button(L.T("Pokaż ukryte"), ToggleHidden));
+        else _message.Show(L.T("Folder jest pusty"));
         UpdateAccept();
+    }
+
+    void ToggleHidden()
+    {
+        _showHidden = !_showHidden;
+        Load();
     }
 
     void UpdateHeaders()
@@ -526,22 +558,15 @@ public sealed class FileChooserWindow : Window
         {
             var key = col.SortMemberPath;
             var title = key switch { "Name" => L.T("Nazwa"), "Modified" => L.T("Data modyfikacji"), "Type" => L.T("Typ"), "Size" => L.T("Rozmiar"), _ => key ?? "" };
-            if (key != _sortKey)
-            {
-                col.Header = title;
-                continue;
-            }
-            var arrow = new TextBlock { Text = _sortDesc ? "▼" : "▲", FontSize = 9, Foreground = Look.Accent, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(arrow, Dock.Right);
-            col.Header = new DockPanel
-            {
-                Children =
-                {
-                    arrow,
-                    new TextBlock { Text = title, Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
-                },
-            };
+            col.Header = key == _sortKey ? GridSort.Marked(title, _sortDesc) : title;
         }
+    }
+
+    /// <summary>W wąskim oknie nazwa i data są ważniejsze niż typ i rozmiar. Zależy tylko od szerokości listy.</summary>
+    void FitColumns(double width)
+    {
+        foreach (var col in _grid.Columns)
+            col.IsVisible = col.SortMemberPath switch { "Type" => width >= 560, "Size" => width >= 440, _ => true };
     }
 
     void SelectByName(string name)
@@ -594,9 +619,49 @@ public sealed class FileChooserWindow : Window
     void UpdateAccept()
     {
         var sel = Selected();
-        _accept.IsEnabled = IsSave
-            ? !string.IsNullOrWhiteSpace(_name.Text) || sel is [{ IsDirectory: true }]
-            : PicksFolder || sel.Count > 0;
+        _replaces = false;
+        var (can, hint) = Next(sel);
+        Pieces.Enable(_accept, can, hint);
+        _hint.Foreground = _replaces ? Look.Warning : Look.Muted;
+        _hint.Text = hint;
+        _picked.Text = sel switch
+        {
+            [] => "",
+            [{ } one] => PathUtil.Printable(one.Name),
+            _ => L.F("Zaznaczone: {0}", string.Join(", ", sel.Select(i => PathUtil.Printable(i.Name)))),
+        };
+    }
+
+    /// <summary>Czy da się zatwierdzić i co się wtedy stanie, a gdy się nie da, czego brakuje.</summary>
+    (bool Can, string Hint) Next(List<FileItem> sel)
+    {
+        if (IsSave)
+        {
+            var name = (_name.Text ?? "").Trim();
+            if (name.Length == 0) return sel is [{ IsDirectory: true } dir] ? (true, Enters(dir)) : (false, L.T("Wpisz nazwę pliku."));
+            if (name.Contains('/'))
+            {
+                // Dysku nie pytamy przy każdej literze: czy folder istnieje, okaże się przy zapisie.
+                var full = PosixPath.Normalize(PosixPath.IsAbsolute(name) ? name : PosixPath.Combine(_folder, name));
+                return name.EndsWith('/') ? (true, L.F("Przejdzie do: {0}", PathUtil.Printable(full)))
+                    : NameRules.File(PosixPath.FileName(full)) is { } bad ? (false, bad)
+                    : (true, L.F("Zapisze w: {0} (brakujący folder utworzy, ale najpierw zapyta)", PathUtil.Printable(PosixPath.Parent(full) ?? "/")));
+            }
+            if (NameRules.File(name) is { } why) return (false, why);
+            var there = _items.FirstOrDefault(i => i.Name == name);
+            if (there is { IsDirectory: true }) return (true, Enters(there));
+            _replaces = there != null;
+            return (true, there != null ? L.T("Plik o tej nazwie już tu jest. Program zapyta, czy go zastąpić.") : L.F("Zapisze w: {0}", PathUtil.Printable(_folder)));
+        }
+        if (PicksFolder)
+        {
+            var folder = PathUtil.Printable(sel is [{ IsDirectory: true } d, ..] ? d.FullPath : _folder);
+            return (true, _r.Mode == ChooserMode.SaveFiles ? L.F("Zapisze w: {0}", folder) : L.F("Wybierasz: {0}", folder));
+        }
+        if (sel.Count == 0) return (false, _r.Multiple ? L.T("Zaznacz na liście jeden plik albo kilka (z Ctrl).") : L.T("Zaznacz plik na liście."));
+        return (true, sel is [{ IsDirectory: true } only] ? Enters(only) : L.F("Zaznaczone: {0}", Fmt.Count(sel.Count(i => !i.IsDirectory))));
+
+        static string Enters(FileItem dir) => L.F("Otworzy folder „{0}”", PathUtil.Printable(dir.Name));
     }
 
     void ActivateItem(FileItem item)
@@ -621,8 +686,7 @@ public sealed class FileChooserWindow : Window
         else if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.Control)
         {
             e.Handled = true;
-            _showHidden = !_showHidden;
-            Load();
+            ToggleHidden();
         }
         else if (e.Key == Key.L && e.KeyModifiers == KeyModifiers.Control)
         {
@@ -688,13 +752,19 @@ public sealed class FileChooserWindow : Window
                         name = PosixPath.FileName(full);
                         if (!Directory.Exists(folder))
                         {
-                            await Dialogs.Info(this, Title ?? "", L.T($"Folder „{PathUtil.Printable(folder)}” nie istnieje."));
-                            return;
+                            if (!await Dialogs.Confirm(this, L.T("Nie ma takiego folderu"), L.F("Folderu „{0}” jeszcze nie ma.\n\nUtworzyć go i zapisać w nim plik?", PathUtil.Printable(folder)), L.T("Utwórz folder"), L.T("Anuluj"))) return;
+                            try { Directory.CreateDirectory(folder); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                if (await Dialogs.Retry(this, L.T("Nowy folder"), L.T($"Nie udało się utworzyć folderu:\n{ex.Message}") + "\n\n" + L.T("Sprawdź, czy możesz tu zapisywać, albo wpisz inny folder.")))
+                                    await Accept();
+                                return;
+                            }
                         }
                     }
                     if (!FileChooserRequest.IsValidFileName(name))
                     {
-                        await Dialogs.Info(this, Title ?? "", L.T($"Nieprawidłowa nazwa pliku: „{PathUtil.Printable(name)}”."));
+                        await Dialogs.Info(this, L.T("Zapisz plik"), NameRules.File(name) ?? L.T("Ta nazwa ma znaki, których nie wolno używać w nazwie pliku. Wpisz inną."));
                         return;
                     }
                     var path = PosixPath.Combine(folder, name);
@@ -705,7 +775,7 @@ public sealed class FileChooserWindow : Window
                         return;
                     }
                     if (File.Exists(path) &&
-                        !await Dialogs.Confirm(this, L.T("Plik już istnieje"), L.T($"Plik „{PathUtil.Printable(name)}” już istnieje w folderze „{PathUtil.Printable(folder)}”.\n\nZastąpić go?"), L.T("Zastąp"), L.T("Anuluj")))
+                        !await Dialogs.Confirm(this, L.T("Plik już istnieje"), L.T($"Plik „{PathUtil.Printable(name)}” już istnieje w folderze „{PathUtil.Printable(folder)}”.\n\nZastąpić go?"), L.T("Zastąp"), L.T("Anuluj"), danger: true))
                         return;
                     paths = new List<string> { path };
                     break;
@@ -718,7 +788,7 @@ public sealed class FileChooserWindow : Window
                     if (existing.Count > 0 &&
                         !await Dialogs.Confirm(this, L.T("Pliki już istnieją"),
                             L.T($"W folderze „{PathUtil.Printable(folder)}” już istnieje: {string.Join(", ", existing.Take(5).Select(n => PathUtil.Printable(n)))}{(existing.Count > 5 ? L.T($" i {existing.Count - 5} innych") : "")}.\n\nZastąpić?"),
-                            L.T("Zastąp"), L.T("Anuluj")))
+                            L.T("Zastąp"), L.T("Anuluj"), danger: true))
                         return;
                     if (paths.Count == 0) paths.Add(folder); // bez listy plików: sam folder
                     break;

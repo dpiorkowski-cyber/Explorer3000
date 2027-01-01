@@ -72,7 +72,7 @@ public static class CloudRemotes
         }
         var (code, _, stderr) = await Task.Run(() => Run(rclone,
             ["mount", remote + ":", dir, "--daemon", "--daemon-wait", "20s", "--vfs-cache-mode", "full"], TimeSpan.FromSeconds(30)));
-        return code == 0 ? null : code == -2 ? L.T("rclone mount nie skończył w ciągu 30 s.") : Last(stderr);
+        return code == 0 ? null : code == -2 ? L.T("rclone nie podłączył chmury w ciągu 30 s. Sprawdź połączenie z internetem i spróbuj jeszcze raz.") : Last(stderr);
     }
 
     /// <summary>Pliki montowania rclone w <paramref name="dir"/>, które jeszcze czekają na wysłanie (0 = nie rclone albo nic).</summary>

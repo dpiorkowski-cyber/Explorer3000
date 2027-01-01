@@ -79,7 +79,7 @@ public static class RcloneCli
     {
         var lines = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(StripPrefix).Where(l => l.Length > 0).TakeLast(3).ToList();
-        return lines.Count > 0 ? string.Join(" ", lines) : L.T($"rclone zakończył się kodem {code}");
+        return lines.Count > 0 ? string.Join(" ", lines) : L.T($"rclone zgłosił błąd i nie podał przyczyny (kod {code})");
     }
 
     /// <summary>„2026/12/19 14:05:22 NOTICE: Failed to lsjson: directory not found” → „Failed to lsjson: directory not found”.</summary>

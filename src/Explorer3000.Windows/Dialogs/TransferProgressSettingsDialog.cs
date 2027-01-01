@@ -25,7 +25,6 @@ public sealed class TransferProgressSettingsDialog : DialogBase
     readonly TextBox _items = new() { Width = 90 };
     readonly StackPanel _criteriaBox = new() { Margin = new Thickness(28, 8, 0, 0) };
     readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)"), Margin = new Thickness(0, 16, 0, 0) };
-    readonly TextBlock _error;
 
     public TransferProgressSettingsDialog(AppConfig cfg) : base(L.T("Okno postępu kopiowania"), 560)
     {
@@ -77,9 +76,9 @@ public sealed class TransferProgressSettingsDialog : DialogBase
         foreach (var rb in new[] { _criteria, _always, _never }) rb.Checked += (_, _) => Update();
         Update();
 
-        _error = Label("", size: 13);
-        _error.Foreground = Look.Error;
-        body.Children.Add(_error);
+        Status.Clear();
+        _autoClose.ToolTip = L.T("Przy błędach okno zostaje zawsze. Gdy okno nie pokazuje się nigdy, nie ma czego zamykać.");
+        ToolTipService.SetShowOnDisabled(_autoClose, true);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         var save = new Button { Content = L.T("Zapisz"), MinWidth = 100, IsDefault = true };
@@ -95,16 +94,21 @@ public sealed class TransferProgressSettingsDialog : DialogBase
 
     void Save()
     {
-        if (!int.TryParse(_mb.Text.Trim(), out var mb) || mb < 0 || !int.TryParse(_items.Text.Trim(), out var items) || items < 0)
-        {
-            _error.Text = L.T("Podaj liczby całkowite (0 lub więcej).");
-            return;
-        }
+        if (!Number(_mb, L.T("Od rozmiaru danych"), out var mb) || !Number(_items, L.T("albo od liczby plików"), out var items)) return;
         _cfg.TransferProgress = _always.IsChecked == true ? TransferProgressMode.Always
             : _never.IsChecked == true ? TransferProgressMode.Never : TransferProgressMode.Criteria;
         _cfg.TransferProgressMinMb = mb;
         _cfg.TransferProgressMinItems = items;
         _cfg.TransferAutoClose = _autoClose.IsChecked == true;
         DialogResult = true;
+    }
+
+    bool Number(TextBox box, string field, out int value)
+    {
+        if (int.TryParse(box.Text.Trim(), out value) && value >= 0) return true;
+        Status.Error(L.T($"„{field}”: wpisz liczbę całkowitą, na przykład 100. Zero oznacza, że okno pokaże się zawsze."));
+        box.Focus();
+        box.SelectAll();
+        return false;
     }
 }

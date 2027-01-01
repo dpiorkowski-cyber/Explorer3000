@@ -13,6 +13,9 @@
 # Nic nie jest uruchamiane ani włączane na stałe.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+ME="sudo bash $HERE/install-root-helper.sh"
+# stop <co się stało> [co zrobić]: nic nie zostało zmienione, bo wszystkie sprawdzenia są przed instalacją.
+stop() { printf 'BŁĄD: %s\n' "$1" >&2; [[ -z "${2:-}" ]] || printf 'Co zrobić: %s\n' "$2" >&2; echo "Nic nie zostało zmienione." >&2; exit 1; }
 HELPER=/usr/lib/explorer3000/explorer3000-root-helper
 POLICY=/usr/share/polkit-1/actions/org.explorer3000.root-helper.policy
 CONF=/etc/explorer3000/root-helper.conf
@@ -21,7 +24,7 @@ RULE=/etc/polkit-1/rules.d/49-explorer3000-root-helper.rules
 R=""
 if [[ $EUID -ne 0 ]]; then
   # Testy (tylko bez roota): wszystko pod E3K_INSTALL_TEST_ROOT, bez zmiany właścicieli.
-  [[ -n "${E3K_INSTALL_TEST_ROOT:-}" ]] || { echo "Uruchom przez sudo."; exit 1; }
+  [[ -n "${E3K_INSTALL_TEST_ROOT:-}" ]] || stop "Ten skrypt zapisuje pliki systemowe i potrzebuje praw administratora." "to samo polecenie z sudo na początku, np. $ME --user $(id -un) --source / --target <folder na kopie>"
   R="$E3K_INSTALL_TEST_ROOT"
   chown() { :; }
   install() {
@@ -35,53 +38,56 @@ HELPER="$R$HELPER" POLICY="$R$POLICY" CONF="$R$CONF" RULE="$R$RULE"
 if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f -- "$HELPER" "$POLICY" "$RULE" "$CONF"
   rmdir --ignore-fail-on-non-empty "${HELPER%/*}" "${CONF%/*}" 2>/dev/null || true
-  echo "Usunięto pomocnika, akcję i regułę polkit. Migawki i kopie zostają na dyskach."
+  echo "Gotowe. Usunięto pomocnika migawek razem z jego uprawnieniami. Migawki i kopie zostają na dyskach."
   exit 0
 fi
 
 USER_NAME=""
 SOURCES=()
 TARGETS=()
+LATER=() # foldery na dysku, którego teraz nie ma
 while [[ $# -gt 0 ]]; do
+  case "$1" in --user|--source|--target) [[ $# -ge 2 ]] || stop "Po $1 brakuje wartości." "np. $ME --user <login> --source / --target <folder na kopie>" ;; esac
   case "$1" in
     --user) USER_NAME="$2"; shift 2 ;;
     --source) SOURCES+=("$2"); shift 2 ;;
     --target) TARGETS+=("$2"); shift 2 ;;
-    *) echo "Nieznany argument: $1"; exit 1 ;;
+    *) stop "Nieznany argument: $1" "$ME --user <login> --source / --target <folder na kopie> albo $ME --uninstall" ;;
   esac
 done
-[[ ${#SOURCES[@]} -gt 0 ]] || { echo "Podaj co najmniej jedno --source (podwolumen btrfs, np. / albo /home)."; exit 1; }
+[[ ${#SOURCES[@]} -gt 0 ]] || stop "Nie wiadomo, z czego robić migawki." "dopisz --source / (system) albo --source /home (foldery użytkowników)"
 
 # Ścieżka trafia do pliku konfiguracji po wierszu: nowa linia, spacja na brzegu i „ #” zmieniłyby ją w inną.
 for p in "${SOURCES[@]}" "${TARGETS[@]}"; do
   if [[ "$p" == *$'\n'* || "$p" == *$'\r'* || "$p" == [[:space:]]* || "$p" == *[[:space:]] || "$p" == *[[:space:]]\#* ]]; then
-    echo "Ścieżka ze znakiem nowej linii, spacją na końcu albo „ #” nie może trafić do konfiguracji: $p"; exit 1
+    stop "Ścieżka ze znakiem nowej linii, spacją na początku lub końcu albo „ #” nie może trafić do konfiguracji: $p" "zmień nazwę tego folderu albo wybierz inny"
   fi
 done
 
 for s in "${SOURCES[@]}"; do
-  [[ "$s" == /* ]] || { echo "Źródło musi być ścieżką bezwzględną: $s"; exit 1; }
-  btrfs subvolume show -- "$s" >/dev/null 2>&1 || { echo "To nie jest podwolumen btrfs: $s"; exit 1; }
-  [[ "$(stat -c %u -- "$s")" == 0 ]] || { echo "Źródło musi należeć do roota (np. / albo /home): $s"; exit 1; }
+  [[ "$s" == /* ]] || stop "--source musi zaczynać się od /: $s" "podaj pełną ścieżkę, np. /home"
+  btrfs subvolume show -- "$s" >/dev/null 2>&1 || stop "To nie jest podwolumen btrfs, więc nie da się z niego zrobić migawki: $s" "listę podwolumenów pokaże: sudo btrfs subvolume list /"
+  [[ "$(stat -c %u -- "$s")" == 0 ]] || stop "--source musi należeć do administratora (root): $s" "wybierz / albo /home"
 done
 for t in "${TARGETS[@]}"; do
-  [[ "$t" == /* && "$t" != / ]] || { echo "Cel musi być ścieżką bezwzględną do osobnego folderu: $t"; exit 1; }
+  [[ "$t" == /* && "$t" != / ]] || stop "--target musi być pełną ścieżką do osobnego folderu: $t" "podaj np. /run/media/<login>/KOPIA/btrfs"
   if [[ -d "$t" ]]; then
     # Instalator oddaje ten folder rootowi, więc tylko osobny folder na kopie: nie dowiązanie, na btrfs, a jeśli
     # należy do użytkownika - pusty (inaczej przejęlibyśmy np. katalog domowy albo Dokumenty).
-    [[ "$(realpath -e -- "$t")" == "${t%/}" ]] || { echo "Cel nie może prowadzić przez dowiązanie symboliczne: $t"; exit 1; }
-    [[ "$(stat -f -c %T -- "$t")" == btrfs ]] || { echo "Cel musi być na dysku btrfs: $t"; exit 1; }
+    [[ "$(realpath -e -- "$t")" == "${t%/}" ]] || stop "--target nie może prowadzić przez dowiązanie symboliczne: $t" "podaj prawdziwe miejsce: $(realpath -e -- "$t")"
+    [[ "$(stat -f -c %T -- "$t")" == btrfs ]] || stop "Migawki da się zapisać tylko na dysku btrfs, a tu jest inny system plików: $t" "wybierz folder na dysku sformatowanym jako btrfs"
     if [[ "$(stat -c %u -- "$t")" != 0 && -n "$(ls -A -- "$t")" ]]; then
-      echo "Cel nie jest pusty, a należy do użytkownika - podaj osobny, pusty folder na kopie: $t"; exit 1
+      stop "Folder na kopie nie jest pusty, a należy do użytkownika: $t" "podaj osobny, pusty folder. Skrypt oddaje go administratorowi (root), więc nie może to być folder z Twoimi plikami"
     fi
   else
-    echo "Uwaga: cel $t nie istnieje teraz (dysk odłączony?). Po podłączeniu dysku: sudo install -d -o root -g root -m 0755 '$t'"
+    LATER+=("$t")
   fi
 done
 if [[ -n "$USER_NAME" ]]; then
-  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] && id -u -- "$USER_NAME" >/dev/null 2>&1 || { echo "Nie ma użytkownika: $USER_NAME"; exit 1; }
+  [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] && id -u -- "$USER_NAME" >/dev/null 2>&1 || stop "Na tym komputerze nie ma użytkownika: $USER_NAME" "swój login pokaże: id -un"
 fi
 
+echo "1/3 Pomocnik migawek i jego uprawnienie w systemie"
 install -D -o root -g root -m 0755 "$HERE/explorer3000-root-helper" "$HELPER"
 install -D -o root -g root -m 0644 "$HERE/org.explorer3000.root-helper.policy" "$POLICY"
 # Dopiero po sprawdzeniu wszystkich argumentów. Pomocnik działa tylko w folderach roota, których nikt inny nie może
@@ -90,6 +96,7 @@ for t in "${TARGETS[@]}"; do
   [[ -d "$t" ]] || continue
   if [[ "$(stat -c %u -- "$t")" == 0 ]]; then chmod go-w -- "$t"; else chown root:root -- "$t"; chmod 0755 -- "$t"; fi
 done
+echo "2/3 Dozwolone miejsca: $CONF"
 install -d -o root -g root -m 0755 "${CONF%/*}"
 {
   echo "# Explorer3000 - pomocnik migawek btrfs. Zmiany tylko jako root (sudoedit)."
@@ -102,6 +109,7 @@ chown root:root "$CONF.new"
 chmod 0644 "$CONF.new"
 mv -f -- "$CONF.new" "$CONF"
 
+echo "3/3 Pytanie o hasło"
 if [[ -n "$USER_NAME" ]]; then
   cat > "$RULE.new" <<RULES
 // Explorer3000: migawki btrfs bez hasła dla $USER_NAME (także z harmonogramu). Usuń plik, żeby wrócić do pytania o hasło.
@@ -118,6 +126,13 @@ else
   rm -f -- "$RULE" # reguła bez hasła z poprzedniej instalacji (z --user) nie może zostać po cichu
 fi
 
-echo "Zainstalowano. Konfiguracja: $CONF"
-cat -- "$CONF"
-[[ -n "$USER_NAME" ]] && echo "Reguła bez hasła dla: $USER_NAME ($RULE)" || echo "Bez reguły: przy każdej operacji pytanie o hasło administratora."
+echo
+echo "Gotowe. Pomocnik migawek jest zainstalowany."
+for s in "${SOURCES[@]}"; do echo "  Migawki wolno robić z: $s"; done
+for t in "${TARGETS[@]}"; do echo "  Kopie wolno zapisywać w: $t"; done
+if [[ -n "$USER_NAME" ]]; then echo "  Hasło: bez pytania dla użytkownika $USER_NAME, także z harmonogramu"
+else echo "  Hasło: system zapyta o hasło administratora przy każdej operacji"; fi
+for t in "${LATER[@]}"; do
+  echo "  Zostało: tego folderu teraz nie ma (dysk odłączony?). Podłącz dysk i utwórz go: sudo install -d -o root -g root -m 0755 '$t'"
+done
+echo "Cofnięcie: $ME --uninstall"

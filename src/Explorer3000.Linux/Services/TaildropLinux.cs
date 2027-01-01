@@ -61,7 +61,7 @@ public static class TaildropLinux
             TaildropProblem.UnknownTarget => L.T("Tego urządzenia nie ma w Twojej sieci Tailscale (albo jest wyłączone)."),
             _ => null,
         };
-        if (reason == null) return text.Length > 0 ? text : L.T($"tailscale zakończył się kodem {code}.");
+        if (reason == null) return text.Length > 0 ? text : L.T($"Program tailscale zgłosił błąd i nie podał przyczyny (kod {code}). Spróbuj jeszcze raz.");
         return text.Length > 0 && Taildrop.Classify(stderr) != TaildropProblem.AccessDenied ? reason + "\n\n" + text : reason;
     }
 

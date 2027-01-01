@@ -16,7 +16,7 @@ public static class BuiltInThemes
         // Choinka, czerwone bombki i złoto.
         Theme(Christmas,
             dark: "Window #13251B  Menu #1B3326  Card #12DFF5E3  Stroke #38D9B44A  Hover #1FF3E3B0  Text #FBF6E9  TextMuted #B4C6B6 " +
-                  "Accent #DE404A  Selection #8CC22B36  Drop #59E9B949  Folder #EDBB4C  File #A9BDAE  Document #7FB2E5  Image #D79BE6  Media #63CB86 " +
+                  "Accent #D53D47  AccentText #E7747B  Selection #8CC22B36  Drop #59E9B949  Folder #EDBB4C  File #A9BDAE  Document #7FB2E5  Image #D79BE6  Media #63CB86 " +
                   "Archive #F0D5AE  CodeFile #7CC4E8  Program #FF8A80  Ok #5BC47A  Connected #5BC47A  Warning #F0A94A  Alert #FF8F5A  Held #D9B44A  Error #FF8A80 " + // i18n: bez tłumaczenia
                   "Prompt #E9B949  SyncCopy #5BC47A  SyncUpdate #7FB2E5  SyncDelete #FF8F5A  CompareLeft #7FB2E5  CompareRight #5BC47A  CompareDifferent #F0A94A " +
                   "GroupRun #E9B949  GraphData #DE404A  GraphFiles #E9B949",
@@ -47,7 +47,7 @@ public static class BuiltInThemes
         // Granat nieba, lód i śnieg.
         Theme("zimowa-noc",
             dark: "Window #141B2B  Menu #1D273D  Card #12C9DDFF  Stroke #2E8FB8FF  Hover #1F8FB8FF  Text #EAF1FC  TextMuted #A5B5CF " +
-                  "Accent #3778E4  Selection #803778E4  Folder #86B7F3  File #9FB0C8  Document #6FA3EE  Image #B79CF0  Media #6CCFC0  Archive #CFDCF5  CodeFile #7CD0EE " +
+                  "Accent #3573DB  AccentText #598FE9  Selection #803778E4  Folder #86B7F3  File #9FB0C8  Document #6FA3EE  Image #B79CF0  Media #6CCFC0  Archive #CFDCF5  CodeFile #7CD0EE " +
                   "Program #F28B9B  Ok #6CCFA5  Connected #6CCFA5  Warning #EFB062  Alert #F59A6C  Held #D9BE62  Error #F28B9B  Prompt #7A6CF0  GraphFiles #6CCFC0", // i18n: bez tłumaczenia
             light: "Window #EEF3FA  Menu #FBFDFF  Card #CCFFFFFF  Stroke #332563C9  Hover #142563C9  Text #17233A  TextMuted #52617A " +
                    "Accent #2563C9  Selection #402563C9  Folder #4B8AD6  File #75859C  Document #2F62B8  Image #7A57C2  Media #1F8577  Archive #7D90B5  CodeFile #1C7FA6 " +
@@ -55,7 +55,7 @@ public static class BuiltInThemes
         // Fiolet, róż i pomarańcz.
         Theme("zachod-slonca",
             dark: "Window #241828  Menu #332239  Card #14FFD9E6  Stroke #33F2A65A  Hover #1FF7B7C9  Text #FBEFF3  TextMuted #C9AFC4 " +
-                  "Accent #D94A7B  Selection #80D94A7B  Folder #F2A65A  File #BBA5BC  Document #8FA9F2  Image #D291EA  Media #7CCBA0  Archive #F3CDB4  CodeFile #8CC3F0 " +
+                  "Accent #CA4572  AccentText #E06C94  Selection #80D94A7B  Folder #F2A65A  File #BBA5BC  Document #8FA9F2  Image #D291EA  Media #7CCBA0  Archive #F3CDB4  CodeFile #8CC3F0 " +
                   "Program #FF8B7B  Ok #7CCBA0  Connected #7CCBA0  Warning #F5B461  Alert #FF9466  Held #E0C063  Error #FF8B8B  Prompt #A066F0  GraphFiles #F2A65A", // i18n: bez tłumaczenia
             light: "Window #FFF5EF  Menu #FFFCFA  Card #CCFFFFFF  Stroke #33C2416B  Hover #14C2416B  Text #35202E  TextMuted #755A6B " +
                    "Accent #B93A66  Selection #40C2416B  Folder #DE8636  File #96808F  Document #4964B8  Image #944BB5  Media #32805A  Archive #B07C5C  CodeFile #3578AE " +
@@ -63,7 +63,7 @@ public static class BuiltInThemes
         // Ciepłe brązy i krem.
         Theme("kawa",
             dark: "Window #211A15  Menu #2F261F  Card #12FFE9CF  Stroke #30E0B48A  Hover #1FE0B48A  Text #F4EADF  TextMuted #BBA999 " +
-                  "Accent #AF6F3A  Selection #80AF6F3A  Folder #DDAB69  File #B3A596  Document #8DB0D6  Image #C79ACB  Media #93BD83  Archive #E3D2BA  CodeFile #86BCCB " +
+                  "Accent #A46837  AccentText #BC865A  Selection #80AF6F3A  Folder #DDAB69  File #B3A596  Document #8DB0D6  Image #C79ACB  Media #93BD83  Archive #E3D2BA  CodeFile #86BCCB " +
                   "Program #E88B73  Ok #93BD83  Connected #93BD83  Warning #EAB05F  Alert #F09560  Held #D4BA63  Error #EE8C7C  Prompt #C98A4B  SyncCopy #93BD83  CompareRight #93BD83  GraphFiles #93BD83", // i18n: bez tłumaczenia
             light: "Window #F7F0E6  Menu #FFFBF5  Card #CCFFFDF9  Stroke #338A5528  Hover #148A5528  Text #2F241B  TextMuted #6B5B4C " +
                    "Accent #8A5528  Selection #408A5528  Folder #BC8038  File #8E8072  Document #3C6796  Image #87588F  Media #4F7B40  Archive #9A7F5B  CodeFile #35728A " +

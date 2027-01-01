@@ -128,6 +128,6 @@ public sealed class SyncPlanRow : System.ComponentModel.INotifyPropertyChanged
         if (day == today) return L.T($"dziś {at}");
         if (day == today.AddDays(1)) return L.T($"jutro {at}");
         if (day == today.AddDays(-1)) return L.T($"wczoraj {at}");
-        return t.ToString("yyyy-MM-dd HH:mm");
+        return Fmt.When(t);
     }
 }

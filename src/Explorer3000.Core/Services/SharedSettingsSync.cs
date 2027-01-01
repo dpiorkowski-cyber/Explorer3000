@@ -9,8 +9,12 @@ public sealed class SharedSettingsException(string message, Exception? inner = n
 /// <summary>Element wspólnych ustawień w wyniku: rodzaj (np. „ulubione”) i nazwa dla użytkownika.</summary>
 public sealed record SharedItem(string Section, string Name);
 
-/// <summary>Element zmieniony na obu komputerach, do wyboru wersji. Opisy mówią tylko, czym wersje się różnią.</summary>
-public sealed record SharedConflict(string Key, string Name, string Here, string There);
+/// <summary>Element zmieniony na obu komputerach, do wyboru wersji. Różnice to tylko te cechy, które nie są takie same.</summary>
+public sealed record SharedConflict(string Key, string Name, bool RemovedHere, bool RemovedThere, IReadOnlyList<SharedDifference> Differences)
+{
+    /// <summary>Podpis wyboru: skutek na obu komputerach.</summary>
+    public static string Choice(bool removed) => removed ? L.T("usuń na obu") : L.T("ta wersja");
+}
 
 public enum SharedHealth { Off, Todo, Works, Fails }
 
@@ -386,8 +390,7 @@ public sealed class SharedSettingsSync(string folder, string password, string? s
             foreach (var key in merge.Waiting.Where(Mine))
             {
                 var (mine, other) = (local.GetValueOrDefault(key), remote.GetValueOrDefault(key));
-                plan.Conflicts.Add(new(key, s.Describe(key, mine ?? other), Version(mine, other), Version(other, mine)));
-                string Version(string? value, string? than) => value == null ? L.T("usunięte") : s.Compare(key, value, than);
+                plan.Conflicts.Add(new(key, s.Describe(key, mine ?? other), mine == null, other == null, s.Differences(key, mine, other)));
             }
             var here = merge.Local.Where(c => c.Value == null && Mine(c.Key)).Select(c => s.Describe(c.Key, local.GetValueOrDefault(c.Key))).ToList();
             if (Many(here.Count, local.Keys.Count(Mine))) plan.MassDelete.AddRange(here);

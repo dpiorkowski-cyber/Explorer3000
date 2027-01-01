@@ -160,7 +160,7 @@ if ({(disconnect ? "$true" : "$false")}) {{
             {
                 string msg = "";
                 try { msg = File.ReadAllText(errFile).Trim(); } catch { }
-                throw new ShareException(msg.Length > 0 ? msg : L.T($"PowerShell zakończył się kodem {p.ExitCode}."));
+                throw new ShareException(msg.Length > 0 ? msg : L.T($"Program PowerShell zgłosił błąd i nie podał przyczyny (kod {p.ExitCode}). Spróbuj jeszcze raz."));
             }
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)

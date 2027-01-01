@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services.Sync;
 using Button = System.Windows.Controls.Button;
@@ -14,13 +15,15 @@ public sealed partial class SyncJobDialog
     sealed record HookBoxes(TextBox Program, TextBox Arguments, TextBox Timeout);
 
     readonly Expander _hooksExp = new();
-    readonly TextBlock _hooksSummary = new();
+    readonly TextBlock _hooksSummary = Steady.Line(Label("", secondary: true, size: 13));
     HookBoxes? _before, _after;
 
     void AddHooksSection(StackPanel body, SyncJob src)
     {
         var panel = new StackPanel();
-        panel.Children.Add(Label(L.T("Program albo skrypt uruchamiany przed każdym przebiegiem (także z harmonogramu) i po nim, np. zatrzymanie usługi i zrzut bazy przed kopią. Argumenty: spacje rozdzielają, cudzysłowy grupują, bez zmiennych i powłoki. Błąd albo przekroczony czas polecenia „przed” wstrzymuje przebieg; „po” uruchamia się zawsze, gdy „przed” się udało (wynik w zmiennej E3K_RESULT: ok, errors, held, cancelled; nazwa zadania w E3K_JOB)."), secondary: true, size: 12));
+        var help = Label(L.T("Program albo skrypt uruchamiany przed każdym przebiegiem (także z harmonogramu) i po nim, np. zatrzymanie usługi przed kopią. Argumenty rozdziela się spacjami, a te ze spacją bierze w cudzysłów. Gdy polecenie „przed” się nie uda, przebieg nie rusza. Polecenie „po” uruchamia się zawsze, gdy „przed” się udało."), secondary: true, size: 12);
+        help.ToolTip = L.T("Polecenie „po” dostaje wynik w zmiennej E3K_RESULT (ok, errors, held, cancelled), a nazwę zadania w E3K_JOB. Powłoka i zmienne w argumentach nie działają.");
+        panel.Children.Add(help);
         _before = AddHookRows(panel, L.T("Przed:"), src.Before);
         _after = AddHookRows(panel, L.T("Po:"), src.After);
         body.Children.Add(Section(_hooksExp, L.T("Polecenia przed i po"), _hooksSummary, panel));

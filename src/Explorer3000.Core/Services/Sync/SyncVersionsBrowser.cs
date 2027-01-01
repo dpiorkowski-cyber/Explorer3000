@@ -8,6 +8,19 @@ public sealed record SyncVersion(string Path, string Relative, DateTime Stamp, l
 {
     /// <summary>Czas modyfikacji zawartości (wersja zachowuje czas oryginału).</summary>
     public DateTime Modified { get; init; }
+
+    /// <summary>Czym różni się wielkością od pliku, który leży tam teraz: „większy o 5 KB”. Pusty, gdy pliku nie ma.</summary>
+    public string Against(long? now) => now is not { } size ? "" : Size == size ? L.T("ten sam rozmiar")
+        : Size > size ? L.T($"większy o {Fmt.Size(Size - size)}") : L.T($"mniejszy o {Fmt.Size(size - Size)}");
+}
+
+/// <summary>Dzień, w którym synchronizacja zastąpiła albo usunęła pliki folderu.</summary>
+/// <param name="First">Pierwsza zmiana tego dnia.</param>
+/// <param name="Files">Ile różnych plików się zmieniło.</param>
+public sealed record SyncChangeDay(DateTime First, int Files)
+{
+    /// <summary>Minuta tuż przed zmianą, do przywrócenia stanu sprzed niej (pole godziny nie ma sekund, liczy się jej koniec).</summary>
+    public DateTime Before => new DateTime(First.Year, First.Month, First.Day, First.Hour, First.Minute, 0, First.Kind).AddMinutes(-1);
 }
 
 /// <summary>
@@ -75,6 +88,16 @@ public sealed class SyncVersionIndex
     /// <summary>Wszystkie wersje w folderze i podfolderach, od najnowszej.</summary>
     public IEnumerable<SyncVersion> VersionsUnder(string folder) =>
         FilesUnder(folder).SelectMany(r => Files[r]).OrderByDescending(v => v.Stamp).ThenBy(v => v.Relative, StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>Dni, w których coś się w folderze zmieniło, od najnowszego.</summary>
+    public IReadOnlyList<SyncChangeDay> Changes(string folder) =>
+        VersionsUnder(folder).GroupBy(v => v.Stamp.Date).OrderByDescending(g => g.Key)
+            .Select(g => new SyncChangeDay(g.Min(v => v.Stamp), g.Select(v => v.Relative).Distinct(PathUtil.Comparer).Count())).ToList();
+
+    /// <summary>Foldery pasujące do filtra i te, w których leżą ("" = cała para).</summary>
+    public IEnumerable<string> Folders(string? text) =>
+        Files.Keys.Select(k => Path.GetDirectoryName(k) ?? "").Distinct(PathUtil.Comparer)
+            .Where(f => string.IsNullOrWhiteSpace(text) || f.Contains(text.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
     /// <summary>Pliki pasujące do filtra (fragment ścieżki względnej, bez rozróżniania wielkości liter).</summary>
     public IEnumerable<string> Filter(string? text) =>

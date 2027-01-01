@@ -27,7 +27,7 @@ public sealed class TidyScan(TidyRequest request)
     /// <summary>Tyle bajtów początku wystarcza, żeby odrzucić większość plików o przypadkiem równym rozmiarze.</summary>
     const int StartBytes = 64 * 1024;
     const long LargeSize = 100L << 20;
-    static readonly TimeSpan OldAge = TimeSpan.FromDays(730);
+    const int LargeYears = 2, VideoYears = 3;
 
     /// <summary>Plik, którego rozmiar powtarza się gdzieś jeszcze.</summary>
     sealed class Candidate
@@ -49,6 +49,9 @@ public sealed class TidyScan(TidyRequest request)
     /// <summary>Plik z zapisanymi sumami (testy podmieniają).</summary>
     internal string? SumsPath { get; init; }
     internal DateTime Now { get; init; } = DateTime.Now;
+    /// <summary>Czy dysk zapisuje daty otwarcia (testy podmieniają).</summary>
+    internal AccessTimeInfo? Access { get; init; }
+    LastUse _use = null!;
 
     public TidyProgress Progress => new(_stage, Interlocked.Read(ref _files), Interlocked.Read(ref _toRead), Interlocked.Read(ref _read),
         Interlocked.Read(ref _bytesToRead), Interlocked.Read(ref _bytesRead), Volatile.Read(ref _known), _current);
@@ -60,6 +63,7 @@ public sealed class TidyScan(TidyRequest request)
     {
         _stage = TidyStage.Source;
         var source = PathUtil.Normalize(request.Source);
+        _use = new LastUse(Access ?? AccessTimes.For(source));
         var scanner = new DiskUsageScanner(source, new DiskUsageOptions
         {
             FilesListed = (node, files) =>
@@ -122,7 +126,8 @@ public sealed class TidyScan(TidyRequest request)
                 var here = c.Here!.Value;
                 (here.Folder.Sums ??= new Sum256?[here.Folder.Groups.Length])[here.Index] = same.Key;
             }
-            foreach (var extra in found.Places.Count > 0 ? found.Here : found.Here.Skip(1)) extra.Folder.Groups[extra.Index] = TidyGroup.Same;
+            bool elsewhere = found.Places.Count > 0;
+            foreach (var extra in elsewhere ? found.Here : found.Here.Skip(1)) extra.Folder.Groups[extra.Index] = elsewhere ? TidyGroup.Same : TidyGroup.SameHere;
         }
 
         Total(folders[scanner.Root]);
@@ -130,6 +135,8 @@ public sealed class TidyScan(TidyRequest request)
         return new TidyIndex(request, scanner, folders, copies, notes)
         {
             Unreadable = _unreadable,
+            Use = _use,
+            OtherDisk = places.Count > 0 && places.All(p => PhysicalDisks.AreDifferent(source, p)),
             KnownSums = _known,
             ComputedSums = _computed,
             UnusedLists = unusedLists,
@@ -162,9 +169,10 @@ public sealed class TidyScan(TidyRequest request)
     TidyGroup ByKind(DiskFile f)
     {
         var ext = Path.GetExtension(f.Name);
+        if (TidyKinds.Videos.Contains(ext)) return _use.IsBefore(f, Now.AddYears(-VideoYears)) ? TidyGroup.OldVideos : TidyGroup.Media;
         if (TidyKinds.Media.Contains(ext)) return TidyGroup.Media;
         if (TidyKinds.Documents.Contains(ext)) return TidyGroup.Documents;
-        return f.Size >= LargeSize && f.Modified < Now - OldAge ? TidyGroup.Large : TidyGroup.Other;
+        return f.Size >= LargeSize && _use.IsBefore(f, Now.AddYears(-LargeYears)) ? TidyGroup.Large : TidyGroup.Other;
     }
 
     static void Total(TidyFolder folder)
@@ -338,11 +346,16 @@ public sealed class TidyScan(TidyRequest request)
 /// <summary>Rodzaje plików do grup „zdjęcia, filmy i muzyka” oraz „dokumenty”.</summary>
 static class TidyKinds
 {
+    public static readonly HashSet<string> Videos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpg", ".mpeg", ".mts", ".m2ts", ".vob", ".3gp", ".flv", ".ogv", ".mod",
+    };
+
+    /// <summary>Zdjęcia i dźwięk; filmy są osobno.</summary>
     public static readonly HashSet<string> Media = new(Preview.ImageExtensions, StringComparer.OrdinalIgnoreCase)
     {
         ".heic", ".heif", ".avif", ".jxl", ".tif", ".tiff", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".orf", ".rw2", ".raf", ".dng", ".pef", ".srw",
         ".psd", ".xcf", ".kra",
-        ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".mpg", ".mpeg", ".mts", ".m2ts", ".vob", ".3gp", ".flv", ".ogv", ".mod",
         ".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wma", ".aiff", ".ape", ".mid", ".midi",
     };
 

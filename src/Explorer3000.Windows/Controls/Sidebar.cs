@@ -181,19 +181,19 @@ public sealed partial class Sidebar : UserControl
     // Przypięte - API dla reszty aplikacji
     // =====================================================================
 
-    public bool IsPinned(string path) => _cfg.Pinned.Any(p => PathUtil.SamePath(p.Path, path));
+    public bool IsPinned(string path) => _cfg.Pinned.Any(p => PinnedPath.Same(p.Path, path));
 
     public void Pin(string path)
     {
-        if (IsPinned(path) || !(IsNetwork(path) || FolderProbe.Exists(path))) return;
-        _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(path) });
+        if (IsPinned(path) || !(IsNetwork(path) || FolderProbe.Exists(path)) || PinnedPath.ForSaving(path) is not { } saved) return;
+        _cfg.Pinned.Add(new PinnedFolder { Path = saved });
         Rebuild();
         ConfigChanged?.Invoke();
     }
 
     public void Unpin(string path)
     {
-        if (_cfg.Pinned.RemoveAll(p => PathUtil.SamePath(p.Path, path)) > 0)
+        if (_cfg.Pinned.RemoveAll(p => PinnedPath.Same(p.Path, path)) > 0)
         {
             Rebuild();
             ConfigChanged?.Invoke();
@@ -217,7 +217,8 @@ public sealed partial class Sidebar : UserControl
     /// nawigacją: niedostępny serwer odpowiada po kilkunastu sekundach, a <c>\\wsl.localhost</c> uruchamia WSL.
     /// Panel sprawdza ją sam w tle i w razie potrzeby prosi o zalogowanie.
     /// </summary>
-    static bool IsNetwork(string path) => path.StartsWith(@"\\", StringComparison.Ordinal);
+    // Także folder na serwerze (sftp://…): łączy się dopiero panel, tam też jest pytanie o hasło i powód, gdy się nie uda.
+    static bool IsNetwork(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || RemotePath.IsRemote(path);
 
     // FolderProbe: dysk pytany w tle - odłączony dysk sieciowy z literą też potrafi trzymać odpowiedź.
     static bool Available(string path) => KnownPaths.IsThisPc(path) || IsNetwork(path) || FolderProbe.Exists(path);
@@ -233,6 +234,17 @@ public sealed partial class Sidebar : UserControl
             _foldersPosted = 0;
             Rebuild();
         }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Niedostępna pozycja menu mówi dlaczego.</summary>
+    static string Why(string header, string? blocked) => blocked == null ? header : $"{header} ({blocked})";
+
+    /// <summary>Coś się nie udało: powód i przycisk, który robi następny krok.</summary>
+    internal static void Problem(FrameworkElement over, string title, string text, string button, Action run)
+    {
+        ErrorLog.WriteShown(text);
+        if (Window.GetWindow(over) is not { } owner) App.Ops.Warn(text);
+        else if (Dialogs.ChoiceDialog.Ask(owner, title, SystemMessages.Explain(text), button, L.T("Zamknij")) == 0) run();
     }
 
     IntPtr OwnerHandle => Window.GetWindow(this) is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
@@ -272,9 +284,10 @@ public sealed partial class Sidebar : UserControl
         bool open = !_cfg.SidebarPinnedCollapsed;
         _topRow.Height = new GridLength(open ? 1 - _cfg.SidebarPinnedRatio : 1, GridUnitType.Star);
         _pinRow.Height = open ? new GridLength(_cfg.SidebarPinnedRatio, GridUnitType.Star) : GridLength.Auto;
+        // układ: sekcję zwija i rozwija tylko użytkownik (klik w nagłówek, „Nowa grupa”), nic nad nagłówkiem się nie przesuwa
         _splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _pinScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _pinChevron.Text = open ? "▾" : "▸";
+        _pinScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed; // układ: jak wyżej, klik użytkownika w nagłówek
+        _pinChevron.Text = open ? "▾" : "▸"; // układ: znaczek ma stałą szerokość 14
     }
 
     /// <summary>
@@ -328,6 +341,7 @@ public sealed partial class Sidebar : UserControl
 
     public void Rebuild()
     {
+        // układ: lista stałej wielkości przewijana w środku, wiersze mają jedną wysokość
         _rows.Children.Clear();
         _orderOf.Clear();
         _sectionKeys.Clear();
@@ -595,9 +609,9 @@ public sealed partial class Sidebar : UserControl
         if (!_orderOf.TryGetValue(row, out var o) || !_sectionKeys.TryGetValue(o.Section, out var keys) || keys.Count < 2) return;
         int i = keys.FindIndex(k => k.Equals(o.Key, StringComparison.OrdinalIgnoreCase));
         cm.Items.Add(new Separator());
-        var up = new MenuItem { Header = L.T("Przesuń wyżej"), IsEnabled = i > 0 };
+        var up = new MenuItem { Header = Why(L.T("Przesuń wyżej"), i > 0 ? null : L.T("już pierwszy")), IsEnabled = i > 0 };
         up.Click += (_, _) => MoveItem(o.Section, o.Key, i - 1);
-        var down = new MenuItem { Header = L.T("Przesuń niżej"), IsEnabled = i < keys.Count - 1 };
+        var down = new MenuItem { Header = Why(L.T("Przesuń niżej"), i < keys.Count - 1 ? null : L.T("już ostatni")), IsEnabled = i < keys.Count - 1 };
         down.Click += (_, _) => MoveItem(o.Section, o.Key, i + 1);
         cm.Items.Add(up);
         cm.Items.Add(down);
@@ -608,7 +622,6 @@ public sealed partial class Sidebar : UserControl
     {
         _orderOf[row] = (section, key);
         row.AllowDrop = true;
-        var basePadding = row.Padding;
 
         row.PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -636,11 +649,7 @@ public sealed partial class Sidebar : UserControl
             int i = _sectionKeys[section].FindIndex(k => k.Equals(parts[1], StringComparison.OrdinalIgnoreCase));
             return i < 0 ? null : i;
         }
-        void Hide()
-        {
-            row.BorderThickness = new Thickness(0);
-            row.Padding = basePadding;
-        }
+        void Hide() => DropLine.Show(row, 0);
         void Over(object sender, DragEventArgs e)
         {
             if (!e.Data.GetDataPresent(ItemFormat)) return;
@@ -653,12 +662,7 @@ public sealed partial class Sidebar : UserControl
                 return;
             }
             e.Effects = DragDropEffects.Move;
-            bool up = from > target;
-            row.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
-            row.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
-            row.Padding = up
-                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
-                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+            DropLine.Show(row, from > target ? 1 : 2);
         }
         row.DragEnter += Over;
         row.DragOver += Over;
@@ -683,7 +687,8 @@ public sealed partial class Sidebar : UserControl
         try { Process.Start(new ProcessStartInfo(place.Launch!) { UseShellExecute = true }); }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się uruchomić {place.Name}:\n{ex.Message}"));
+            Problem(this, L.T("Chmura"), L.T($"Nie udało się uruchomić {place.Name}:\n{ex.Message}") + "\n\n" + L.T("Sprawdź, czy ten program jest zainstalowany, a potem spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => LaunchCloud(place));
             return;
         }
         App.Ops.Status(L.T($"Uruchamianie {place.Name}… dysk pojawi się na pasku po zalogowaniu programu."));
@@ -775,17 +780,14 @@ public sealed partial class Sidebar : UserControl
     /// </summary>
     void AddNetworkPlace()
     {
-        var dlg = new InputDialog(L.T("Dodaj lokalizację sieciową"), L.T("Adres serwera albo udziału, np. \\\\nas albo \\\\nas\\dane:"), @"\\")
+        var dlg = new InputDialog(L.T("Dodaj lokalizację sieciową"), L.T("Adres serwera albo udziału, np. \\\\nas albo \\\\nas\\dane:"), @"\\", ok: L.T("Dodaj"),
+            check: text => ToUnc(text) == null ? L.T("To nie wygląda na adres sieciowy. Wpisz np. \\\\nas albo \\\\nas\\dane.") : null)
         {
             Owner = Window.GetWindow(this),
         };
         if (dlg.ShowDialog() != true) return;
         var unc = ToUnc(dlg.Value);
-        if (unc == null)
-        {
-            App.Ops.Warn(L.T("To nie wygląda na adres sieciowy. Wpisz np. \\\\nas albo \\\\nas\\dane."));
-            return;
-        }
+        if (unc == null) return;
         if (!_cfg.NetworkPlaces.Any(p => p.Equals(unc, StringComparison.OrdinalIgnoreCase)))
         {
             _cfg.NetworkPlaces.Add(unc);
@@ -806,6 +808,34 @@ public sealed partial class Sidebar : UserControl
         return @"\\" + t;
     }
 
+    void ReconnectDrive(Network.MappedDrive m)
+    {
+        var err = Network.Reconnect(OwnerHandle, m);
+        if (err == null)
+        {
+            RefreshDrives();
+            NavigateRequested?.Invoke(m.Root);
+        }
+        else if (err.Length > 0)
+            Problem(this, L.T("Sieć"), L.T($"Nie udało się połączyć z {m.Remote}:\n{err}") + "\n\n" + L.T("Sprawdź sieć i czy serwer działa, a potem spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => ReconnectDrive(m));
+    }
+
+    void DisconnectDrive(Network.MappedDrive m)
+    {
+        var err = Network.Disconnect(m.Letter, force: false);
+        if (err != null && Window.GetWindow(this) is { } w && Pieces.Confirm(w, L.T("Odłącz dysk sieciowy"),
+                L.T($"Nie udało się odłączyć {m.Letter}:\n{err}\n\nOdłączyć mimo to? Otwarte pliki z tego dysku mogą stracić niezapisane zmiany."),
+                L.T("Odłącz mimo to"), L.T("Anuluj")))
+        {
+            err = Network.Disconnect(m.Letter, force: true);
+            if (err != null)
+                Problem(this, L.T("Odłącz dysk sieciowy"), L.T($"Nie udało się odłączyć {m.Letter}:\n{err}") + "\n\n" + L.T("Zamknij programy, które mają otwarte pliki z tego dysku, i spróbuj ponownie."),
+                    L.T("Spróbuj ponownie"), () => DisconnectDrive(m));
+        }
+        RefreshDrives();
+    }
+
     void AttachMappedDrive(Border row, Network.MappedDrive m)
     {
         row.MouseLeftButtonUp += (_, e) =>
@@ -816,7 +846,9 @@ public sealed partial class Sidebar : UserControl
                 var err = Network.Reconnect(OwnerHandle, m);
                 if (err != null)
                 {
-                    if (err.Length > 0) App.Ops.Warn(L.T($"Nie udało się połączyć z {m.Remote}:\n{err}"));
+                    if (err.Length > 0)
+                        Problem(this, L.T("Sieć"), L.T($"Nie udało się połączyć z {m.Remote}:\n{err}") + "\n\n" + L.T("Sprawdź sieć i czy serwer działa, a potem spróbuj ponownie."),
+                            L.T("Spróbuj ponownie"), () => ReconnectDrive(m));
                     return;
                 }
                 RefreshDrives();
@@ -827,28 +859,20 @@ public sealed partial class Sidebar : UserControl
         {
             e.Handled = true;
             var cm = new ContextMenu { PlacementTarget = row, Placement = PlacementMode.MousePoint };
-            void Add(string header, Action action, bool enabled = true)
+            void Add(string header, Action action, string? blocked = null)
             {
-                var mi = new MenuItem { Header = header, IsEnabled = enabled };
+                var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
                 mi.Click += (_, _) => action();
                 cm.Items.Add(mi);
             }
-            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(m.Root), m.Connected);
-            Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(m.Root), m.Connected);
+            var off = m.Connected ? null : L.T("nie jest połączone");
+            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(m.Root), off);
+            Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(m.Root), off);
             cm.Items.Add(new Separator());
-            if (IsPinned(m.Root)) Add(L.T("Odepnij z paska"), () => Unpin(m.Root));
-            else Add(L.T("Przypnij do paska"), () => Pin(m.Root), m.Connected);
+            if (IsPinned(m.Root)) Add(L.T("Odepnij z paska bocznego"), () => Unpin(m.Root));
+            else Add(L.T("Przypnij do paska bocznego"), () => Pin(m.Root), off);
             cm.Items.Add(new Separator());
-            Add(L.T($"Odłącz dysk {m.Letter}"), () =>
-            {
-                var err = Network.Disconnect(m.Letter, force: false);
-                if (err != null && MessageBox.Show(Window.GetWindow(this),
-                        L.T($"Nie udało się odłączyć {m.Letter}:\n{err}\n\nOdłączyć mimo to? Otwarte pliki z tego dysku mogą stracić niezapisane zmiany."),
-                        L.T("Odłącz dysk sieciowy"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
-                    err = Network.Disconnect(m.Letter, force: true);
-                if (err != null) App.Ops.Warn(L.T($"Nie udało się odłączyć {m.Letter}:\n{err}"));
-                RefreshDrives();
-            });
+            Add(L.T($"Odłącz dysk {m.Letter}"), () => DisconnectDrive(m));
             AddOrderMenu(cm, row);
             cm.IsOpen = true;
         };
@@ -857,7 +881,8 @@ public sealed partial class Sidebar : UserControl
     Border MakeRow(int level, string text, ImageSource? icon, SymbolRegular? symbol,
         bool? expanded, Action<bool>? onToggle, string? tooltip = null)
     {
-        var dock = new DockPanel { LastChildFill = true };
+        // Jedna wysokość wszystkich wierszy: znaczek z innej czcionki (⚠, ★) nie może podnieść jednego z nich.
+        var dock = new DockPanel { Height = 20 };
 
         FrameworkElement chevron;
         if (expanded is bool open && onToggle != null)
@@ -940,17 +965,18 @@ public sealed partial class Sidebar : UserControl
             e.Handled = true;
             var cm = new ContextMenu { PlacementTarget = row, Placement = PlacementMode.MousePoint };
 
-            void Add(string header, Action action, bool enabled = true)
+            void Add(string header, Action action, string? blocked = null)
             {
-                var mi = new MenuItem { Header = header, IsEnabled = enabled };
+                var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
                 mi.Click += (_, _) => action();
                 cm.Items.Add(mi);
             }
 
             bool exists = Available(path);
-            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), exists);
+            var gone = exists ? null : L.T("folder niedostępny");
+            Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), gone);
             if (!KnownPaths.IsThisPc(path))
-                Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
+                Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), gone);
 
             if (pin != null)
             {
@@ -958,36 +984,54 @@ public sealed partial class Sidebar : UserControl
                 Add(L.T("Zmień nazwę wyświetlaną…"), () => RenamePin(pin));
                 // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
                 var tree = PinTree;
-                Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
-                Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+                Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1) ? null : L.T("już pierwszy"));
+                Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1) ? null : L.T("już ostatni"));
                 cm.Items.Add(PinMoveToGroupMenu(pin));
                 cm.Items.Add(new Separator());
-                Add(L.T("Odepnij"), () => Unpin(pin.Path));
+                Add(L.T("Odepnij z paska bocznego"), () => Unpin(pin.Path));
             }
             else if (pinnable)
             {
                 cm.Items.Add(new Separator());
-                if (IsPinned(path)) Add(L.T("Odepnij z paska"), () => Unpin(path));
-                else Add(L.T("Przypnij do paska"), () => Pin(path), exists);
+                if (IsPinned(path)) Add(L.T("Odepnij z paska bocznego"), () => Unpin(path));
+                else Add(L.T("Przypnij do paska bocznego"), () => Pin(path), gone);
             }
 
             if (networkPlace != null)
             {
                 cm.Items.Add(new Separator());
-                Add(L.T("Zaloguj się jako inny użytkownik…"), () =>
+                void SignIn()
                 {
                     var err = Network.Connect(OwnerHandle, networkPlace, prompt: true);
                     if (err == null) NavigateRequested?.Invoke(networkPlace);
-                    else if (err.Length > 0) App.Ops.Warn(L.T($"Nie udało się połączyć z {networkPlace}:\n{err}"));
-                });
+                    else if (err.Length > 0)
+                        Problem(this, L.T("Sieć"), L.T($"Nie udało się połączyć z {networkPlace}:\n{err}") + "\n\n" + L.T("Sprawdź sieć i czy serwer działa, a potem spróbuj ponownie."),
+                            L.T("Spróbuj ponownie"), SignIn);
+                }
+                Add(L.T("Zaloguj się jako inny użytkownik…"), SignIn);
                 Add(L.T("Usuń z listy"), () =>
                 {
+                    if (Window.GetWindow(this) is not { } owner || !Pieces.Confirm(owner, L.T("Usuń z listy"),
+                            L.T($"Usunąć adres {networkPlace} z sekcji Sieć?\nZniknie tylko ten wpis. Pliki na serwerze i zapamiętane hasło zostają."),
+                            L.T("Usuń"), L.T("Anuluj"))) return;
                     _cfg.NetworkPlaces.RemoveAll(p => p.Equals(networkPlace, StringComparison.OrdinalIgnoreCase));
                     Rebuild();
                     ConfigChanged?.Invoke();
                 });
             }
 
+            if (RemotePath.IsRemote(path))
+            {
+                // Eksplorator Windows nie zna adresów sftp://, za to terminal na serwerze - tak.
+                if (Remote.ConnectionFor(path) is { Protocol: RemoteProtocol.Sftp } ssh)
+                {
+                    cm.Items.Add(new Separator());
+                    Add(L.T("Terminal SSH tutaj"), () => HostActions.OpenSshHere(ssh, RemotePath.ServerPath(path)));
+                }
+                AddOrderMenu(cm, row);
+                cm.IsOpen = true;
+                return;
+            }
             cm.Items.Add(new Separator());
             Add(L.T("Pokaż w Eksploratorze Windows"), () =>
             {
@@ -997,7 +1041,7 @@ public sealed partial class Sidebar : UserControl
                     Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
                 }
                 catch { }
-            }, exists);
+            }, gone);
             AddOrderMenu(cm, row);
             cm.IsOpen = true;
         };
@@ -1006,7 +1050,7 @@ public sealed partial class Sidebar : UserControl
     void RenamePin(PinnedFolder pin)
     {
         var current = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var dlg = new InputDialog(L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current)
+        var dlg = new InputDialog(L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current, ok: L.T("Zapisz"))
         {
             Owner = Window.GetWindow(this),
         };
@@ -1112,7 +1156,7 @@ public sealed partial class Sidebar : UserControl
 
     void ShowLabel(DragEventArgs e, string text)
     {
-        _dragText.Text = text;
+        _dragText.Text = text; // układ: dymek przy kursorze w osobnym Popup, leży nad paskiem
         var p = e.GetPosition(_root);
         _dragPopup.HorizontalOffset = p.X + 16;
         _dragPopup.VerticalOffset = p.Y + 22;

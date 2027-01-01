@@ -43,16 +43,14 @@ public static class VaultDialogs
     /// Jedno hasło ze sprawdzeniem (null = dobre, inaczej komunikat). Sprawdzanie w tle (Argon2), przy złym haśle
     /// okno zostaje z komunikatem. <paramref name="extra"/>: przycisk, który zamyka okno z <see cref="PromptResult.Extra"/>.
     /// </summary>
-    public static async Task<PromptResult> PasswordPrompt(Window? owner, string title, string text, Func<string, Task<string?>> check,
+    public static async Task<PromptResult> PasswordPrompt(Window? owner, string title, string text, string submit, Func<string, Task<string?>> check,
         string? hint = null, string? extra = null)
     {
         var w = new DialogWindow(title, 500);
         w.Body.Children.Add(Look.Text(text, 14));
         var box = new TextBox { PasswordChar = '•' };
         w.Body.Children.Add(box);
-        var error = Note("", Error);
-        error.IsVisible = false;
-        w.Body.Children.Add(error);
+        var status = w.Status; // miejsce na błąd jest od początku
         if (hint != null) w.Body.Children.Add(Note(hint));
         var result = PromptResult.Cancel;
         bool busy = false;
@@ -63,13 +61,12 @@ public static class VaultDialogs
             var pw = box.Text ?? "";
             if (pw.Length == 0)
             {
-                error.Text = L.T("Wpisz hasło.");
-                error.IsVisible = true;
+                status.Error(L.T("Wpisz hasło."));
                 return;
             }
             busy = true;
             ok!.IsEnabled = box.IsEnabled = false;
-            error.IsVisible = false;
+            status.Info(L.T("Sprawdzam hasło…"));
             w.Cursor = new Cursor(StandardCursorType.Wait);
             string? err;
             try { err = await check(pw); }
@@ -86,8 +83,7 @@ public static class VaultDialogs
                 w.Close(true);
                 return;
             }
-            error.Text = err;
-            error.IsVisible = true;
+            status.Error(err);
             box.Text = "";
             box.Focus();
         }
@@ -98,7 +94,7 @@ public static class VaultDialogs
                 result = PromptResult.Extra;
                 w.Close(false);
             });
-        ok = w.AddButton("OK", Submit, primary: true);
+        ok = w.AddButton(submit, Submit, primary: true);
         w.AddButton(L.T("Anuluj"), () => { if (!busy) w.Close(false); });
         w.Closing += (_, e) => { if (busy) e.Cancel = true; };
         w.Opened += (_, _) => box.Focus();
@@ -109,7 +105,7 @@ public static class VaultDialogs
     /// <summary>Nowe hasło dwa razy (opcjonalnie z obecnym i jego sprawdzeniem). Null = anulowano.</summary>
     public static async Task<string?> NewPassword(Window? owner, string title, string intro, string okText, Func<string, Task<string?>>? checkCurrent = null)
     {
-        var w = new DialogWindow(title, 540);
+        var w = new DialogWindow(title, 540) { StatusLines = 3 };
         w.Body.Children.Add(Look.Text(intro, 13));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("130,*") };
         TextBox Row(string label)
@@ -129,27 +125,23 @@ public static class VaultDialogs
         var fresh = Row(L.T("Nowe hasło"));
         var repeat = Row(L.T("Powtórz"));
         w.Body.Children.Add(grid);
-        var warning = Note("", Warning);
-        var error = Note("", Error);
-        warning.IsVisible = error.IsVisible = false;
-        w.Body.Children.Add(warning);
-        w.Body.Children.Add(error);
-        warning.MinHeight = 32;
-        w.Reserve(warning);
+        var status = w.Status;
+        string weak = "";
+        void ShowWeak()
+        {
+            if (weak.Length > 0) status.Warn(weak);
+            else status.Clear();
+        }
         fresh.TextChanged += (_, _) =>
         {
-            var msg = HostsVault.PasswordWarning(fresh.Text ?? "");
-            warning.Text = msg ?? "";
-            warning.IsVisible = msg != null;
+            weak = HostsVault.PasswordWarning(fresh.Text ?? "") ?? "";
+            ShowWeak();
         };
+        repeat.TextChanged += (_, _) => ShowWeak();
         string? result = null;
         bool busy = false;
         Button? ok = null;
-        void Fail(string text)
-        {
-            error.Text = text;
-            error.IsVisible = true;
-        }
+        void Fail(string text) => status.Error(text);
         async void Submit()
         {
             if (busy) return;
@@ -160,6 +152,7 @@ public static class VaultDialogs
             {
                 busy = true;
                 ok!.IsEnabled = false;
+                status.Info(L.T("Sprawdzam obecne hasło…"));
                 w.Cursor = new Cursor(StandardCursorType.Wait);
                 string? err;
                 try { err = await checkCurrent(current.Text!); }
@@ -231,20 +224,26 @@ public static class VaultDialogs
 /// </summary>
 public sealed class HostsVaultWindow : DialogWindow
 {
-    readonly TextBlock _state = Look.Text("", 15, bold: true);
-    readonly TextBlock _details = Look.Text("", 12, muted: true);
-    readonly WrapPanel _pwButtons = new();
-    readonly ComboBox _autoLock = new() { MinWidth = 140 };
+    readonly TextBlock _state = Steady.Line(Look.Text("", 15, bold: true));
+    readonly TextBlock _hostCount = Steady.Line(Look.Text("", 12, muted: true));
+    readonly TextBlock _secrets = Steady.Lines(Look.Text("", 12, muted: true), 2);
+    readonly TextBlock _file = Steady.Line(Look.Text("", 12, muted: true));
+    // Każdy stan bazy ma swój rząd przycisków, wszystkie w tym samym miejscu.
+    readonly WrapPanel _plain = new(), _locked = new(), _unlocked = new();
+    readonly Variants _pwButtons;
+    readonly ComboBox _autoLock = Steady.Choice(new() { MinWidth = 140 });
     readonly CheckBox _exportAllKeys = new() { Content = L.T("Dołącz wszystkie klucze z folderu .ssh (nie tylko używane przez hosty)") };
     readonly CheckBox _bEnabled = new() { Content = L.T("Rób kopie automatycznie") };
     readonly CheckBox _bStartup = new() { Content = L.T("przy starcie programu"), Margin = new Thickness(0, 0, 16, 0) };
     readonly CheckBox _bDaily = new() { Content = L.T("raz na dobę"), Margin = new Thickness(0, 0, 16, 0) };
     readonly CheckBox _bAllKeys = new() { Content = L.T("także klucze z .ssh, których hosty nie używają") };
-    readonly TextBox _bFolder = new() { IsReadOnly = true };
+    readonly TextBox _bFolder = new() { IsReadOnly = true, PlaceholderText = L.T("nie wybrano - kliknij „Wybierz…”") };
     readonly TextBox _bKeep = new() { Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly TextBlock _bPwState = Look.Text("", 12, muted: true);
-    readonly TextBlock _bLast = Look.Text("", 12, muted: true);
-    readonly ListBox _bList = new() { Height = 120 };
+    readonly TextBlock _bPwState = Steady.Line(Look.Text("", 12, muted: true));
+    readonly TextBlock _bLast = Steady.Line(Look.Text("", 12, muted: true));
+    readonly ListBox _bList = Pieces.Rows(120);
+    readonly TextBlock _bEmpty = Steady.Lines(Pieces.Empty(""), 2);
+    readonly Button _bSync, _bOpen, _bRestore;
     readonly Action _onChanged;
     bool _loading;
 
@@ -255,11 +254,21 @@ public sealed class HostsVaultWindow : DialogWindow
     public HostsVaultWindow() : base(L.T("Baza hostów"), 720)
     {
         ShowInTaskbar = true;
+        Status.Clear(); // „Pracuję…” w czasie szyfrowania i zapisu
 
         // --- stan i hasło główne
         Body.Children.Add(_state);
-        Body.Children.Add(_details);
-        Body.Children.Add(_pwButtons);
+        Body.Children.Add(new StackPanel { Children = { _hostCount, _secrets, _file } });
+        _plain.Children.Add(Small(L.T("Ustaw hasło główne…"), () => _ = SetMasterAsync(),
+            L.T("Baza i hasła serwerów w pliku zaszyfrowanym AES-256 (klucz z hasła przez Argon2id)")));
+        _locked.Children.Add(Small(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
+        _locked.Children.Add(Small(L.T("Nie pamiętam hasła…"), () => _ = HostsVaultUi.ForgotPasswordAsync(this)));
+        _unlocked.Children.Add(Small(L.T("Zablokuj teraz"), () => HostsVaultUi.LockNow(L.T("ręcznie"))));
+        _unlocked.Children.Add(Small(L.T("Zmień hasło główne…"), () => _ = ChangeMasterAsync()));
+        _unlocked.Children.Add(Small(L.T("Usuń hasło główne…"), () => _ = RemoveMasterAsync()));
+        _pwButtons = new Variants(_plain, _locked, _unlocked);
+        var folder = Small(L.T("Pokaż folder"), () => OpenPath(Path.GetDirectoryName(Hosts.CurrentPath)), L.T("Folder, w którym leży plik bazy hostów"));
+        Body.Children.Add(new WrapPanel { Children = { folder, _pwButtons } });
         _autoLock.ItemsSource = LockChoices.Select(m => m == 0 ? L.T("nigdy") : m < 60 ? $"{m} min" : $"{m / 60} h").ToList();
         _autoLock.SelectionChanged += (_, _) =>
         {
@@ -313,21 +322,35 @@ public sealed class HostsVaultWindow : DialogWindow
         Body.Children.Add(folderLabel);
         Body.Children.Add(folderRow);
         _bKeep.LostFocus += (_, _) => SaveBackupSettings();
+        ToolTip.SetTip(_bKeep, L.T("Liczba od 1 do 1000; starsze kopie program usuwa"));
         var keepLabel = Look.Text(L.T("Zostaw najnowszych:"), 13, muted: true);
         keepLabel.Margin = new Thickness(0, 0, 8, 0);
         Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { keepLabel, _bKeep } });
-        _bPwState.Margin = new Thickness(0, 0, 10, 0);
-        Body.Children.Add(new WrapPanel { Children = { _bPwState, Small(L.T("Ustaw hasło kopii…"), () => _ = SetBackupPasswordAsync()) } });
+        var setPassword = Small(L.T("Ustaw hasło kopii…"), () => _ = SetBackupPasswordAsync());
+        setPassword.Margin = new Thickness(10, 0, 0, 0);
+        setPassword.VerticalAlignment = VerticalAlignment.Center;
+        _bPwState.VerticalAlignment = VerticalAlignment.Center;
+        var pwRow = new DockPanel();
+        DockPanel.SetDock(setPassword, Dock.Right);
+        pwRow.Children.Add(setPassword);
+        pwRow.Children.Add(_bPwState);
+        Body.Children.Add(pwRow);
         var bButtons = new WrapPanel();
         bButtons.Children.Add(Small(L.T("Zrób kopię teraz"), () => _ = BackupNowAsync()));
-        bButtons.Children.Add(Small(L.T("Synchronizuj folder kopii…"), SyncFolder, L.T("Otwiera konfigurator synchronizacji z folderem kopii jako źródłem (np. na NAS albo do chmury)")));
-        bButtons.Children.Add(Small(L.T("Otwórz folder"), OpenFolder));
+        _bSync = Small(L.T("Synchronizuj folder kopii…"), SyncFolder, L.T("Otwiera konfigurator synchronizacji z folderem kopii jako źródłem (np. na NAS albo do chmury)"));
+        _bOpen = Small(L.T("Otwórz folder"), OpenFolder);
+        bButtons.Children.Add(_bSync);
+        bButtons.Children.Add(_bOpen);
         Body.Children.Add(bButtons);
         Body.Children.Add(_bLast);
         _bList.DoubleTapped += (_, _) => _ = RestoreSelectedAsync();
-        Body.Children.Add(_bList);
-        Body.Children.Add(new WrapPanel { Children = { Small(L.T("Przywróć zaznaczoną…"), () => _ = RestoreSelectedAsync()) } });
-        Body.Children.Add(Look.Text(L.T($"Kopia (.e3kbak) zawiera hosty, hasła i klucze SSH, zaszyfrowane hasłem kopii. Hasło kopii program pamięta w {HostsVaultUi.SecretsPlace}. Zapisz je też w bezpiecznym miejscu: bez niego kopii nie da się odczytać."), 12, muted: true));
+        _bList.SelectionChanged += (_, _) => UpdateRestore();
+        _bEmpty.VerticalAlignment = VerticalAlignment.Center;
+        _bEmpty.IsHitTestVisible = false;
+        Body.Children.Add(new Grid { Children = { _bList, _bEmpty } });
+        _bRestore = Small(L.T("Przywróć zaznaczoną…"), () => _ = RestoreSelectedAsync());
+        Body.Children.Add(new WrapPanel { Children = { _bRestore } });
+        Body.Children.Add(Look.Text(L.T("Kopia (.e3kbak) zawiera hosty, hasła i klucze SSH, zaszyfrowane hasłem kopii. Hasło kopii program pamięta w magazynie haseł (w pęku kluczy systemu albo, przy haśle głównym, w bazie hostów). Zapisz je też w bezpiecznym miejscu: bez niego kopii nie da się odczytać."), 12, muted: true));
 
         AddButton(L.T("Zamknij"), () => Close(true), primary: true);
         _onChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(Refresh);
@@ -353,57 +376,47 @@ public sealed class HostsVaultWindow : DialogWindow
         {
             _state.Text = !Hosts.IsEncrypted ? L.T("Baza bez hasła głównego")
                 : Hosts.IsLocked ? L.T("Baza zaszyfrowana hasłem głównym - zablokowana") : L.T("Baza zaszyfrowana hasłem głównym - odblokowana");
-            var lines = new List<string>
-            {
-                Hosts.IsLocked ? L.T("Hosty: niewidoczne do odblokowania") : L.T($"Hosty: {Hosts.Database.Hosts.Count}"),
-                Hosts.IsEncrypted
-                    ? (Hosts.IsLocked ? L.T("Hasła serwerów: w zaszyfrowanej bazie") : L.T($"Hasła serwerów w zaszyfrowanej bazie: {Hosts.SecretCount}"))
-                    : L.T("Hasła serwerów: w pęku kluczy systemu (hasło główne przeniesie je do zaszyfrowanej bazy)"),
-                L.T($"Plik: {Hosts.CurrentPath}"),
-            };
-            _details.Text = string.Join("\n", lines);
-
-            _pwButtons.Children.Clear();
-            if (!Hosts.IsEncrypted)
-            {
-                _pwButtons.Children.Add(Small(L.T("Ustaw hasło główne…"), () => _ = SetMasterAsync(),
-                    L.T("Baza i hasła serwerów w pliku zaszyfrowanym AES-256 (klucz z hasła przez Argon2id)")));
-            }
-            else if (Hosts.IsLocked)
-            {
-                _pwButtons.Children.Add(Small(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
-                _pwButtons.Children.Add(Small(L.T("Nie pamiętam hasła…"), () => _ = HostsVaultUi.ForgotPasswordAsync(this)));
-            }
-            else
-            {
-                _pwButtons.Children.Add(Small(L.T("Zablokuj teraz"), () => HostsVaultUi.LockNow(L.T("ręcznie"))));
-                _pwButtons.Children.Add(Small(L.T("Zmień hasło główne…"), () => _ = ChangeMasterAsync()));
-                _pwButtons.Children.Add(Small(L.T("Usuń hasło główne…"), () => _ = RemoveMasterAsync()));
-            }
-            _pwButtons.Children.Add(Small(L.T("Pokaż folder"), () => OpenPath(Path.GetDirectoryName(Hosts.CurrentPath))));
+            _hostCount.Text = Hosts.IsLocked ? L.T("Hosty: niewidoczne do odblokowania") : L.T($"Hosty: {Hosts.Database.Hosts.Count}");
+            _secrets.Text = Hosts.IsEncrypted
+                ? (Hosts.IsLocked ? L.T("Hasła serwerów: w zaszyfrowanej bazie") : L.T($"Hasła serwerów w zaszyfrowanej bazie: {Hosts.SecretCount}"))
+                : L.T("Hasła serwerów: w pęku kluczy systemu (hasło główne przeniesie je do zaszyfrowanej bazy)");
+            _file.Text = L.T($"Plik: {Hosts.CurrentPath}");
+            _pwButtons.Show(!Hosts.IsEncrypted ? _plain : Hosts.IsLocked ? _locked : _unlocked);
 
             int li = Array.IndexOf(LockChoices, S.AutoLockMinutes);
             _autoLock.SelectedIndex = li >= 0 ? li : Array.IndexOf(LockChoices, 15);
-            _autoLock.IsEnabled = Hosts.IsEncrypted;
+            Pieces.Enable(_autoLock, Hosts.IsEncrypted, L.T("Działa dopiero przy haśle głównym: kliknij „Ustaw hasło główne…” wyżej."));
 
             _bEnabled.IsChecked = S.BackupEnabled;
             _bStartup.IsChecked = S.BackupAtStartup;
             _bDaily.IsChecked = S.BackupDaily;
             _bAllKeys.IsChecked = S.BackupAllKeys;
+            string needOn = L.T("Najpierw zaznacz „Rób kopie automatycznie”.");
+            Pieces.Enable(_bStartup, S.BackupEnabled, needOn);
+            Pieces.Enable(_bDaily, S.BackupEnabled, needOn);
             _bFolder.Text = S.BackupFolder ?? "";
+            ToolTip.SetTip(_bFolder, string.IsNullOrEmpty(S.BackupFolder) ? null : S.BackupFolder);
             _bKeep.Text = S.BackupKeep.ToString();
             _bLast.Text = S.LastBackupUtc is { } last ? L.T($"Ostatnia automatyczna kopia: {last.ToLocalTime():g}") : L.T("Automatycznej kopii jeszcze nie było.");
+            bool chosen = !string.IsNullOrEmpty(S.BackupFolder);
+            string noFolder = L.T("Najpierw wybierz folder kopii przyciskiem „Wybierz…”.");
+            Pieces.Enable(_bSync, chosen, noFolder);
+            Pieces.Enable(_bOpen, chosen && Directory.Exists(S.BackupFolder), chosen ? L.T("Tego folderu jeszcze nie ma: powstanie przy pierwszej kopii.") : noFolder);
             var items = new List<Control>();
-            if (!string.IsNullOrEmpty(S.BackupFolder))
+            if (chosen)
             {
-                foreach (var f in HostsBundle.ListBackups(S.BackupFolder))
+                foreach (var f in HostsBundle.ListBackups(S.BackupFolder!))
                 {
                     var fi = new FileInfo(f);
-                    items.Add(new ListBoxItem { Content = $"{fi.LastWriteTime:g}    {fi.Name}    {Math.Max(1, fi.Length / 1024)} KB", Tag = f });
+                    var row = Look.Text($"{fi.LastWriteTime:g}    {fi.Name}    {Math.Max(1, fi.Length / 1024)} KB", 13);
+                    row.TextWrapping = TextWrapping.NoWrap;
+                    row.TextTrimming = TextTrimming.CharacterEllipsis;
+                    items.Add(new ListBoxItem { Content = row, Tag = f });
                 }
             }
-            if (items.Count == 0) items.Add(new ListBoxItem { Content = L.T("Brak kopii w folderze."), IsEnabled = false });
             _bList.ItemsSource = items;
+            _bEmpty.Text = items.Count > 0 ? "" : chosen ? L.T("Brak kopii w folderze. Pierwszą zrobi przycisk „Zrób kopię teraz”.") : L.T("Nie wybrano folderu kopii.");
+            UpdateRestore();
         }
         finally
         {
@@ -411,6 +424,9 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         _ = RefreshBackupPasswordAsync();
     }
+
+    void UpdateRestore() => Pieces.Enable(_bRestore, (_bList.SelectedItem as Control)?.Tag is string,
+        L.T("Najpierw zaznacz kopię na liście."));
 
     async Task RefreshBackupPasswordAsync()
     {
@@ -441,21 +457,45 @@ public sealed class HostsVaultWindow : DialogWindow
     // ---------------------------------------------------------- pomocnicze
 
     /// <summary>Praca w tle z zablokowanym oknem (Argon2, zapis plików, secret-tool).</summary>
-    async Task<T> Busy<T>(Func<T> work)
+    async Task<T> Busy<T>(Func<T> work, string? what = null)
     {
         Body.IsEnabled = false;
         Cursor = new Cursor(StandardCursorType.Wait);
+        Status.Info(what ?? L.T("Pracuję, to potrwa chwilę…"));
         try { return await Task.Run(work); }
         finally
         {
+            Status.Clear();
             Cursor = null;
             Body.IsEnabled = true;
         }
     }
 
+    /// <summary>Coś się nie udało: co się stało, co zrobić i przycisk, który robi to jeszcze raz.</summary>
+    /// <summary>
+    /// Co się nie udało i co zrobić; true = jeszcze raz. Baza, która zablokowała się w trakcie (ekran, bezczynność),
+    /// to nie wina pliku ani dysku, dlatego ponowna próba zaczyna się od hasła głównego.
+    /// </summary>
+    async Task<bool> Failed(string what, Exception ex)
+    {
+        bool locked = Hosts.IsLocked;
+        var again = await Dialogs.Retry(this, L.T("Baza hostów"), locked
+            ? L.T("Baza hostów zablokowała się, zanim program skończył. Kliknij „Spróbuj ponownie” i podaj hasło główne.")
+            : what + "\n\n" + SystemMessages.Explain(ex.Message));
+        return again && (!locked || await HostsVaultUi.EnsureUnlockedAsync(this));
+    }
+
+    /// <summary>Brak secret-tool: polecenie instalacji do skopiowania.</summary>
+    async Task MissingSecretTool(string text)
+    {
+        var hint = SystemPackages.Hint(SystemPackages.SecretTool);
+        if (await Dialogs.Confirm(this, L.T("Baza hostów"), text, L.T("Kopiuj polecenie"), L.T("Zamknij"), hint))
+            await Pieces.CopyAsync(this, hint);
+    }
+
     Task Info(string text) => Dialogs.Info(this, L.T("Baza hostów"), text);
-    Task<bool> Ask(string text, string? yes = null, string? no = null) =>
-        Dialogs.Confirm(this, L.T("Baza hostów"), text, yes ?? L.T("Tak"), no ?? L.T("Nie"));
+    Task<bool> Ask(string text, string yes, string? no = null) =>
+        Dialogs.Confirm(this, L.T("Baza hostów"), text, yes, no);
 
     static void OpenPath(string? dir)
     {
@@ -486,7 +526,8 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się ustawić hasła głównego:\n{ex.Message}"));
+            Refresh();
+            if (await Failed(L.T("Nie udało się ustawić hasła głównego. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz."), ex)) await SetMasterAsync();
         }
         Refresh();
     }
@@ -505,7 +546,8 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się zmienić hasła:\n{ex.Message}"));
+            Refresh();
+            if (await Failed(L.T("Nie udało się zmienić hasła głównego. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz."), ex)) await ChangeMasterAsync();
         }
         Refresh();
     }
@@ -514,7 +556,7 @@ public sealed class HostsVaultWindow : DialogWindow
     {
         if (!await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         var r = await VaultDialogs.PasswordPrompt(this, L.T("Usuń hasło główne"),
-            L.T("Baza hostów wróci do jawnego pliku hosts.json, a zapamiętane hasła serwerów do pęku kluczy systemu. Podaj obecne hasło główne."),
+            L.T("Baza hostów przestanie być zaszyfrowana (plik hosts.json), a zapamiętane hasła serwerów wrócą do pęku kluczy systemu. Podaj obecne hasło główne."), L.T("Usuń hasło"),
             async pw => await Task.Run(() => Hosts.CheckPassword(pw)) ? null : L.T("Złe hasło. Spróbuj jeszcze raz."));
         if (r != PromptResult.Ok) return;
         try
@@ -527,12 +569,13 @@ public sealed class HostsVaultWindow : DialogWindow
                 result = await Busy(() => HostsVaultUi.Vault!.DisablePassword(dropUnmovable: true));
             }
             App.Ops.Status(L.T("Baza hostów bez hasła głównego"));
-            await Info(L.T("Hasło główne usunięte. Baza jest w jawnym pliku hosts.json (bez haseł).") +
+            await Info(L.T("Hasło główne usunięte. Baza hostów nie jest już zaszyfrowana (plik hosts.json), a haseł w niej nie ma.") +
                        (result.Moved > 0 ? "\n\n" + L.T($"Przeniesiono do pęku kluczy systemu: {result.Moved} {L.Pl(result.Moved, "hasło", "hasła", "haseł")}.") : ""));
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się usunąć hasła głównego:\n{ex.Message}"));
+            Refresh();
+            if (await Failed(L.T("Nie udało się usunąć hasła głównego. Sprawdź, czy pęk kluczy jest odblokowany, i spróbuj jeszcze raz."), ex)) await RemoveMasterAsync();
         }
         Refresh();
     }
@@ -552,7 +595,7 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się zapisać pliku:\n{ex.Message}"));
+            if (await Failed(L.T("Nie udało się zapisać listy hostów. Wybierz folder, w którym możesz zapisywać."), ex)) await ExportJsonAsync();
         }
     }
 
@@ -579,11 +622,11 @@ public sealed class HostsVaultWindow : DialogWindow
                 return c;
             });
             await Info(L.T($"Zapisano: {path}\n\nHosty: {content.Hosts?.Hosts.Count ?? 0}\nHasła: {content.Secrets.Count}\nKlucze SSH: {content.Keys.Count}") + (content.Config != null ? "\n" + L.T("Ustawienia programu: tak") : "")
-                + (content.Unreadable.Count > 0 ? "\n\n" + L.T($"Kopia jest niepełna - nie udało się odczytać: {string.Join(", ", content.Unreadable)}") : ""));
+                + (content.Unreadable.Count > 0 ? "\n\n" + L.T($"Kopia jest niepełna - nie udało się odczytać: {string.Join(", ", content.Unreadable)}") + "\n" + L.T("Odblokuj pęk kluczy systemu i zrób eksport jeszcze raz.") : ""));
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się zapisać kopii:\n{ex.Message}"));
+            if (await Failed(L.T("Nie udało się zapisać kopii. Wybierz folder, w którym możesz zapisywać i w którym jest wolne miejsce."), ex)) await ExportFullAsync();
         }
     }
 
@@ -620,7 +663,7 @@ public sealed class HostsVaultWindow : DialogWindow
                 if (import == null)
                 {
                     var r = await VaultDialogs.PasswordPrompt(this, L.T("Zaszyfrowany plik"),
-                        L.T($"Plik {Path.GetFileName(path)} jest zaszyfrowany. Podaj hasło, którym go zapisano (hasło eksportu albo hasło kopii zapasowych)."),
+                        L.T($"Plik {Path.GetFileName(path)} jest zaszyfrowany. Podaj hasło, którym go zapisano (hasło eksportu albo hasło kopii zapasowych)."), L.T("Otwórz plik"),
                         async pw =>
                         {
                             try
@@ -641,7 +684,10 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się odczytać pliku:\n{ex.Message}"));
+            if (await Dialogs.Confirm(this, L.T("Baza hostów"),
+                    L.T($"Nie udało się odczytać pliku {Path.GetFileName(path)}. To musi być plik .json albo .e3kbak zapisany w Explorer3000.") + "\n\n" + SystemMessages.Explain(ex.Message),
+                    L.T("Wybierz inny plik…"), L.T("Zamknij")))
+                await ImportAsync();
             return;
         }
 
@@ -655,14 +701,15 @@ public sealed class HostsVaultWindow : DialogWindow
         {
             var summary = await Busy(() => HostsVault.Apply(Hosts, Remote.Secrets, imp, policy, SshKeys.Folder, overwrite));
             App.Ops.Status(L.T($"Import hostów: dodane {summary.Merge.Added}, zastąpione {summary.Merge.Replaced}, pominięte {summary.Merge.Skipped}"));
-            var note = !Hosts.IsEncrypted && imp.SecretCount > summary.Secrets && !SecretToolStore.Available
-                ? "\n\n" + L.T($"Brak programu secret-tool - hasła nie zostały zapamiętane ({SystemPackages.Hint(SystemPackages.SecretTool)}).") : "";
-            await Info(L.T("Import zakończony.") + "\n\n" + summary.Describe() + note);
+            var done = L.T("Import zakończony.") + "\n\n" + summary.Describe();
+            if (!Hosts.IsEncrypted && imp.SecretCount > summary.Secrets && !SecretToolStore.Available)
+                await MissingSecretTool(done + "\n\n" + L.T("Hasła nie zostały zapamiętane, bo brakuje programu secret-tool. Zainstaluj go poleceniem niżej i zaimportuj plik jeszcze raz."));
+            else await Info(done);
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Import się nie udał:\n{ex.Message}"));
             Refresh();
+            if (await Failed(L.T("Import się nie udał. Sprawdź komunikat niżej i spróbuj jeszcze raz."), ex)) await ImportFileAsync(path, restore);
             return;
         }
         Refresh();
@@ -677,7 +724,7 @@ public sealed class HostsVaultWindow : DialogWindow
         try { cfg = HostsVault.ProgramIn(imp.Content)!; }
         catch (Exception ex)
         {
-            await Info(ex.Message);
+            await Info(L.T("Nie udało się odczytać ustawień programu z tej kopii. Hosty są już zaimportowane, ustawienia programu zostają bez zmian.") + "\n\n" + SystemMessages.Explain(ex.Message));
             return;
         }
         var commands = HostsVault.CommandPreview(cfg);
@@ -692,7 +739,7 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się przywrócić ustawień:\n{ex.Message}"));
+            if (await Failed(L.T("Nie udało się przywrócić ustawień programu. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz."), ex)) await OfferProgramRestoreAsync(imp);
             return;
         }
         App.RestartAfterRestore();
@@ -721,7 +768,7 @@ public sealed class HostsVaultWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się zapisać hasła kopii:\n{ex.Message}"));
+            if (await Failed(L.T("Nie udało się zapisać hasła kopii. Sprawdź, czy pęk kluczy systemu jest odblokowany."), ex)) await SetBackupPasswordAsync();
         }
         Refresh();
     }
@@ -737,16 +784,17 @@ public sealed class HostsVaultWindow : DialogWindow
         try
         {
             var path = await Busy(() => HostsVaultUi.Backups!.RunNow());
-            if (path == null) await Info(L.T("Baza hostów jest pusta - kopii nie zrobiono (pusta kopia wypchnęłaby starsze z folderu)."));
+            if (path == null) await Info(L.T("Baza hostów jest pusta - kopii nie zrobiono (pusta kopia wypchnęłaby starsze z folderu). Dodaj host w sekcji „Hosty” na pasku bocznym i zrób kopię jeszcze raz."));
             else App.Ops.Status(L.T($"Kopia zapasowa bazy hostów: {path}"));
         }
         catch (BackupPasswordMissingException)
         {
-            if (await Ask(L.T("Nie ustawiono hasła kopii zapasowych. Ustawić je teraz?"))) await SetBackupPasswordAsync();
+            if (await Ask(L.T("Nie ustawiono hasła kopii zapasowych. Ustawić je teraz?"), L.T("Ustaw hasło kopii"))) await SetBackupPasswordAsync();
         }
         catch (Exception ex)
         {
-            await Info(L.T($"Nie udało się zrobić kopii:\n{ex.Message}"));
+            Refresh();
+            if (await Failed(L.T("Nie udało się zrobić kopii. Sprawdź, czy folder kopii jest dostępny i ma wolne miejsce."), ex)) await BackupNowAsync();
         }
         Refresh();
     }
@@ -759,12 +807,13 @@ public sealed class HostsVaultWindow : DialogWindow
 
     void SyncFolder()
     {
-        if (string.IsNullOrEmpty(S.BackupFolder))
+        if (string.IsNullOrEmpty(S.BackupFolder)) return;
+        try { Directory.CreateDirectory(S.BackupFolder); }
+        catch (Exception ex)
         {
-            _ = Info(L.T("Najpierw wybierz folder kopii."));
+            Status.Error(SystemMessages.Explain(ex.Message), (L.T("Wybierz inny folder…"), () => _ = PickFolderAsync()));
             return;
         }
-        Directory.CreateDirectory(S.BackupFolder);
         App.Ops.AddToSync(S.BackupFolder);
     }
 

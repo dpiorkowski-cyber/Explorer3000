@@ -20,7 +20,6 @@ public sealed class TransferProgressSettingsWindow : DialogWindow
     readonly TextBox _items = new() { Width = 90 };
     readonly StackPanel _criteriaBox = new() { Spacing = 6, Margin = new Thickness(28, 0, 0, 0) };
     readonly CheckBox _autoClose = new() { Content = L.T("Zamykaj okno postępu automatycznie po zakończeniu (bez błędów)") };
-    readonly TextBlock _error = Look.Text("", 13);
 
     public TransferProgressSettingsWindow(AppConfig cfg) : base(L.T("Okno postępu kopiowania"), 560)
     {
@@ -47,13 +46,14 @@ public sealed class TransferProgressSettingsWindow : DialogWindow
         Body.Children.Add(_never);
         _autoClose.Margin = new Thickness(0, 8, 0, 0);
         Body.Children.Add(_autoClose);
-        _error.Foreground = Look.Error;
-        Body.Children.Add(_error);
+        Status.Clear();
 
         _criteria.IsChecked = cfg.TransferProgress == TransferProgressMode.Criteria;
         _always.IsChecked = cfg.TransferProgress == TransferProgressMode.Always;
         _never.IsChecked = cfg.TransferProgress == TransferProgressMode.Never;
         _autoClose.IsChecked = cfg.TransferAutoClose;
+        ToolTip.SetTip(_autoClose, L.T("Przy błędach okno zostaje zawsze. Gdy okno nie pokazuje się nigdy, nie ma czego zamykać."));
+        ToolTip.SetShowOnDisabled(_autoClose, true);
         void Update()
         {
             _criteriaBox.IsEnabled = _criteria.IsChecked == true;
@@ -68,16 +68,21 @@ public sealed class TransferProgressSettingsWindow : DialogWindow
 
     void Save()
     {
-        if (!int.TryParse((_mb.Text ?? "").Trim(), out var mb) || mb < 0 || !int.TryParse((_items.Text ?? "").Trim(), out var items) || items < 0)
-        {
-            _error.Text = L.T("Podaj liczby całkowite (0 lub więcej).");
-            return;
-        }
+        if (!Number(_mb, L.T("Od rozmiaru danych"), out var mb) || !Number(_items, L.T("albo od liczby plików"), out var items)) return;
         _cfg.TransferProgress = _always.IsChecked == true ? TransferProgressMode.Always
             : _never.IsChecked == true ? TransferProgressMode.Never : TransferProgressMode.Criteria;
         _cfg.TransferProgressMinMb = mb;
         _cfg.TransferProgressMinItems = items;
         _cfg.TransferAutoClose = _autoClose.IsChecked == true;
         Close(true);
+    }
+
+    bool Number(TextBox box, string field, out int value)
+    {
+        if (int.TryParse((box.Text ?? "").Trim(), out value) && value >= 0) return true;
+        Status.Error(L.T($"„{field}”: wpisz liczbę całkowitą, na przykład 100. Zero oznacza, że okno pokaże się zawsze."));
+        box.Focus();
+        box.SelectAll();
+        return false;
     }
 }

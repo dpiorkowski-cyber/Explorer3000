@@ -29,8 +29,8 @@ public sealed partial class FilePane
 
     Border CreateMarqueeRect()
     {
-        var r = new Border { BorderBrush = Look.Accent, BorderThickness = new Thickness(1), Background = Look.AccentSoft, IsVisible = false };
-        _overlay.Children.Insert(0, r);
+        var r = new Border { BorderBrush = Look.AccentText, BorderThickness = new Thickness(1), Background = Look.AccentSoft, IsVisible = false };
+        _overlay.Children.Insert(0, r); // układ: prostokąt zaznaczania na osobnej warstwie
         return r;
     }
 
@@ -78,7 +78,7 @@ public sealed partial class FilePane
         _marqueeBase = mods.HasFlag(KeyModifiers.Control)
             ? new HashSet<FileItem>(_grid.SelectedItems.OfType<FileItem>())
             : new HashSet<FileItem>();
-        MarqueeRect.IsVisible = true;
+        MarqueeRect.IsVisible = true; // układ: prostokąt zaznaczania na osobnej warstwie
         if (_marqueeTimer == null)
         {
             _marqueeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
@@ -133,7 +133,9 @@ public sealed partial class FilePane
         var a = _grid.TranslatePoint(new Point(Math.Min(x, _marqueeAnchorX), Math.Min(y, anchorView)), _overlay) ?? default;
         Canvas.SetLeft(MarqueeRect, a.X);
         Canvas.SetTop(MarqueeRect, a.Y);
+        // układ: prostokąt zaznaczania na osobnej warstwie
         MarqueeRect.Width = Math.Abs(x - _marqueeAnchorX);
+        // układ: prostokąt zaznaczania na osobnej warstwie
         MarqueeRect.Height = Math.Abs(y - anchorView);
     }
 
@@ -143,7 +145,7 @@ public sealed partial class FilePane
         if (!_marquee) return;
         _marquee = false;
         _marqueeTimer?.Stop();
-        MarqueeRect.IsVisible = false;
+        MarqueeRect.IsVisible = false; // układ: prostokąt zaznaczania na osobnej warstwie
         _marqueeBase = new HashSet<FileItem>();
         _grid.Focus();
     }

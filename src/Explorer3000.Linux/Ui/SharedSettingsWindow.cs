@@ -21,9 +21,14 @@ public sealed class SharedSettingsWindow : DialogWindow
     readonly TextBlock _state = Look.Text("", 14, bold: true);
     readonly TextBlock _detail = Look.Text("", 12);
     readonly TextBlock _news = Look.Text("", 12, bold: true);
-    readonly TextBox _result = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Height = 160, IsVisible = false };
-    readonly Button _sync;
-    bool _busy;
+    /// <summary>Zawsze na swoim miejscu, przed pierwszą synchronizacją z opisem, co się tu pojawi.</summary>
+    readonly TextBox _result = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Height = 130, PlaceholderText = L.T("Tu pojawi się, co zmieniła synchronizacja.") };
+    /// <summary>Gdy coś nie działa: sprawdzenie od nowa, a przy pliku z nowszej wersji aktualizacja programu.</summary>
+    readonly Button _retry = new() { Content = L.T("Sprawdź ponownie") };
+    readonly Slot _retrySlot;
+    readonly Button _sync, _off, _close;
+
+    bool _busy, _newer;
     string _stamp = "";
     static SharedSettingsWindow? _open;
 
@@ -37,20 +42,31 @@ public sealed class SharedSettingsWindow : DialogWindow
         DockPanel.SetDock(pick, Dock.Right);
         row.Children.Add(pick);
         _folder.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        row.Children.Add(_folder);
+        row.Children.Add(Steady.Line(_folder));
         Body.Children.Add(row);
         Body.Children.Add(Look.Text(L.T("Hasło pliku"), 14, bold: true));
-        Body.Children.Add(_password);
+        Body.Children.Add(Steady.Lines(_password, 2));
         _set = Look.Button(L.T("Ustaw hasło pliku…"), () => _ = SetPasswordAsync());
+        Steady.Captions(_set, L.T("Ustaw hasło pliku…"), L.T("Wpisz hasło pliku…"));
         Body.Children.Add(new WrapPanel { Children = { _set } });
         Body.Children.Add(_atStart);
-        // Stała wysokość: zmiana stanu nie przesuwa reszty okna.
-        _detail.MaxLines = 3;
+        // Każda część stanu ma swoje linie, więc zmiana stanu nie przesuwa reszty okna.
         _news.Foreground = Look.Held; // żółty
-        Body.Children.Add(new StackPanel { Height = 74, Spacing = 2, Margin = new Thickness(0, 6, 0, 0), Children = { _state, _detail, _news } });
+        _state.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        _state.Text = L.T("Sprawdzam…");
+        Steady.Captions(_retry, L.T("Sprawdź ponownie"), L.T("Sprawdź aktualizacje"));
+        _retry.Click += (_, _) =>
+        {
+            if (!_newer) _ = RefreshAsync();
+            else CheckForUpdates();
+        };
+        _retrySlot = new Slot(_retry);
+        var head = new DockPanel();
+        DockPanel.SetDock(_retrySlot, Dock.Right);
+        head.Children.Add(_retrySlot);
+        head.Children.Add(Steady.Line(_state));
+        Body.Children.Add(new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0), Children = { head, Steady.Lines(_detail, 3), Steady.Line(_news) } });
         Body.Children.Add(_result);
-        _password.MinHeight = 32;
-        Reserve(_result);
         _atStart.IsChecked = Options.AtStart;
         _atStart.IsCheckedChanged += (_, _) =>
         {
@@ -59,8 +75,9 @@ public sealed class SharedSettingsWindow : DialogWindow
         };
 
         _sync = AddButton(L.T("Synchronizuj teraz"), () => _ = SyncAsync(), primary: true);
-        AddButton(L.T("Wyłącz"), () => _ = TurnOffAsync());
-        AddButton(L.T("Zamknij"), () => Close(false));
+        _off = AddButton(L.T("Wyłącz"), () => _ = TurnOffAsync());
+        _close = AddButton(L.T("Zamknij"), () => Close(false));
+        Pieces.Enable(_sync, false, L.T("Sprawdzam…"));
         Closing += (_, e) => { if (_busy) e.Cancel = true; };
         Opened += (_, _) => _ = RefreshAsync();
         // Plik z innego komputera przychodzi z chmury, gdy okno jest otwarte: stan zmienia się sam.
@@ -76,6 +93,14 @@ public sealed class SharedSettingsWindow : DialogWindow
         Closed += (_, _) => watch.Stop();
         Opened += (_, _) => _open = this;
         Closed += (_, _) => _open = null;
+    }
+
+    /// <summary>Okno się zamyka, a sprawdzanie i pytanie o instalację prowadzi okno główne.</summary>
+    void CheckForUpdates()
+    {
+        var main = (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
+        Close(false);
+        main?.RunCommand(Cmd.Updates);
     }
 
     /// <summary>Kliknięcie w powiadomieniu o zmianach z drugiego komputera: to samo co „Synchronizuj teraz” w tym oknie.</summary>
@@ -112,10 +137,16 @@ public sealed class SharedSettingsWindow : DialogWindow
         });
         _stamp = stamp;
         _state.Text = "●  " + status.Title;
-        _detail.Text = status.Detail;
-        ToolTip.SetTip(_detail, status.Detail);
         _news.Text = status.News;
-        _news.IsVisible = status.News.Length > 0; // stała wysokość jest w panelu, a długi opis błędu potrzebuje miejsca
+        _retrySlot.Shown = status.Health == SharedHealth.Fails;
+        // Plik zapisany przez nowszy program: ponowne sprawdzanie nic nie da, pomaga aktualizacja.
+        _newer = status.Detail == L.T("Wspólne ustawienia zapisała nowsza wersja programu. Zaktualizuj program na tym komputerze.");
+        _retry.Content = _newer ? L.T("Sprawdź aktualizacje") : L.T("Sprawdź ponownie");
+        var detail = SystemMessages.Explain(status.Detail);
+        // Zły albo zepsuty plik: sam powód nie mówi, co dalej.
+        if (status.Title == L.T("Nie działa.") && !_newer)
+            detail += "\n" + L.T("Przywróć dobry plik z historii wersji chmury albo wybierz inny folder.");
+        _detail.Text = detail;
         _state.Foreground = status.Health switch
         {
             SharedHealth.Works => Look.Ok,
@@ -128,7 +159,10 @@ public sealed class SharedSettingsWindow : DialogWindow
             : has ? L.T($"Zapamiętane w {HostsVaultUi.SecretsPlace}. Na drugim komputerze wpisz to samo.")
             : status.AsksPassword ? L.T("Niewpisane. To hasło, które ustawiasz na pierwszym komputerze.")
             : L.T("Nieustawione. To samo hasło wpiszesz na drugim komputerze; bez niego pliku nie da się odczytać.");
-        _sync.IsEnabled = !string.IsNullOrEmpty(Options.Folder) && (has || locked);
+        var why = string.IsNullOrEmpty(Options.Folder) ? L.T("Najpierw wybierz folder.")
+            : !has && !locked ? L.T("Najpierw ustaw albo wpisz hasło pliku.") : null;
+        Pieces.Enable(_sync, why == null && !_busy, why ?? L.T("Synchronizacja już trwa."));
+        Pieces.Enable(_off, !string.IsNullOrEmpty(Options.Folder) && !_busy, L.T("Wspólne ustawienia nie są włączone na tym komputerze."));
     }
 
     async Task PickFolderAsync()
@@ -153,7 +187,7 @@ public sealed class SharedSettingsWindow : DialogWindow
         if (File.Exists(file))
         {
             // Plik już jest (z drugiego komputera): hasło musi do niego pasować.
-            await VaultDialogs.PasswordPrompt(this, L.T("Hasło wspólnych ustawień"), L.T("W folderze jest już plik wspólnych ustawień. Wpisz jego hasło."),
+            await VaultDialogs.PasswordPrompt(this, L.T("Hasło wspólnych ustawień"), L.T("W folderze jest już plik wspólnych ustawień. Wpisz jego hasło."), L.T("Dalej"),
                 pw => Task.Run<string?>(() =>
                 {
                     try
@@ -176,10 +210,17 @@ public sealed class SharedSettingsWindow : DialogWindow
         }
         if (password == null) return;
         var secrets = Remote.Secrets;
-        try { await Task.Run(() => secrets!.Set(SharedSettingsSync.SecretTarget, "", password)); }
-        catch (Exception ex)
+        while (true)
         {
-            await Dialogs.Info(this, L.T("Wspólne ustawienia"), L.T($"Nie udało się zapamiętać hasła:\n{ex.Message}"));
+            try
+            {
+                await Task.Run(() => secrets!.Set(SharedSettingsSync.SecretTarget, "", password));
+                break;
+            }
+            catch (Exception ex)
+            {
+                if (!await Dialogs.Retry(this, L.T("Wspólne ustawienia"), L.T($"Nie udało się zapamiętać hasła: {SystemMessages.Explain(ex)}\n\nSprawdź, czy pęk kluczy systemu (KWallet albo GNOME Keyring) jest odblokowany."))) break;
+            }
         }
         await RefreshAsync();
     }
@@ -189,21 +230,20 @@ public sealed class SharedSettingsWindow : DialogWindow
         if (_busy || !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         _busy = true;
         Body.IsEnabled = false;
-        _sync.IsEnabled = false;
+        foreach (var b in new[] { _sync, _off, _close }) Pieces.Enable(b, false, L.T("Poczekaj, aż skończy się synchronizacja."));
+        _state.Text = L.T("Synchronizuję…");
+        _state.Foreground = Look.Muted;
         Cursor = new Cursor(StandardCursorType.Wait);
         try
         {
             var message = await SharedSettingsUi.RunAsync(this);
-            if (message != null)
-            {
-                _result.Text = message;
-                _result.IsVisible = true;
-            }
+            if (message != null) _result.Text = message;
         }
         finally
         {
             _busy = false;
             Body.IsEnabled = true;
+            Pieces.Enable(_close, true, "");
             Cursor = null;
             await RefreshAsync();
         }
@@ -213,7 +253,7 @@ public sealed class SharedSettingsWindow : DialogWindow
     {
         if (string.IsNullOrEmpty(Options.Folder)) return;
         if (!await Dialogs.Confirm(this, L.T("Wspólne ustawienia"),
-                L.T("Przestać synchronizować na tym komputerze? Ustawienia tutaj i plik w folderze zostają bez zmian."), L.T("Wyłącz"), L.T("Anuluj")))
+                L.T("Przestać synchronizować na tym komputerze? Ustawienia tutaj i plik w folderze zostają bez zmian. Program zapomni hasło pliku, więc przy ponownym włączeniu wpiszesz je jeszcze raz."), L.T("Wyłącz"), L.T("Anuluj")))
             return;
         Options.Folder = null;
         Options.AtStart = false;
@@ -223,7 +263,7 @@ public sealed class SharedSettingsWindow : DialogWindow
         try { await Task.Run(() => secrets?.Delete(SharedSettingsSync.SecretTarget)); }
         catch (Exception ex) { ErrorLog.Write(ex, "shared-settings"); }
         App.Ops.Save();
-        _result.IsVisible = false;
+        _result.Text = "";
         await RefreshAsync();
     }
 }

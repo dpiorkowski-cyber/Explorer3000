@@ -254,7 +254,11 @@ public static class HostsTree
         to.Methods.Insert(at, m);
         // Inny host = inny adres (i może klucz): połączenie plikowe dostaje dane nowego hosta, zaufany klucz /
         // certyfikat starego serwera znika - jak przy zmianie adresu w oknie hosta.
-        if (other) HostEdit.Prepare(to, fromBefore);
+        if (other)
+        {
+            HostKeys.Moved(from, to, m);
+            HostEdit.Prepare(to, fromBefore);
+        }
         return other || at != oldIndex;
     }
 
@@ -767,15 +771,18 @@ public static class HostEdit
         var copy = h.Clone();
         copy.Id = Guid.NewGuid().ToString("N");
         copy.Name = h.DisplayName + L.T(" (kopia)");
+        var ids = new Dictionary<string, string>();
         foreach (var m in copy.Methods)
         {
-            m.Id = Guid.NewGuid().ToString("N");
+            ids[m.Id] = Guid.NewGuid().ToString("N");
+            m.Id = ids[m.Id];
             if (m.Connection != null)
             {
                 m.Connection.Id = Guid.NewGuid().ToString("N");
                 m.Connection.Name = copy.Name;
             }
         }
+        HostKeys.Renamed(copy, ids);
         return copy;
     }
 }

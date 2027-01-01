@@ -4,11 +4,28 @@ using System.ComponentModel;
 
 namespace Explorer3000.Services;
 
+/// <summary>Pozycja listy po lewej stronie okna Porządków: raport albo grupa.</summary>
+public interface ITidyPage
+{
+    string Title { get; }
+    string FilesText { get; }
+    string DecidedText { get; }
+}
+
+/// <summary>Pierwsza pozycja listy: raport z propozycjami.</summary>
+public sealed class TidyReportLine(TidyReport report) : ITidyPage
+{
+    public TidyReport Report => report;
+    public string Title => L.T("Raport");
+    public string FilesText => $"{report.Files:N0} {L.Pl(report.Files, "plik", "pliki", "plików")}, {Fmt.Size(report.Size)}";
+    public string DecidedText => $"{report.Proposals.Count} {L.Pl(report.Proposals.Count, "propozycja", "propozycje", "propozycji")}";
+}
+
 /// <summary>Grupa na liście po lewej stronie okna Porządków.</summary>
-public sealed class TidyGroupLine(TidyIndex index, TidyDecisions decisions, TidyGroup group) : INotifyPropertyChanged
+public sealed class TidyGroupLine(TidyIndex index, TidyDecisions decisions, TidyGroup group) : INotifyPropertyChanged, ITidyPage
 {
     public TidyGroup Group => group;
-    public string Title => TidyIndex.Title(group);
+    public string Title => index.Title(group);
     public int Files => index.Root.Count(group);
     public string FilesText => $"{Files:N0} {L.Pl(Files, "plik", "pliki", "plików")}, {Fmt.Size(index.Root.Size(group))}";
 
@@ -44,16 +61,13 @@ public sealed class TidyLine : INotifyPropertyChanged
     public string Glyph => CanExpand ? (IsExpanded ? "▾" : "▸") : "";
     public double Indent => Row.Depth * IndentStep;
     public string Name => Parent == null ? L.T("Wszystko w tej grupie") : Row.Name;
-    public string NoteText => ShownHint is { Reason.Length: > 0 } hint ? hint.Reason : IsFile ? "" : Row.Note ?? "";
+    public string NoteText => IsFile ? "" : Row.Note ?? "";
     public string SizeText => Fmt.Size(Row.Size);
     public string FilesText => Row.IsFile ? "" : Row.Files.ToString("N0");
     public string ModifiedText => Row.Modified == default ? "" : Row.Modified.ToString("dd.MM.yyyy");
     public string Tip => PathUtil.Printable(Row.FullPath);
 
     public TidyDecision? Decision => _tree.Decisions.Of(Row);
-    /// <summary>Podpowiedź modelu, dopóki nie ma decyzji.</summary>
-    public TidyHint? ShownHint => Decision == null && !IsMixed ? _tree.HintOf(Row) : null;
-    public bool IsHint => ShownHint != null;
     /// <summary>Głębiej są inne decyzje niż ta.</summary>
     public bool IsMixed => _tree.Decisions.IsMixed(Row);
 
@@ -61,24 +75,25 @@ public sealed class TidyLine : INotifyPropertyChanged
     {
         get
         {
-            if (ShownHint is { } hint) return hint.Action switch
-            {
-                TidyAction.Keep => L.T("model: zostaw"),
-                TidyAction.Delete => L.T("model: usuń?"),
-                _ => hint.Target == null ? L.T("model: przenieś?") : L.T($"model: → {PathUtil.Printable(PathUtil.DisplayName(hint.Target))}?"),
-            };
-            var own = Decision switch
-            {
-                null => "",
-                { Action: TidyAction.Keep } => L.T("zostaw"),
-                { Action: TidyAction.Delete } => L.T("usuń"),
-                { Target: { } target } => "→ " + PathUtil.Printable(PathUtil.DisplayName(target)),
-                _ => "",
-            };
+            var own = Describe(Decision);
             if (!IsMixed) return own;
             return own.Length == 0 ? L.T("część") : L.T($"{own}, część inaczej");
         }
     }
+
+    internal static string Describe(TidyDecision? decision) => decision switch
+    {
+        null => "",
+        { Action: TidyAction.Keep } => L.T("zostaw"),
+        { Action: TidyAction.Delete } => L.T("do kwarantanny"),
+        { Target: { } target } => "→ " + PathUtil.Printable(PathUtil.DisplayName(target)),
+        _ => "",
+    };
+
+    /// <summary>Pole wyboru: null, gdy zaznaczona jest tylko część zawartości folderu.</summary>
+    public bool? IsChecked => _tree.IsChecked(this);
+    /// <summary>Nazwa pola wyboru dla czytnika ekranu.</summary>
+    public string CheckName => L.T($"Zaznacz: {Name}");
 
     public event PropertyChangedEventHandler? PropertyChanged;
     internal void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
@@ -137,7 +152,7 @@ public sealed class TidyTree
     {
         Index = index;
         Decisions = decisions;
-        Groups = Enum.GetValues<TidyGroup>().Where(g => index.Root.Count(g) > 0).Select(g => new TidyGroupLine(index, decisions, g)).ToList();
+        Groups = TidyIndex.Order.Where(g => index.Root.Count(g) > 0).Select(g => new TidyGroupLine(index, decisions, g)).ToList();
         if (Groups.Count > 0) Show(Groups[0].Group);
     }
 
@@ -220,24 +235,82 @@ public sealed class TidyTree
         return next < Lines.Count ? Lines[next] : null;
     }
 
-    // ------------------------------------------------------------------ podpowiedzi modelu
+    // ------------------------------------------------------------------ pola wyboru
 
-    readonly Dictionary<(TidyGroup, string), TidyHint> _hints = new();
+    /// <summary>Zaznaczone wiersze: folder obejmuje wszystko pod sobą, więc nic pod nim nie ma tu osobnego wpisu.</summary>
+    readonly HashSet<TidyLine> _checked = new();
 
-    public TidyHint? HintOf(TidyRow row) => _hints.GetValueOrDefault((row.Group, row.Key));
-    public bool HasHints => Lines.Any(l => l.ShownHint != null);
+    /// <summary>Zaznaczone w oglądanej grupie.</summary>
+    public IReadOnlyList<TidyLine> Checked => _checked.Where(l => l.Row.Group == Current).ToList();
 
-    /// <summary>O co pytać model: widoczne wiersze bez decyzji, a z kilku zaznaczonych tylko one. Rozwinięty folder zastępuje jego zawartość.</summary>
-    public IReadOnlyList<TidyLine> Undecided(IReadOnlyCollection<TidyLine> selected, int max)
+    internal bool? IsChecked(TidyLine line)
     {
-        IEnumerable<TidyLine> lines = selected.Count > 1 ? Lines.Where(selected.Contains) : Lines;
-        return lines.Where(l => l is { Parent: not null, IsExpanded: false, Decision: null, IsMixed: false } && HintOf(l.Row) == null).Take(max).ToList();
+        if (_checked.Count == 0) return false;
+        for (var l = line; l != null; l = l.Parent)
+            if (_checked.Contains(l)) return true;
+        return _checked.Any(c => IsUnder(c, line)) ? null : false;
     }
 
-    public void SetHint(TidyLine line, TidyHint hint)
+    static bool IsUnder(TidyLine line, TidyLine folder)
     {
-        _hints[(line.Row.Group, line.Row.Key)] = hint;
-        line.Refresh();
+        for (var l = line.Parent; l != null; l = l.Parent)
+            if (l == folder) return true;
+        return false;
+    }
+
+    /// <summary>Zaznacza albo odznacza wiersz razem z zawartością. Folder z kompletem zaznaczonych sam staje się zaznaczony.</summary>
+    public void Check(IEnumerable<TidyLine> lines, bool on)
+    {
+        foreach (var line in lines)
+        {
+            if (IsChecked(line) == on) continue;
+            _checked.RemoveWhere(c => IsUnder(c, line));
+            if (on)
+            {
+                var full = line;
+                _checked.Add(full);
+                while (full.Parent is { } above && Children(above).All(_checked.Contains))
+                {
+                    foreach (var c in Children(above)) _checked.Remove(c);
+                    _checked.Add(full = above);
+                }
+                continue;
+            }
+            if (_checked.Remove(line)) continue;
+            // Zaznaczony jest folder wyżej: zostaje zaznaczone wszystko obok tego wiersza.
+            var path = new List<TidyLine> { line };
+            while (!_checked.Contains(path[^1])) path.Add(path[^1].Parent!);
+            _checked.Remove(path[^1]);
+            for (int i = path.Count - 1; i > 0; i--)
+                foreach (var c in Children(path[i]))
+                    if (c != path[i - 1]) _checked.Add(c);
+        }
+        foreach (var l in Lines) l.Refresh();
+    }
+
+    public void Uncheck()
+    {
+        if (_checked.RemoveWhere(l => l.Row.Group == Current) == 0) return;
+        foreach (var l in Lines) l.Refresh();
+    }
+
+    /// <summary>Czego dotyczy decyzja: pól wyboru, a gdy żadne nie jest zaznaczone, podświetlonych wierszy.</summary>
+    public IReadOnlyList<TidyLine> Subject(IReadOnlyList<TidyLine> highlighted) => Checked is { Count: > 0 } marked ? marked : highlighted;
+
+    static string Amount(IReadOnlyList<TidyLine> lines)
+    {
+        int files = lines.Sum(l => l.Row.Files);
+        return $"{files:N0} {L.Pl(files, "plik", "pliki", "plików")}, {Fmt.Size(lines.Sum(l => l.Row.Size))}";
+    }
+
+    /// <summary>Jedno zdanie obok przycisków decyzji, zanim się je kliknie.</summary>
+    public string SubjectText(IReadOnlyList<TidyLine> highlighted)
+    {
+        if (Checked is { Count: > 0 } marked) return L.T($"Decyzja obejmie to, co zaznaczone: {Amount(marked)}");
+        return highlighted.Count == 0
+            ? L.T("Zaznacz pola po lewej albo podświetl wiersz")
+            // Podświetlony folder razem z czymś, co jest w nim: liczy się raz.
+            : L.T($"Decyzja obejmie to, co podświetlone: {Amount([.. highlighted.Where(l => !highlighted.Any(f => IsUnder(l, f)))])}");
     }
 
     /// <summary>Null cofa decyzję o wierszu i o wszystkim pod nim.</summary>

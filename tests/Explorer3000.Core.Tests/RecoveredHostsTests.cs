@@ -751,7 +751,8 @@ public sealed class RecoveredHostsTests : IDisposable
         Assert.Equal("localhost", t2.Connection.Host);
         Assert.Equal(RemoteProtocol.Sftp, t2.Connection.Protocol);
         Assert.Equal(RemoteAuth.Password, t2.Connection.Auth);
-        Assert.Equal("hasło", t2.Login(null));
+        Assert.Equal("hasło", t2.Login);
+        Assert.Equal("root@localhost:2222", t2.ShortAddress);
         Assert.DoesNotContain(db.Connections, c => c.Id == t2.Connection.Id);
         var t4 = p.TargetOf(h4.Id)!;
         Assert.False(t4.OneOff);
@@ -761,8 +762,7 @@ public sealed class RecoveredHostsTests : IDisposable
         h2.KeyPath = tmpKey;
         var t2k = SshKeyTarget.For(h2)!;
         Assert.Equal(RemoteAuth.Key, t2k.Connection.Auth);
-        Assert.Equal("ten klucz", t2k.Login(tmpKey));
-        Assert.Equal("klucz klucz", t2k.Login("/inny/plik"));
+        Assert.Equal("klucz klucz", t2k.Login);
         h2.KeyPath = "/nie/ma/takiego";
         Assert.Equal(RemoteAuth.Password, SshKeyTarget.For(h2)!.Connection.Auth);
     }

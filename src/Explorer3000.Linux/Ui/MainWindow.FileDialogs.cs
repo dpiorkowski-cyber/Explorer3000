@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using Explorer3000.Linux.Services.X11;
+using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
 
@@ -30,7 +31,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex)
             {
-                SetStatus(L.T($"Pasek folderów nie działa: {ex.Message}"));
+                ShowProblem(L.T($"Pasek folderów przy oknach innych programów nie działa. {SystemMessages.Explain(ex.Message)}"), (L.T("Ustawienia okien…"), ShowFileDialogSettings));
             }
         }
         else if (!App.Config.FolderBarEnabled && _folderWatcher != null)

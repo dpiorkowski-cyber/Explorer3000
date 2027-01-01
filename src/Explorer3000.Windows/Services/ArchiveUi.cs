@@ -1,7 +1,9 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Explorer3000.Controls;
 using Explorer3000.Dialogs;
+using PasswordBox = System.Windows.Controls.PasswordBox;
 
 namespace Explorer3000.Services;
 
@@ -29,7 +31,7 @@ public static class ArchiveUi
             catch (ArchivePasswordException ex)
             {
                 var archive = ex.Archive;
-                var dlg = new PasswordPromptDialog(L.T("Hasło do archiwum"), ex.Message, async pw =>
+                var dlg = new PasswordPromptDialog(L.T("Hasło do archiwum"), ex.Message, L.T("Otwórz archiwum"), async pw =>
                 {
                     Archives.SetPassword(archive, pw);
                     try
@@ -37,7 +39,7 @@ public static class ArchiveUi
                         await Archives.VerifyPasswordAsync(archive);
                         return null;
                     }
-                    catch (ArchivePasswordException) { return L.T("Złe hasło."); }
+                    catch (ArchivePasswordException) { return L.T("To nie jest hasło do tego archiwum. Sprawdź wielkość liter i spróbuj jeszcze raz."); }
                 }) { Owner = Owner };
                 if (dlg.ShowDialog() != true) return false;
             }
@@ -175,23 +177,24 @@ public static class ArchiveUi
         return stripped.Length > 0 ? stripped : name;
     }
 
-    /// <summary>„Spakuj…”: nazwa, format (zip, tar.gz, 7z gdy jest 7-Zip) i dowiązania, archiwum w <paramref name="folder"/>.</summary>
+    /// <summary>„Spakuj…”: nazwa, format (zip, tar.gz, 7z gdy jest 7-Zip), kompresja, hasło i dowiązania, archiwum w <paramref name="folder"/>.</summary>
     public static async Task PackAsync(IReadOnlyList<string> sources, string folder)
     {
         if (sources.Count == 0) return;
+        if (RemotePath.IsRemote(folder))
+        {
+            await PackOnServerAsync(sources, folder);
+            return;
+        }
         var suggested = sources.Count == 1
             ? StripArchiveExtension(Path.GetFileName(Path.TrimEndingDirectorySeparator(sources[0])))
             : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } f ? f : L.T("Archiwum");
-        var dlg = new PackDialog(suggested, sources, folder) { Owner = Owner };
+        var dlg = await PackDialog.PrepareAsync(suggested, sources, folder);
+        dlg.Owner = Owner;
         if (dlg.ShowDialog() != true) return;
         // Odczyt tutaj: pakowanie idzie w tle, a kontrolki okna wolno czytać tylko z wątku okna.
-        var (format, keepLinks) = (dlg.Format, dlg.KeepLinks);
+        var (format, keepLinks, level, password) = (dlg.Format, dlg.KeepLinks, dlg.Level, dlg.Password);
         var dest = Path.Combine(folder, dlg.FileName + Archives.Extension(format));
-        if (File.Exists(dest))
-        {
-            App.Ops.Warn(L.T($"Plik {Path.GetFileName(dest)} już istnieje - wybierz inną nazwę."));
-            return;
-        }
         long before = 0;
         var warnings = new List<string>();
         var unrestorable = new List<string>();
@@ -203,84 +206,163 @@ public static class ArchiveUi
                 return (count.Bytes, (int)Math.Min(count.Files, int.MaxValue));
             }, async work =>
             {
-                warnings.AddRange(await work.RunAsync(() => Archives.PackAsync(sources, dest, format, work.Progress, work.Token, keepLinks, unrestorable, work.Checkpoint)));
+                warnings.AddRange(await work.RunAsync(() => Archives.PackAsync(sources, dest, format, work.Progress, work.Token, keepLinks, unrestorable, work.Checkpoint, level, password)));
                 return PackSize.Done(dest, before);
             }, L.T("Nie udało się spakować."), L.T("Przerwano pakowanie, niedokończone archiwum usunięto."),
-            canPause: format != Archives.PackFormat.SevenZip); // 7-Zip to osobny program
+            canPause: !Archives.Uses7Zip(format, password.Length > 0)); // 7-Zip to osobny program
         if (packed && Archives.PackReport(Path.GetFileName(dest), warnings, unrestorable) is { } report) App.Ops.Warn(report);
+        App.Ops.RefreshPanes();
+    }
+
+    /// <summary>„Spakuj…” na serwerze (<see cref="RemotePack"/>): to samo okno i wiersz operacji, tylko w trzech etapach.</summary>
+    static async Task PackOnServerAsync(IReadOnlyList<string> sources, string folder)
+    {
+        using var job = new RemotePack(sources, folder);
+        var suggested = sources.Count == 1 ? StripArchiveExtension(RemotePath.Name(sources[0])) : RemotePath.Name(folder) is { Length: > 0 } f ? f : L.T("Archiwum");
+        var dlg = await PackDialog.PrepareAsync(suggested, sources, folder, job);
+        dlg.Owner = Owner;
+        if (dlg.ShowDialog() != true) return;
+        var (format, level, password) = (dlg.Format, dlg.Level, dlg.Password);
+        var name = dlg.FileName + Archives.Extension(format);
+        var warnings = new List<string>();
+        bool packed = await App.Ops.WorkAsync(L.T("Pakowanie"), sources.Count == 1 ? $"„{RemotePath.Name(sources[0])}”" : Fmt.Count(sources.Count), name, [RemotePack.Place],
+            job.Measure, work => work.RunAsync<string?>(async () => await job.RunAsync(name, format, level, password, work.Progress, warnings, work.Token)),
+            L.T("Nie udało się spakować."), L.T("Przerwano pakowanie. Na serwerze nic się nie zmieniło."), canPause: false); // pobierania i wysyłania nie da się wstrzymać
+        if (packed && Archives.PackReport(name, warnings, []) is { } report) App.Ops.Warn(report);
         App.Ops.RefreshPanes();
     }
 }
 
-/// <summary>Okno „Spakuj”: nazwa archiwum, format i dowiązania.</summary>
+/// <summary>Okno „Spakuj”: nazwa archiwum, format, kompresja, hasło i dowiązania. Linux: <c>ArchiveUi.AskPack</c>.</summary>
 public sealed class PackDialog : DialogBase
 {
     readonly TextBox _name = new() { Margin = new Thickness(0, 6, 0, 0) };
-    readonly ComboBox _format = new() { Margin = new Thickness(0, 6, 0, 0), MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly TextBlock _error;
-    readonly TextBlock _size, _linksHint;
-    readonly CancellationTokenSource _stop = new();
+    readonly ComboBox _format = new() { Margin = new Thickness(0, 6, 0, 0) };
+    readonly ComboBox _level = new() { Margin = new Thickness(0, 6, 0, 0) };
+    readonly TextBlock _levelHint = Steady.Lines(Pieces.Text("", 12, muted: true), 2);
+    readonly TextBlock _defaults = Steady.Lines(Pieces.Text("", 12, muted: true), 2);
+    readonly Button _setDefault;
+    readonly bool _noLinks;
+    readonly PasswordBox _password = new() { Margin = new Thickness(0, 6, 0, 0) };
+    readonly PasswordBox _again = new() { Margin = new Thickness(0, 6, 0, 0) };
+    readonly TextBlock _passwordHint = Steady.Lines(Pieces.Text("", 12, muted: true), 3);
+    string _typed = "", _typedAgain = "";
+    readonly TextBlock _size;
+    readonly CheckBox _links = Steady.Captions(new CheckBox { ToolTip = PackCount.LinksTip }, PackCount.LinksLabels);
+    readonly TextBlock _linksHint = Steady.Lines(Pieces.Text("", 12, muted: true), 4);
+    readonly Button _pack;
+    readonly string _folder;
+    readonly RemotePack? _server; // zaznaczenie leży na serwerze: liczy je ta praca, a okno mówi, co się stanie z plikami po drodze
+    string? _uncounted;
     long? _free;
     PackCount _counted;
     bool _counting = true;
-    readonly CheckBox _links = new() { ToolTip = PackCount.LinksTip };
-    readonly StackPanel _linksBox = new() { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
     bool _wantLinks = App.Config.PackKeepLinks;
 
-    public bool KeepLinks => _counted.HasLinks && _links.IsEnabled && _wantLinks;
+    public bool KeepLinks => _links.IsEnabled && _wantLinks;
     public string FileName => _name.Text.Trim();
     public Archives.PackFormat Format => (Archives.PackFormat)((ComboBoxItem)_format.SelectedItem).Tag;
+    public PackLevel Level => (PackLevel)((ComboBoxItem)_level.SelectedItem).Tag;
+    public string Password => _password.Password;
 
-    public PackDialog(string suggested, IReadOnlyList<string> sources, string folder) : base(L.T("Spakuj"), 460)
+    /// <summary>Okno z zaczętym liczeniem. Zwykle od razu wiadomo, że skrótów nie ma: wtedy okno o nich nie wspomina.</summary>
+    public static async Task<PackDialog> PrepareAsync(string suggested, IReadOnlyList<string> sources, string folder, RemotePack? server = null)
     {
+        var stop = new CancellationTokenSource();
+        PackDialog? dialog = null;
+        var report = new Progress<PackCount>(c =>
+        {
+            if (dialog is not { _counting: true }) return;
+            dialog._counted = c;
+            dialog.Update();
+        });
+        var count = server?.CountAsync() ?? Task.Run(() => PackSize.Measure(sources, report, stop.Token));
+        await Task.WhenAny(count, Task.Delay(250));
+        dialog = new PackDialog(suggested, folder, server, noLinks: server != null || count.IsCompletedSuccessfully && !count.Result.HasLinks);
+        dialog.Closed += (_, _) => stop.Cancel();
+        dialog.Loaded += async (_, _) => await dialog.CountAsync(count);
+        return dialog;
+    }
+
+    PackDialog(string suggested, string folder, RemotePack? server, bool noLinks) : base(L.T("Spakuj"), 540)
+    {
+        _folder = folder;
+        _server = server;
+        _noLinks = noLinks;
+        _size = Steady.Lines(new TextBlock { FontSize = 12, Margin = new Thickness(0, 12, 0, 0) }, server == null ? 2 : 3);
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
-        body.Children.Add(Label(L.T("Nazwa archiwum")));
+        body.Children.Add(Label(L.T("Nazwa archiwum"), secondary: true));
         _name.Text = suggested;
         body.Children.Add(_name);
-        var formatLabel = Label(L.T("Format"));
-        formatLabel.Margin = new Thickness(0, 12, 0, 0);
-        body.Children.Add(formatLabel);
         _format.Items.Add(new ComboBoxItem { Content = "zip", Tag = Archives.PackFormat.Zip });
         _format.Items.Add(new ComboBoxItem { Content = "tar.gz", Tag = Archives.PackFormat.TarGz });
-        if (SevenZip.Available) _format.Items.Add(new ComboBoxItem { Content = "7z (7-Zip)", Tag = Archives.PackFormat.SevenZip }); // i18n: bez tłumaczenia
-        var last = App.Config.LastPackFormat;
-        _format.SelectedIndex = Math.Clamp(_format.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => (int)(Archives.PackFormat)i.Tag == last), 0, _format.Items.Count - 1);
-        body.Children.Add(_format);
-        if (!SevenZip.Available)
-            body.Children.Add(Label(L.T("Format 7z jest dostępny po zainstalowaniu 7-Zip (7-zip.org)."), secondary: true, size: 12));
-        _format.SelectionChanged += (_, _) => Update();
-        _links.Click += (_, _) => _wantLinks = _links.IsChecked == true;
-        // Dwa wiersze od początku, żeby okno nie zmieniało rozmiaru w czasie liczenia.
-        _size = Label("", secondary: true, size: 12);
-        _size.TextWrapping = TextWrapping.Wrap;
-        _size.MinHeight = 34;
-        _size.Margin = new Thickness(0, 12, 0, 0);
+        if (SevenZip.Available) AddSevenZip();
+        SelectFormat(PackDefaults.Format(App.Config));
+        foreach (var level in PackPassword.Levels) _level.Items.Add(new ComboBoxItem { Content = PackPassword.LevelLabel(level), Tag = level });
+        _level.SelectedIndex = PackPassword.Levels.ToList().IndexOf(PackDefaults.Level(App.Config));
+        body.Children.Add(Pair(L.T("Format"), _format, L.T("Kompresja"), _level));
+        _levelHint.Margin = new Thickness(0, 6, 0, 0);
+        body.Children.Add(_levelHint);
+        _setDefault = Button(PackDefaults.ButtonLabel, () =>
+        {
+            PackDefaults.Set(App.Config, Format, Level, _wantLinks);
+            App.Ops.SaveConfig();
+            Update();
+        });
+        _setDefault.ToolTip = PackDefaults.ButtonTip;
+        ToolTipService.SetShowOnDisabled(_setDefault, true);
+        _setDefault.VerticalAlignment = _defaults.VerticalAlignment = VerticalAlignment.Center;
+        _setDefault.Margin = new Thickness(14, 0, 0, 0);
+        DockPanel.SetDock(_setDefault, Dock.Right);
+        body.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { _setDefault, _defaults } });
+        body.Children.Add(Pair(L.T("Hasło (puste = bez hasła)"), _password, L.T("Powtórz hasło"), _again));
+        _passwordHint.Margin = new Thickness(0, 6, 0, 0);
+        if (PackPassword.Missing == null) body.Children.Add(_passwordHint);
+        else
+        {
+            var missing = new Notice(3) { Margin = new Thickness(0, 6, 0, 0) };
+            missing.Warn(PackPassword.Missing, (L.T("Zainstaluj…"), () =>
+            {
+                new RecommendedDialog { Owner = this }.ShowDialog();
+                SevenZip.Refresh();
+                if (PackPassword.Missing != null) return;
+                missing.Ok(L.T($"Zainstalowano: {"7-Zip"}"));
+                if (_format.Items.Count < 3)
+                {
+                    AddSevenZip();
+                    if (Format == Archives.PackFormat.Zip) SelectFormat(PackDefaults.Format(App.Config)); // zip był tu tylko w zastępstwie domyślnego 7z
+                }
+                Update();
+                Check();
+            }));
+            body.Children.Add(missing);
+        }
         body.Children.Add(_size);
-        _linksHint = Label("", secondary: true, size: 12);
-        _linksHint.TextWrapping = TextWrapping.Wrap;
-        _linksHint.MinHeight = 66; // teksty różnej długości, jeden rozmiar okna
-        _linksBox.Children.Add(_links);
-        _linksBox.Children.Add(_linksHint);
-        body.Children.Add(_linksBox);
-        Reserve(_linksBox);
-        Update();
-        Loaded += async (_, _) => await CountAsync(sources, folder);
-        Closed += (_, _) => _stop.Cancel();
-        _error = Label("", size: 13);
-        _error.Foreground = Look.Error;
-        _error.Visibility = Visibility.Collapsed;
-        body.Children.Add(_error);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        var ok = new Button { Content = L.T("Spakuj"), MinWidth = 100, IsDefault = true };
-        ok.SetResourceReference(BackgroundProperty, "E3AccentBrush");
-        ok.Click += (_, _) => Submit();
-        var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        body.Children.Add(buttons);
+        _links.HorizontalContentAlignment = HorizontalAlignment.Left;
+        if (!noLinks) body.Children.Add(new StackPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _links, _linksHint } });
+        _links.Click += (_, _) =>
+        {
+            _wantLinks = _links.IsChecked == true;
+            Update();
+        };
+
+        _pack = Primary(L.T("Spakuj"), () => _ = SubmitAsync());
+        body.Children.Add(Buttons(_pack, Cancel()));
+        _ = Status; // miejsce na powód i błąd jest od początku
         SetBody(body);
+        _name.TextChanged += (_, _) => Check();
+        _password.PasswordChanged += (_, _) => Check();
+        _again.PasswordChanged += (_, _) => Check();
+        foreach (var box in new[] { _format, _level })
+            box.SelectionChanged += (_, _) =>
+            {
+                Update();
+                Check();
+            };
+        Update();
+        Check();
         Loaded += (_, _) =>
         {
             _name.Focus();
@@ -288,47 +370,114 @@ public sealed class PackDialog : DialogBase
         };
     }
 
-    void Update()
+    void AddSevenZip() => _format.Items.Insert(0, new ComboBoxItem { Content = "7z (7-Zip)", Tag = Archives.PackFormat.SevenZip }); // i18n: bez tłumaczenia
+
+    void SelectFormat(Archives.PackFormat format) =>
+        _format.SelectedIndex = Math.Max(0, _format.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => (Archives.PackFormat)i.Tag == format)); // bez 7-Zip pierwszy jest zip
+
+    /// <summary>Dwie równe kolumny, każda z podpisem nad polem.</summary>
+    static Grid Pair(string left, UIElement a, string right, UIElement b)
     {
-        _size.Text = PackSize.Text(_counted, _counting, _free);
-        bool can = Archives.CanStoreLinks(Format);
-        _links.IsEnabled = can;
-        _links.IsChecked = can && _wantLinks;
-        _links.Content = _counted.LinksLabel;
-        _linksHint.Text = can ? _counted.LinksHint : Archives.LinksUnavailableText;
-        _linksBox.Visibility = _counted.HasLinks ? Visibility.Visible : Visibility.Collapsed;
+        var grid = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void Put(UIElement c, int column, int row)
+        {
+            Grid.SetColumn(c, column);
+            Grid.SetRow(c, row);
+            grid.Children.Add(c);
+        }
+        Put(Label(left, secondary: true), 0, 0);
+        Put(Label(right, secondary: true), 2, 0);
+        Put(a, 0, 1);
+        Put(b, 2, 1);
+        return grid;
     }
 
-    async Task CountAsync(IReadOnlyList<string> sources, string folder)
+    void Update()
     {
-        var report = new Progress<PackCount>(c =>
+        _levelHint.Text = PackPassword.LevelHint(Level, Format);
+        _defaults.Text = PackDefaults.Text(App.Config, Format, Level, _wantLinks, withLinks: !_noLinks);
+        _setDefault.IsEnabled = !PackDefaults.Are(App.Config, Format, Level, _wantLinks);
+        _passwordHint.Text = PackPassword.Hint(Format);
+        bool canLock = PackPassword.Unavailable(Format) == null;
+        if (_password.IsEnabled && !canLock)
         {
-            if (!_counting) return;
-            _counted = c;
-            Update();
-        });
+            // Szare pole jest puste: archiwum bez hasła nie może wyglądać tak, jakby je miało.
+            (_typed, _typedAgain) = (_password.Password, _again.Password);
+            _password.IsEnabled = _again.IsEnabled = false;
+            _password.Password = _again.Password = "";
+        }
+        else if (!_password.IsEnabled && canLock)
+        {
+            _password.IsEnabled = _again.IsEnabled = true;
+            (_password.Password, _again.Password) = (_typed, _typedAgain);
+        }
+        _size.Text = _uncounted ?? (_server == null ? PackSize.Text(_counted, _counting, _free) : RemotePack.SizeText(_counted, _counting, _free));
+        if (_uncounted != null || (_server == null ? PackSize.MayNotFit(_counted.Bytes, _free) : RemotePack.MayNotFit(_counted, _free))) _size.Foreground = Look.Alert;
+        else _size.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        bool can = Archives.CanStoreLinks(Format);
+        _links.IsEnabled = can && _counted.HasLinks;
+        _links.IsChecked = _links.IsEnabled && _wantLinks;
+        _links.Content = _counted.LinksLabel;
+        _linksHint.Text = _counted.LinksText(_counting, can);
+    }
+
+    async Task CountAsync(Task<PackCount> count)
+    {
         try
         {
-            _free = await Task.Run(() => PackSize.FreeSpace(folder));
-            _counted = await Task.Run(() => PackSize.Measure(sources, report, _stop.Token));
+            _free = await Task.Run(() => _server == null ? PackSize.FreeSpace(_folder) : RemotePack.FreeSpace()); // dysk sieciowy bez odpowiedzi nie zatrzymuje okna
+            Update();
+            _counted = await count;
             _counting = false;
             Update();
         }
         catch (OperationCanceledException) { }
+        catch (Exception ex) when (_server != null)
+        {
+            _uncounted = L.F("Nie udało się przejrzeć plików na serwerze: {0}", SystemMessages.Explain(ex.Message));
+            _counting = false;
+            Update();
+        }
     }
 
-    void Submit()
+    void Check()
     {
-        var name = FileName;
-        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        var wrong = NameRules.File(FileName);
+        string first = _password.Password, second = _again.Password;
+        var badPassword = PackPassword.Problem(Format, first, second);
+        if (wrong != null && FileName.Length > 0) Status.Error(wrong);
+        else if (wrong != null) Status.Info(wrong);
+        else if (badPassword == null) Status.Clear();
+        else if (first != second && first.StartsWith(second, StringComparison.Ordinal)) Status.Info(badPassword); // jeszcze pisze
+        else Status.Error(badPassword);
+        _pack.IsEnabled = wrong == null && badPassword == null;
+    }
+
+    async Task<bool> TakenAsync(string file)
+    {
+        if (_server == null) return Path.Exists(Path.Combine(_folder, file));
+        _pack.IsEnabled = false;
+        try { return await _server.ExistsAsync(file); }
+        catch (Exception) { return false; } // zerwane połączenie zgłosi samo pakowanie
+        finally { Check(); }
+    }
+
+    async Task SubmitAsync()
+    {
+        var file = FileName + Archives.Extension(Format);
+        bool taken = await TakenAsync(file);
+        if (!IsVisible) return; // zamknięte, zanim serwer odpowiedział
+        if (taken)
         {
-            _error.Text = L.T("Nieprawidłowa nazwa pliku.");
-            _error.Visibility = Visibility.Visible;
+            Status.Error(L.F("Plik {0} już tu jest. Wpisz inną nazwę.", file));
+            _name.Focus();
             return;
         }
-        App.Config.LastPackFormat = (int)Format;
-        App.Config.PackKeepLinks = _wantLinks;
-        App.Ops.SaveConfig();
         DialogResult = true;
     }
 }

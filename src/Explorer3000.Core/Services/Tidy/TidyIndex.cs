@@ -1,7 +1,7 @@
 namespace Explorer3000.Services;
 
 /// <summary>Grupa pliku w Porządkach. Każdy plik jest w dokładnie jednej. Wartości zapisuje plan: nowe dopisuj na końcu.</summary>
-public enum TidyGroup { Same, Junk, Media, Documents, Large, Other }
+public enum TidyGroup { Same, Junk, Media, Documents, Large, Other, SameHere, OldVideos }
 
 /// <summary>SHA-256 bez napisu: przy setkach tysięcy plików cztery liczby zajmują pięć razy mniej.</summary>
 public readonly record struct Sum256(ulong A, ulong B, ulong C, ulong D)
@@ -21,7 +21,7 @@ public readonly record struct Sum256(ulong A, ulong B, ulong C, ulong D)
 /// <summary>Folder z porządkowanego miejsca: grupa każdego jego pliku i sumy razem z podfolderami.</summary>
 public sealed class TidyFolder
 {
-    internal const int GroupCount = 6;
+    internal static readonly int GroupCount = Enum.GetValues<TidyGroup>().Length;
 
     internal TidyFolder(DiskNode node)
     {
@@ -74,8 +74,16 @@ public sealed class TidyIndex
         Denied = scanner.Root.DeniedInside;
     }
 
+    /// <summary>Kolejność w oknie i w raporcie: najpierw to, co można odzyskać, potem to, czego nie warto stracić.</summary>
+    public static readonly IReadOnlyList<TidyGroup> Order =
+        [TidyGroup.Same, TidyGroup.SameHere, TidyGroup.Junk, TidyGroup.OldVideos, TidyGroup.Large, TidyGroup.Media, TidyGroup.Documents, TidyGroup.Other];
+
     public TidyRequest Request { get; }
     public TidyFolder Root { get; }
+    /// <summary>Od czego liczony jest wiek plików.</summary>
+    public LastUse Use { get; internal init; } = new(new AccessTimeInfo(false, ""));
+    /// <summary>Wszystkie porównywane miejsca leżą na innych dyskach niż porządkowany folder.</summary>
+    public bool OtherDisk { get; internal init; }
     /// <summary>Foldery, których nie dało się przeczytać.</summary>
     public int Denied { get; }
     /// <summary>Pliki, których nie dało się przeczytać do porównania: traktowane tak, jakby nie miały kopii.</summary>
@@ -95,12 +103,73 @@ public sealed class TidyIndex
 
     internal TidyCopies? FindCopies(TidyFile file) => file.Sum is { } sum ? _copies.GetValueOrDefault(sum) : null;
 
-    /// <summary>Co to jest, przy rozpoznanych śmieciach, np. „pakiety: npm”.</summary>
+    /// <summary>Co to jest, przy rozpoznanych śmieciach, np. „system Windows”.</summary>
     public string? NoteOf(DiskNode node)
     {
         for (var n = node; n != null; n = n.Parent)
             if (_notes.TryGetValue(n, out var note)) return note;
         return null;
+    }
+
+    /// <summary>Rozpoznane śmieci według opisu, od największych. Luźne pliki (miniatury, niedokończone pobrania) mają opis null.</summary>
+    public IReadOnlyList<(string? Note, int Files, long Size)> JunkByNote()
+    {
+        var sums = new Dictionary<string, (int Files, long Size)>();
+        var stack = new Stack<TidyFolder>();
+        stack.Push(Root);
+        while (stack.TryPop(out var f))
+        {
+            if (f.Count(TidyGroup.Junk) == 0) continue;
+            if (_notes.TryGetValue(f.Node, out var note)) Add(note, f.Count(TidyGroup.Junk), f.Size(TidyGroup.Junk));
+            else
+            {
+                for (int i = 0; i < f.Groups.Length; i++)
+                    if (f.Groups[i] == TidyGroup.Junk) Add(TidyJunk.NoteOf(f.Node.FileList[i]) ?? "", 1, f.Node.FileList[i].Size);
+                foreach (var c in f.Children) stack.Push(c);
+            }
+        }
+        return sums.OrderByDescending(s => s.Value.Size).ThenBy(s => s.Key, StringComparer.Ordinal).Select(s => (s.Key.Length == 0 ? null : s.Key, s.Value.Files, s.Value.Size)).ToList();
+
+        void Add(string note, int files, long size) => sums[note] = sums.TryGetValue(note, out var was) ? (was.Files + files, was.Size + size) : (files, size);
+    }
+
+    /// <summary>
+    /// Gdzie leżą kopie plików z wiersza: foldery, od tego, w którym jest ich najwięcej. Ta sama ścieżka wewnątrz folderu
+    /// liczy się razem, więc kopia całego folderu to jedno miejsce, a nie tyle, ile jest podfolderów.
+    /// </summary>
+    public IReadOnlyList<TidyCopyPlace> CopyPlaces(TidyRow row, CancellationToken ct = default)
+    {
+        if (row.Group is not (TidyGroup.Same or TidyGroup.SameHere)) return [];
+        var files = row.File is { } only ? [only] : Files(row.Folder, row.Group);
+        var top = row.Folder.Node.FullPath;
+        var found = new Dictionary<string, int>(PathUtil.Comparer);
+        var once = new HashSet<string>(PathUtil.Comparer);
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (FindCopies(file) is not { } copies) continue;
+            once.Clear();
+            // Kopia tylko tutaj: pokazujemy tę, która zostaje w swojej grupie.
+            foreach (var path in row.Group == TidyGroup.SameHere ? copies.Here.Take(1).Select(h => h.Path) : copies.Places.Select(p => p.Path))
+            {
+                var place = BaseOf(path, file.Path, top);
+                if (once.Add(place)) found[place] = found.GetValueOrDefault(place) + 1;
+            }
+        }
+        return found.OrderByDescending(p => p.Value).ThenBy(p => p.Key, PathUtil.Comparer).Select(p => new TidyCopyPlace(p.Key, p.Value)).ToList();
+    }
+
+    /// <summary>„/archiwum/2016/lato/a.jpg” dla pliku „lato/a.jpg” z folderu to „/archiwum/2016”.</summary>
+    static string BaseOf(string copy, string file, string top)
+    {
+        var at = Path.GetDirectoryName(copy) ?? copy;
+        if (!string.Equals(Path.GetFileName(copy), Path.GetFileName(file), StringComparison.Ordinal)) return at;
+        for (var own = Path.GetDirectoryName(file); own is { Length: > 0 } && own.Length > top.Length; own = Path.GetDirectoryName(own))
+        {
+            if (Path.GetDirectoryName(at) is not { } above || !string.Equals(Path.GetFileName(at), Path.GetFileName(own), StringComparison.Ordinal)) break;
+            at = above;
+        }
+        return at;
     }
 
     internal TidyFolder? FolderOf(DiskNode node) => _folders.GetValueOrDefault(node);
@@ -159,9 +228,11 @@ public sealed class TidyIndex
         return rows;
     }
 
-    public static string Title(TidyGroup g) => g switch
+    public string Title(TidyGroup g) => g switch
     {
-        TidyGroup.Same => L.T("Masz tę samą kopię"),
+        TidyGroup.Same => OtherDisk ? L.T("Kopia jest na drugim dysku") : L.T("Kopia jest w innym miejscu"),
+        TidyGroup.SameHere => L.T("Powtórki w tym folderze"),
+        TidyGroup.OldVideos => Use.ByOpening ? L.T("Filmy nieotwierane od 3 lat") : L.T("Filmy niezmieniane od 3 lat"),
         TidyGroup.Junk => L.T("Śmieci po systemie i budowaniu"),
         TidyGroup.Media => L.T("Zdjęcia, filmy i muzyka"),
         TidyGroup.Documents => L.T("Dokumenty"),
@@ -172,17 +243,25 @@ public sealed class TidyIndex
     /// <summary>Jedno zdanie pod tytułem grupy.</summary>
     public string Hint(TidyGroup g) => g switch
     {
-        TidyGroup.Same => Request.Places.Count > 0
-            ? L.T("Każdy z tych plików ma identyczną kopię gdzie indziej. Gdy kopie są tylko w tym folderze, jedna z nich zostaje w innej grupie po lewej.")
-            : L.T("Każdy z tych plików jest w tym folderze więcej niż raz. Jedna kopia zostaje w innej grupie po lewej."),
+        TidyGroup.Same => L.T($"Każdy z tych plików ma identyczną kopię w miejscu, z którym porównujesz: {PlacesText()}."),
+        TidyGroup.SameHere => L.T("Te pliki powtarzają się w porządkowanym folderze i nie ma ich nigdzie indziej. Po jednym egzemplarzu każdego zostaje w innej grupie po lewej."),
         TidyGroup.Junk => L.T("Rozpoznane po nazwie i zawartości folderu: system, programy, pamięć podręczna, wyniki budowania. Nie porównywano ich z innymi miejscami."),
-        TidyGroup.Large => L.T("Co najmniej 100 MB i niezmieniane od dwóch lat. ") + OnlyHere(),
+        TidyGroup.OldVideos => Use.Basis + " " + OnlyHere(),
+        TidyGroup.Large => (Use.ByOpening ? L.T("Co najmniej 100 MB i nieotwierane od 2 lat. ") : L.T("Co najmniej 100 MB i niezmieniane od 2 lat. ")) + OnlyHere(),
         _ => OnlyHere(),
     };
 
-    string OnlyHere() => Request.Places.Count > 0
+    string PlacesText() => string.Join(", ", Request.Places.Select(PathUtil.Printable));
+
+    internal string OnlyHere() => Request.Places.Count > 0
         ? L.T("Nie ma ich w żadnym z porównywanych miejsc.")
         : L.T("Nie porównywano ich z innymi miejscami.");
+}
+
+/// <summary>Folder, w którym leżą kopie, i ile plików z wiersza ma tam swoją.</summary>
+public sealed record TidyCopyPlace(string Path, int Files)
+{
+    public string Text => L.T($"{PathUtil.Printable(Path)} ({Files:N0} {L.Pl(Files, "plik", "pliki", "plików")})");
 }
 
 /// <summary>Wiersz okna: folder (z całą zawartością z tej grupy) albo jeden plik.</summary>
@@ -198,7 +277,7 @@ public sealed class TidyRow(TidyIndex index, TidyGroup group, TidyFolder folder,
     public long Size => IsFile ? folder.Node.FileList[file].Size : folder.Size(group);
     public string FullPath => IsFile ? folder.Node.FileList[file].FullPath : folder.Node.FullPath;
     public DateTime Modified => IsFile ? folder.Node.FileList[file].Modified : default;
-    public string? Note => group == TidyGroup.Junk ? index.NoteOf(folder.Node) : null;
+    public string? Note => group != TidyGroup.Junk ? null : index.NoteOf(folder.Node) ?? (IsFile ? TidyJunk.NoteOf(folder.Node.FileList[file]) : null);
     /// <summary>Ścieżka względna; folder kończy się separatorem (w decyzjach folder i plik to różne rzeczy).</summary>
     public string Key => IsFile ? Path.Join(index.Relative(folder.Node), folder.Node.FileList[file].Name) : index.Relative(folder.Node) + Path.DirectorySeparatorChar;
 }

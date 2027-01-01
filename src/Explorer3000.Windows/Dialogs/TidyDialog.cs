@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Explorer3000.Controls;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
 using MessageBox = System.Windows.MessageBox;
@@ -28,16 +29,21 @@ public sealed partial class TidyDialog : DialogBase
     /// <summary>Podpowiedziane listy usunięte z ekranu: nie wracają przy zmianie folderu.</summary>
     readonly HashSet<string> _rejectedLists = new(PathUtil.Comparer);
 
-    readonly TextBlock _heading = Bold("", 17);
+    readonly TextBlock _heading = Steady.Line(Pieces.Text("", 17, bold: true));
     readonly Button _change = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-    readonly Button _quarantine = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Visibility = Visibility.Collapsed };
+    readonly Button _quarantine = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+    readonly Slot _changeSlot, _quarantineSlot;
     readonly FrameworkElement _setup, _working, _result;
+    readonly Variants _pages;
     readonly TextBox _sourceBox = new() { IsReadOnly = true };
-    readonly StackPanel _placeRows = new(), _listRows = new();
+    readonly System.Windows.Controls.ListBox _placeRows = Pieces.Rows(120), _listRows = Pieces.Rows(80);
+    readonly TextBlock _noPlaces = Pieces.Empty(L.T("Nie ma jeszcze żadnego. Dodaj folder przyciskiem pod spodem.")),
+        _noLists = Pieces.Empty(L.T("Żadnej listy. Bez nich program sam policzy sumy."));
+    Variants _placeArea = null!, _listArea = null!;
     readonly Wpf.Ui.Controls.Button _scan = new() { MinWidth = 140, Appearance = Wpf.Ui.Controls.ControlAppearance.Primary };
-    readonly TextBlock _setupNote = Label("", size: 13);
-    readonly TextBlock _stage = Bold("", 15);
-    readonly TextBlock _counts = Label("", size: 13), _current = Label("", secondary: true, size: 12);
+    readonly Notice _setupNote = new(2);
+    readonly TextBlock _stage = Steady.Line(Pieces.Text("", 15, bold: true));
+    readonly TextBlock _counts = Steady.Line(Pieces.Text("", 13)), _current = Steady.Line(Pieces.Text("", 12, muted: true));
     readonly ProgressBar _bar = new() { Height = 4, Margin = new Thickness(0, 12, 0, 12) };
     readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(200) };
     readonly Controls.QuickLook _quickLook = new();
@@ -52,7 +58,7 @@ public sealed partial class TidyDialog : DialogBase
         path = PathUtil.Normalize(path);
         if (!Directory.Exists(path))
         {
-            App.Ops.Warn(L.T($"Folder nie istnieje:\n{path}"));
+            App.Ops.Warn(L.T($"Folder nie istnieje:\n{path}\nOdśwież listę plików (F5) i wybierz folder jeszcze raz."));
             return;
         }
         if (Open.FirstOrDefault(w => PathUtil.SamePath(w._source, path)) is { } open)
@@ -68,22 +74,23 @@ public sealed partial class TidyDialog : DialogBase
         _source = source;
         Width = Math.Min(1300, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(800, SystemParameters.WorkArea.Height - 20);
-        MinWidth = 820;
+        MinWidth = 960;
         MinHeight = 480;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        _heading.TextWrapping = TextWrapping.NoWrap;
-        _heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        Steady.Captions(_quarantine, L.T($"Kwarantanna: {Fmt.Size(999_900_000_000)}"), L.T($"Kwarantanna: {Fmt.Size(1_023_900_000)}"));
+        _changeSlot = new Slot(_change);
+        _quarantineSlot = new Slot(_quarantine);
         _change.Content = L.T("Zmień miejsca…");
         _change.Click += (_, _) => ShowOnly(_setup!);
         _quarantine.Click += (_, _) => ShowQuarantine();
         var top = new DockPanel { Margin = new Thickness(20, 4, 20, 10) };
-        DockPanel.SetDock(_change, Dock.Right);
-        DockPanel.SetDock(_quarantine, Dock.Right);
-        top.Children.Add(_change);
-        top.Children.Add(_quarantine);
+        DockPanel.SetDock(_changeSlot, Dock.Right);
+        DockPanel.SetDock(_quarantineSlot, Dock.Right);
+        top.Children.Add(_changeSlot);
+        top.Children.Add(_quarantineSlot);
         top.Children.Add(_heading);
 
         _setup = BuildSetup();
@@ -92,13 +99,14 @@ public sealed partial class TidyDialog : DialogBase
         var body = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         body.Children.Add(top);
-        body.Children.Add(new Grid { Children = { _setup, _working, _result } });
+        _pages = new Variants(_setup, _working, _result);
+        body.Children.Add(_pages);
         SetBody(new Grid { Children = { body, _quickLook } });
 
         _tick.Tick += (_, _) => ShowProgress();
         PreviewKeyDown += (_, e) =>
         {
-            if (_quickLook.IsOpen && DecisionKey(e) || e.Key != Key.Escape || !_working.IsVisible) return;
+            if (_quickLook.IsOpen && DecisionKey(e) || e.Key != Key.Escape || _pages.Current != _working) return;
             _cts?.Cancel();
             e.Handled = true;
         };
@@ -110,35 +118,27 @@ public sealed partial class TidyDialog : DialogBase
             _tick.Stop();
             _cts?.Cancel();
             _asking?.Cancel();
+            _placing?.Cancel();
             SaveNow();
         };
         SetSource(source);
         ShowOnly(_setup);
     }
 
-    static TextBlock Bold(string text, double size)
-    {
-        var t = Label(text, size: size);
-        t.FontWeight = FontWeights.SemiBold;
-        return t;
-    }
-
-    static Visibility If(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
-
-    void Info(string text, string? title = null) => MessageBox.Show(this, text, title ?? L.T("Porządki"), MessageBoxButton.OK, MessageBoxImage.Information);
-
     void ShowOnly(FrameworkElement page)
     {
-        foreach (var p in new[] { _setup, _working, _result }) p.Visibility = If(p == page);
-        _change.Visibility = If(page == _result);
+        _pages.Show(page);
+        _changeSlot.Shown = page == _result;
         if (page == _setup) Dispatcher.BeginInvoke(() => _scan.Focus(), DispatcherPriority.Input);
     }
+
+    void Info(string text, string? title = null) => MessageBox.Show(this, text, title ?? L.T("Porządki"), MessageBoxButton.OK, MessageBoxImage.Information);
 
     // =====================================================================
     // Co i z czym
     // =====================================================================
 
-    ScrollViewer BuildSetup()
+    DockPanel BuildSetup()
     {
         var rows = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
         void Row(FrameworkElement e, double above = 6)
@@ -146,20 +146,17 @@ public sealed partial class TidyDialog : DialogBase
             e.Margin = new Thickness(0, above, 0, 0);
             rows.Children.Add(e);
         }
-        void Caption(string text) => Row(Bold(text, 14), 20);
+        void Caption(string text) => Row(Pieces.Text(text, 14, bold: true), 20);
         Button Add(string text, Action click)
         {
             var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Left };
             b.Click += (_, _) => click();
             return b;
         }
-        Row(Label(L.T("Program przejrzy folder i podzieli pliki na grupy: te, które masz już gdzie indziej, śmieci po systemie i takie, o których warto zdecydować. Nic nie zmienia się samo: wykonasz dopiero gotowy plan, a usuwane pliki trafią najpierw do kwarantanny.")), 0);
+        Row(Label(L.T("Program przejrzy folder i napisze raport: co masz już gdzie indziej, co jest śmieciem po systemie, a o czym warto zdecydować. Nic nie zmienia się samo: wykonasz dopiero gotowy plan, a usuwane pliki trafią najpierw do kwarantanny.")), 0);
 
         Caption(L.T("Porządkowany folder"));
-        var pick = Add(L.T("Zmień…"), () =>
-        {
-            if (FolderPickerDialog.Pick(this, L.T("Porządkowany folder"), _source) is { } p) SetSource(PathUtil.Normalize(p));
-        });
+        var pick = Add(L.T("Zmień…"), PickSource);
         pick.Margin = new Thickness(8, 0, 0, 0);
         var source = new DockPanel();
         DockPanel.SetDock(pick, Dock.Right);
@@ -169,14 +166,15 @@ public sealed partial class TidyDialog : DialogBase
 
         Caption(L.T("Porównaj z"));
         Row(Label(L.T("Miejsca, w których masz pliki uporządkowane, np. folder domowy albo dysk z archiwum. Bez nich program znajdzie tylko powtórki w samym folderze."), secondary: true, size: 13));
-        Row(_placeRows);
+        _placeArea = new Variants(_placeRows, _noPlaces);
+        Row(_placeArea);
         Row(Add(L.T("Dodaj folder…"), () =>
         {
             if (FolderPickerDialog.Pick(this, L.T("Folder do porównania"), _places.LastOrDefault() ?? HomeFolder) is not { } p) return;
             p = PathUtil.Normalize(p);
             if (PathUtil.IsSameOrInside(p, _source))
             {
-                Info(L.T("Ten folder jest częścią porządkowanego, więc jest już porównywany."));
+                _setupNote.Info(L.T("Ten folder jest częścią porządkowanego, więc jest już porównywany. Możesz dodać inny."));
                 return;
             }
             if (!_places.Any(x => PathUtil.SamePath(x, p))) _places.Add(p);
@@ -184,8 +182,9 @@ public sealed partial class TidyDialog : DialogBase
         }));
 
         Caption(L.T("Gotowe listy sum SHA-256"));
-        Row(Label(L.T("Niekonieczne. Plików z listy nie trzeba czytać od nowa, a przy dużym dysku to oszczędza godziny."), secondary: true, size: 13));
-        Row(_listRows);
+        Row(Label(L.T("Niekonieczne. Plików z listy nie trzeba czytać od nowa, a przy dużym obrazie dysku to oszczędza godziny."), secondary: true, size: 13));
+        _listArea = new Variants(_listRows, _noLists);
+        Row(_listArea);
         Row(Add(L.T("Dodaj listę…"), () =>
         {
             var dialog = new Microsoft.Win32.OpenFileDialog { Title = L.T("Lista sum SHA-256"), Multiselect = true, Filter = L.T("Wszystkie pliki|*.*") };
@@ -194,14 +193,33 @@ public sealed partial class TidyDialog : DialogBase
             FillRows();
         }));
 
-        _scan.Content = L.T("Przejrzyj");
+        _scan.Content = L.T("Przejrzyj"); // układ: stały napis, nadany raz przy budowie strony
         _scan.Click += (_, _) => _ = ScanAsync();
         var close = Add(L.T("Zamknij"), Close);
         close.MinWidth = 90;
         close.Margin = new Thickness(8, 0, 0, 0);
-        Row(new StackPanel { Orientation = Orientation.Horizontal, Children = { _scan, close } }, 24);
-        Row(_setupNote, 8);
-        return new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        return Page(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }, _setupNote, _scan, close);
+    }
+
+    /// <summary>Strona z przyciskami w prawym dolnym rogu, poza przewijaną treścią, jak w innych oknach.</summary>
+    static DockPanel Page(UIElement content, UIElement? note, params ButtonBase[] actions)
+    {
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 0, 0) };
+        foreach (var b in actions) buttons.Children.Add(b);
+        var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
+        DockPanel.SetDock(buttons, Dock.Right);
+        footer.Children.Add(buttons);
+        footer.Children.Add(note ?? new FrameworkElement());
+        var page = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        page.Children.Add(footer);
+        page.Children.Add(content);
+        return page;
+    }
+
+    void PickSource()
+    {
+        if (FolderPickerDialog.Pick(this, L.T("Porządkowany folder"), _source) is { } p) SetSource(PathUtil.Normalize(p));
     }
 
     void SetSource(string source)
@@ -215,14 +233,13 @@ public sealed partial class TidyDialog : DialogBase
             _places.AddRange(last.Places);
             _lists.Clear();
             _lists.AddRange(last.Lists.Where(File.Exists));
-            _setupNote.Text = L.T("Decyzje z poprzedniego razu są zapisane i wrócą po przejrzeniu.");
+            _setupNote.Info(L.T("Decyzje z poprzedniego razu są zapisane i wrócą po przejrzeniu."));
         }
         else
         {
             _places.RemoveAll(p => PathUtil.IsSameOrInside(p, source));
-            _setupNote.Text = "";
+            _setupNote.Clear();
         }
-        _setupNote.Visibility = If(_setupNote.Text.Length > 0);
         FillRows();
         _ = SuggestListsAsync(source);
         _ = RefreshQuarantineAsync();
@@ -241,10 +258,13 @@ public sealed partial class TidyDialog : DialogBase
     {
         Fill(_placeRows, _places, _ => { });
         Fill(_listRows, _lists, p => _rejectedLists.Add(p));
+        _placeArea.Show(_places.Count > 0 ? _placeRows : _noPlaces);
+        _listArea.Show(_lists.Count > 0 ? _listRows : _noLists);
 
-        void Fill(StackPanel into, List<string> paths, Action<string> removed)
+        void Fill(System.Windows.Controls.ListBox into, List<string> paths, Action<string> removed)
         {
-            into.Children.Clear();
+            // układ: lista ma stałą wysokość i przewija się w środku
+            into.Items.Clear();
             foreach (var path in paths)
             {
                 var remove = new Button { Content = "✕", Padding = new Thickness(6, 2, 6, 2), Background = Brushes.Transparent, BorderThickness = new Thickness(0), ToolTip = L.T("Usuń z listy") };
@@ -257,10 +277,10 @@ public sealed partial class TidyDialog : DialogBase
                 var row = new DockPanel();
                 DockPanel.SetDock(remove, Dock.Right);
                 row.Children.Add(remove);
-                var text = Label(PathUtil.Printable(path));
+                var text = Pieces.Line(PathUtil.Printable(path), 14);
                 text.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(text);
-                into.Children.Add(row);
+                into.Items.Add(row); // układ: jak wyżej
             }
         }
     }
@@ -269,13 +289,12 @@ public sealed partial class TidyDialog : DialogBase
     // Przegląd
     // =====================================================================
 
-    StackPanel BuildWorking()
+    DockPanel BuildWorking()
     {
-        _current.TextWrapping = TextWrapping.NoWrap;
-        _current.TextTrimming = TextTrimming.CharacterEllipsis;
-        var stop = new Button { Content = L.T("Zatrzymaj"), MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
+        Steady.SameWidthDigits(_counts);
+        var stop = new Button { Content = L.T("Zatrzymaj"), MinWidth = 120 };
         stop.Click += (_, _) => _cts?.Cancel();
-        return new StackPanel { Margin = new Thickness(20), MaxWidth = 860, Children = { _stage, _bar, _counts, _current, stop } };
+        return Page(new StackPanel { Margin = new Thickness(20), MaxWidth = 860, Children = { _stage, _bar, _counts, _current } }, null, stop);
     }
 
     /// <summary>Przegląd od nowa. Decyzje zostają, sumy policzone poprzednio też, więc drugi raz trwa krótko.</summary>
@@ -284,27 +303,36 @@ public sealed partial class TidyDialog : DialogBase
         if (_cts != null) return;
         if (!Directory.Exists(_source))
         {
-            Info(L.T($"Folder nie istnieje:\n{_source}"));
+            ShowOnly(_setup);
+            _setupNote.Error(L.T($"Folder nie istnieje: {PathUtil.Printable(_source)}"), (L.T("Wybierz inny folder…"), PickSource));
             return;
         }
         if (_places.FirstOrDefault(p => !Directory.Exists(p)) is { } missing)
         {
             // Odłączony dysk: bez niego „masz tę samą kopię” znaczyłoby co innego, niż użytkownik myśli.
-            Info(L.T($"Nie ma folderu, z którym porównujesz. Podłącz dysk albo usuń go z listy:\n{missing}"));
+            ShowOnly(_setup);
+            _setupNote.Warn(L.T($"Nie ma folderu, z którym porównujesz. Podłącz dysk albo usuń go z listy: {PathUtil.Printable(missing)}"),
+                (L.T("Usuń z listy"), () =>
+                {
+                    _places.Remove(missing);
+                    FillRows();
+                    _setupNote.Clear();
+                }), (L.T("Spróbuj ponownie"), () => _ = ScanAsync()));
             return;
         }
         SaveNow();
         using var cts = _cts = new CancellationTokenSource();
         var scan = _scanning = new TidyScan(new TidyRequest(_source, _places.ToList(), _lists.ToList()));
+        _setupNote.Clear();
         ShowOnly(_working);
         ShowProgress();
         _tick.Start();
         try
         {
             var index = await scan.RunAsync(cts.Token);
-            var (decisions, readOnly) = await Task.Run(() => (TidyDecisions.For(index), TidyPlan.IsReadOnly(index.Request.Source)));
+            var (decisions, report) = await Task.Run(() => (TidyDecisions.For(index), TidyReport.Build(index, TidyPlan.IsReadOnly(index.Request.Source), cts.Token)));
             if (_closed) return;
-            ShowResult(index, decisions, readOnly);
+            ShowResult(report, decisions);
             await RefreshQuarantineAsync();
         }
         catch (OperationCanceledException)
@@ -316,7 +344,7 @@ public sealed partial class TidyDialog : DialogBase
             ErrorLog.Write(ex, "przegląd porządków"); // i18n: bez tłumaczenia
             if (_closed) return;
             ShowOnly(_setup);
-            Info(L.T($"Nie udało się przejrzeć folderu:\n{ex.Message}"));
+            ScanFailed(ex.Message);
         }
         finally
         {
@@ -324,6 +352,13 @@ public sealed partial class TidyDialog : DialogBase
             _cts = null;
             _scanning = null;
         }
+    }
+
+    void ScanFailed(string why)
+    {
+        var text = L.T($"Nie udało się przejrzeć folderu: {SystemMessages.Explain(why)}");
+        ErrorLog.WriteShown(text);
+        _setupNote.Error(text, (L.T("Spróbuj ponownie"), () => _ = ScanAsync()));
     }
 
     void ShowProgress()
@@ -358,7 +393,7 @@ public sealed partial class TidyDialog : DialogBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { found = []; }
         if (_closed || source != _source) return;
         _batches = found;
-        _quarantine.Visibility = If(found.Count > 0);
+        _quarantineSlot.Shown = found.Count > 0;
         _quarantine.Content = L.T($"Kwarantanna: {Fmt.Size(found.Sum(b => b.Size))}");
     }
 
@@ -424,7 +459,12 @@ public sealed partial class TidyDialog : DialogBase
         if (_busy) return;
         SetBusy(true);
         try { await work(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { App.Ops.Warn(ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var text = L.T($"Kwarantanna: nie udało się. {SystemMessages.Explain(ex.Message)}");
+            if (_closed) App.Ops.Warn(text);
+            else _state.Error(text, (L.T("Spróbuj ponownie"), () => _ = QuarantineAsync(work, rescan)));
+        }
         finally { SetBusy(false); }
         if (_closed) return;
         if (rescan && _tree != null) await ScanAsync();

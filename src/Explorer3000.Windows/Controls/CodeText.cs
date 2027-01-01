@@ -12,7 +12,7 @@ static class CodeText
 
     static Brush BrushFor(CodeColors.Kind kind) => kind switch
     {
-        CodeColors.Kind.Keyword => Look.Accent,
+        CodeColors.Kind.Keyword => Look.AccentText,
         CodeColors.Kind.String or CodeColors.Kind.Added => Look.Ok,
         CodeColors.Kind.Comment => Look.Muted,
         CodeColors.Kind.Number => Look.Warning,

@@ -62,16 +62,18 @@ public static class SyncScheduler
         return output.Trim().Equals("Linger=yes", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static string LingerArgument(bool on) => on ? "enable-linger" : "disable-linger";
+
     /// <summary>Włącza / wyłącza „linger” dla bieżącego użytkownika (polkit zwykle pozwala bez hasła dla siebie).</summary>
     public static void SetLinger(bool on)
     {
         var psi = new ProcessStartInfo("loginctl") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        psi.ArgumentList.Add(on ? "enable-linger" : "disable-linger");
+        psi.ArgumentList.Add(LingerArgument(on));
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić loginctl."));
         p.StandardOutput.ReadToEnd();
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit(60_000);
-        if (p.ExitCode != 0) throw new InvalidOperationException("loginctl: " + (err.Trim().Length > 0 ? err.Trim() : $"kod {p.ExitCode}"));
+        if (p.ExitCode != 0) throw new InvalidOperationException("loginctl: " + (err.Trim().Length > 0 ? err.Trim() : L.T($"kod {p.ExitCode}")));
         if (LingerEnabled() != on) throw new InvalidOperationException(L.T("System nie zmienił ustawienia (brak uprawnień?)."));
     }
 
@@ -371,7 +373,7 @@ public static class SyncScheduler
             return;
         }
         if (Desktop.Which("crontab") == null)
-            throw new InvalidOperationException(L.T($"Brak systemd użytkownika i programu crontab. Zainstaluj demona cron: {SystemPackages.Hint(SystemPackages.Cron)}"));
+            throw new InvalidOperationException(L.T($"Ten system nie ma programu, który uruchomi zadanie o wyznaczonej porze. Zainstaluj cron: {SystemPackages.Hint(SystemPackages.Cron)}"));
         // Cron nie ma zmiennych sesji: magistrala D-Bus dla powiadomień i kosza na pulpicie.
         var command = $"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{Gvfs.Uid()}/bus {ExecQuoting.Cron(exe)} {SyncRunner.Flag} {job.Id} >/dev/null 2>&1 {CronTable.Marker}{job.Id}";
         CronTable.SetJob(job.Id, timed.Select(s => $"{CronTime(s)} {command}"));
@@ -447,11 +449,10 @@ public static class SyncHeadless
         Console.WriteLine($"{P(level)}{job.Name}: {SyncReport.StatusLabel(word)} - {result.Summary()}");
         foreach (var e in result.Errors.Take(50)) Console.Error.WriteLine($"{P(level == 4 ? 4 : 3)}  ! " + e);
         if (result.SafetyBlocks > 0 && !result.Cancelled)
-            DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”: wstrzymano (zabezpieczenie)"),
-                L.T($"{result.SafetyMessages[0]} Nic nie zostało zapisane w tej parze. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");
+            JobNotice.ShowAndWait(job, L.T($"Synchronizacja „{job.Name}”: wstrzymano (zabezpieczenie)"),
+                L.T($"{result.SafetyMessages[0]} Nic nie zostało zapisane w tej parze."));
         else if (!result.Ok)
-            DesktopNotify.Send(L.T($"Synchronizacja „{job.Name}”"),
-                L.T($"Zakończona z błędami: {result.Summary()}. Szczegóły: panel ulubionych → Pokaż log."), "dialog-warning");
+            JobNotice.ShowAndWait(job, L.T($"Synchronizacja „{job.Name}”"), L.T($"Zakończona z błędami: {result.Summary()}."));
         return result.Ok ? 0 : 1;
     }
 }

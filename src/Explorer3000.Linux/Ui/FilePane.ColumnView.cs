@@ -50,22 +50,18 @@ public sealed partial class FilePane
         if (ColumnViewActive) FocusList();
     }
 
-    void BuildColumnView(Grid body)
+    void BuildColumnView()
     {
-        _parentColumns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false, Margin = new Thickness(4, 0, 0, 4) };
+        _parentColumns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false, Margin = new Thickness(4, 0, 0, 0) };
         _childColumn = new Border
         {
             Width = ChildColumnWidth,
             HorizontalAlignment = HorizontalAlignment.Right,
             BorderBrush = Look.Stroke,
             BorderThickness = new Thickness(1, 0, 0, 0),
-            Margin = new Thickness(0, 0, 4, 4),
+            Margin = new Thickness(0, 0, 4, 0),
             IsVisible = false,
         };
-        Grid.SetRow(_parentColumns, 3);
-        Grid.SetRow(_childColumn, 3);
-        body.Children.Add(_parentColumns);
-        body.Children.Add(_childColumn);
         SizeChanged += (_, e) =>
         {
             if (State.ColumnsView && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 1) UpdateColumnViewForWidth();
@@ -87,30 +83,39 @@ public sealed partial class FilePane
     /// wczytywało foldery (także z serwera) po kilkaset razy.</summary>
     void UpdateColumnViewForWidth()
     {
-        if (ColumnLayout(ColumnViewActive && _grid.IsVisible) != _columnLayout) UpdateColumnView();
+        if (ColumnLayout(ColumnViewActive) != _columnLayout) UpdateColumnView();
     }
 
-    /// <summary>Pokazuje albo chowa kolumny boczne i ustawia miejsce na środkową (po wczytaniu, zmianie szerokości i widoku).</summary>
+    /// <summary>
+    /// Kolumny boczne i miejsce na środkową. Liczba kolumn zależy tylko od widoku i szerokości panelu: zaznaczenie, wczytywanie
+    /// i błąd zmieniają wyłącznie to, co jest w ich środku.
+    /// </summary>
     void UpdateColumnView()
     {
-        bool active = ColumnViewActive && _grid.IsVisible;
+        bool active = ColumnViewActive;
         var (parents, child) = _columnLayout = ColumnLayout(active);
 
-        var margin = new Thickness(4 + parents * ParentColumnWidth, 0, child ? ChildColumnWidth + 8 : 4, 4);
+        var margin = new Thickness(4 + parents * ParentColumnWidth, 0, child ? ChildColumnWidth + 8 : 4, 0);
         if (_gridHost.Margin != margin)
         {
-            _gridHost.Margin = margin;
+            _gridHost.Margin = _message.Margin = margin; // układ: tylko po zmianie widoku albo szerokości panelu
             Avalonia.Threading.Dispatcher.UIThread.Post(FitNameColumn, Avalonia.Threading.DispatcherPriority.Background);
         }
         var headers = active ? DataGridHeadersVisibility.None : DataGridHeadersVisibility.Column;
         if (_grid.HeadersVisibility != headers) _grid.HeadersVisibility = headers;
 
-        _parentColumns.IsVisible = parents > 0;
-        _childColumn.IsVisible = child;
+        _parentColumns.IsVisible = parents > 0; // układ: tylko po zmianie widoku albo szerokości panelu
+        _childColumn.IsVisible = child; // układ: tylko po zmianie widoku albo szerokości panelu
         if (!active)
         {
             _parentVersion++;
-            _parentColumns.Children.Clear();
+            _parentColumns.Children.Clear(); // układ: kolumny są schowane
+            HideChildColumn();
+            return;
+        }
+        if (_failed)
+        {
+            // Serwer nie odpowiada albo dysk zniknął: kolumny zostają, jak były, bez następnych prób połączenia.
             HideChildColumn();
             return;
         }
@@ -139,6 +144,7 @@ public sealed partial class FilePane
         int version = ++_parentVersion;
         if (!same)
         {
+            // układ: wejście do innego folderu, kolumny mają stałą szerokość, a środkowa swoje miejsce
             _parentColumns.Children.Clear();
             foreach (var (folder, _) in chain)
             {
@@ -156,7 +162,7 @@ public sealed partial class FilePane
         _childVersion++;
         _childShown = null;
         _childCancel?.Cancel();
-        _childColumn.Child = null;
+        _childColumn.Child = null; // układ: kolumna ma stałą szerokość, także pusta
     }
 
     void ShowChildColumn()
@@ -174,12 +180,12 @@ public sealed partial class FilePane
         if (item.IsDirectory)
         {
             var list = MakeColumnList(item.FullPath);
-            _childColumn.Child = list;
+            _childColumn.Child = list; // układ: kolumna ma stałą szerokość
             _ = FillColumn(list, item.FullPath, null, () => version == _childVersion, (_childCancel = new()).Token);
             return;
         }
-        _columnPreview ??= new PreviewPanel();
-        _childColumn.Child = _columnPreview;
+        _columnPreview ??= new PreviewPanel(closable: false);
+        _childColumn.Child = _columnPreview; // układ: kolumna ma stałą szerokość
         _columnPreview.Show(item, 1);
     }
 
@@ -195,18 +201,32 @@ public sealed partial class FilePane
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Brak dostępu albo serwer nie odpowiada: kolumna zostaje pusta, błąd pokaże wejście do folderu.
+            // Powód z przyciskami pokaże wejście do folderu, tu wystarczy, że pusta kolumna nie udaje pustego folderu.
+            if (current()) ColumnNote(list, L.T("Nie da się odczytać"));
             return;
         }
         if (!current()) return;
         var (key, descending) = SortPrefs.For(Cfg, folder);
         items.Sort((a, b) => FileItem.Compare(a, b, key, descending));
+        if (items.Count == 0)
+        {
+            ColumnNote(list, L.T("Folder jest pusty"));
+            return;
+        }
+        list.IsHitTestVisible = true;
         list.ItemsSource = items;
         if (selected != null && items.FirstOrDefault(i => PathUtil.SamePath(i.FullPath, selected)) is { } item)
         {
             list.SelectedItem = item;
             list.ScrollIntoView(item);
         }
+    }
+
+    /// <summary>Jeden szary wiersz zamiast listy.</summary>
+    static void ColumnNote(ListBox list, string text)
+    {
+        list.IsHitTestVisible = false;
+        list.ItemsSource = new[] { new ListBoxItem { Content = Look.Text(text, 12, muted: true) } };
     }
 
     ListBox MakeColumnList(string folder)
@@ -282,7 +302,7 @@ public sealed partial class FilePane
         _sidePressItem = null;
         try
         {
-            var result = await DragDrop.DoDragDropAsync(press, DragData([item.FullPath]), DragDropEffects.Copy | DragDropEffects.Move);
+            var result = await DragDrop.DoDragDropAsync(press, DragData([item]), DragDropEffects.Copy | DragDropEffects.Move);
             if (result != DragDropEffects.None) App.Ops.RefreshAfterExternalDrop();
         }
         catch { }
@@ -320,11 +340,11 @@ public sealed partial class FilePane
             HideDragLabel();
             return;
         }
-        _dragText.Text = DropText(effect, name);
+        _dragText.Text = DropText(effect, name); // układ: dymek przy kursorze na osobnej warstwie
         var at = e.GetPosition(_overlay);
         Canvas.SetLeft(_dragLabel, at.X + 16);
         Canvas.SetTop(_dragLabel, at.Y + 22);
-        _dragLabel.IsVisible = true;
+        _dragLabel.Shown = true;
     }
 
     void Side_Drop(object? sender, DragEventArgs e)

@@ -11,43 +11,19 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// Git w panelu (3.0, B4.2): nazwa gałęzi przy ścieżce i znaczniki stanu przy nazwach na liście. Stan liczy w tle
+/// Git w panelu (3.0, B4.2): nazwa gałęzi pod listą (<c>FilePane.Strip.cs</c>) i znaczniki stanu przy nazwach na liście. Stan liczy w tle
 /// <see cref="GitStatus"/> (bez uruchamiania czegokolwiek z cudzego repozytorium); tylko foldery na dysku.
 /// </summary>
 public sealed partial class FilePane
 {
-    Border _gitChip = null!;
-    TextBlock _gitText = null!;
     GitFolder? _git;
     string? _gitPath;
     bool _gitRunning, _gitAgain;
 
-    /// <summary>Pasek ścieżki z miejscem na nazwę gałęzi po prawej.</summary>
-    Control BuildPathRow()
-    {
-        _gitText = Look.Text("", 12);
-        _gitText.TextTrimming = TextTrimming.CharacterEllipsis;
-        _gitText.MaxWidth = 220;
-        _gitText.VerticalAlignment = VerticalAlignment.Center;
-        _gitChip = new Border
-        {
-            Child = _gitText,
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
-            BorderBrush = Look.Stroke,
-            Padding = new Thickness(8, 2),
-            Margin = new Thickness(6, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Stretch,
-            IsVisible = false,
-        };
-        DockPanel.SetDock(_gitChip, Dock.Right);
-        return new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { _gitChip, _pathBox } };
-    }
-
     /// <summary>Znacznik przy nazwie: M zmieniony, A dodany, U nowy, D usunięty, R przemianowany, ! konflikt.</summary>
     static TextBlock GitMark()
     {
-        var mark = new TextBlock { FontSize = 11, FontWeight = FontWeight.Bold, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var mark = new TextBlock { FontSize = 11, FontWeight = FontWeight.Bold, Width = 12, Margin = new Thickness(6, 0, 0, 0), TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         mark.Bind(TextBlock.TextProperty, new Binding(nameof(FileItem.Git)) { Converter = GitMarkText });
         mark.Bind(TextBlock.ForegroundProperty, new Binding(nameof(FileItem.Git)) { Converter = GitMarkBrush });
         mark.Bind(ToolTip.TipProperty, new Binding(nameof(FileItem.Git)) { Converter = GitMarkTip });
@@ -69,7 +45,7 @@ public sealed partial class FilePane
     {
         GitState.Added or GitState.Untracked => Look.Ok,
         GitState.Deleted or GitState.Conflicted => Look.Error,
-        GitState.Renamed => Look.Accent,
+        GitState.Renamed => Look.AccentText,
         _ => Look.Warning,
     });
 
@@ -88,10 +64,8 @@ public sealed partial class FilePane
 
     void ShowGit(string? branch, bool detached = false, int ahead = 0, int behind = 0)
     {
-        _gitChip.IsVisible = branch != null;
-        if (branch == null) return;
-        _gitText.Text = "git " + branch + (ahead > 0 ? $" ↑{ahead}" : "") + (behind > 0 ? $" ↓{behind}" : "");
-        ToolTip.SetTip(_gitChip, (detached ? L.T($"Bez gałęzi (odłączony HEAD): {branch}") : L.T($"Gałąź git: {branch}"))
+        _gitText.Text = branch == null ? "" : "git " + branch + (ahead > 0 ? $" ↑{ahead}" : "") + (behind > 0 ? $" ↓{behind}" : "");
+        ToolTip.SetTip(_gitText, branch == null ? null : (detached ? L.T($"Bez gałęzi (odłączony HEAD): {branch}") : L.T($"Gałąź git: {branch}"))
             + (ahead > 0 || behind > 0 ? "\n" + L.T($"Przed serwerem: {ahead}, za serwerem: {behind}") : ""));
     }
 

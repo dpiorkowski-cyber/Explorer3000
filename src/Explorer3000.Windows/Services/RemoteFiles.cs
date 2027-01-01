@@ -1,7 +1,6 @@
+using Explorer3000.Controls;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Windows;
 
 namespace Explorer3000.Services;
@@ -27,19 +26,8 @@ public static class RemoteFiles
 
     static readonly Dictionary<string, Session> Sessions = new(StringComparer.OrdinalIgnoreCase);
 
-    public static string TempRoot => Path.Combine(Path.GetTempPath(), "Explorer3000", "zdalne");
-
-    static string LocalFor(string uri)
-    {
-        // Osobny podfolder na każdy folder zdalny: ta sama nazwa z dwóch serwerów się nie zderzy.
-        var parent = RemotePath.Parent(uri) ?? uri;
-        var local = Path.Combine(TempRoot, Hash(parent), RemotePath.LocalName(uri));
-        // Inny plik pod tą samą ścieżką kopii (na Windows „a.txt” i „A.txt” to jedno): osobny folder, żeby zmiany
-        // nie poszły do tamtego pliku na serwerze.
-        return Sessions.TryGetValue(local, out var s) && s.Uri != uri ? Path.Combine(TempRoot, Hash(uri), RemotePath.LocalName(uri)) : local;
-    }
-
-    static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
+    static string LocalFor(string uri) =>
+        Sessions.Values.FirstOrDefault(s => s.Uri == uri)?.Local ?? RemoteCopies.PlaceFor(uri, Sessions.ContainsKey);
 
     static bool Modified(Session s)
     {
@@ -76,6 +64,7 @@ public static class RemoteFiles
     /// </summary>
     public static async Task<string?> DownloadAsync(string uri)
     {
+        var unsent = RemoteCopies.Unsent(uri, Sessions.ContainsKey);
         var local = LocalFor(uri);
         Sessions.TryGetValue(local, out var session);
         // Kopia z niewysłanymi zmianami: otwórz ją, nie nadpisuj świeżo pobraną.
@@ -87,13 +76,13 @@ public static class RemoteFiles
             RemoteEntry? entry = null;
             try { entry = await Remote.StatAsync(uri); } catch { }
             long total = entry?.Length ?? 0;
-            if (total > 0 && RemoteOpenGuard.NotEnoughSpace(TempRoot, name, total) is { } noSpace)
+            if (total > 0 && RemoteOpenGuard.NotEnoughSpace(RemoteCopies.Root, name, total) is { } noSpace)
             {
                 App.Ops.Warn(noSpace);
                 return null;
             }
-            if (total >= RemoteOpenGuard.AskAbove && MessageBox.Show(Application.Current.MainWindow, RemoteOpenGuard.Question(TempRoot, name, total),
-                    L.T("Otwieranie pliku z serwera"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            if (total >= RemoteOpenGuard.AskAbove && !Pieces.Confirm(Application.Current.MainWindow, L.T("Otwieranie pliku z serwera"),
+                    RemoteOpenGuard.Question(RemoteCopies.Root, name, total), L.T("Pobierz i otwórz"), L.T("Anuluj")))
                 return null;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
             using var card = App.Ops.StartProgress(L.T($"Pobieranie {name} do folderu tymczasowego"), delayMs: 700);
@@ -114,6 +103,7 @@ public static class RemoteFiles
                 }
                 session.SyncedWrite = fi.LastWriteTimeUtc;
                 session.SyncedLength = fi.Length;
+                RemoteCopies.NoteSynced(local, session.SyncedWrite, session.SyncedLength);
                 session.Server = RemoteStamp.Of(entry);
                 session.Watcher.EnableRaisingEvents = true;
                 App.Ops.Status("");
@@ -135,6 +125,9 @@ public static class RemoteFiles
                 try { if (File.Exists(part)) File.Delete(part); } catch { }
             }
         }
+        // Po ponownym uruchomieniu programu: tamta kopia zostaje, a tu otwiera się świeża z serwera.
+        if (unsent != null)
+            App.Ops.Warn(L.T($"Poprzednia kopia tego pliku ma zmiany, których nie wysłano na serwer. Zostaje tutaj:\n{PathUtil.Printable(unsent)}\n\nTeraz otwieram plik taki, jaki jest na serwerze."));
         return local;
     }
 
@@ -178,10 +171,10 @@ public static class RemoteFiles
         {
             var (name, where, copy) = (PathUtil.Printable(Path.GetFileName(s.Local)), PathUtil.Printable(s.Uri), PathUtil.Printable(s.Local));
             var text = L.T($"Plik {name} otwarty z serwera został zmieniony.\n\nWysłać go z powrotem?\n{where}");
-            var answer = AskOnTop(text);
-            if (answer == MessageBoxResult.Yes && await RemoteStamp.ChangedAsync(s.Uri, s.Server))
-                answer = AskOnTop(L.T($"Plik {name} zmienił się na serwerze od czasu pobrania.\n\nZastąpić go Twoją wersją? Zmiany z serwera przepadną.\n{where}\n\nKopia z Twoimi zmianami: {copy}"), MessageBoxResult.No);
-            if (answer != MessageBoxResult.Yes)
+            bool send = AskOnTop(text, L.T("Wyślij"));
+            if (send && await RemoteStamp.ChangedAsync(s.Uri, s.Server))
+                send = AskOnTop(L.T($"Plik {name} zmienił się na serwerze od czasu pobrania.\n\nZastąpić go Twoją wersją? Zmiany z serwera przepadną.\n{where}\n\nKopia z Twoimi zmianami: {copy}"), L.T("Zastąp"), risky: true);
+            if (!send)
             {
                 s.Declined = state;
                 return;
@@ -195,6 +188,7 @@ public static class RemoteFiles
                 await Remote.UploadAsync(fs, s.Uri, overwrite: true, null);
             s.SyncedWrite = write;
             s.SyncedLength = length;
+            RemoteCopies.NoteSynced(s.Local, write, length);
             try { s.Server = RemoteStamp.Of(await Remote.StatAsync(s.Uri)); }
             catch { s.Server = null; }
             App.Ops.Status(L.T($"Wysłano {fi.Name} na serwer"));
@@ -219,7 +213,8 @@ public static class RemoteFiles
     /// Pytanie widoczne nad edytorem, w którym zapisano plik (aplikacja jest wtedy w tle): niewidoczny właściciel
     /// „zawsze na wierzchu” na środku ekranu, którego okno pytania dziedziczy.
     /// </summary>
-    static MessageBoxResult AskOnTop(string text, MessageBoxResult byDefault = MessageBoxResult.Yes)
+    /// <param name="risky">Enter rezygnuje zamiast potwierdzać.</param>
+    static bool AskOnTop(string text, string yes, bool risky = false)
     {
         var host = new Window
         {
@@ -239,7 +234,7 @@ public static class RemoteFiles
             var handle = new System.Windows.Interop.WindowInteropHelper(host).Handle;
             SetForegroundWindow(handle);
             host.Activate();
-            return MessageBox.Show(host, text, L.T("Plik z serwera"), MessageBoxButton.YesNo, MessageBoxImage.Question, byDefault);
+            return Dialogs.ChoiceDialog.Ask(host, L.T("Plik z serwera"), text, risky ? 1 : 0, yes, L.T("Nie wysyłaj")) == 0;
         }
         finally
         {

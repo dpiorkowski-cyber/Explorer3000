@@ -123,6 +123,7 @@ public partial class App : Application
         AnalysisWorker.Instance.Config = () => Config;
         AnalysisWorker.Instance.LowerThreadPriority = WindowsThreads.EnterBackgroundMode;
         ThemeService.Init(Config);
+        Controls.Steady.ShowCutTexts();
         Hosts = HostsStore.Load();
         SetupRemote();
         MigrateConnections();
@@ -225,10 +226,13 @@ public partial class App : Application
             }
         });
         Window? Owner() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (MainWindow?.IsVisible == true ? MainWindow : null);
-        Remote.ConfirmHostKey = q => Dispatcher.Invoke(() =>
-            new Dialogs.HostKeyDialog(q) { Owner = Owner() }.ShowDialog() == true);
-        Remote.ConfirmCertificate = q => Dispatcher.Invoke(() =>
-            new Dialogs.CertificateDialog(q) { Owner = Owner() }.ShowDialog() == true);
+        bool Trust(Dialogs.DialogBase w)
+        {
+            w.Owner = Owner();
+            return w.ShowDialog() == true;
+        }
+        Remote.ConfirmHostKey = q => Dispatcher.Invoke(() => Trust(Dialogs.TrustDialog.For(q)));
+        Remote.ConfirmCertificate = q => Dispatcher.Invoke(() => Trust(Dialogs.TrustDialog.For(q)));
         Remote.AskSecret = q => Dispatcher.Invoke(() =>
         {
             var dlg = new Dialogs.SecretDialog(q) { Owner = Owner() };

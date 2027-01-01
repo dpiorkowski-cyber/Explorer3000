@@ -190,19 +190,19 @@ public sealed class FileDialogBar : IDisposable
         if (sig == _signature) return true; // bez zmian: nie przebudowujemy (nie miga)
         _signature = sig;
 
-        _columns.Children.Clear();
+        _columns.Children.Clear(); // układ: kolumny mają stałą szerokość i wysokość, więc inne foldery niczego nie przesuwają
         _columns.ColumnDefinitions.Clear();
         int col = 0;
         foreach (var g in groups)
         {
             _columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var column = new StackPanel { Margin = new Thickness(col == 0 ? 0 : 10, 0, 0, 0), MinWidth = 110 };
+            var column = new StackPanel { Margin = new Thickness(col == 0 ? 0 : 10, 0, 0, 0), Width = 200 };
             var header = new TextBlock { Text = g.Title, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(6, 0, 0, 3), Opacity = g.Accent ? 1 : 0.7 };
             if (g.Accent) header.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
             column.Children.Add(header);
             var items = new StackPanel();
             foreach (var (name, path) in g.Items) items.Children.Add(ItemButton(name, path));
-            column.Children.Add(new ScrollViewer { Content = items, MaxHeight = 26 * 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            column.Children.Add(new ScrollViewer { Content = items, Height = 26 * 8, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             Grid.SetColumn(column, col++);
             _columns.Children.Add(column);
         }

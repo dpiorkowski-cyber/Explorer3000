@@ -15,6 +15,9 @@ public enum PaletteKind { Command, Workspace, Folder, Host, Favorite, Job, Custo
 /// <param name="Words">Inne słowa, po których ma się znaleźć; niewidoczne.</param>
 public sealed record PaletteItem(PaletteKind Kind, string Id, string Title, string Detail = "", string Keys = "", string Words = "")
 {
+    /// <summary>Dlaczego teraz nic nie zrobi i co zmienić. Puste: działa. Takie pozycje są szare i zawsze na końcu.</summary>
+    public string Blocked { get; init; } = "";
+
     /// <summary>Do zapamiętania ostatnio użytych.</summary>
     public string Key => Kind + ":" + Id;
 }
@@ -79,7 +82,7 @@ public static class PaletteSearch
 
     /// <summary>
     /// Pasujące pozycje, najlepsze na początku. Puste pytanie: ostatnio używane (<paramref name="recent"/>), potem reszta
-    /// w podanej kolejności.
+    /// w podanej kolejności. Pozycje, które teraz nic nie zrobią, są zawsze za wszystkimi działającymi i nie wchodzą do limitu.
     /// </summary>
     public static List<PaletteItem> Find(IReadOnlyList<Entry> entries, string query, IReadOnlyList<string>? recent = null, int max = 60)
     {
@@ -89,13 +92,19 @@ public static class PaletteSearch
 
         var words = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
-            return entries.Select(e => e.Item).OrderBy(Recent).Take(max).ToList(); // OrderBy jest stabilne
+            return WorkingFirst(entries.Select(e => e.Item).OrderBy(Recent)); // OrderBy jest stabilne
 
-        return entries.Select(e => (e.Item, Score: Score(e, words)))
+        return WorkingFirst(entries.Select(e => (e.Item, Score: Score(e, words)))
             .Where(x => x.Score > 0)
             .OrderByDescending(x => x.Score + (Recent(x.Item) < MaxRecent ? 5 : 0))
             .ThenBy(x => Recent(x.Item)).ThenBy(x => x.Item.Kind).ThenBy(x => x.Item.Title.Length)
-            .Take(max).Select(x => x.Item).ToList();
+            .Select(x => x.Item));
+
+        List<PaletteItem> WorkingFirst(IEnumerable<PaletteItem> found)
+        {
+            var all = found.ToLookup(i => i.Blocked.Length == 0);
+            return all[true].Take(max).Concat(all[false]).ToList();
+        }
     }
 
     /// <summary>0 = nie pasuje. Każde słowo pytania musi gdzieś pasować; liczy się średnia.</summary>

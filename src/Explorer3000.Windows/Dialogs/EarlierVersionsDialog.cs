@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
@@ -20,25 +21,25 @@ public sealed class EarlierVersionsDialog : DialogBase
 {
     static readonly List<EarlierVersionsDialog> Open = new();
 
-    sealed record Row(FileVersion V)
+    sealed record Row(FileVersion V, string Against)
     {
-        const string Format = "yyyy-MM-dd HH:mm:ss";
-        public string Modified => V.Modified.ToString(Format, CultureInfo.InvariantCulture);
-        public string Saved => V.Saved.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        public string Modified => Fmt.When(V.Modified, seconds: true);
+        public string Saved => Fmt.When(V.Saved);
         public string Size => V.IsDirectory ? "" : Fmt.Size(V.Size);
-        public string From
-        {
-            get
-            {
-                var from = V.Repeats > 1 ? L.T($"{V.From} i {V.Repeats - 1:N0} {L.Pl(V.Repeats - 1, "inne miejsce", "inne miejsca", "innych miejsc")}") : V.From;
-                return V.IsCurrent ? L.T($"{from} (taka jak teraz)") : from;
-            }
-        }
+        public string From => V.Repeats > 1 ? L.T($"{V.From} i {V.Repeats - 1:N0} {L.Pl(V.Repeats - 1, "inne miejsce", "inne miejsca", "innych miejsc")}") : V.From;
     }
 
     readonly string _path;
     readonly bool _isFolder;
-    readonly TextBlock _now = Label("", secondary: true, size: 12), _status = Label("", secondary: true, size: 12);
+    readonly TextBlock _now = Steady.Line(Label("", secondary: true, size: 12));
+    /// <summary>Ile znaleziono, czego jeszcze szukam, błędy i wynik przywracania.</summary>
+    readonly Notice _status = new(2) { Margin = new Thickness(20, 0, 20, 0) };
+    /// <summary>Na środku pustej listy: dlaczego jest pusta i co dalej.</summary>
+    readonly ListMessage _empty = new() { Margin = new Thickness(20, 32, 20, 10) }; // pod nagłówkiem kolumn
+    /// <summary>Miejsca, w których szukanie się nie udało: „Spróbuj ponownie” zagląda tylko do nich.</summary>
+    readonly List<FileVersionSource> _failed = new();
+    /// <summary>Wynik ostatniego przywrócenia; szukanie, które jeszcze trwa, go nie przykrywa.</summary>
+    Action? _done;
     readonly DataGrid _grid = GridParts.Create();
     readonly Button _replace, _beside, _open, _reveal;
     readonly CancellationTokenSource _closing = new();
@@ -65,17 +66,14 @@ public sealed class EarlierVersionsDialog : DialogBase
         _path = path;
         _isFolder = Directory.Exists(path);
         Height = 560;
-        MinWidth = 640;
-        MinHeight = 340;
+        MinWidth = 860;
+        MinHeight = 440;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var heading = Label(path, size: 15);
+        var heading = Steady.Line(Label(path, size: 15));
         heading.FontWeight = FontWeights.SemiBold;
-        heading.TextWrapping = TextWrapping.NoWrap;
-        heading.TextTrimming = TextTrimming.CharacterEllipsis;
-        heading.ToolTip = path;
         _now.Margin = new Thickness(0, 2, 0, 0);
         var top = new StackPanel { Margin = new Thickness(20, 4, 20, 10), Children = { heading, _now } };
 
@@ -83,10 +81,11 @@ public sealed class EarlierVersionsDialog : DialogBase
         _grid.Margin = new Thickness(20, 0, 20, 10);
         if (!_isFolder)
         {
-            _grid.Columns.Add(GridParts.Text(L.T("Zmieniony"), nameof(Row.Modified), 170));
-            _grid.Columns.Add(GridParts.Text(L.T("Rozmiar"), nameof(Row.Size), 110, right: true));
+            _grid.Columns.Add(GridParts.Text(L.T("Zmieniony"), nameof(Row.Modified), 190));
+            _grid.Columns.Add(GridParts.Text(L.T("Rozmiar"), nameof(Row.Size), 95, right: true));
         }
-        _grid.Columns.Add(GridParts.Text(L.T("Kopia z dnia"), nameof(Row.Saved), 150));
+        if (!_isFolder) _grid.Columns.Add(GridParts.Text(L.T("Względem obecnego pliku"), nameof(Row.Against), 210));
+        _grid.Columns.Add(GridParts.Text(L.T("Kopia z dnia"), nameof(Row.Saved), 160));
         _grid.Columns.Add(GridParts.Text(L.T("Skąd"), nameof(Row.From), 0));
         _grid.SelectionChanged += (_, _) => UpdateButtons();
         _grid.MouseDoubleClick += (_, e) =>
@@ -94,17 +93,17 @@ public sealed class EarlierVersionsDialog : DialogBase
             if (GridParts.RowAt<Row>(e.OriginalSource) != null) _ = OpenSelected();
         };
 
-        Button Add(string text, Action click, string? tip = null)
+        Button Add(string text, Action click)
         {
-            var b = new Button { Content = text, ToolTip = tip, Margin = new Thickness(0, 0, 8, 0) };
+            var b = new Button { Content = text, Margin = new Thickness(0, 0, 8, 0) };
+            ToolTipService.SetShowOnDisabled(b, true);
             b.Click += (_, _) => click();
             return b;
         }
-        _replace = Add(L.T("Zastąp obecny plik"), () => _ = Restore(beside: false), L.T("Obecny plik trafi do kosza. Ctrl+Z przywraca go z powrotem."));
+        _replace = Add(L.T("Zastąp obecny plik"), () => _ = Restore(beside: false));
         _replace.Visibility = _isFolder ? Visibility.Collapsed : Visibility.Visible;
-        _beside = Add(L.T("Przywróć obok"), () => _ = Restore(beside: true), L.T("Osobna kopia w tym samym folderze, z datą w nazwie. Nic nie jest zastępowane."));
-        _open = Add(_isFolder ? L.T("Otwórz w panelu") : L.T("Otwórz"), () => _ = OpenSelected(),
-            _isFolder ? L.T("Folder z tego dnia, tylko do odczytu. Można z niego skopiować pojedyncze pliki, także te już usunięte.") : null);
+        _beside = Add(L.T("Przywróć obok"), () => _ = Restore(beside: true));
+        _open = Add(_isFolder ? L.T("Otwórz w panelu") : L.T("Otwórz"), () => _ = OpenSelected());
         _reveal = Add(L.T("Pokaż w folderze"), () =>
         {
             if (Selected?.Path is { } at) MainWindow.Reveal(at);
@@ -116,8 +115,6 @@ public sealed class EarlierVersionsDialog : DialogBase
         DockPanel.SetDock(close, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _replace, _beside, _open, _reveal } });
-        _status.Margin = new Thickness(20, 0, 20, 0);
-
         var body = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -125,7 +122,7 @@ public sealed class EarlierVersionsDialog : DialogBase
         body.Children.Add(top);
         body.Children.Add(footer);
         body.Children.Add(_status);
-        body.Children.Add(_grid);
+        body.Children.Add(new Grid { Children = { _grid, _empty } });
         SetBody(new Grid { Children = { body, _quickLook } });
 
         PreviewKeyDown += Window_PreviewKeyDown;
@@ -168,17 +165,22 @@ public sealed class EarlierVersionsDialog : DialogBase
     {
         var file = new FileInfo(_path);
         _now.Text = _isFolder ? L.T("Folder z wybranego dnia można otworzyć i odzyskać z niego także usunięte pliki.")
-            : file.Exists ? L.T($"Teraz: zmieniony {FileDate.Local(file).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}, {Fmt.Size(file.Length)}")
+            : file.Exists ? L.T($"Teraz: zmieniony {Fmt.When(FileDate.Local(file), seconds: true)}, {Fmt.Size(file.Length)}")
             : L.T("Tego pliku już tu nie ma.");
     }
 
     async Task LookInto(FileVersionSource source)
     {
+        _done = null;
         _searching.Add(source.Title);
         ShowFound();
         try { _found.AddRange(await Task.Run(() => source.Find!(_closing.Token))); }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { _errors.Add($"{source.Title}: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            _errors.Add($"{source.Title}: {SystemMessages.Explain(ex.Message)}");
+            _failed.Add(source);
+        }
         _searching.Remove(source.Title);
         if (!_closing.IsCancellationRequested) ShowFound();
     }
@@ -186,18 +188,42 @@ public sealed class EarlierVersionsDialog : DialogBase
     void ShowFound()
     {
         var keep = Selected;
-        var rows = FileVersions.Merge(_found, _path).Select(v => new Row(v)).ToList();
+        var now = _isFolder ? null : new FileInfo(_path);
+        var rows = FileVersions.Merge(_found, _path).Select(v => new Row(v, v.Against(now))).ToList();
         _grid.ItemsSource = rows;
         _grid.SelectedItem = rows.FirstOrDefault(r => keep != null && r.V.Path == keep.Path && r.V.Saved == keep.Saved && r.V.From == keep.From)
                              ?? rows.FirstOrDefault(r => !r.V.IsCurrent) ?? rows.FirstOrDefault();
-        var parts = new List<string>();
-        if (_searching.Count > 0) parts.Add(L.T($"Szukam: {string.Join(", ", _searching)}…"));
-        else if (rows.Count == 0) parts.Add(L.T("Nie ma wcześniejszych wersji. Program szuka ich w kopiach zapasowych restic i w synchronizacji z zachowywaniem wersji."));
-        else parts.Add(L.T($"Wersji: {rows.Count:N0}"));
-        parts.AddRange(_errors);
-        _status.Text = string.Join("\n", parts);
+        ShowState(rows.Count);
         UpdateButtons();
         if (rows.Count > 0 && !_grid.IsKeyboardFocusWithin) Dispatcher.BeginInvoke(() => _grid.Focus(), DispatcherPriority.Input);
+    }
+
+    void ShowState(int rows)
+    {
+        if (rows > 0) _empty.Hide();
+        else if (_searching.Count > 0) _empty.Show(L.T("Szukam wcześniejszych wersji…"));
+        else if (_errors.Count > 0) _empty.Show(L.T("Nie udało się przeszukać wszystkich miejsc"), L.T("Powód jest niżej."));
+        else
+        {
+            var how = new Button { Content = L.T("Jak mieć wcześniejsze wersje") };
+            how.Click += (_, _) => new HelpDialog(L.T("Duże operacje, sumy i wcześniejsze wersje")) { Owner = this }.Show();
+            _empty.Show(L.T("Nie ma wcześniejszych wersji."), L.T("Program szuka ich w kopiach zapasowych restic i w synchronizacji z zachowywaniem wersji."), how);
+        }
+
+        if (_done != null) _done();
+        else if (_errors.Count > 0)
+            _status.Error(L.T("Nie wszędzie dało się zajrzeć. Sprawdź, czy dysk z kopią jest podłączony, i spróbuj ponownie.") + "\n" + string.Join("\n", _errors), (L.T("Spróbuj ponownie"), Retry));
+        else if (_searching.Count > 0) _status.Info(L.T($"Szukam: {string.Join(", ", _searching)}…"));
+        else if (rows > 0) _status.Info(L.T($"Wersji: {rows:N0}"));
+        else _status.Clear();
+    }
+
+    void Retry()
+    {
+        var again = _failed.ToList();
+        _failed.Clear();
+        _errors.Clear();
+        foreach (var source in again) _ = LookInto(source);
     }
 
     // =====================================================================
@@ -206,11 +232,21 @@ public sealed class EarlierVersionsDialog : DialogBase
 
     void UpdateButtons()
     {
-        var v = _busy ? null : Selected;
-        _replace.IsEnabled = v is { IsCurrent: false };
-        _beside.IsEnabled = v != null;
-        _open.IsEnabled = v is { IsDirectory: false } or { Path: not null };
-        _reveal.IsEnabled = v?.Path != null;
+        var v = Selected;
+        var none = _busy ? L.T("Poczekaj, aż skończy się poprzednia czynność.") : v == null ? L.T("Najpierw wybierz wersję na liście.") : null;
+        Enable(_replace, none == null && v is { IsCurrent: false }, none ?? L.T("Ta wersja jest taka sama jak obecny plik."),
+            L.T("Obecny plik trafi do kosza. Ctrl+Z przywraca go z powrotem."));
+        Enable(_beside, none == null, none, L.T("Osobna kopia w tym samym folderze, z datą w nazwie. Nic nie jest zastępowane."));
+        Enable(_open, none == null && v is { IsDirectory: false } or { Path: not null }, none ?? L.T("Tego folderu nie da się otworzyć z kopii. Przywróć go obok."),
+            _isFolder ? L.T("Folder z tego dnia, tylko do odczytu. Można z niego skopiować pojedyncze pliki, także te już usunięte.") : null);
+        Enable(_reveal, none == null && v?.Path != null, none ?? L.T("Ta wersja siedzi w kopii, nie jest plikiem na dysku. Otwórz ją albo przywróć obok."));
+    }
+
+    /// <summary>Szary przycisk mówi w dymku, dlaczego; aktywny, co robi.</summary>
+    static void Enable(Button button, bool enabled, string? why, string? tip = null)
+    {
+        button.IsEnabled = enabled;
+        button.ToolTip = enabled ? tip : why;
     }
 
     async Task Work(Func<FileVersion, Task> work)
@@ -218,22 +254,31 @@ public sealed class EarlierVersionsDialog : DialogBase
         if (_busy || Selected is not { } version) return;
         _busy = true;
         UpdateButtons();
+        if (version.Path == null) _status.Info(L.T("Wydobywam wersję z kopii, to może potrwać. Zamknięcie okna to przerywa."));
         try { await work(version); }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message, L.T("Wcześniejsze wersje"), MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex)
+        {
+            var error = L.T($"Nie udało się. Usuń przyczynę i spróbuj jeszcze raz. Szczegóły: {SystemMessages.Explain(ex.Message)}");
+            _done = () => _status.Error(error);
+        }
         finally
         {
             _busy = false;
-            UpdateButtons();
+            if (!_closing.IsCancellationRequested) ShowFound();
+            _done = null;
         }
     }
 
     Task Restore(bool beside) => Work(async version =>
     {
+        if (!beside && ChoiceDialog.Ask(this, L.T("Zastąpić obecny plik?"),
+                L.T($"{_path}\n\nW jego miejsce wejdzie wersja zmieniona {Fmt.When(version.Modified, seconds: true)}. Obecny plik trafi do kosza, a Ctrl+Z w głównym oknie cofa zamianę."),
+                L.T("Zastąp"), L.T("Anuluj")) != 0) return;
         if (await App.Ops.RestoreVersionAsync(version, _extracted.GetValueOrDefault(version), _path, beside) is not { } done) return;
         ShowNow();
-        ShowFound();
-        _status.Text = beside || version.IsDirectory ? L.T($"Przywrócono obok: {Path.GetFileName(done)}") : L.T("Przywrócono. Poprzedni plik jest w koszu, a Ctrl+Z w głównym oknie cofa zamianę.");
+        var text = beside || version.IsDirectory ? L.T($"Przywrócono obok: {Path.GetFileName(done)}") : L.T("Przywrócono. Poprzedni plik jest w koszu, a Ctrl+Z w głównym oknie cofa zamianę.");
+        _done = () => _status.Ok(text, (L.T("Pokaż w folderze"), () => MainWindow.Reveal(done)));
     });
 
     Task OpenSelected() => Work(async version =>

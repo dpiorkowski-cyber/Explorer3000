@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -170,7 +171,7 @@ public static class HostsVaultUi
         try
         {
             var dlg = new PasswordPromptDialog(L.T("Baza hostów"),
-                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."),
+                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."), L.T("Odblokuj"),
                 async pw =>
                 {
                     try
@@ -193,7 +194,11 @@ public static class HostsVaultUi
             _pending = null;
             tcs.TrySetResult(ok);
         }
-        if (ok) _autoLock?.Touch();
+        if (ok)
+        {
+            _autoLock?.Touch();
+            App.Ops?.Status(L.T("Baza hostów odblokowana")); // inaczej na pasku zostaje „zablokowana po bezczynności”
+        }
         return tcs.Task;
     }
 
@@ -205,10 +210,7 @@ public static class HostsVaultUi
     {
         owner ??= Owner();
         var text = L.T("Hasła głównego nie da się odzyskać ani zresetować - to jedyny klucz do pliku bazy. Program go nie zna i nigdzie nie wysyła.\n\nCo możesz zrobić:\n• spróbować jeszcze raz (wielkość liter, układ klawiatury),\n• przywrócić hosty z kopii zapasowej (.e3kbak) - kopie mają osobne hasło kopii.\n\nOdłożyć zaszyfrowaną bazę i zacząć od pustej? Plik zostanie na dysku pod inną nazwą (gdyby hasło się przypomniało), a w oknie „Baza hostów” zaimportujesz kopię.");
-        var answer = owner != null
-            ? MessageBox.Show(owner, text, L.T("Nie pamiętam hasła głównego"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-            : MessageBox.Show(text, L.T("Nie pamiętam hasła głównego"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-        if (answer != MessageBoxResult.Yes) return;
+        if (!Pieces.Confirm(owner, L.T("Nie pamiętam hasła głównego"), text, L.T("Odłóż i zacznij od pustej"), L.T("Anuluj"))) return;
         try
         {
             var aside = App.Hosts.SetAsideEncrypted();
@@ -217,7 +219,7 @@ public static class HostsVaultUi
         }
         catch (Exception ex)
         {
-            MessageBox.Show(L.T($"Nie udało się odłożyć pliku bazy:\n{ex.Message}"), L.T("Baza hostów"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T($"Nie udało się odłożyć pliku bazy na bok:\n{SystemMessages.Explain(ex)}\n\nPlik został na miejscu i nic w nim nie zmieniono. Zamknij inne programy, które mogą go używać, i spróbuj jeszcze raz."), L.T("Baza hostów"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

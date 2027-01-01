@@ -108,7 +108,7 @@ public sealed class RecoveredSharingTests : SyncTestBase
     public void Drop_box_rules_and_validation()
     {
         var dir = Dir("skrzynka");
-        Assert.Contains("skrzynka", ShareEdit.AccessText(new SharedFolder { Protocol = ShareProtocol.Https, User = "jan", UploadOnly = true, ReadOnly = true }));
+        Assert.Contains("tylko wysyłanie", ShareEdit.AccessText(new SharedFolder { Protocol = ShareProtocol.Https, User = "jan", UploadOnly = true, ReadOnly = true }));
         Assert.NotNull(ShareEdit.Validate(new SharedFolder { Name = "x", Path = dir, Protocol = ShareProtocol.Ftps, User = "jan", UploadOnly = true, ReadOnly = true }, []));
         Assert.Null(ShareEdit.Validate(new SharedFolder { Name = "x", Path = dir, Protocol = ShareProtocol.Https, User = "jan", UploadOnly = true, ReadOnly = true, Port = 18001 }, []));
         var ftps = new SharedFolder { Protocol = ShareProtocol.Ftps, UploadOnly = true, ReadOnly = true };

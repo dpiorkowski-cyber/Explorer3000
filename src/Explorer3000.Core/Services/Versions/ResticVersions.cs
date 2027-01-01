@@ -24,10 +24,10 @@ static class ResticVersions
     {
         var restic = ExternalTool.Exe("restic");
         var env = ResticBackup.Env(job);
-        var only = new[] { "--tag", ResticBackup.Tag(job), "--json", "--no-lock" };
-        var times = ResticBackup.ParseSnapshots(ExternalTool.Check(restic, ["snapshots", .. only], ct, env, timeout: TimeSpan.FromMinutes(10))).ToDictionary(s => s.Id, s => s.Time);
+        var only = new[] { "--tag", ResticBackup.Tag(job), "--no-lock" };
+        var times = ResticBackup.Snapshots(job, ct, only).ToDictionary(s => s.Id, s => s.Time);
         var inside = InSnapshot(path);
-        var output = ExternalTool.Check(restic, ["find", .. only, Pattern(inside)], ct, env, timeout: TimeSpan.FromMinutes(30), gentle: true);
+        var output = ExternalTool.Check(restic, ["find", "--json", .. only, Pattern(inside)], ct, env, timeout: TimeSpan.FromMinutes(30), gentle: true);
         return Parse(output, inside).Where(m => times.ContainsKey(m.Snapshot)).Select(m =>
             new FileVersion(L.T($"kopia restic „{job.Name}”"), times[m.Snapshot], m.Modified, m.Size, m.IsDirectory)
             {

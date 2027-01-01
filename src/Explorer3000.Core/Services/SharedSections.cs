@@ -27,19 +27,40 @@ public interface ISharedSection
     /// <summary>Nazwa elementu dla użytkownika, np. „host NAS”.</summary>
     string Describe(string key, string? value);
 
-    /// <summary>Czym ta wersja elementu różni się od drugiej, dla użytkownika, np. „użytkownik jan, port 22”.</summary>
-    string Compare(string key, string value, string? other);
+    /// <summary>Czym różnią się dwie wersje elementu, cecha po cesze. Null = po tej stronie element usunięto.</summary>
+    IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there);
 }
 
-/// <summary>Opis wersji elementu przy wyborze: tylko to, czym różni się od drugiej.</summary>
+/// <summary>Cecha elementu w obu wersjach, np. „adres”: 192.168.1.10 i serwer-nas.</summary>
+public sealed record SharedDifference(string Label, string Here, string There);
+
+/// <summary>Porównanie wersji elementu przy wyborze: tylko to, czym się różnią.</summary>
 static class SharedVersions
 {
-    /// <param name="mine">Opisy pól i ich wartości, w tej samej kolejności co w <paramref name="other"/>.</param>
-    /// <param name="other">Null = po drugiej stronie elementu nie ma, wtedy opisane jest wszystko, co wypełnione.</param>
-    public static string Text(IReadOnlyList<(string Text, string? Value)> mine, IReadOnlyList<(string Text, string? Value)>? other)
+    /// <param name="Raw">Wartość do porównania, gdy tekst jej nie oddaje (np. skrócone notatki).</param>
+    public sealed record Field(string Label, string? Text, string? Raw = null)
     {
-        var different = mine.Where((m, i) => other == null ? !string.IsNullOrEmpty(m.Value) : (m.Value ?? "") != (other[i].Value ?? "")).Select(m => m.Text).ToList();
-        return different.Count > 0 ? string.Join(", ", different) : L.T("inne szczegóły");
+        public string Value => Raw ?? Text ?? "";
+        public string Shown => string.IsNullOrEmpty(Text) ? L.T("brak") : Text;
+    }
+
+    /// <summary>Pola obu wersji w tej samej kolejności. Null = tej wersji nie ma: obok jest wszystko, co wypełnione.</summary>
+    public static List<SharedDifference> Table(IReadOnlyList<Field>? here, IReadOnlyList<Field>? there)
+    {
+        var rows = new List<SharedDifference>();
+        if (here == null || there == null)
+        {
+            foreach (var f in (here ?? there ?? []).Where(f => f.Value.Length > 0))
+                rows.Add(here == null ? new(f.Label, "", f.Shown) : new(f.Label, f.Shown, ""));
+            return rows;
+        }
+        for (int i = 0; i < here.Count; i++)
+        {
+            if (here[i].Value == there[i].Value) continue;
+            bool same = here[i].Shown == there[i].Shown; // różni je coś, czego tekst nie mówi
+            rows.Add(new(here[i].Label, here[i].Shown, same ? there[i].Shown + " " + L.T("(inne szczegóły)") : there[i].Shown));
+        }
+        return rows;
     }
 
     public static string Short(string text)
@@ -146,6 +167,7 @@ public sealed class SharedHosts(HostsStore store, string? home = null) : IShared
     string Value(HostEntry host)
     {
         var h = host.Clone();
+        HostKeys.ToShared(h);
         h.KeyPath = PortablePaths.Shorten(h.KeyPath, _home);
         foreach (var m in h.Methods)
         {
@@ -191,7 +213,12 @@ public sealed class SharedHosts(HostsStore store, string? home = null) : IShared
                     if (m.Connection != null) m.Connection.KeyPath = PortablePaths.Expand(m.Connection.KeyPath, _home);
                     if (at >= 0) m.ApprovedCommandHash = db.Hosts[at].Methods.FirstOrDefault(x => x.Id == m.Id)?.ApprovedCommandHash;
                 }
-                if (at >= 0) db.Hosts[at] = h;
+                h.SharedKeys = null;
+                if (at >= 0)
+                {
+                    HostKeys.KeepMine(h, db.Hosts[at]);
+                    db.Hosts[at] = h;
+                }
                 else db.Hosts.Add(h);
                 if (!string.IsNullOrWhiteSpace(h.Group) && !db.GroupOrder.Contains(h.Group)) db.GroupOrder.Add(h.Group);
             }
@@ -203,22 +230,22 @@ public sealed class SharedHosts(HostsStore store, string? home = null) : IShared
     public string Describe(string key, string? value) =>
         L.T($"host „{(value != null && Parse(value) is { } h ? h.DisplayName : key[Prefix.Length..])}”");
 
-    public string Compare(string key, string value, string? other) =>
-        Parse(value) is { } h ? SharedVersions.Text(Fields(h), other != null && Parse(other) is { } o ? Fields(o) : null) : L.T("inne szczegóły");
+    public IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there) => SharedVersions.Table(Fields(here), Fields(there));
 
-    static List<(string, string?)> Fields(HostEntry h)
+    static List<SharedVersions.Field>? Fields(string? value)
     {
-        string Methods() => string.Join(", ", h.Methods.Select(m => m.DisplayName
+        if (value == null || Parse(value) is not { } h) return null;
+        var methods = string.Join(", ", h.Methods.Select(m => m.DisplayName
             + (m.Port is { } port ? $" {port}" : "") + (string.IsNullOrEmpty(m.User) ? "" : $" ({m.User})")));
         return
         [
-            (L.T($"nazwa „{h.Name}”"), h.Name),
-            (L.T($"adres {h.Address}"), h.Address),
-            (string.IsNullOrEmpty(h.User) ? L.T("bez użytkownika") : L.T($"użytkownik {h.User}"), h.User),
-            (string.IsNullOrEmpty(h.Group) ? L.T("bez grupy") : L.T($"grupa „{h.Group}”"), h.Group),
-            (string.IsNullOrEmpty(h.KeyPath) ? L.T("bez klucza SSH") : L.T($"klucz {h.KeyPath}"), h.KeyPath),
-            (h.Methods.Count == 0 ? L.T("bez połączeń") : L.T($"połączenia: {Methods()}"), h.Methods.Count == 0 ? "" : SharedValues.Text(h.Methods, HostsStore.Json)),
-            (string.IsNullOrEmpty(h.Notes) ? L.T("bez notatek") : L.T($"notatki „{SharedVersions.Short(h.Notes)}”"), h.Notes),
+            new(L.T("nazwa"), h.Name),
+            new(L.T("adres"), h.Address),
+            new(L.T("użytkownik"), h.User),
+            new(L.T("grupa"), h.Group),
+            new(L.T("klucz SSH"), h.KeyPath),
+            new(L.T("połączenia"), methods, h.Methods.Count == 0 ? "" : SharedValues.Text(h.Methods, HostsStore.Json)),
+            new(L.T("notatki"), SharedVersions.Short(h.Notes ?? ""), h.Notes),
         ];
     }
 }
@@ -331,23 +358,25 @@ public sealed class SharedFavorites(AppConfig config, string? home = null) : ISh
         ? L.T($"grupa ulubionych „{key[Group.Length..]}”")
         : L.T($"ulubiony plik „{key[File_.Length..]}”");
 
-    public string Compare(string key, string value, string? other)
+    public IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there)
     {
-        static FavoriteFile? Parse(string? text)
+        if (key.StartsWith(Group, StringComparison.Ordinal)) return []; // grupa to sama nazwa: jest albo jej nie ma
+        return SharedVersions.Table(Fields(here), Fields(there));
+
+        static List<SharedVersions.Field>? Fields(string? text)
         {
-            try { return text == null ? null : JsonSerializer.Deserialize<FavoriteFile>(text); }
-            catch (JsonException) { return null; }
+            FavoriteFile? f = null;
+            try { f = text == null ? null : JsonSerializer.Deserialize<FavoriteFile>(text); }
+            catch (JsonException) { }
+            return f == null ? null :
+            [
+                new(L.T("nazwa"), f.Name),
+                new(L.T("grupa"), f.Group),
+                new(L.T("w terminalu"), f.RunInTerminal == true ? L.T("tak") : L.T("nie"), f.RunInTerminal == true ? "1" : ""),
+                new(L.T("argumenty"), f.Arguments),
+                new(L.T("kopia zapasowa"), f.KeepCopy ? L.T("tak") : L.T("nie"), f.KeepCopy ? "1" : ""),
+            ];
         }
-        static List<(string, string?)> Fields(FavoriteFile f) =>
-        [
-            (string.IsNullOrEmpty(f.Name) ? L.T("bez własnej nazwy") : L.T($"nazwa „{f.Name}”"), f.Name),
-            (string.IsNullOrEmpty(f.Group) ? L.T("bez grupy") : L.T($"grupa „{f.Group}”"), f.Group),
-            (f.RunInTerminal == true ? L.T("uruchamiany w terminalu") : L.T("uruchamiany bez terminala"), f.RunInTerminal == true ? "1" : ""),
-            (string.IsNullOrEmpty(f.Arguments) ? L.T("bez argumentów") : L.T($"argumenty „{SharedVersions.Short(f.Arguments)}”"), f.Arguments),
-            (f.KeepCopy ? L.T("z zachowaną kopią") : L.T("bez zachowanej kopii"), f.KeepCopy ? "1" : ""),
-        ];
-        return !key.StartsWith(Group, StringComparison.Ordinal) && Parse(value) is { } mine
-            ? SharedVersions.Text(Fields(mine), Parse(other) is { } o ? Fields(o) : null) : L.T("jest na liście");
     }
 }
 
@@ -419,17 +448,18 @@ public sealed class SharedThemes(string? dir = null) : ISharedSection
 
     public string Describe(string key, string? value) => L.T($"motyw „{Path.GetFileNameWithoutExtension(key[Prefix.Length..])}”");
 
-    public string Compare(string key, string value, string? other)
+    public IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there)
     {
         static string[] Lines(string? text)
         {
             try { return text == null ? [] : SharedValues.Parse(text)!.GetValue<string>().Split('\n', StringSplitOptions.TrimEntries); }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return []; }
         }
-        var mine = Lines(value);
-        if (other == null) return L.T("jest na liście motywów");
-        var different = mine.Except(Lines(other)).Where(l => l.Length > 0).Take(3).Select(SharedVersions.Short).ToList();
-        return different.Count > 0 ? string.Join("  ", different) : L.T("inne szczegóły");
+        static string Only(string[] mine, string[] other) =>
+            string.Join("  ", mine.Except(other).Where(l => l.Length > 0).Take(3).Select(SharedVersions.Short)) is { Length: > 0 } text ? text : L.T("brak");
+        if (here == null || there == null) return [];
+        var (left, right) = (Lines(here), Lines(there));
+        return [new(L.T("inne wpisy"), Only(left, right), Only(right, left))];
     }
 }
 
@@ -489,19 +519,17 @@ public sealed class SharedSearches(AppConfig config, string? home = null) : ISha
 
     public string Describe(string key, string? value) => L.T($"wyszukiwanie „{key[Prefix.Length..]}”");
 
-    public string Compare(string key, string value, string? other)
+    public IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there)
     {
-        static SavedSearch? Parse(string? text)
+        return SharedVersions.Table(Fields(here), Fields(there));
+
+        static List<SharedVersions.Field>? Fields(string? text)
         {
-            try { return text == null ? null : JsonSerializer.Deserialize<SavedSearch>(text); }
-            catch (JsonException) { return null; }
+            SavedSearch? s = null;
+            try { s = text == null ? null : JsonSerializer.Deserialize<SavedSearch>(text); }
+            catch (JsonException) { }
+            return s == null ? null : [new(L.T("szukany tekst"), s.Query), new(L.T("folder"), string.IsNullOrEmpty(s.Folder) ? L.T("otwarty folder") : s.Folder)];
         }
-        static List<(string, string?)> Fields(SavedSearch s) =>
-        [
-            (L.T($"szukany tekst „{SharedVersions.Short(s.Query)}”"), s.Query),
-            (string.IsNullOrEmpty(s.Folder) ? L.T("w otwartym folderze") : L.T($"folder {s.Folder}"), s.Folder),
-        ];
-        return Parse(value) is { } mine ? SharedVersions.Text(Fields(mine), Parse(other) is { } o ? Fields(o) : null) : L.T("inne szczegóły");
     }
 }
 
@@ -558,14 +586,16 @@ public sealed class SharedKeys(AppConfig config) : ISharedSection
         return L.T($"skróty polecenia „{AppCommands.All.FirstOrDefault(c => c.Id == id)?.Name ?? id}”");
     }
 
-    public string Compare(string key, string value, string? other)
+    public IReadOnlyList<SharedDifference> Differences(string key, string? here, string? there)
     {
-        if (key == Commander) return value == "true" ? L.T("włączone") : L.T("wyłączone");
-        try
+        return SharedVersions.Table(Fields(here), Fields(there));
+
+        List<SharedVersions.Field>? Fields(string? value)
         {
-            var keys = JsonSerializer.Deserialize<List<string>>(value) ?? [];
-            return keys.Count > 0 ? string.Join(", ", keys) : L.T("bez skrótu");
+            if (value == null) return null;
+            if (key == Commander) return [new(L.T("stan"), value == "true" ? L.T("włączone") : L.T("wyłączone"))];
+            try { return [new(L.T("klawisze"), string.Join(", ", JsonSerializer.Deserialize<List<string>>(value) ?? []))]; }
+            catch (JsonException) { return null; }
         }
-        catch (JsonException) { return L.T("inne szczegóły"); }
     }
 }

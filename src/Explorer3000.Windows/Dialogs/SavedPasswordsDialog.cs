@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
@@ -18,11 +19,10 @@ public sealed class SavedPasswordsDialog : DialogBase
 {
     readonly StackPanel _body = new() { Margin = new Thickness(20, 4, 20, 20) };
     readonly StackPanel _list = new();
-    readonly Border _frame;
-    readonly TextBlock _note = VaultUi.Note("");
-    readonly WrapPanel _actions = new() { Margin = new Thickness(0, 6, 0, 0) };
+    readonly ListMessage _empty = new(); // pusto, sprawdzanie, zablokowana: w miejscu listy
+    readonly Notice _note = new(3) { Margin = new Thickness(0, 6, 0, 0) };
     readonly List<(CheckBox Box, SavedPassword Item)> _rows = new();
-    Button? _forget;
+    readonly Button _forget, _all, _refresh;
     int _generation;
     readonly Action _onChanged;
 
@@ -36,23 +36,34 @@ public sealed class SavedPasswordsDialog : DialogBase
         ResizeMode = ResizeMode.NoResize;
 
         _body.Children.Add(VaultUi.Note(L.T("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. Samych haseł lista nie pokazuje ani nie kopiuje. Każdy sposób połączenia ma własny wpis (np. pliki SFTP na dwóch portach to dwa hasła).")));
-        _frame = new Border
+        var frame = new Border
         {
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(10, 6, 10, 6),
             Margin = new Thickness(0, 8, 0, 0),
-            Child = new ScrollViewer { Content = _list, Height = 400, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Child = new Grid
+            {
+                Height = 400,
+                Children = { new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, _empty },
+            },
         };
-        _frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-        _body.Children.Add(_frame);
-        _note.MinHeight = 32;
-        _actions.MinHeight = 36;
+        frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        _body.Children.Add(frame);
         _body.Children.Add(_note);
-        _body.Children.Add(_actions);
+        _forget = Steady.Captions(Small(L.T("Zapomnij zaznaczone…"), () => _ = ForgetSelectedAsync(), L.T("Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają")),
+            L.T("Zapomnij zaznaczone…"), L.T($"Zapomnij zaznaczone ({9999})…"));
+        _all = Small(L.T("Zaznacz wszystkie"), () =>
+        {
+            bool all = _rows.All(r => r.Box.IsChecked == true);
+            foreach (var (b, _) in _rows) b.IsChecked = !all;
+        }, L.T("Drugie kliknięcie odznacza wszystkie"));
+        _refresh = Small(L.T("Odśwież"), () => _ = RefreshAsync());
+        _body.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { _forget, _all, _refresh } });
         var close = new Button { Content = L.T("Zamknij"), IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         close.Click += (_, _) => Close();
         _body.Children.Add(close);
+        UpdateButtons();
         SetBody(_body);
 
         _onChanged = () => Dispatcher.BeginInvoke(() => _ = RefreshAsync());
@@ -73,19 +84,15 @@ public sealed class SavedPasswordsDialog : DialogBase
     async Task RefreshAsync()
     {
         int generation = ++_generation;
-        _list.Children.Clear();
-        _rows.Clear();
-        _actions.Children.Clear();
-        _forget = null;
+        Clear();
         if (Hosts.IsLocked)
         {
-            _frame.Visibility = Visibility.Collapsed;
-            _note.Text = L.T("Baza hostów jest zablokowana. Lista zapisanych haseł pokaże się po odblokowaniu.");
-            _actions.Children.Add(Small(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
+            var unlock = new Button { Content = L.T("Odblokuj…") };
+            unlock.Click += (_, _) => _ = HostsVaultUi.EnsureUnlockedAsync(this);
+            _empty.Show(L.T("Baza hostów jest zablokowana"), L.T("Lista zapisanych haseł pokaże się po odblokowaniu."), unlock);
             return;
         }
-        _frame.Visibility = Visibility.Visible;
-        _note.Text = L.T("Sprawdzanie zapisanych haseł…");
+        _empty.Show(L.T("Sprawdzanie zapisanych haseł…"));
         var candidates = SavedPasswords.Candidates(Hosts.Database, App.Config.RemoteConnections.ToList());
         var system = HostsVaultUi.Vault?.System;
         SavedPasswordScan scan;
@@ -95,7 +102,11 @@ public sealed class SavedPasswordsDialog : DialogBase
         }
         catch (Exception ex)
         {
-            if (generation == _generation) _note.Text = L.T($"Nie udało się sprawdzić zapisanych haseł: {ex.Message}");
+            if (generation != _generation) return;
+            var again = new Button { Content = L.T("Spróbuj ponownie") };
+            again.Click += (_, _) => _ = RefreshAsync();
+            _empty.Show(L.T("Nie udało się sprawdzić zapisanych haseł"), L.T("Sprawdź, czy Menedżer poświadczeń Windows działa, i spróbuj ponownie."), again);
+            _note.Error(ex.Message);
             return;
         }
         if (generation != _generation) return;
@@ -107,107 +118,96 @@ public sealed class SavedPasswordsDialog : DialogBase
         Render(scan);
     }
 
+    void Clear()
+    {
+        _list.Children.Clear(); // układ: lista przewija się w ramce o stałej wysokości
+        _rows.Clear();
+        _note.Clear();
+        _empty.Hide();
+        UpdateButtons();
+    }
+
     void Render(SavedPasswordScan scan)
     {
-        _list.Children.Clear();
-        _rows.Clear();
-        if (scan.Items.Count == 0)
-            _list.Children.Add(VaultUi.Note(L.T("Brak zapisanych haseł."), size: 13));
+        Clear();
+        if (scan.Items.Count == 0 && scan.SystemError != null)
+            _empty.Show(L.T("Nie udało się sprawdzić zapisanych haseł"), L.T("Szczegóły są pod listą."));
+        else if (scan.Items.Count == 0)
+            _empty.Show(L.T("Brak zapisanych haseł"), L.T("Hasło zapisze się, gdy przy łączeniu zaznaczysz „Zapamiętaj”."));
         else if (!scan.Items.Any(i => i.Section == SavedPasswordSection.Hosts))
-            _list.Children.Add(VaultUi.Note(L.T("Żaden host nie ma zapisanego hasła."), size: 13));
+            _list.Children.Add(VaultUi.Note(L.T("Żaden host nie ma zapisanego hasła."), size: 13)); // układ: lista w ramce
         foreach (var section in scan.Items.GroupBy(i => i.Section))
         {
-            var head = new TextBlock
+            var head = Pieces.Text(section.Key switch
             {
-                Text = section.Key switch
-                {
-                    SavedPasswordSection.Hosts => L.T("Hosty"),
-                    SavedPasswordSection.Backup => L.T("Kopie zapasowe bazy hostów"),
-                    _ => L.T("Bez hosta"),
-                },
-                FontSize = 14,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, _list.Children.Count == 0 ? 2 : 12, 0, 2),
-            };
-            head.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            _list.Children.Add(head);
+                SavedPasswordSection.Hosts => L.T("Hosty"),
+                SavedPasswordSection.Backup => L.T("Kopie zapasowe bazy hostów"),
+                _ => L.T("Bez hosta"),
+            }, 14, bold: true);
+            head.Margin = new Thickness(0, _list.Children.Count == 0 ? 2 : 12, 0, 2);
+            _list.Children.Add(head); // układ: lista w ramce
             if (section.Key == SavedPasswordSection.Orphan)
             {
                 var note = VaultUi.Note(L.T("Wpisy programu, których nie używa żaden host (host usunięty albo zmieniony adres, użytkownik lub port). Można je zapomnieć."));
                 note.Margin = new Thickness(0, 0, 0, 4);
-                _list.Children.Add(note);
+                _list.Children.Add(note); // układ: lista w ramce
             }
             if (section.Key == SavedPasswordSection.Hosts)
             {
                 // Host z licznikiem, pod nim jego hasła (wcięte).
                 foreach (var (hostName, group, items) in SavedPasswords.ByHost(section))
                 {
-                    var title = new TextBlock
-                    {
-                        Text = $"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? L.T($"   · grupa {group}") : "")}",
-                        FontWeight = FontWeights.SemiBold,
-                        TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(0, 6, 0, 0),
-                    };
-                    title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-                    _list.Children.Add(title);
-                    foreach (var item in items) AddRow(item, indent: 18, showHost: false);
+                    var title = Pieces.Line($"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? L.T($"   · grupa {group}") : "")}", 14, bold: true);
+                    title.Margin = new Thickness(0, 6, 0, 0);
+                    _list.Children.Add(title); // układ: lista w ramce
+                    foreach (var item in items) AddRow(item, indent: 32, showHost: false);
                 }
             }
             else
                 foreach (var item in section) AddRow(item, indent: 0, showHost: true);
         }
 
-        var lines = new List<string> { scan.Items.Count == 0 ? "" : L.T($"Zapisane: {SavedPasswords.CountText(scan.Items.Count)}.") };
-        if (scan.SystemError != null) lines.Add(L.T($"Menedżer poświadczeń: nie wszystko udało się sprawdzić ({scan.SystemError})."));
-        else if (scan.SystemChecked && !scan.SystemListed) lines.Add(L.T("Menedżer poświadczeń nie podał listy wpisów - wpisy bez hosta mogą się nie pokazać."));
-        _note.Text = string.Join(" ", lines.Where(l => l.Length > 0));
-
-        _actions.Children.Clear();
-        _forget = Small(L.T("Zapomnij zaznaczone…"), () => _ = ForgetSelectedAsync(), L.T("Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają"));
-        _forget.IsEnabled = false;
-        _actions.Children.Add(_forget);
-        if (_rows.Count > 1)
-            _actions.Children.Add(Small(L.T("Zaznacz wszystkie"), () =>
-            {
-                bool all = _rows.All(r => r.Box.IsChecked == true);
-                foreach (var (b, _) in _rows) b.IsChecked = !all;
-            }, L.T("Drugie kliknięcie odznacza wszystkie")));
-        _actions.Children.Add(Small(L.T("Odśwież"), () => _ = RefreshAsync()));
+        var lines = new List<string>();
+        if (scan.Items.Count > 0) lines.Add(L.T($"Zapisane: {SavedPasswords.CountText(scan.Items.Count)}."));
+        if (scan.SystemError != null)
+            _note.Warn(string.Join(" ", lines.Append(L.T($"Menedżer poświadczeń: nie wszystko udało się sprawdzić. Kliknij „Odśwież”. ({SystemMessages.Explain(scan.SystemError)})"))));
+        else
+        {
+            if (scan.SystemChecked && !scan.SystemListed)
+                lines.Add(L.T("Menedżer poświadczeń nie podał listy wpisów - wpisy bez hosta mogą się nie pokazać."));
+            _note.Info(string.Join(" ", lines));
+        }
+        UpdateButtons();
     }
 
     void AddRow(SavedPassword item, double indent, bool showHost)
     {
-        var title = new TextBlock
-        {
-            Text = showHost ? item.HostName + (item.Group.Length > 0 ? L.T($"   (grupa {item.Group})") : "") : item.KindName,
-            FontWeight = showHost ? FontWeights.SemiBold : FontWeights.Normal,
-            TextWrapping = TextWrapping.Wrap,
-        };
+        var title = Pieces.Line(showHost ? item.HostName + (item.Group.Length > 0 ? L.T($"   (grupa {item.Group})") : "") : item.KindName, 14, bold: showHost);
         var parts = new List<string>();
         if (showHost) parts.Add(item.KindName);
         if (SavedPasswords.AddressOf(item) is { } address) parts.Add(address);
         else if (item.User.Length > 0) parts.Add(L.T($"użytkownik {item.User}"));
         parts.Add(item.LocationName);
-        var sub = new TextBlock { Text = string.Join("   ·   ", parts), FontSize = 12, TextWrapping = TextWrapping.Wrap };
-        sub.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var sub = Pieces.Line(string.Join("   ·   ", parts), 12, muted: true);
         var box = new CheckBox
         {
             Content = new StackPanel { Children = { title, sub } },
             Margin = new Thickness(indent, 2, 0, 4),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             ToolTip = L.T($"Wpis: {item.Target}"),
         };
-        box.Checked += (_, _) => UpdateForgetButton();
-        box.Unchecked += (_, _) => UpdateForgetButton();
+        box.Checked += (_, _) => UpdateButtons();
+        box.Unchecked += (_, _) => UpdateButtons();
         _rows.Add((box, item));
-        _list.Children.Add(box);
+        _list.Children.Add(box); // układ: lista w ramce
     }
 
-    void UpdateForgetButton()
+    void UpdateButtons()
     {
-        if (_forget == null) return;
         int n = _rows.Count(r => r.Box.IsChecked == true);
-        _forget.IsEnabled = n > 0;
+        Pieces.Enable(_forget, n > 0, _rows.Count == 0 ? L.T("Nie ma haseł do zapomnienia.") : L.T("Najpierw zaznacz hasła na liście."));
+        Pieces.Enable(_all, _rows.Count > 1, L.T("Działa, gdy na liście są co najmniej dwa hasła."));
         _forget.Content = n > 1 ? L.T($"Zapomnij zaznaczone ({n})…") : L.T("Zapomnij zaznaczone…");
     }
 
@@ -215,7 +215,7 @@ public sealed class SavedPasswordsDialog : DialogBase
     {
         var items = _rows.Where(r => r.Box.IsChecked == true).Select(r => r.Item).ToList();
         if (items.Count == 0) return;
-        if (MessageBox.Show(this, SavedPasswords.ConfirmText(items), Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!Pieces.Confirm(this, Title, SavedPasswords.ConfirmText(items), L.T("Zapomnij"), L.T("Anuluj"), danger: true)) return;
         if (Hosts.IsLocked && items.Any(i => i.Location == SecretLocation.Vault) && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
 
         // RDP przez HostLaunch.ForgetRdpPassword: usuwa też poświadczenie TERMSRV/host, z którego korzysta mstsc.
@@ -239,7 +239,10 @@ public sealed class SavedPasswordsDialog : DialogBase
         }
         catch (Exception ex)
         {
-            Warn(L.T($"Nie udało się zapomnieć haseł:\n{ex.Message}"));
+            Cursor = null;
+            _body.IsEnabled = true;
+            if (ChoiceDialog.Retry(this, Title, L.T("Nie udało się zapomnieć haseł. Sprawdź, czy Menedżer poświadczeń Windows działa, i spróbuj ponownie.") + "\n\n" + ex.Message))
+                await ForgetSelectedAsync();
             return;
         }
         finally
@@ -252,13 +255,11 @@ public sealed class SavedPasswordsDialog : DialogBase
         if (result.Removed.Count > 0)
             App.Ops.Status(result.Removed.Count == 1 ? L.T("Zapomniano zapisane hasło") : L.T($"Zapomniano zapisane hasła: {result.Removed.Count}"));
         if (result.Failed.Count > 0)
-            Warn(L.T($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n{string.Join("\n", result.Failed.Take(10).Select(f => $"• {f.Item.Describe()}: {f.Error}"))}") + busyNote);
+            MessageBox.Show(this, L.T($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n{string.Join("\n", result.Failed.Take(10).Select(f => $"• {f.Item.Describe()}: {SystemMessages.Explain(f.Error)}"))}") + "\n\n" + L.T("Sprawdź, czy Menedżer poświadczeń Windows działa, zaznacz je na liście i zapomnij jeszcze raz.") + busyNote, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         else if (busyNote.Length > 0)
             MessageBox.Show(this, busyNote.Trim(), Title, MessageBoxButton.OK, MessageBoxImage.Information);
         await RefreshAsync();
     }
-
-    void Warn(string text) => MessageBox.Show(this, text, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
 
     /// <summary>
     /// Rozłącza połączenia, które biorą hasło spod zapomnianych celów (SSH.NET i pula FTP trzymają je w pamięci, dopóki

@@ -48,9 +48,10 @@ public static class BatchRenameWindow
         Row(L.T("Wzór nazwy"), template, Look.Text(L.T("{name} nazwa · {n} numer · {date} data"), 12, muted: true));
         var find = new TextBox();
         var regex = new CheckBox { Content = L.T("Wyrażenie regularne") };
+        ToolTip.SetTip(regex, L.T("Dla zaawansowanych: w polu „Znajdź” działa wzorzec regex, np. \\d+ to dowolna liczba"));
         Row(L.T("Znajdź"), find, regex);
         var replace = new TextBox();
-        var matchCase = new CheckBox { Content = L.T("Wielkość liter") };
+        var matchCase = new CheckBox { Content = L.T("Rozróżniaj wielkość liter") };
         Row(L.T("Zamień na"), replace, matchCase);
         var start = new NumericUpDown { Value = 1, Minimum = 0, Maximum = 999999, Increment = 1, FormatString = "0", Width = 130 };
         var digits = new NumericUpDown { Value = 1, Minimum = 1, Maximum = 9, Increment = 1, FormatString = "0", Width = 110 };
@@ -70,7 +71,7 @@ public static class BatchRenameWindow
         Row(L.T("Rozszerzenie"), extRow);
         w.Body.Children.Add(form);
 
-        const string Cols = "*,*,230";
+        const string Cols = "*,*,250";
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions(Cols), Margin = new Thickness(0, 8, 0, 0) };
         void H(string t, int c) { var tb = Look.Text(t, 12, muted: true); Grid.SetColumn(tb, c); header.Children.Add(tb); }
         H(L.T("Obecna nazwa"), 0); H(L.T("Nowa nazwa"), 1); H(L.T("Uwagi"), 2);
@@ -82,10 +83,10 @@ public static class BatchRenameWindow
             Child = new ScrollViewer { Content = preview, Height = 260 },
         });
         // Kolizje „plik na plik” (np. „pc (1).txt” → „pc.txt”): zastąpić starszy - za jednym razem albo w wierszu.
-        var replaceAll = new CheckBox { Content = L.T("Przy kolizji z istniejącym plikiem zastąp starszy plik (starszy trafia do kosza, Ctrl+Z cofa)"), IsVisible = false };
+        var replaceAll = new CheckBox { Content = L.T("Gdy nowa nazwa jest już zajęta, zastąp starszy plik (starszy trafia do kosza, Ctrl+Z cofa)") };
+        ToolTip.SetShowOnDisabled(replaceAll, true);
         w.Body.Children.Add(replaceAll);
-        w.Reserve(replaceAll);
-        var summary = Look.Text("", 13, muted: true);
+        var summary = Steady.Line(Look.Text("", 13, muted: true));
         w.Body.Children.Add(summary);
 
         var replaceOlder = new HashSet<string>(PathUtil.Comparer);
@@ -113,17 +114,18 @@ public static class BatchRenameWindow
         {
             var conflicts = rows.Where(r => r.CanReplaceOlder).ToList();
             replaceOlder.IntersectWith(conflicts.Select(r => r.From));
-            replaceAll.IsVisible = conflicts.Count > 0;
+            replaceAll.IsEnabled = conflicts.Count > 0;
+            ToolTip.SetTip(replaceAll, conflicts.Count > 0 ? null : L.T("Teraz niepotrzebne: żadna nowa nazwa nie jest zajęta przez inny plik"));
             updatingAll = true;
             replaceAll.IsChecked = conflicts.Count > 0 && conflicts.All(r => replaceOlder.Contains(r.From)) ? true
                 : replaceOlder.Count == 0 ? false : null;
             updatingAll = false;
 
-            preview.Children.Clear();
+            preview.Children.Clear(); // układ: podgląd przewija się w polu o stałej wysokości, a każdy wiersz ma tę samą
             foreach (var r in rows.Take(MaxPreview))
             {
                 bool replace = r.CanReplaceOlder && replaceOlder.Contains(r.From);
-                var g = new Grid { ColumnDefinitions = new ColumnDefinitions(Cols) };
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions(Cols), Height = 28 };
                 var a = new TextBlock { Text = PathUtil.Printable(r.OldName), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 // Zastąpienie: nowsza zostaje pod nazwą; gdy starsza jest ta zmieniana - ona idzie do kosza.
                 var newText = replace && !r.OccupantIsOlder ? L.T("(do kosza, zostaje nowszy)") : PathUtil.Printable(r.NewName);
@@ -135,10 +137,11 @@ public static class BatchRenameWindow
                 Control e;
                 if (r.CanReplaceOlder)
                 {
-                    var box = new CheckBox { Content = L.T("zastąp starszy plik"), IsChecked = replace };
-                    ToolTip.SetTip(box, r.OccupantIsOlder
+                    // Jeden wiersz jak u pozostałych: powód jest w napisie i w dymku.
+                    var box = new CheckBox { Content = new TextBlock { Text = L.T("nazwa zajęta, zastąp starszy"), Foreground = replace ? Look.Muted : Look.Error }, IsChecked = replace, MinHeight = 0, VerticalAlignment = VerticalAlignment.Center };
+                    ToolTip.SetTip(box, r.Error + "\n" + (r.OccupantIsOlder
                         ? L.T($"„{PathUtil.Printable(r.NewName)}” jest starszy - trafi do kosza, a ten plik przejmie nazwę.")
-                        : L.T($"Ten plik jest starszy - trafi do kosza, a nowszy „{PathUtil.Printable(r.NewName)}” zostaje."));
+                        : L.T($"Ten plik jest starszy - trafi do kosza, a nowszy „{PathUtil.Printable(r.NewName)}” zostaje.")));
                     var from = r.From;
                     box.IsCheckedChanged += (_, _) =>
                     {
@@ -146,14 +149,12 @@ public static class BatchRenameWindow
                         else replaceOlder.Remove(from);
                         Update(); // zwolniona (albo z powrotem zajęta) nazwa zmienia też inne wiersze
                     };
-                    var stack = new StackPanel();
-                    stack.Children.Add(new TextBlock { Text = r.Error ?? "", Foreground = replace ? Look.Muted : Look.Error, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
-                    stack.Children.Add(box);
-                    e = stack;
+                    e = box;
                 }
                 else e = new TextBlock { Text = r.Error ?? "", Foreground = Look.Error, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(b, 1);
                 Grid.SetColumn(e, 2);
+                a.Margin = b.Margin = new Thickness(0, 0, 10, 0);
                 g.Children.Add(a);
                 g.Children.Add(b);
                 g.Children.Add(e);

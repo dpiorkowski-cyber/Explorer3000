@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -381,6 +382,17 @@ public static class Updates
         if (actual != sha256)
             throw new InvalidDataException(L.T("Suma SHA-256 pobranego pliku nie zgadza się z opublikowaną. Aktualizacja przerwana."));
     }
+
+    /// <summary>Czemu nie udało się połączyć z GitHubem albo pobrać pliku i co zrobić. .NET mówi o tym po angielsku.</summary>
+    public static string Explain(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests } => L.T("GitHub chwilowo ogranicza liczbę zapytań. Spróbuj ponownie później."),
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => L.T("Tego pliku nie ma już na GitHubie. Sprawdź aktualizacje jeszcze raz."),
+        HttpRequestException { StatusCode: { } code } => L.F("GitHub odpowiedział błędem {0}. Spróbuj ponownie później.", (int)code),
+        HttpRequestException { HttpRequestError: not HttpRequestError.Unknown } or HttpIOException => L.T("Nie ma połączenia z GitHubem. Sprawdź internet i spróbuj ponownie."),
+        OperationCanceledException => L.T("GitHub nie odpowiada. Spróbuj ponownie później."),
+        _ => SystemMessages.Explain(ex.Message),
+    };
 
     /// <summary>Jak <see cref="VerifyAsync"/>, dla wątku okna tuż przed uruchomieniem instalatora.</summary>
     public static void Verify(string file, string? sha256) => VerifyAsync(file, sha256).GetAwaiter().GetResult();

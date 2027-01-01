@@ -91,6 +91,20 @@ public static class SandboxPreview
         return why;
     }
 
+    const string AppArmorProfile = "/etc/apparmor.d/bwrap-userns-restrict";
+
+    /// <summary>
+    /// Polecenie, które pozwala uruchomić piaskownicę w systemie z AppArmor (Ubuntu 24.04), albo null, gdy to nie ten
+    /// system i program nie wie, co ją blokuje. To samo opisuje Pomoc.
+    /// </summary>
+    public static string? UnblockCommand(PackageFamily family, Func<string, bool>? exists = null)
+    {
+        exists ??= p => File.Exists(p) || Directory.Exists(p);
+        return family == PackageFamily.Apt && exists("/etc/apparmor.d")
+            ? $"sudo apt install apparmor-profiles && sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo apparmor_parser -r {AppArmorProfile}"
+            : null;
+    }
+
     /// <summary>Próba: ta sama piaskownica z programem, który nic nie robi. Zwraca pierwszą linię błędu <c>bwrap</c>.</summary>
     public static string? Check(string? bwrap, Func<string, IEnumerable<string>, CapturedProcess?> run, Func<string, string?>? linkTarget = null)
     {

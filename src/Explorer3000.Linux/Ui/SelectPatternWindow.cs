@@ -19,7 +19,7 @@ sealed class SelectPatternWindow : DialogWindow
     readonly TextBox _pattern;
     readonly CheckBox _folders = new() { Content = L.T("Także foldery") };
     readonly CheckBox _keep = new() { Content = L.T("Zachowaj obecne zaznaczenie") };
-    readonly TextBlock _count = Look.Text("", muted: true);
+    readonly TextBlock _count = Steady.Line(Look.Text("", muted: true));
     readonly Button _select, _unselect;
     readonly FilePane _pane;
 
@@ -61,7 +61,7 @@ sealed class SelectPatternWindow : DialogWindow
     {
         var match = Matcher();
         int count = match == null ? 0 : _pane.ShownItems.Count(match);
-        _count.Text = match == null ? L.T("Wpisz wzorzec") : L.T($"Pasuje: {Fmt.Count(count)}");
+        _count.Text = match == null ? L.T("Wpisz wzorzec, żeby zobaczyć, ile elementów pasuje") : count == 0 ? L.T("Nic w tym folderze nie pasuje do wzorca") : L.T($"Pasuje: {Fmt.Count(count)}");
         _select.IsEnabled = _unselect.IsEnabled = count > 0;
     }
 

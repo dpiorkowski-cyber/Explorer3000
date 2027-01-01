@@ -18,19 +18,15 @@ using AvPath = Avalonia.Controls.Shapes.Path;
 
 namespace Explorer3000.Linux.Ui;
 
-/// <summary>Grupy, drzewo z decyzjami i wykonanie planu.</summary>
+/// <summary>Lista stron (raport i grupy), drzewo z decyzjami i wykonanie planu.</summary>
 public sealed partial class TidyWindow
 {
     static readonly IValueConverter KindGeometry = new FuncValueConverter<bool, Geometry>(file => file ? Look.FileGeo : Look.FolderGeo);
     static readonly IValueConverter KindBrush = new FuncValueConverter<bool, IBrush>(file => file ? Look.FileBrush : Look.FolderBrush);
-    // Kolor tylko dla usuwania: akcent zlewałby się z zaznaczonym wierszem.
-    static readonly IValueConverter DecisionBrush = new FuncValueConverter<TidyDecision?, object?>(d => d is { Action: TidyAction.Delete } ? Look.Error : Look.TextColor);
-    static readonly IValueConverter HintStyle = new FuncValueConverter<TidyHint?, FontStyle>(h => h == null ? FontStyle.Normal : FontStyle.Italic);
-    static readonly IValueConverter HintWeight = new FuncValueConverter<TidyHint?, FontWeight>(h => h == null ? FontWeight.SemiBold : FontWeight.Normal);
 
-    readonly ListBox _groups = new() { Width = 270, Margin = new Thickness(20, 0, 0, 0), Background = Brushes.Transparent };
-    readonly TextBlock _hint = Look.Text("", 13, muted: true);
-    readonly TextBlock _warnings = Look.Text("", 13);
+    readonly ListBox _groups = new() { Width = 250, Margin = new Thickness(20, 0, 0, 0), Background = Brushes.Transparent };
+    readonly TextBlock _hint = Steady.Lines(Look.Text("", 13, muted: true), 2);
+    readonly TextBlock _warnings = Steady.Lines(Look.Text("", 13), 2);
     readonly DataGrid _grid = new()
     {
         AutoGenerateColumns = false,
@@ -43,117 +39,165 @@ public sealed partial class TidyWindow
         SelectionMode = DataGridSelectionMode.Extended,
         RowHeight = 26,
     };
-    readonly StackPanel _details = new() { Orientation = Orientation.Horizontal, Height = 26, Margin = new Thickness(0, 6, 0, 0) };
-    readonly TextBlock _totals = Look.Text("", 14, bold: true);
-    readonly TextBlock _state = Look.Text("", 13, muted: true);
-    readonly Button _report = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), IsVisible = false };
+    readonly TextBlock _copyText = Steady.Line(Look.Text("", 14)), _moreText = Steady.Room(Look.Text("", 13), L.T($"i {999_999:N0} więcej"));
+    readonly Button _copy = LinkButton(), _more = LinkButton();
+    Slot _sameSlot = null!, _copySlot = null!, _moreSlot = null!;
+    /// <summary>Gdzie leżą kopie zaznaczonego wiersza: ścieżka do pokazania w folderze i napis.</summary>
+    IReadOnlyList<(string Path, string Text)> _copies = [];
+    /// <summary>Miejsca kopii folderów: przy setkach tysięcy plików liczy się je raz.</summary>
+    readonly Dictionary<TidyRow, IReadOnlyList<TidyCopyPlace>> _copyPlaces = new();
+    CancellationTokenSource? _placing;
+    readonly TextBlock _subject = Steady.Line(Look.Text("", 13, bold: true));
+    Variants _view = null!;
+    Control _list = null!;
+    readonly TextBlock _totals = Steady.Line(Look.Text("", 14, bold: true)), _moveText = Steady.Line(Look.Text("", 14));
+    readonly Notice _state = new(2);
+    readonly Button _again = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     readonly Button _run = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     readonly Button _keep = DecisionButton(), _move = DecisionButton(), _moveElsewhere = DecisionButton(), _delete = DecisionButton(), _clear = DecisionButton();
     readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromSeconds(1) };
     TidyTree? _tree;
     TidyRequest? _request;
     bool _readOnly, _busy, _filling;
-    string? _target, _reportPath;
+    string? _target;
+    /// <summary>Oglądana grupa; null = raport.</summary>
+    TidyGroup? _shownGroup;
 
-    static Button DecisionButton() => new() { Padding = new Thickness(10, 5), Margin = new Thickness(0, 0, 6, 0) };
+    static Button DecisionButton() => new() { Padding = new Thickness(10, 5), Margin = new Thickness(0, 0, 6, 6) };
+
+    static Button LinkButton() => new()
+    {
+        Padding = new Thickness(6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+        Foreground = Look.AccentText, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
 
     Control BuildResult()
     {
-        _groups.ItemTemplate = new FuncDataTemplate<TidyGroupLine>((_, _) =>
+        _groups.ItemTemplate = new FuncDataTemplate<ITidyPage>((_, _) =>
         {
-            var title = new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-            title.Bind(TextBlock.TextProperty, new Binding(nameof(TidyGroupLine.Title)) { Mode = BindingMode.OneWay });
+            var title = new TextBlock { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+            title.Bind(TextBlock.TextProperty, new Binding(nameof(ITidyPage.Title)) { Mode = BindingMode.OneWay });
             var files = new TextBlock { FontSize = 12 };
-            files.Bind(TextBlock.TextProperty, new Binding(nameof(TidyGroupLine.FilesText)) { Mode = BindingMode.OneWay });
+            files.Bind(TextBlock.TextProperty, new Binding(nameof(ITidyPage.FilesText)) { Mode = BindingMode.OneWay });
             var decided = new TextBlock { FontSize = 12, Opacity = 0.75 };
-            decided.Bind(TextBlock.TextProperty, new Binding(nameof(TidyGroupLine.DecidedText)) { Mode = BindingMode.OneWay });
+            decided.Bind(TextBlock.TextProperty, new Binding(nameof(ITidyPage.DecidedText)) { Mode = BindingMode.OneWay });
             return new StackPanel { Margin = new Thickness(2, 4), Children = { title, files, decided } };
         });
         _groups.SelectionChanged += (_, _) =>
         {
-            if (!_filling && _groups.SelectedItem is TidyGroupLine g) ShowGroup(g.Group);
+            if (!_filling) ShowPage();
         };
 
         _grid.Columns.Add(new DataGridTemplateColumn
         {
+            Width = new DataGridLength(34),
+            CanUserResize = false,
+            CellTemplate = new FuncDataTemplate<TidyLine>((_, _) => CheckCell(), supportsRecycling: true),
+        });
+        _grid.Columns.Add(new DataGridTemplateColumn
+        {
             Header = L.T("Nazwa"),
             Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-            MinWidth = 260,
+            MinWidth = 150,
             CellTemplate = new FuncDataTemplate<TidyLine>((_, _) => NameCell(), supportsRecycling: true),
         });
         _grid.Columns.Add(new DataGridTemplateColumn
         {
             Header = L.T("Decyzja"),
-            Width = new DataGridLength(190),
+            Width = new DataGridLength(150),
             CellTemplate = new FuncDataTemplate<TidyLine>((_, _) =>
             {
-                var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0) };
+                var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0), FontWeight = FontWeight.SemiBold };
                 t.Bind(TextBlock.TextProperty, new Binding(nameof(TidyLine.DecisionText)) { Mode = BindingMode.OneWay });
-                t.Bind(TextBlock.ForegroundProperty, new Binding(nameof(TidyLine.Decision)) { Mode = BindingMode.OneWay, Converter = DecisionBrush });
-                // Podpowiedź modelu to jeszcze nie decyzja, więc nie wygląda jak ona.
-                t.Bind(TextBlock.FontStyleProperty, new Binding(nameof(TidyLine.ShownHint)) { Mode = BindingMode.OneWay, Converter = HintStyle });
-                t.Bind(TextBlock.FontWeightProperty, new Binding(nameof(TidyLine.ShownHint)) { Mode = BindingMode.OneWay, Converter = HintWeight });
+                // Kolor tylko dla usuwania: akcent zlewałby się z zaznaczonym wierszem.
+                GridCells.Colored(t, nameof(TidyLine.Decision), d => d is TidyDecision { Action: TidyAction.Delete } ? Look.Error : Look.TextColor);
                 return t;
             }, supportsRecycling: true),
         });
-        _grid.Columns.Add(Right(L.T("Rozmiar"), nameof(TidyLine.SizeText), 105));
-        _grid.Columns.Add(Right(L.T("Pliki"), nameof(TidyLine.FilesText), 90));
-        _grid.Columns.Add(Right(L.T("Zmodyfikowano"), nameof(TidyLine.ModifiedText), 150));
+        _grid.Columns.Add(Right(L.T("Rozmiar"), nameof(TidyLine.SizeText), 90));
+        _grid.Columns.Add(Right(L.T("Pliki"), nameof(TidyLine.FilesText), 65));
+        _grid.Columns.Add(Right(L.T("Zmodyfikowano"), nameof(TidyLine.ModifiedText), 130));
         _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
         _grid.AddHandler(KeyDownEvent, Grid_KeyDown, RoutingStrategies.Tunnel);
         _grid.DoubleTapped += (_, e) =>
         {
-            if (e.Source is not TextBlock { Tag: "toggle" } && LineOf(e.Source) is { } line) Activate(line);
+            if (e.Source is not TextBlock { Tag: "toggle" } && (e.Source as Visual)?.FindAncestorOfType<CheckBox>(includeSelf: true) == null && LineOf(e.Source) is { } line) Activate(line);
         };
         _grid.SelectionChanged += (_, _) => ShowDetails();
 
         _keep.Click += (_, _) => Decide(new TidyDecision(TidyAction.Keep));
         _move.Click += (_, _) => _ = MoveAsync(ask: false);
-        _moveElsewhere.Content = Look.Symbol(Look.Sym.ChevronDown, 12);
+        _moveElsewhere.Content = Look.Symbol(Look.Sym.ChevronDown, 12); // układ: raz, przy budowaniu okna
         ToolTip.SetTip(_moveElsewhere, L.T("Inny folder docelowy"));
         Avalonia.Automation.AutomationProperties.SetName(_moveElsewhere, L.T("Inny folder docelowy"));
         _moveElsewhere.Click += (_, _) => ShowTargets();
         _delete.Click += (_, _) => Decide(new TidyDecision(TidyAction.Delete));
         ToolTip.SetShowOnDisabled(_delete, true);
         _clear.Click += (_, _) => Decide(null);
-        _keep.Content = L.T("Zostaw (1)");
-        _delete.Content = L.T("Usuń (3)");
-        _clear.Content = L.T("Bez decyzji (0)");
-        _move.Margin = new Thickness(0, 0, 1, 0);
-        var keys = Look.Text(L.T("Spacja: podgląd"), 12, muted: true);
-        keys.Margin = new Thickness(8, 0, 0, 0);
-        var hints = BuildHints();
-        DockPanel.SetDock(hints, Dock.Right);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { _keep, _move, _moveElsewhere, _delete, _clear, keys } };
-        var decisions = new DockPanel { Margin = new Thickness(0, 8), Children = { hints, buttons } };
+        _keep.Content = L.T("Zostaw"); // układ: raz, przy budowaniu okna
+        _delete.Content = L.T("Do kwarantanny"); // układ: raz, przy budowaniu okna
+        _clear.Content = L.T("Bez decyzji"); // układ: raz, przy budowaniu okna
+        ToolTip.SetTip(_keep, L.T("Zostaje, gdzie jest (klawisz 1)"));
+        ToolTip.SetTip(_clear, L.T("Cofa decyzję (klawisz 0)"));
+        // Nazwa folderu docelowego bywa dowolnie długa, więc przycisk ma stałą szerokość.
+        _move.Content = _moveText; // układ: raz, przy budowaniu okna
+        _move.Width = 210; // układ: raz, przy budowaniu okna
+        _move.Margin = new Thickness(0, 0, 1, 6); // układ: raz, przy budowaniu okna
+        var buttons = new WrapPanel { Children = { _keep, _move, _moveElsewhere, _delete, _clear } };
+        var keys = Look.Text(L.T("Klawisze: 1 zostaw · 2 przenieś lub kopiuj · 3 do kwarantanny · 0 bez decyzji · X pole wyboru · spacja podgląd"), 12, muted: true);
+        var decisions = new StackPanel { Margin = new Thickness(0, 6), Children = { buttons, _subject, keys } };
 
-        _details.ClipToBounds = true;
-        var right = new DockPanel { Margin = new Thickness(16, 0, 20, 0) };
-        foreach (var c in new Control[] { _hint, _warnings, decisions })
+        _copy.Content = _copyText;
+        _copy.HorizontalAlignment = HorizontalAlignment.Stretch; // link na całe miejsce: inna ścieżka go nie zmienia
+        _copy.HorizontalContentAlignment = HorizontalAlignment.Left;
+        _copy.Click += (_, _) => { if (_copies.Count > 0) MainWindow.Reveal(_copies[0].Path); };
+        _more.Content = _moreText;
+        _more.Click += (_, _) => ShowCopyMenu();
+        var same = Look.Text(L.T("Kopie są w:"), 13, muted: true);
+        same.VerticalAlignment = VerticalAlignment.Center;
+        _sameSlot = new Slot(same);
+        _copySlot = new Slot(_copy);
+        _moreSlot = new Slot(_more);
+        DockPanel.SetDock(_sameSlot, Dock.Left);
+        DockPanel.SetDock(_moreSlot, Dock.Right);
+        var details = new DockPanel { Height = 26, Margin = new Thickness(0, 6, 0, 0), Children = { _sameSlot, _moreSlot, _copySlot } };
+
+        var list = new DockPanel();
+        foreach (var c in new Control[] { _hint, decisions })
         {
             DockPanel.SetDock(c, Dock.Top);
-            right.Children.Add(c);
+            list.Children.Add(c);
         }
-        DockPanel.SetDock(_details, Dock.Bottom);
-        right.Children.Add(_details);
-        right.Children.Add(_grid);
+        DockPanel.SetDock(details, Dock.Bottom);
+        list.Children.Add(details);
+        list.Children.Add(_grid);
+        _list = list;
+        _view = new Variants(BuildReport(), list);
+        var right = new DockPanel { Margin = new Thickness(16, 0, 20, 0) };
+        DockPanel.SetDock(_warnings, Dock.Top);
+        right.Children.Add(_warnings);
+        right.Children.Add(_view);
 
-        _run.Content = L.T("Wykonaj plan…");
+        _run.Content = L.T("Wykonaj plan…"); // układ: raz, przy budowaniu okna
         _run.Classes.Add("accent");
         _run.Click += (_, _) => _ = RunPlanAsync();
-        _report.Content = L.T("Pokaż raport");
-        _report.Click += (_, _) => { if (_reportPath != null) _ = OpenWith.OpenAsync(_reportPath); };
-        var again = new Button { Content = L.T("Przejrzyj ponownie"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        again.Click += (_, _) => { if (!_busy) _ = ScanAsync(); };
-        var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 14) };
-        foreach (var b in new[] { _run, again, _report })
+        _again.Content = L.T("Przejrzyj ponownie"); // układ: raz, przy budowaniu okna
+        _again.Click += (_, _) => _ = ScanAsync();
+        var footer = new DockPanel { Margin = new Thickness(20, 6, 20, 14) };
+        var summary = new DockPanel();
+        foreach (var b in new[] { _run, _again })
         {
             DockPanel.SetDock(b, Dock.Right);
-            footer.Children.Add(b);
+            summary.Children.Add(b);
         }
-        _state.TextWrapping = TextWrapping.NoWrap;
-        _state.TextTrimming = TextTrimming.CharacterEllipsis;
-        footer.Children.Add(new StackPanel { Children = { _totals, _state } });
+        Steady.SameWidthDigits(_totals);
+        _totals.VerticalAlignment = VerticalAlignment.Center;
+        summary.Children.Add(_totals);
+        DockPanel.SetDock(summary, Dock.Top);
+        _state.Margin = new Thickness(0, 6, 0, 0); // układ: raz, przy budowaniu okna
+        footer.Children.Add(summary);
+        footer.Children.Add(_state);
 
         _save.Tick += (_, _) => _ = SaveSoonAsync();
 
@@ -177,6 +221,28 @@ public sealed partial class TidyWindow
             return t;
         }, supportsRecycling: true),
     };
+
+    /// <summary>Pole wyboru: folder obejmuje wszystko, co jest pod nim. Kliknięte na jednym z podświetlonych wierszy zmienia je wszystkie.</summary>
+    Control CheckCell()
+    {
+        var box = new CheckBox { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, Padding = new Thickness(0), Focusable = false };
+        box.Bind(CheckBox.IsCheckedProperty, new Binding(nameof(TidyLine.IsChecked)) { Mode = BindingMode.OneWay });
+        box.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(TidyLine.CheckName)) { Mode = BindingMode.OneWay });
+        box.Click += (_, _) =>
+        {
+            if (box.DataContext is TidyLine line) ToggleChecks(line);
+        };
+        return box;
+    }
+
+    void ToggleChecks(TidyLine line)
+    {
+        if (_tree == null) return;
+        var lines = Selected() is { Count: > 1 } many && many.Contains(line) ? many : [line];
+        _tree.Check(lines, line.IsChecked != true);
+        ShowEnabled();
+        if (!_grid.IsKeyboardFocusWithin) _grid.Focus();
+    }
 
     /// <summary>Wcięcie, ▸/▾, ikona, nazwa i szary opis rozpoznanych śmieci.</summary>
     static Control NameCell()
@@ -205,7 +271,7 @@ public sealed partial class TidyWindow
         var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         name.Bind(TextBlock.TextProperty, new Binding(nameof(TidyLine.Name)) { Mode = BindingMode.OneWay });
         Left(name);
-        var note = new TextBlock { FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) };
+        var note = new TextBlock { FontSize = 12, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(10, 0, 6, 0) };
         note.Bind(TextBlock.TextProperty, new Binding(nameof(TidyLine.NoteText)) { Mode = BindingMode.OneWay });
         dock.Children.Add(note);
         return dock;
@@ -215,11 +281,12 @@ public sealed partial class TidyWindow
     // Wynik przeglądu
     // =====================================================================
 
-    void ShowResult(TidyIndex index, TidyDecisions decisions, bool readOnly)
+    void ShowResult(TidyReport report, TidyDecisions decisions)
     {
-        var last = _tree?.Current;
+        var (index, readOnly) = (report.Index, report.ReadOnly);
         _request = index.Request;
         _tree = new TidyTree(index, decisions);
+        _copyPlaces.Clear();
         _readOnly = readOnly;
         _target ??= decisions.Targets().FirstOrDefault();
 
@@ -228,25 +295,35 @@ public sealed partial class TidyWindow
         if (index.Denied > 0) warnings.Add(L.T($"Nie udało się przeczytać folderów: {index.Denied:N0}. Nie ma ich na liście."));
         if (index.Unreadable > 0) warnings.Add(L.T($"Nie udało się przeczytać plików: {index.Unreadable:N0}. Program traktuje je tak, jakby nie miały kopii."));
         if (index.UnusedLists.Count > 0) warnings.Add(L.T($"Te listy sum nie pasują do przeglądanych folderów: {string.Join(", ", index.UnusedLists.Select(l => PathUtil.Printable(Path.GetFileName(l))))}"));
-        _warnings.Text = string.Join('\n', warnings);
-        _warnings.IsVisible = warnings.Count > 0;
+        _warnings.Text = string.Join('\n', warnings.Select(w => "⚠ " + w));
+        _warnings.IsVisible = warnings.Count > 0; // układ: zmienia się tylko razem z całą stroną, po nowym przeglądzie
+        _warnings.Foreground = Look.Warning;
 
-        _filling = true;
-        _groups.ItemsSource = _tree.Groups;
-        _groups.SelectedItem = _tree.Groups.FirstOrDefault(g => g.Group == last) ?? _tree.Groups.FirstOrDefault();
-        _filling = false;
+        ShowReport(report);
         _grid.ItemsSource = _tree.Lines;
-        if (_groups.SelectedItem is TidyGroupLine group) ShowGroup(group.Group);
-        else _hint.Text = L.T("W tym folderze nie ma już żadnych plików.");
+        _filling = true;
+        _groups.ItemsSource = _tree.Groups.Prepend<ITidyPage>(new TidyReportLine(report)).ToList();
+        _groups.SelectedIndex = Math.Max(0, _tree.Groups.ToList().FindIndex(g => g.Group == _shownGroup) + 1);
+        _filling = false;
+        ShowPage();
         ShowMoveButton();
         ShowTotals();
         ShowOnly(_result);
-        Dispatcher.UIThread.Post(() => _grid.Focus(), DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() => { if (_shownGroup == null) _groups.Focus(); else _grid.Focus(); }, DispatcherPriority.Input);
+    }
+
+    /// <summary>Raport albo lista jednej grupy, według wyboru po lewej.</summary>
+    void ShowPage()
+    {
+        _shownGroup = (_groups.SelectedItem as TidyGroupLine)?.Group;
+        if (_shownGroup is { } group) ShowGroup(group);
+        else _view.Show(_view.All.First(v => v != _list));
     }
 
     void ShowGroup(TidyGroup group)
     {
         if (_tree == null) return;
+        _view.Show(_list);
         _tree.Show(group);
         _hint.Text = _tree.Index.Hint(group);
         Select(_tree.Lines[0]);
@@ -262,49 +339,88 @@ public sealed partial class TidyWindow
 
     static TidyLine? LineOf(object? source) => (source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext as TidyLine;
 
-    /// <summary>Pod listą: gdzie leży taka sama kopia zaznaczonego pliku.</summary>
+    /// <summary>Pod listą: gdzie leżą takie same kopie zaznaczonego pliku albo folderu.</summary>
     void ShowDetails()
     {
-        _details.Children.Clear();
         ShowEnabled();
-        if (_tree == null || Selected() is not [{ Row.File: { } file }]) return;
-        var copies = _tree.Index.CopiesOf(file);
-        if (copies.Count == 0) return;
-        _details.Children.Add(Look.Text(L.T("Ta sama treść:"), 13, muted: true));
-        foreach (var copy in copies.Take(3))
-        {
-            var link = new Button
-            {
-                Content = PathUtil.Printable(copy), Padding = new Thickness(6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Foreground = Look.Accent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTip.SetTip(link, L.T("Pokaż w folderze"));
-            link.Click += (_, _) => MainWindow.Reveal(copy);
-            _details.Children.Add(link);
-        }
-        if (copies.Count > 3) _details.Children.Add(Look.Text(L.T($"i {copies.Count - 3:N0} więcej"), 13, muted: true));
+        _placing?.Cancel();
+        _placing = null;
+        if (_tree == null || Selected() is not [{ Row: var row }]) ShowCopies([]);
+        else if (row.File is { } file) ShowCopies(_tree.Index.CopiesOf(file).Select(c => (c, PathUtil.Printable(c))).ToList());
+        else if (row.Group is not (TidyGroup.Same or TidyGroup.SameHere)) ShowCopies([]);
+        else if (_copyPlaces.TryGetValue(row, out var known)) ShowCopies(known.Select(p => (p.Path, p.Text)).ToList());
+        else _ = FindCopyPlacesAsync(row);
     }
+
+    async Task FindCopyPlacesAsync(TidyRow row)
+    {
+        var cts = _placing = new CancellationTokenSource();
+        ShowCopies([]);
+        var index = _tree!.Index;
+        try
+        {
+            var places = await Task.Run(() => index.CopyPlaces(row, cts.Token), cts.Token);
+            _copyPlaces[row] = places;
+            if (!_closed && _placing == cts) ShowCopies(places.Select(p => (p.Path, p.Text)).ToList());
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (_placing == cts) _placing = null;
+            cts.Dispose();
+        }
+    }
+
+    void ShowCopies(IReadOnlyList<(string Path, string Text)> copies)
+    {
+        _copies = copies;
+        _sameSlot.Shown = _copySlot.Shown = _copies.Count > 0;
+        _moreSlot.Shown = _copies.Count > 1;
+        _copyText.Text = _copies.Count > 0 ? _copies[0].Text : "";
+        _moreText.Text = _copies.Count > 1 ? L.T($"i {_copies.Count - 1:N0} więcej") : "";
+        ToolTip.SetTip(_copy, _copies.Count > 0 ? L.T($"Pokaż w folderze: {PathUtil.Printable(_copies[0].Path)}") : null);
+        ToolTip.SetTip(_more, L.T("Pokaż wszystkie kopie"));
+    }
+
+    void ShowCopyMenu()
+    {
+        var menu = new ContextMenu();
+        foreach (var (path, text) in _copies.Take(50))
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = text } };
+            item.Click += (_, _) => MainWindow.Reveal(path);
+            menu.Items.Add(item);
+        }
+        menu.Open(_more);
+    }
+
+    /// <summary>Czego dotyczy decyzja: pól wyboru albo podświetlonych wierszy. W podglądzie zawsze tego, co widać.</summary>
+    IReadOnlyList<TidyLine> Subject() => _tree == null ? [] : _quickLook.IsOpen ? Selected() : _tree.Subject(Selected());
 
     void ShowEnabled()
     {
-        bool can = _tree != null && !_busy && _grid.SelectedItem != null;
-        _keep.IsEnabled = _move.IsEnabled = _moveElsewhere.IsEnabled = _clear.IsEnabled = can;
-        _delete.IsEnabled = can && !_readOnly;
-        ShowHintButtons();
-        ToolTip.SetTip(_delete, _readOnly ? L.T("Z tego folderu nie da się nic usunąć, bo jest tylko do odczytu.") : L.T("Do kwarantanny, z której można pliki przywrócić"));
+        bool can = _tree != null && !_busy && Subject().Count > 0;
+        var why = _busy ? L.T("Poczekaj, aż skończy się wykonywanie planu.") : L.T("Najpierw zaznacz pole wyboru albo wiersz na liście.");
+        _subject.Text = _tree?.SubjectText(Selected()) ?? "";
+        foreach (var b in new[] { _keep, _move, _moveElsewhere, _clear }) Pieces.Enable(b, can, why);
+        if (!_readOnly) ToolTip.SetTip(_delete, L.T("Do kwarantanny, z której można pliki przywrócić (klawisz 3)"));
+        Pieces.Enable(_delete, can && !_readOnly, _readOnly ? L.T("Z tego folderu nie da się nic usunąć, bo jest tylko do odczytu.") : why);
+        ShowModelButtons();
     }
 
     void ShowMoveButton()
     {
         var name = _target == null ? null : PathUtil.Printable(PathUtil.DisplayName(_target));
-        _move.Content = (_readOnly, name) switch
+        _moveText.Text = (_readOnly, name) switch
         {
-            (false, null) => L.T("Przenieś do… (2)"),
-            (false, _) => L.T($"Przenieś do „{name}” (2)"),
-            (true, null) => L.T("Kopiuj do… (2)"),
-            (true, _) => L.T($"Kopiuj do „{name}” (2)"),
+            (false, null) => L.T("Przenieś do…"),
+            (false, _) => L.T($"Przenieś do „{name}”"),
+            (true, null) => L.T("Kopiuj do…"),
+            (true, _) => L.T($"Kopiuj do „{name}”"),
         };
-        ToolTip.SetTip(_move, _target == null ? null : PathUtil.Printable(_target));
+        Avalonia.Automation.AutomationProperties.SetName(_move, _moveText.Text);
+        ToolTip.SetTip(_move, _target == null ? L.T("Pyta o folder (klawisz 2)") : L.T($"{PathUtil.Printable(_target)} (klawisz 2)"));
+        ShowEnabled();
     }
 
     void ShowTotals()
@@ -313,22 +429,23 @@ public sealed partial class TidyWindow
         var t = _tree.Decisions.Totals();
         var parts = new List<string>();
         if (t.Move > 0) parts.Add(_readOnly ? L.T($"Do skopiowania: {t.Move:N0} ({Fmt.Size(t.MoveSize)})") : L.T($"Do przeniesienia: {t.Move:N0} ({Fmt.Size(t.MoveSize)})"));
-        if (t.Delete > 0 && !_readOnly) parts.Add(L.T($"Do usunięcia: {t.Delete:N0} ({Fmt.Size(t.DeleteSize)})"));
+        if (t.Delete > 0 && !_readOnly) parts.Add(L.T($"Do kwarantanny: {t.Delete:N0} ({Fmt.Size(t.DeleteSize)})"));
         _totals.Text = parts.Count > 0 ? string.Join(" · ", parts) : L.T("Plan jest pusty");
-        _run.IsEnabled = !_busy && parts.Count > 0;
+        Pieces.Enable(_run, !_busy && parts.Count > 0, _busy ? L.T("Plan jest właśnie wykonywany.") : L.T("Plan jest pusty. Wybierz przy plikach, co z nimi zrobić."));
     }
 
     // =====================================================================
     // Decyzje
     // =====================================================================
 
-    void Decide(TidyDecision? decision, IReadOnlyList<TidyLine>? about = null)
+    void Decide(TidyDecision? decision)
     {
-        if (_tree == null || _busy || (about ?? Selected()) is not { Count: > 0 } lines) return;
+        if (_tree == null || _busy || Subject() is not { Count: > 0 } lines) return;
         if (decision is { Action: TidyAction.Delete } && _readOnly) return;
         _tree.Decide(lines, decision);
+        if (!_quickLook.IsOpen) _tree.Uncheck(); // decyzja zapadła: następna nie ma ich objąć przez przypadek
         ShowTotals();
-        ShowHintButtons();
+        ShowEnabled();
         _save.Stop();
         _save.Start();
     }
@@ -336,7 +453,8 @@ public sealed partial class TidyWindow
     /// <summary>Decyzja z klawiatury: jak przycisk, a potem przechodzi do następnego wiersza.</summary>
     bool DecisionKey(KeyEventArgs e)
     {
-        if (_tree == null || e.KeyModifiers != KeyModifiers.None || !_result.IsVisible) return false;
+        if (_tree == null || e.KeyModifiers != KeyModifiers.None || _pages.Current != _result || _shownGroup == null) return false;
+        bool advance = _quickLook.IsOpen || _tree.Checked.Count == 0; // po decyzji o polach wyboru zostajemy, gdzie byliśmy
         switch (e.Key)
         {
             case Key.D1 or Key.NumPad1:
@@ -344,7 +462,7 @@ public sealed partial class TidyWindow
                 break;
             case Key.D2 or Key.NumPad2:
                 e.Handled = true;
-                _ = MoveAsync(ask: false, advance: true);
+                _ = MoveAsync(ask: false, advance);
                 return true;
             case Key.D3 or Key.NumPad3 or Key.Delete:
                 Decide(new TidyDecision(TidyAction.Delete));
@@ -352,15 +470,11 @@ public sealed partial class TidyWindow
             case Key.D0 or Key.NumPad0:
                 Decide(null);
                 break;
-            case Key.D4 or Key.NumPad4 when _tree.HasHints:
-                e.Handled = true;
-                _ = AcceptAsync(advance: true);
-                return true;
             default:
                 return false;
         }
         e.Handled = true;
-        Advance();
+        if (advance) Advance();
         return true;
     }
 
@@ -372,7 +486,7 @@ public sealed partial class TidyWindow
 
     async Task MoveAsync(bool ask, bool advance = false)
     {
-        if (_tree == null || _busy || _grid.SelectedItem == null) return;
+        if (_tree == null || _busy || Subject().Count == 0) return;
         if ((ask || _target == null) && !await PickTargetAsync()) return;
         Decide(new TidyDecision(TidyAction.Move, _target));
         if (advance) Advance();
@@ -385,7 +499,8 @@ public sealed partial class TidyWindow
         picked = PathUtil.Normalize(picked);
         if (PathUtil.IsSameOrInside(picked, _source))
         {
-            await Dialogs.Info(this, L.T("Porządki"), L.T("Wybierz folder poza porządkowanym. To, co ma zostać w tym folderze, oznacz jako „Zostaw”."));
+            _state.Warn(L.T("Wybierz folder poza porządkowanym. To, co ma zostać w tym folderze, oznacz jako „Zostaw”."),
+                (L.T("Wybierz inny…"), () => _ = MoveAsync(ask: true)));
             return false;
         }
         _target = picked;
@@ -422,7 +537,7 @@ public sealed partial class TidyWindow
         try
         {
             await Task.Run(write);
-            _state.Text = L.T("Decyzje zapisane, można dokończyć kiedy indziej");
+            _state.Info(L.T("Decyzje zapisane, można dokończyć kiedy indziej"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { NotSaved(ex); }
     }
@@ -432,14 +547,19 @@ public sealed partial class TidyWindow
     {
         if (!_save.IsEnabled && !always) return;
         _save.Stop();
-        try { _tree?.Decisions.Save(); }
+        try
+        {
+            _tree?.Decisions.Save();
+            if (always) _state.Clear();
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { NotSaved(ex); }
     }
 
     void NotSaved(Exception ex)
     {
-        _state.Text = L.T($"Nie udało się zapisać decyzji: {ex.Message}");
-        if (_closed) App.Ops.Warn(_state.Text);
+        var text = L.T($"Nie udało się zapisać decyzji: {SystemMessages.Explain(ex.Message)}");
+        _state.Error(text, (L.T("Spróbuj ponownie"), () => SaveNow(always: true)));
+        if (_closed) App.Ops.Warn(text);
     }
 
     // =====================================================================
@@ -505,6 +625,9 @@ public sealed partial class TidyWindow
             case Key.Space:
                 Preview();
                 break;
+            case Key.X when e.KeyModifiers == KeyModifiers.None:
+                ToggleChecks(line);
+                break;
             case Key.C when e.KeyModifiers == KeyModifiers.Control:
                 _ = Clipboard?.SetTextAsync(string.Join('\n', Selected().Select(l => l.Row.FullPath)));
                 break;
@@ -554,9 +677,10 @@ public sealed partial class TidyWindow
         Add(L.T("Pokaż w folderze"), () => MainWindow.Reveal(line.Row.FullPath));
         if (line.Row.File is { } file && _tree!.Index.CopiesOf(file) is [var copy, ..]) Add(L.T("Pokaż taką samą kopię"), () => MainWindow.Reveal(copy));
         menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = new TextBlock { Text = _tree!.SubjectText(Selected()) }, IsEnabled = false });
         Add(L.T("Zostaw"), () => Decide(new TidyDecision(TidyAction.Keep)), !_busy);
         Add(_readOnly ? L.T("Kopiuj do…") : L.T("Przenieś do…"), () => _ = MoveAsync(ask: true), !_busy);
-        Add(L.T("Usuń"), () => Decide(new TidyDecision(TidyAction.Delete)), !_busy && !_readOnly);
+        Add(_readOnly ? L.T("Do kwarantanny (folder jest tylko do odczytu)") : L.T("Do kwarantanny"), () => Decide(new TidyDecision(TidyAction.Delete)), !_busy && !_readOnly);
         Add(L.T("Bez decyzji"), () => Decide(null), !_busy);
         menu.Open(_grid);
     }
@@ -568,7 +692,8 @@ public sealed partial class TidyWindow
     void SetBusy(bool busy)
     {
         _busy = busy;
-        _change.IsEnabled = _quarantine.IsEnabled = !busy;
+        var why = L.T("Poczekaj, aż skończy się wykonywanie planu.");
+        foreach (var b in new[] { _change, _quarantine, _again }) Pieces.Enable(b, !busy, why);
         ShowEnabled();
         ShowTotals();
     }
@@ -582,7 +707,7 @@ public sealed partial class TidyWindow
         bool rescan = false;
         try
         {
-            _state.Text = L.T("Sprawdzam, czy nic się nie zmieniło od przeglądu…");
+            _state.Info(L.T("Sprawdzam, czy nic się nie zmieniło od przeglądu…"));
             using var cts = _cts = new CancellationTokenSource();
             TidyPlan plan;
             string text;
@@ -594,7 +719,7 @@ public sealed partial class TidyWindow
             }
             finally { _cts = null; }
             if (_closed) return;
-            _state.Text = "";
+            _state.Clear();
             if (plan.Jobs.Count == 0)
             {
                 await Dialogs.Info(this, L.T("Porządki"), text.Length > 0 ? text : L.T("Nie ma nic do zrobienia."));
@@ -603,7 +728,7 @@ public sealed partial class TidyWindow
             }
             if (!await Dialogs.Confirm(this, L.T("Wykonać plan?"), text, L.T("Wykonaj"), L.T("Anuluj"), details)) return;
 
-            _state.Text = L.T("Wykonuję plan. Postęp pokazuje okno operacji (Ctrl+J w głównym oknie).");
+            _state.Info(L.T("Wykonuję plan. Postęp pokazuje okno operacji (Ctrl+J w głównym oknie)."));
             var done = await App.Ops.TidyAsync(plan, index.Request.Source);
             rescan = done != null;
             if (done == null) return;
@@ -614,11 +739,7 @@ public sealed partial class TidyWindow
                     if (!_places.Any(p => PathUtil.IsSameOrInside(target, p))) _places.Add(target);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            if (_closed) App.Ops.Warn(ex.Message);
-            else await Dialogs.Info(this, L.T("Porządki"), ex.Message);
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { PlanFailed(ex.Message); }
         finally
         {
             if (!_closed) SetBusy(false);
@@ -630,12 +751,21 @@ public sealed partial class TidyWindow
         }
     }
 
+    void PlanFailed(string why)
+    {
+        var text = L.T($"Nie udało się wykonać planu: {SystemMessages.Explain(why)}");
+        ErrorLog.WriteShown(text);
+        if (_closed) App.Ops.Warn(text);
+        else _state.Error(text, (L.T("Spróbuj ponownie"), () => _ = RunPlanAsync()), (L.T("Przejrzyj ponownie"), () => _ = ScanAsync()));
+    }
+
     void Finished(TidyDone done)
     {
         var text = done.Cancelled ? L.T("Porządki przerwane.") : done.Errors > 0 ? L.T($"Porządki wykonane, błędy: {done.Errors:N0}.") : L.T("Porządki wykonane.");
-        _reportPath = done.Report;
-        _report.IsVisible = done.Report != null;
-        _state.Text = text + (done.Report != null ? L.T(" Szczegóły są w raporcie, a Ctrl+Z w głównym oknie cofa zmiany.") : "");
+        var full = text + (done.Report != null ? L.T(" Szczegóły są w raporcie, a Ctrl+Z w głównym oknie cofa zmiany.") : "");
+        var actions = done.Report == null ? Array.Empty<(string, Action)>() : [(L.T("Pokaż raport"), () => _ = OpenWith.OpenAsync(done.Report!))];
+        if (done.Errors > 0 || done.Cancelled) _state.Warn(full, actions);
+        else _state.Ok(full, actions);
         if (_closed) App.Ops.Notify(text, done.Report == null ? null : L.T("Pokaż raport"), () => _ = OpenWith.OpenAsync(done.Report!));
     }
 }

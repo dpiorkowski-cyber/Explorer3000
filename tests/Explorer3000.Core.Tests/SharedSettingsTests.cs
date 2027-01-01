@@ -139,6 +139,79 @@ public sealed class SharedSettingsTests : OwnConfigFolder
     Computer Pc() => new(Root, "pc", _folder);
     Computer Laptop() => new(Root, "laptop", _folder);
 
+    /// <summary>Laptop ma własny klucz: ścieżka na PC zostaje, a reszta hosta (notatka, klucz zmieniony na PC) chodzi w obie strony.</summary>
+    [Fact]
+    public void Key_chosen_here_stays_on_this_computer()
+    {
+        var pc = Pc();
+        string Key(Computer c, string name)
+        {
+            var path = Path.Combine(c.Home, name);
+            File.WriteAllText(path, "klucz");
+            return path;
+        }
+        var pcKey = Key(pc, "id_pc");
+        pc.AddHost("NAS", "serwer-nas", pcKey);
+        pc.Edit(h =>
+        {
+            h.Methods.Add(new HostMethod { Kind = HostMethodKind.Files, Connection = new RemoteConnection { Protocol = RemoteProtocol.Sftp, Auth = RemoteAuth.Key } });
+            h.Methods.Add(new HostMethod { Kind = HostMethodKind.Files, KeyPath = pcKey, Connection = new RemoteConnection { Protocol = RemoteProtocol.Sftp, Auth = RemoteAuth.Key } });
+            HostEdit.Prepare(h, null);
+        });
+        pc.Run();
+        var laptop = Laptop();
+        laptop.Run();
+
+        var laptopKey = Key(laptop, "id_laptop");
+        var before = laptop.Host.Clone();
+        var edited = laptop.Host.Clone();
+        Assert.False(HostKeys.ReplacesMissing(edited, before));
+        edited.KeyPath = laptopKey;
+        edited.Methods[1].KeyPath = laptopKey;
+        edited.Notes = "z laptopa";
+        HostEdit.Prepare(edited, before);
+        Assert.False(HostKeys.KeepOwn(edited.Clone(), before, sharing: false));
+        Assert.True(HostKeys.KeepOwn(edited, before, sharing: true));
+        laptop.Hosts.Update(db => db.Hosts[0] = edited);
+        laptop.Run();
+        Assert.Empty(pc.Run().Waiting);
+
+        void Keys(Computer c, string expected)
+        {
+            Assert.Equal(expected, c.Host.KeyPath);
+            Assert.Equal([null, expected], c.Host.Methods.Select(m => m.KeyPath));
+            Assert.All(c.Host.Methods, m => Assert.Equal(expected, m.Connection!.KeyPath));
+        }
+        Assert.Equal("z laptopa", pc.Host.Notes);
+        Keys(pc, pcKey);
+        Assert.Null(pc.Host.SharedKeys);
+
+        // Nowy klucz na PC nie rusza laptopa, ale laptop zna już nową wspólną ścieżkę.
+        var newKey = Key(pc, "id_nowy");
+        pc.Edit(h =>
+        {
+            h.KeyPath = h.Methods[1].KeyPath = newKey;
+            h.Notes = "z pc";
+            HostEdit.Prepare(h, h.Clone());
+        });
+        pc.Run();
+        laptop.Run();
+        Keys(laptop, laptopKey);
+        Assert.Equal("z pc", laptop.Host.Notes);
+        Assert.Contains("id_nowy", HostKeys.SharedNote(laptop.Host, null));
+        Assert.True(laptop.Run().Nothing && pc.Run().Nothing);
+
+        // Kopia hosta i zapis na dysk pamiętają o tym tak samo.
+        Assert.Equal(2, HostEdit.Duplicate(laptop.Host).SharedKeys!.Count);
+        Assert.True(HostKeys.OwnHere(HostsStore.Load(laptop.Dir).Database.Hosts[0]));
+
+        // Zdjęty ptaszek: ścieżka z laptopa idzie na wszystkie komputery.
+        laptop.Edit(h => HostKeys.SetOwn(h, false, h.Clone()));
+        laptop.Run();
+        pc.Run();
+        Keys(pc, Path.Combine(pc.Home, "id_laptop"));
+    }
+
     /// <summary>
     /// Wspólne ustawienia przenoszą ścieżkę klucza bez pliku. Okno hosta nie dawało wtedy zapisać na laptopie nawet
     /// notatki, a wyczyszczenie klucza, żeby się udało, zabrałoby go też z drugiego komputera.
@@ -582,9 +655,8 @@ public sealed class SharedSettingsTests : OwnConfigFolder
         var sync = laptop.Sync;
         var plan = sync.Prepare(sync.Load(), laptop.Sections);
         var conflict = Assert.Single(plan.Conflicts);
-        Assert.Contains("adam", conflict.Here);
-        Assert.Contains("ola", conflict.There);
-        Assert.DoesNotContain("serwer-nas", conflict.Here); // adres jest ten sam, więc opis go pomija
+        Assert.Equal(new SharedDifference("użytkownik", "adam", "ola"), Assert.Single(conflict.Differences)); // adres jest ten sam, więc tabela go pomija
+        Assert.False(conflict.RemovedHere || conflict.RemovedThere);
 
         var before = File.ReadAllBytes(sync.FilePath);
         var report = laptop.Run(side);
@@ -610,8 +682,8 @@ public sealed class SharedSettingsTests : OwnConfigFolder
 
         var sync = laptop.Sync;
         var conflict = Assert.Single(sync.Prepare(sync.Load(), laptop.Sections).Conflicts);
-        Assert.Equal(L.T("usunięte"), conflict.Here);
-        Assert.Contains("serwer-nas", conflict.There); // drugiej wersji nie ma, więc opis jest cały
+        Assert.True(conflict.RemovedHere && !conflict.RemovedThere);
+        Assert.Contains(new SharedDifference("adres", "", "serwer-nas"), conflict.Differences); // drugiej wersji nie ma, więc opis jest cały
         laptop.Run(SharedSide.Here);
         pc.Run();
         Assert.Empty(pc.Hosts.Database.Hosts);

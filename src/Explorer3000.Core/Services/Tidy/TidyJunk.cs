@@ -20,12 +20,17 @@ static class TidyJunk
 
     static readonly HashSet<string> Files = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Thumbs.db", "ehthumbs.db", "ehthumbs_vista.db", "desktop.ini", ".DS_Store", ".localized", "pagefile.sys", "hiberfil.sys", "swapfile.sys",
-        "bootmgr", "BOOTNXT", "DumpStack.log", "DumpStack.log.tmp",
+        "Thumbs.db", "ehthumbs.db", "ehthumbs_vista.db", "desktop.ini", ".DS_Store", ".localized",
+    };
+
+    /// <summary>Pliki Windows leżące luzem na dysku systemowym. Pierwsze trzy to jego pamięć zapisana na dysk, zwykle po kilka GB.</summary>
+    static readonly HashSet<string> WindowsFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "BOOTNXT", "DumpStack.log", "DumpStack.log.tmp",
     };
 
     public static bool IsJunk(DiskFile f) =>
-        Files.Contains(f.Name)
+        Files.Contains(f.Name) || WindowsFiles.Contains(f.Name)
         || f.Name.StartsWith("~$", StringComparison.Ordinal) || f.Name.StartsWith(".~lock.", StringComparison.Ordinal) // otwarty kiedyś dokument
         || f.Name.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(FileCopy.PartSuffix, StringComparison.Ordinal);
 
@@ -40,21 +45,40 @@ static class TidyJunk
         {
             ct.ThrowIfCancellationRequested();
             if (Has(node, "Windows") is { } windows && Has(windows, "System32") != null)
+            {
+                if (IsRunning(windows, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) continue;
                 foreach (var c in node.Children.Where(c => WindowsFolders.Contains(c.Name)))
-                    found[c] = c.Name.StartsWith("Program Files", StringComparison.OrdinalIgnoreCase) ? L.T("programy z Windows") : L.T("system Windows"); // i18n: bez tłumaczenia
+                    found[c] = c.Name.StartsWith("Program Files", StringComparison.OrdinalIgnoreCase) ? WindowsPrograms : WindowsSystem; // i18n: bez tłumaczenia
+            }
             else if (Has(node, "etc") != null && Has(node, "usr") is { } usr && Has(usr, "lib") != null)
             {
-                foreach (var c in node.Children.Where(c => LinuxFolders.Contains(c.Name))) found[c] = L.T("system Linux");
+                if (IsRunning(usr, "/usr")) continue;
+                foreach (var c in node.Children.Where(c => LinuxFolders.Contains(c.Name))) found[c] = LinuxSystem;
                 if (Has(node, "var") is { } var)
-                    foreach (var c in var.Children.Where(c => c.Name is "cache" or "log" or "tmp" or "run")) found[c] = L.T("system Linux");
+                    foreach (var c in var.Children.Where(c => c.Name is "cache" or "log" or "tmp" or "run")) found[c] = LinuxSystem;
             }
         }
         return found;
     }
 
+    /// <summary>Opis pliku, który leży poza rozpoznanym folderem; null, gdy to drobiazg (miniatury, niedokończone pobranie).</summary>
+    public static string? NoteOf(DiskFile f) => WindowsFiles.Contains(f.Name) ? WindowsSystem : null;
+
+    static string WindowsSystem => L.T("system Windows");
+    static string WindowsPrograms => L.T("programy z Windows");
+    static string LinuxSystem => L.T("system Linux");
+
+    /// <summary>Opis całego systemu albo jego programów, a nie pamięci podręcznej, którą program odtworzy.</summary>
+    public static bool IsSystem(string? note) => note != null && (note == WindowsSystem || note == WindowsPrograms || note == LinuxSystem);
+
+    /// <summary>System, na którym program właśnie działa, to nie śmieć, także otwarty inną ścieżką (drugie montowanie).</summary>
+    static bool IsRunning(DiskNode folder, string own) => own.Length > 0 && Directory.Exists(own)
+        && (PathUtil.SamePath(folder.FullPath, own) || FileIdentity.Of(folder.FullPath, follow: false) is { } a && FileIdentity.Of(own, follow: false) is { } b && a.Key == b.Key);
+
     static string? Describe(DiskPlace p) => p.Pattern switch
     {
-        DiskPattern.NodeModules or DiskPattern.PackageCache or DiskPattern.Build => p.Tag,
+        DiskPattern.NodeModules => L.T("pakiety do programowania (node_modules)"),
+        DiskPattern.PackageCache or DiskPattern.Build => p.Tag,
         DiskPattern.BrowserCache or DiskPattern.AppCache or DiskPattern.Temp or DiskPattern.Trash => p.Detail,
         _ => null, // kopie, maszyny i Pobrane przegląda człowiek
     };

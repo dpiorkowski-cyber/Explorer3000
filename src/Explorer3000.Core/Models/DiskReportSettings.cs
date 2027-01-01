@@ -2,7 +2,7 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Models;
 
-/// <summary>Ostatnio wybrane opcje raportu z analizy zajętości dla LLM (okno „Raport dla LLM”).</summary>
+/// <summary>Ostatnio wybrane opcje raportu z analizy zajętości dla LLM (okno „Raport do czatu AI”).</summary>
 public sealed class DiskReportSettings
 {
     public int MaxChars { get; set; } = DiskReportOptions.DefaultMaxChars;

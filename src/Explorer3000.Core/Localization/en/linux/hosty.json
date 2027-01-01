@@ -1,0 +1,4 @@
+{
+  "Brakuje programu ssh-keygen, więc nie da się pokazać kluczy zapamiętanych przez terminal.": "The ssh-keygen program is missing, so the keys remembered by the terminal can't be shown.",
+  "Zainstaluj go: {0}": "Install it: {0}"
+}

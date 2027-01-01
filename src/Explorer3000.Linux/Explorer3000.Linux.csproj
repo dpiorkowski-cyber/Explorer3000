@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Explorer3000.Linux</RootNamespace>
     <AssemblyName>explorer3000</AssemblyName>
-    <Version>3.0.1</Version>
+    <Version>3.1.0</Version>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en;pl</SatelliteResourceLanguages>
@@ -25,6 +25,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Explorer3000.Core\Explorer3000.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Test układu okien (tests/Explorer3000.Linux.Layout) otwiera też okna, które nie są publiczne. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Explorer3000.Layout" />
   </ItemGroup>
 
   <ItemGroup>

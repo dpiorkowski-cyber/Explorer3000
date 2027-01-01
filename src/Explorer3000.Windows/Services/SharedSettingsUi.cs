@@ -87,7 +87,7 @@ public static class SharedSettingsUi
             if (plan.MassDelete.Count > 0)
             {
                 if (owner == null) return L.T("Wspólne ustawienia: dużo elementów miałoby zniknąć, więc nic nie zmieniłem. Otwórz okno wspólnych ustawień i zsynchronizuj ręcznie.");
-                if (!Confirm(owner, L.T("Synchronizacja usunie dużo elementów (na tym komputerze albo we wspólnym pliku). Kontynuować?")
+                if (!Confirm(owner, L.T("Synchronizacja usunie dużo elementów (na tym komputerze albo we wspólnym pliku). Sprawdź listę niżej, bo tego nie da się cofnąć z tego okna. Usunąć?")
                         + "\n\n" + string.Join("\n", plan.MassDelete), L.T("Usuń")))
                     return null;
             }

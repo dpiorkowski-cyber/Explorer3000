@@ -19,9 +19,11 @@ namespace Explorer3000.Controls;
 /// </summary>
 sealed class CommandPalette : Grid
 {
+    const double Above = 70, FullHeight = 506;
+
     readonly TextBox _query = new() { FontSize = 16, Padding = new Thickness(10, 8, 10, 8), VerticalContentAlignment = VerticalAlignment.Center };
-    readonly ListBox _list = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), MaxHeight = 420 };
-    readonly TextBlock _nothing = new() { Text = L.T("Nic nie pasuje"), Opacity = 0.7, Margin = new Thickness(12, 10, 12, 10), Visibility = Visibility.Collapsed };
+    readonly ListBox _list = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+    readonly TextBlock _nothing = new() { Text = L.T("Nic nie pasuje. Wpisz część nazwy funkcji, folderu, hosta albo ulubionego pliku."), Opacity = 0.7, Margin = new Thickness(12, 10, 12, 10), Visibility = Visibility.Collapsed };
     readonly Border _frame;
     List<PaletteSearch.Entry> _entries = new();
     IReadOnlyList<string> _recent = Array.Empty<string>();
@@ -36,21 +38,24 @@ sealed class CommandPalette : Grid
         AutomationProperties.SetName(_query, L.T("Paleta poleceń"));
         AutomationProperties.SetName(_list, L.T("Wyniki palety"));
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-        _list.Margin = new Thickness(0, 6, 0, 0);
 
         var hint = new TextBlock { Text = L.T("Funkcja, folder, host, ulubiony plik… albo ścieżka"), FontSize = 11, Opacity = 0.6, Margin = new Thickness(4, 0, 0, 4) };
-        var body = new StackPanel { Margin = new Thickness(10) };
+        var results = new Grid { Margin = new Thickness(0, 6, 0, 0) }; // napis w miejscu listy, nie nad nią
+        results.Children.Add(_list);
+        results.Children.Add(_nothing);
+        var body = new DockPanel { Margin = new Thickness(10) };
+        DockPanel.SetDock(hint, Dock.Top);
+        DockPanel.SetDock(_query, Dock.Top);
         body.Children.Add(hint);
         body.Children.Add(_query);
-        body.Children.Add(_nothing);
-        body.Children.Add(_list);
+        body.Children.Add(results);
         _frame = new Border
         {
             Child = body,
             Width = 640,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(12, 70, 12, 12),
+            Margin = new Thickness(12, Above, 12, 12),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.4 },
@@ -59,6 +64,8 @@ sealed class CommandPalette : Grid
         _frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         _frame.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
         Children.Add(_frame);
+        // Wysokość zależy tylko od okna, nigdy od liczby wyników.
+        SizeChanged += (_, e) => _frame.Height = Math.Clamp(e.NewSize.Height - Above - 12, 120, FullHeight); // układ: ta sama wysokość dla każdej treści
 
         _query.TextChanged += (_, _) => Search();
         PreviewKeyDown += OnKey;
@@ -102,6 +109,7 @@ sealed class CommandPalette : Grid
 
     void Choose(PaletteItem item)
     {
+        if (item.Blocked.Length > 0) return; // powód stoi w wierszu, a paleta czeka na inny wybór
         Close(focusBack: true);
         _chosen?.Invoke(item);
     }
@@ -174,15 +182,16 @@ sealed class CommandPalette : Grid
     {
         _list.Items.Clear();
         foreach (var item in items) _list.Items.Add(Row(item));
-        _nothing.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _nothing.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed; // układ: napis leży w miejscu listy, w tej samej siatce
         if (items.Count > 0) Move(0);
     }
 
     static ListBoxItem Row(PaletteItem item)
     {
-        var icon = new SymbolIcon { Symbol = Symbol(item), FontSize = 16, Width = 24, VerticalAlignment = VerticalAlignment.Center, Foreground = item.Kind == PaletteKind.Command ? Look.Muted : Look.Accent };
-        var title = new TextBlock { Text = item.Title, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var detail = new TextBlock { Text = item.Detail, FontSize = 12, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 0, 0, 0) };
+        bool blocked = item.Blocked.Length > 0;
+        var icon = new SymbolIcon { Symbol = Symbol(item), FontSize = 16, Width = 24, VerticalAlignment = VerticalAlignment.Center, Foreground = item.Kind == PaletteKind.Command || blocked ? Look.Muted : Look.AccentText };
+        var title = new TextBlock { Text = item.Title, Opacity = blocked ? 0.6 : 1, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 340 };
+        var detail = new TextBlock { Text = blocked ? item.Blocked : item.Detail, FontSize = 12, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 0, 0, 0) };
         var row = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(icon, Dock.Left);
         row.Children.Add(icon);
@@ -196,7 +205,8 @@ sealed class CommandPalette : Grid
         row.Children.Add(title);
         row.Children.Add(detail);
         var listItem = new ListBoxItem { Content = row, Tag = item, Padding = new Thickness(8, 5, 8, 5), HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(listItem, item.Title);
+        AutomationProperties.SetName(listItem, blocked ? L.T($"{item.Title} (niedostępne: {item.Blocked})") : item.Title);
+        if (blocked) listItem.ToolTip = item.Blocked;
         return listItem;
     }
 

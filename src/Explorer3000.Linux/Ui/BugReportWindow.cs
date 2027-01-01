@@ -19,8 +19,8 @@ namespace Explorer3000.Linux.Ui;
 public sealed class BugReportWindow : Window
 {
     readonly TextBox _description, _preview;
-    readonly ComboBox _count = new() { MinWidth = 160 };
-    readonly TextBlock _status = Look.Text("", 12, muted: true);
+    readonly ComboBox _count = Steady.Choice(new() { MinWidth = 160 });
+    readonly Notice _status = new(2) { Margin = new Thickness(20, 8, 20, 0) };
     readonly Button _open, _copy, _save;
     readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(300) };
     BugReportSession? _session;
@@ -74,19 +74,18 @@ public sealed class BugReportWindow : Window
         card.Margin = new Thickness(20, 0, 20, 0);
 
         // ---------------- stopka
-        _status.VerticalAlignment = VerticalAlignment.Center;
-        _status.TextWrapping = TextWrapping.Wrap;
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Close();
-        _open = new Button { Content = L.T("Otwórz zgłoszenie"), IsEnabled = false, Margin = new Thickness(0, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
+        _open = new Button { Content = L.T("Otwórz zgłoszenie"), Margin = new Thickness(0, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
         _open.Classes.Add("accent");
         _open.Click += async (_, _) => await OpenAsync();
-        _copy = new Button { Content = L.T("Kopiuj"), IsEnabled = false, Margin = new Thickness(0, 0, 8, 0) };
+        _copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(0, 0, 8, 0) };
         _copy.Click += async (_, _) =>
         {
-            if (_report is { } r && await CopyAsync(r.Text)) _status.Text = L.T("Skopiowano zgłoszenie do schowka");
+            if (_report is { } r && await CopyAsync(r.Text)) _status.Ok(L.T("Skopiowano zgłoszenie do schowka"));
         };
-        _save = new Button { Content = L.T("Zapisz .md…"), IsEnabled = false, Margin = new Thickness(12, 0, 8, 0) };
+        _save = new Button { Content = L.T("Zapisz .md…"), Margin = new Thickness(12, 0, 8, 0) };
+        Ready(false);
         _save.Click += async (_, _) => await SaveAsync();
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 14) };
         foreach (var b in new[] { close, _open, _copy, _save })
@@ -94,13 +93,15 @@ public sealed class BugReportWindow : Window
             DockPanel.SetDock(b, Dock.Right);
             footer.Children.Add(b);
         }
-        footer.Children.Add(_status);
+        footer.LastChildFill = false;
 
         var body = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
+        DockPanel.SetDock(_status, Dock.Bottom);
         body.Children.Add(top);
         body.Children.Add(footer);
+        body.Children.Add(_status);
         body.Children.Add(card);
         Content = body;
 
@@ -138,8 +139,14 @@ public sealed class BugReportWindow : Window
         if (_session is not { } session) return;
         _report = session.Render(_description.Text ?? "", BugReportSession.Counts[Math.Max(0, _count.SelectedIndex)]);
         _preview.Text = _report.Text;
-        _status.Text = session.ErrorCount == 0 ? L.T("Dziennik błędów jest pusty") : "";
-        _open.IsEnabled = _copy.IsEnabled = _save.IsEnabled = true;
+        if (session.ErrorCount == 0) _status.Info(L.T("Dziennik błędów jest pusty"));
+        else _status.Clear();
+        Ready(true);
+    }
+
+    void Ready(bool ready)
+    {
+        foreach (var b in new[] { _open, _copy, _save }) Pieces.Enable(b, ready, L.T("Zgłoszenie się jeszcze przygotowuje."));
     }
 
     async Task OpenAsync()
@@ -147,7 +154,7 @@ public sealed class BugReportWindow : Window
         if (_typing.IsEnabled) Render(); // ostatnie słowa opisu, jeszcze nie w podglądzie
         if (_report is not { } r || r.Paste != null && !await CopyAsync(r.Paste)) return;
         Desktop.OpenUrl(r.Url);
-        _status.Text = BugReportSession.OpenedText(r);
+        _status.Ok(BugReportSession.OpenedText(r));
     }
 
     async Task<bool> CopyAsync(string text)
@@ -160,7 +167,7 @@ public sealed class BugReportWindow : Window
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się skopiować zgłoszenia:\n{ex.Message}"));
+            _status.Error(L.T($"Nie udało się skopiować zgłoszenia. Zapisz je do pliku. {SystemMessages.Explain(ex.Message)}"), (L.T("Zapisz .md…"), () => _ = SaveAsync()));
             return false;
         }
     }
@@ -180,11 +187,11 @@ public sealed class BugReportWindow : Window
         try
         {
             await File.WriteAllTextAsync(path, r.Text, new System.Text.UTF8Encoding(false));
-            _status.Text = L.T($"Zapisano {path}");
+            _status.Ok(L.T($"Zapisano {path}"));
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się zapisać pliku:\n{ex.Message}"));
+            _status.Error(L.T($"Nie udało się zapisać pliku. Wybierz inny folder. {SystemMessages.Explain(ex.Message)}"), (L.T("Spróbuj ponownie"), () => _ = SaveAsync()));
         }
     }
 }

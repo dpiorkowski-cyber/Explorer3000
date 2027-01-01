@@ -1,4 +1,5 @@
 using System.IO;
+using Explorer3000.Models;
 
 namespace Explorer3000.Services;
 
@@ -23,6 +24,55 @@ public static class Fmt
     }
 
     public static string Count(int n) => $"{n} {Items(n)}";
+
+    /// <summary>
+    /// Data na ekranie, wszędzie tak samo jak w kolumnie „Data modyfikacji”: 26.12.2026 00:45. Nazwy plików, raporty
+    /// i zapis na dysku mają własne formaty.
+    /// </summary>
+    /// <param name="seconds">Z sekundami: tam, gdzie porównuje się dwie daty tego samego pliku.</param>
+    public static string When(DateTime t, bool seconds = false) =>
+        t.ToString(seconds ? "dd.MM.yyyy HH:mm:ss" : "dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// Data tak, jak się o niej myśli: „wczoraj, wtorek 29.12.2026”, „3 godziny”. Dla list, w których szuka się dnia
+/// (kopie, wersje), a nie dokładnej sekundy.
+/// </summary>
+public static class DayText
+{
+    public static string Day(DateTime t, DateTime now)
+    {
+        var date = $"{Weekday(t.DayOfWeek)} {t.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture)}";
+        return t.Date == now.Date ? L.T($"dziś, {date}") : t.Date == now.Date.AddDays(-1) ? L.T($"wczoraj, {date}") : date;
+    }
+
+    /// <summary>Krótko, do napisu na przycisku: „30.12, 07:00”, z innego roku „30.12.2025, 07:00”.</summary>
+    public static string Short(DateTime t, DateTime now) =>
+        t.ToString(t.Year == now.Year ? "dd.MM, HH:mm" : "dd.MM.yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string Ago(DateTime t, DateTime now)
+    {
+        var span = now - t;
+        if (span < TimeSpan.Zero) return L.T("w przyszłości");
+        if (span.TotalMinutes < 1) return L.T("przed chwilą");
+        int minutes = (int)span.TotalMinutes, hours = (int)span.TotalHours, days = (now.Date - t.Date).Days, months = days / 30, years = days / 365;
+        return hours < 1 ? $"{minutes} {L.Pl(minutes, "minuta", "minuty", "minut")}"
+            : hours < 24 ? $"{hours} {L.Pl(hours, "godzina", "godziny", "godzin")}"
+            : days < 60 ? $"{days} {L.Pl(days, "dzień", "dni", "dni")}"
+            : days < 730 ? $"{months} {L.Pl(months, "miesiąc", "miesiące", "miesięcy")}"
+            : $"{years} {L.Pl(years, "rok", "lata", "lat")}";
+    }
+
+    static string Weekday(DayOfWeek d) => d switch
+    {
+        DayOfWeek.Monday => L.T("poniedziałek"),
+        DayOfWeek.Tuesday => L.T("wtorek"),
+        DayOfWeek.Wednesday => L.T("środa"),
+        DayOfWeek.Thursday => L.T("czwartek"),
+        DayOfWeek.Friday => L.T("piątek"),
+        DayOfWeek.Saturday => L.T("sobota"),
+        _ => L.T("niedziela"),
+    };
 }
 
 /// <summary>Rodzaje plików po rozszerzeniu, wspólne dla obu systemów.</summary>
@@ -65,6 +115,14 @@ public static class PathUtil
                 known[parent] = covered = new DirectoryInfo(parent).LinkTarget == null && (all.Contains(parent) || Covered(parent));
             return covered;
         }
+    }
+
+    /// <summary>Ścieżka z katalogiem domowym skróconym do „~” (jak w pasku adresu): w wąskiej kolumnie widać jej koniec.</summary>
+    public static string Short(string path)
+    {
+        if (OperatingSystem.IsWindows()) return path;
+        var home = KnownPaths.Profile.TrimEnd('/');
+        return home.Length > 1 && (path == home || path.StartsWith(home + "/", StringComparison.Ordinal)) ? "~" + path[home.Length..] : path;
     }
 
     /// <summary>

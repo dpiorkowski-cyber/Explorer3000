@@ -18,6 +18,13 @@ namespace Explorer3000.Linux.Ui;
 /// </summary>
 public sealed class ReportWindow : Window
 {
+    /// <summary>Log ostatniego przebiegu zadania. Bez logu nie robi nic: pozycja menu i przycisk są wtedy szare.</summary>
+    public static void ShowLog(Explorer3000.Models.SyncJob job)
+    {
+        if (Explorer3000.Services.Sync.SyncRunner.ReadLog(job) is { } text)
+            new ReportWindow(L.T($"Log: {job.Name}"), text, Explorer3000.Services.Sync.SyncRunner.LogFile(job)).Show();
+    }
+
     /// <param name="markdown">Pełny raport; w oknie widać go bez dziennika.</param>
     /// <param name="file">Plik z pełnym raportem. Gdy go nie ma, „Otwórz w Markdown” zapisuje raport do pliku tymczasowego.</param>
     /// <param name="guide">Poradnik, nie raport: tekst w całości, bez uwagi o dzienniku zdarzeń.</param>

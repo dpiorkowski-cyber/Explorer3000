@@ -1,3 +1,4 @@
+using Explorer3000.Services;
 using System.Windows;
 using System.Windows.Controls;
 using Explorer3000.Dialogs;
@@ -52,13 +53,12 @@ public sealed partial class Sidebar
         var rename = new MenuItem { Header = L.T("Zmień nazwę…") };
         rename.Click += (_, _) =>
         {
-            var dialog = new InputDialog(L.T("Zmień nazwę…"), L.T("Nazwa w pasku bocznym:"), saved.Name) { Owner = Window.GetWindow(this) };
-            if (dialog.ShowDialog() != true || dialog.Value.Trim() is not { Length: > 0 } name || name == saved.Name) return;
-            if (_cfg.SavedSearches.Any(s => s != saved && string.Equals(s.Name, name, StringComparison.CurrentCultureIgnoreCase)))
+            var dialog = new InputDialog(L.T("Zmień nazwę…"), L.T("Nazwa w pasku bocznym:"), saved.Name, ok: L.T("Zmień nazwę"), check: text => NameRules.Any(text)
+                ?? (_cfg.SavedSearches.Any(s => s != saved && string.Equals(s.Name, text, StringComparison.CurrentCultureIgnoreCase)) ? L.T($"Wyszukiwanie „{text}” już jest. Wpisz inną nazwę.") : null))
             {
-                App.Ops.Warn(L.T($"Wyszukiwanie „{name}” już jest."));
-                return;
-            }
+                Owner = Window.GetWindow(this),
+            };
+            if (dialog.ShowDialog() != true || dialog.Value.Trim() is not { Length: > 0 } name || name == saved.Name) return;
             saved.Name = name;
             Rebuild();
             ConfigChanged?.Invoke();
@@ -66,6 +66,9 @@ public sealed partial class Sidebar
         var remove = new MenuItem { Header = L.T("Usuń z listy") };
         remove.Click += (_, _) =>
         {
+            if (Window.GetWindow(this) is not { } owner || !Pieces.Confirm(owner, L.T("Usuń z listy"),
+                    L.T($"Usunąć zapisane wyszukiwanie „{saved.Name}”?\nZniknie tylko ten wpis na pasku. Pliki zostają."),
+                    L.T("Usuń"), L.T("Anuluj"))) return;
             _cfg.SavedSearches.Remove(saved);
             Rebuild();
             ConfigChanged?.Invoke();

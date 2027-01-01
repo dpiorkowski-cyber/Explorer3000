@@ -22,6 +22,8 @@ public sealed partial class FilePane
             Thumbnails = _thumbMode,
             CanPaste = App.Ops.CanPaste,
             CanPasteShortcut = Ops.CanPasteShortcut,
+            CanBack = _back.Count > 0,
+            CanForward = _forward.Count > 0,
         };
     }
 

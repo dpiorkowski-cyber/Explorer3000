@@ -38,6 +38,29 @@ public static class TransferWords
         return result.Cancelled ? L.T($"Przerwano: {summary}") : summary;
     }
 
+    /// <summary>
+    /// Czy po operacji obiecać „Cofnij” i co napisać na pasku stanu. Zastąpiony plik wraca tylko z kosza: kopiowanie,
+    /// które zastąpiło pliki bez kosza i nic więcej nie zrobiło, nie ma czego cofnąć.
+    /// </summary>
+    public static (bool Offer, string Note) UndoPromise(bool isMove, IReadOnlyList<TransferDone> steps)
+    {
+        int replaced = steps.Count(s => s.Overwrote && s.Replaced == null);
+        if (replaced == 0)
+            return (true, steps.Any(s => s.Replaced != null) ? L.T(" (stare wersje są w koszu, Ctrl+Z je przywraca)") : L.T(" (Ctrl+Z cofa)"));
+        return isMove || replaced < steps.Count
+            ? (true, L.T($" (Ctrl+Z cofa, ale zastąpione pliki nie wrócą: {replaced:N0})"))
+            : (false, L.T(" (zastąpionych plików nie da się przywrócić)"));
+    }
+
+    /// <summary>Pierwsze zdanie okna „Pliki już istnieją”. O pozostałych elementach tylko wtedy, gdy jakieś są.</summary>
+    /// <param name="total">Wszystkie elementy operacji, razem z tymi, które już istnieją.</param>
+    public static string Conflicts(int count, int total, string folder)
+    {
+        string first = count == 1 ? L.T($"Plik o tej nazwie już jest w folderze „{folder}”.") : L.T($"Pliki o tych nazwach już są w folderze „{folder}”.");
+        int rest = total - count;
+        return rest <= 0 ? first : first + " " + L.T($"Bez pytania {L.Pl(rest, "pójdzie", "pójdą", "pójdzie")} {rest:N0} {L.Pl(rest, "pozostały element", "pozostałe elementy", "pozostałych elementów")}.");
+    }
+
     static string Whole(TransferKind kind, string count) => kind switch
     {
         TransferKind.Move => L.T($"Przeniesiono {count}"),

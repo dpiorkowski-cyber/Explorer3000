@@ -133,7 +133,7 @@ public sealed class AppHost
             : new IOException(L.F("Na serwerze {0} nie ma programu podman.", _host)))
         : throw new IOException(r.Code == 255 && r.Why.Length > 0
             ? L.F("Połączenie z serwerem nie działa: {0}", r.Why)
-            : L.F("Pomocnik kopii ({0}) zakończył się kodem {1}", cmd, r.Code) + (r.Why.Length > 0 ? ": " + r.Why : ""));
+            : L.F("Pomocnik kopii ({0}) zgłosił błąd (kod {1})", cmd, r.Code) + (r.Why.Length > 0 ? ": " + r.Why : ""));
 
     HelperResult Stream(Stream output, CancellationToken ct, Action<long>? progress, TimeSpan stall, string cmd, string[] args)
     {

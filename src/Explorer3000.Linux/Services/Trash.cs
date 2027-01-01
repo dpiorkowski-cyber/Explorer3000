@@ -21,6 +21,12 @@ public static class Trash
 
     public static bool IsEmpty() => Impl.IsEmpty();
 
+    /// <summary>Kosz na pliki zastępowane przy kopiowaniu i przenoszeniu.</summary>
+    public static ReplacedTrash ForReplaced() => Impl.ForReplaced();
+
+    /// <summary>Czy stare wersje plików z tego folderu mają dokąd pójść i ile jest miejsca.</summary>
+    public static TrashRoom RoomFor(string folder) => Impl.RoomFor(folder);
+
     /// <summary>Foldery <c>info</c> wszystkich koszy - do obserwowania zmian (także z Dolphina).</summary>
     public static List<string> InfoDirs() => Impl.TrashDirs().Select(t => Path.Combine(t.Dir, "info")).ToList();
 }

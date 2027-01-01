@@ -44,7 +44,7 @@ static class MarkdownDocument
                 if (h.Level == 2)
                 {
                     hp.BorderThickness = new Thickness(0, 0, 0, 1);
-                    hp.BorderBrush = Look.Accent;
+                    hp.BorderBrush = Look.AccentText;
                     hp.Padding = new Thickness(0, 0, 0, 3);
                 }
                 return hp;
@@ -65,7 +65,7 @@ static class MarkdownDocument
                 return numbered;
             case Quote q:
                 var quote = Para(q.Text);
-                quote.BorderBrush = Look.Accent;
+                quote.BorderBrush = Look.AccentText;
                 quote.BorderThickness = new Thickness(3, 0, 0, 0);
                 quote.Padding = new Thickness(10, 2, 0, 2);
                 quote.Margin = new Thickness(0, 0, 0, 8);
@@ -158,7 +158,7 @@ static class MarkdownDocument
             // Odnośnik tylko wygląda jak odnośnik: podgląd niczego sam nie otwiera, adres widać w dymku.
             if (s.Link != null)
             {
-                run.Foreground = Look.Accent;
+                run.Foreground = Look.AccentText;
                 run.TextDecorations = TextDecorations.Underline;
                 run.ToolTip = PathUtil.Printable(s.Link);
             }

@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Explorer3000.Models;
+using Explorer3000.Services;
 using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Linux.Ui;
@@ -22,7 +23,7 @@ namespace Explorer3000.Linux.Ui;
 public sealed class SyncPlanWindow : Window
 {
     static readonly IBrush OkBrush = Look.Ok;
-    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush?>(s => s == "OK" ? OkBrush : s == "ERR" ? Look.Alert : s == "HELD" ? Look.Held : null);
+    static IBrush StatusBrush(string? s) => s == "OK" ? OkBrush : s == "ERR" ? Look.Alert : s == "HELD" ? Look.Held : Look.TextColor;
     static SyncPlanWindow? _open;
 
     readonly Func<IEnumerable<SyncJob>> _jobs;
@@ -30,7 +31,10 @@ public sealed class SyncPlanWindow : Window
     readonly Action<SyncJob> _edit;
     readonly DataGrid _grid;
     readonly GridSort _sort;
-    readonly TextBlock _count = Look.Text("", 12, muted: true);
+    readonly TextBlock _count = Steady.Lines(Look.Text("", 12, muted: true), 2);
+    /// <summary>Pusta lista: dlaczego jest pusta i co kliknąć.</summary>
+    readonly ListMessage _empty = new() { Margin = new Thickness(20, 44, 20, 0) };
+    readonly Action<Control> _addMenu;
     readonly Button _runAll = new() { Content = L.T("Synchronizuj wszystko"), Margin = new Thickness(0, 0, 8, 0) };
     readonly Button _runChecked = new() { Content = L.T("Synchronizuj zaznaczone"), Margin = new Thickness(0, 0, 8, 0) };
     readonly Button _editButton = new() { Content = L.T("Edytuj…"), Margin = new Thickness(0, 0, 8, 0) };
@@ -64,8 +68,9 @@ public sealed class SyncPlanWindow : Window
         _jobs = jobs;
         _run = run;
         _edit = edit;
+        _addMenu = addMenu;
         Title = L.T("Panel synchronizacji");
-        Width = 1380;
+        Width = 1500;
         // Węższy ekran: okno na jego szerokość, lista przewija się w bok.
         Opened += (_, _) =>
         {
@@ -114,28 +119,28 @@ public sealed class SyncPlanWindow : Window
             return col;
         }
         Col(L.T("Zadanie"), nameof(SyncPlanRow.Name), nameof(SyncPlanRow.Name), new DataGridLength(1, DataGridLengthUnitType.Star))
-            .MinWidth = 180; // stałe kolumny zajmują ok. 1200 px: bez tego z nazwy zadania zostawała sama kropka
-        Col(L.T("Grupa"), nameof(SyncPlanRow.GroupText), nameof(SyncPlanRow.GroupText), new DataGridLength(130));
-        Col(L.T("Rodzaj"), nameof(SyncPlanRow.ModeText), nameof(SyncPlanRow.ModeText), new DataGridLength(110));
-        Col(L.T("Harmonogram"), nameof(SyncPlanRow.ScheduleText), nameof(SyncPlanRow.ScheduleText), new DataGridLength(220));
+            .MinWidth = 180; // stałe kolumny zajmują ok. 1300 px: bez tego z nazwy zadania zostawała sama kropka
+        Col(L.T("Grupa"), nameof(SyncPlanRow.GroupText), nameof(SyncPlanRow.GroupText), new DataGridLength(110));
+        Col(L.T("Rodzaj"), nameof(SyncPlanRow.ModeText), nameof(SyncPlanRow.ModeText), new DataGridLength(100));
+        Col(L.T("Harmonogram"), nameof(SyncPlanRow.ScheduleText), nameof(SyncPlanRow.ScheduleText), new DataGridLength(180));
         // Nagłówki w dwóch wierszach, żeby kolumny z datami zostały wąskie.
-        Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125));
-        Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125));
+        Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(154));
+        Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(154));
         var status = new DataGridTemplateColumn
         {
-            Width = new DataGridLength(110),
+            Width = new DataGridLength(100),
             CellTemplate = new FuncDataTemplate<SyncPlanRow>((_, _) =>
             {
-                var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
+                var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0), TextTrimming = TextTrimming.CharacterEllipsis };
                 t.Bind(TextBlock.TextProperty, new Binding(nameof(SyncPlanRow.StatusText)));
-                t.Bind(TextBlock.ForegroundProperty, new Binding(nameof(SyncPlanRow.StatusKey)) { Converter = StatusBrush });
+                GridCells.Colored(t, nameof(SyncPlanRow.StatusKey), s => StatusBrush(s as string));
                 return t;
             }, supportsRecycling: true),
         };
         _sort.Add(status, L.T("Wynik"), nameof(SyncPlanRow.StatusKey));
         _grid.Columns.Add(status);
-        Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(125)); // „⚠” = kopia nieaktualna
-        var next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125));
+        Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(176)); // „⚠” = kopia nieaktualna
+        var next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(154));
         // Historia synchronizacji z filtrem na to jedno zadanie.
         _grid.Columns.Add(new DataGridTemplateColumn
         {
@@ -147,8 +152,9 @@ public sealed class SyncPlanWindow : Window
                 var b = new Button
                 {
                     Content = L.T("Pokaż"), Padding = new Thickness(6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                    Foreground = Look.Accent, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
                 };
+                GridCells.Colored(b, Look.AccentText);
                 b.Click += (_, _) =>
                 {
                     if (b.DataContext is SyncPlanRow r) SyncHistoryWindow.ShowSingle(r.Job.Id);
@@ -205,6 +211,7 @@ public sealed class SyncPlanWindow : Window
         report.Click += (_, _) => ShowJobsReport();
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center, IsCancel = true };
         close.Click += (_, _) => Close();
+        Steady.Captions(_runChecked, L.T("Synchronizuj zaznaczone"), L.T($"Synchronizuj zaznaczone ({999})"));
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16) };
         DockPanel.SetDock(add, Dock.Left);
         DockPanel.SetDock(report, Dock.Left);
@@ -219,13 +226,12 @@ public sealed class SyncPlanWindow : Window
         footer.Children.Add(_runAll);
         footer.Children.Add(_editButton);
         _count.VerticalAlignment = VerticalAlignment.Center;
-        _count.TextWrapping = TextWrapping.Wrap;
         footer.Children.Add(_count);
 
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
-        root.Children.Add(_grid);
+        root.Children.Add(new Panel { Children = { _grid, _empty } });
         Content = root;
 
         Reload();
@@ -289,18 +295,25 @@ public sealed class SyncPlanWindow : Window
         }
         catch (Exception ex)
         {
-            _count.Text = L.T($"Nie udało się zapisać raportu: {ex.Message}");
+            _ = ReportFailedAsync(ex.Message);
         }
+    }
+
+    async Task ReportFailedAsync(string error)
+    {
+        if (await Dialogs.Retry(this, L.T("Raport zadań"), L.F("Nie udało się zapisać raportu: {0}", SystemMessages.Explain(error))))
+            ShowJobsReport();
     }
 
     void UpdateButtons()
     {
         int n = _rows.Count(r => r.Checked);
         _runChecked.Content = n > 0 ? L.T($"Synchronizuj zaznaczone ({n})") : L.T("Synchronizuj zaznaczone");
-        _runChecked.IsEnabled = n > 0 || _grid.SelectedItem is SyncPlanRow;
-        ToolTip.SetTip(_runChecked, n > 0 ? L.T("Zaznaczone zadania, po kolei") : L.T("Zaznacz zadania polami wyboru (albo wybierz jedno na liście)"));
-        _runAll.IsEnabled = _rows.Count > 0;
-        _editButton.IsEnabled = _grid.SelectedItem is SyncPlanRow;
+        bool selected = _grid.SelectedItem is SyncPlanRow;
+        ToolTip.SetTip(_runChecked, L.T("Zaznaczone zadania, po kolei"));
+        Pieces.Enable(_runChecked, n > 0 || selected, L.T("Zaznacz zadania polami wyboru albo wybierz jedno na liście."));
+        Pieces.Enable(_runAll, _rows.Count > 0, L.T("Na liście nie ma żadnego zadania."));
+        Pieces.Enable(_editButton, selected, L.T("Najpierw wybierz zadanie na liście."));
     }
 
     /// <summary>Ta sama lista, odświeżany widok - zostaje sortowanie wybrane w nagłówku.</summary>
@@ -335,9 +348,38 @@ public sealed class SyncPlanWindow : Window
     void ShowCount(int count)
     {
         int total = _jobs().Count();
-        _count.Text = count == 0
-            ? L.T("Żadne zadanie nie ma harmonogramu. Termin ustawisz w edycji zadania.")
-            : L.T($"{count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz");
+        _count.Text = count == 0 ? "" : L.T($"{count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz");
+        ShowEmpty(count, total);
+    }
+
+    /// <summary>Lista pokazuje tylko zadania z harmonogramem: pusta mówi, skąd wziąć pierwsze, i ma do tego przycisk.</summary>
+    void ShowEmpty(int count, int total)
+    {
+        if (count > 0)
+        {
+            _empty.Hide();
+            return;
+        }
+        if (total == 0)
+        {
+            var add = new Button { Content = L.T("Dodaj zadanie…") };
+            add.Click += (_, _) => _addMenu(add);
+            _empty.Show(L.T("Nie ma jeszcze żadnego zadania"), L.T("Po dodaniu zadania ustaw mu termin, a pojawi się na tej liście."), add);
+            return;
+        }
+        var schedule = new Button { Content = L.T("Ustaw termin…") };
+        schedule.Click += (_, _) =>
+        {
+            var menu = new ContextMenu();
+            foreach (var job in _jobs())
+            {
+                var item = new MenuItem { Header = new TextBlock { Text = job.Name, MaxWidth = 480, TextTrimming = TextTrimming.CharacterEllipsis } };
+                item.Click += (_, _) => _edit(job);
+                menu.Items.Add(item);
+            }
+            menu.Open(schedule);
+        };
+        _empty.Show(L.T("Żadne zadanie nie ma harmonogramu"), L.T("Wybierz zadanie i w oknie, które się otworzy, kliknij „+ Dodaj termin”."), schedule);
     }
 
     void OnRowChanged(object? sender, PropertyChangedEventArgs e)

@@ -81,7 +81,7 @@ public partial class FilePane
         if (query.Length == 0 || Window.GetWindow(this) is not { } owner) return;
         int scope = Scope;
         var folder = scope == 2 || IsThisPc ? "" : State.CurrentPath;
-        var dialog = new InputDialog(L.T("Zapisz wyszukiwanie"), L.T("Nazwa w pasku bocznym:"), query) { Owner = owner };
+        var dialog = new InputDialog(L.T("Zapisz wyszukiwanie"), L.T("Nazwa w pasku bocznym:"), query, ok: L.T("Zapisz"), check: NameRules.Any) { Owner = owner };
         if (dialog.ShowDialog() != true || dialog.Value.Trim() is not { Length: > 0 } name) return;
         SaveSearchRequested?.Invoke(new SavedSearch { Name = name, Query = query, Scope = scope, Folder = folder });
     }

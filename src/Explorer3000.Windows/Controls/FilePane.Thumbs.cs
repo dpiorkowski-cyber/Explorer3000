@@ -101,17 +101,17 @@ public partial class FilePane
     /// <summary>Która z dwóch kontrolek jest widoczna (lista ukryta przy komunikacie błędu - wtedy obie).</summary>
     void UpdateViewHosts()
     {
-        bool listOk = Files.Visibility == Visibility.Visible;
+        // układ: lista i miniatury stoją w tym samym miejscu, przełącza je użytkownik; przy błędzie są tylko przezroczyste
         FilesHost.Visibility = _thumbMode ? Visibility.Collapsed : Visibility.Visible;
-        Thumbs.Visibility = _thumbMode && listOk ? Visibility.Visible : Visibility.Collapsed;
+        Thumbs.Visibility = _thumbMode ? Visibility.Visible : Visibility.Collapsed; // układ: jw.
     }
 
     void UpdateViewButton()
     {
         ViewIcon.Symbol = _thumbMode ? Wpf.Ui.Controls.SymbolRegular.TextBulletListLtr24 : Wpf.Ui.Controls.SymbolRegular.Grid24;
         ViewButton.ToolTip = _thumbMode ? L.T("Lista szczegółów (zapamiętane dla tego folderu)") : L.T("Miniatury (zapamiętane dla tego folderu)");
-        ViewButton.Visibility = IsThisPc || _overflow.Contains(ViewButton) ? Visibility.Collapsed : Visibility.Visible;
-        ThumbSlider.Visibility = _thumbMode && ActualWidth > 430 ? Visibility.Visible : Visibility.Collapsed;
+        ViewButton.Visibility = IsThisPc || _overflow.Contains(ViewButton) ? Visibility.Collapsed : Visibility.Visible; // układ: zależy od szerokości panelu i tego, czy to „Ten komputer”
+        ThumbSlider.Visibility = _thumbMode && ActualWidth > 430 ? Visibility.Visible : Visibility.Collapsed; // układ: zależy od szerokości panelu i widoku wybranego przez użytkownika
         Dispatcher.InvokeAsync(FitHeader, System.Windows.Threading.DispatcherPriority.Loaded); // suwak i „miniatury” się pojawiają i znikają
     }
 
@@ -310,7 +310,7 @@ public partial class FilePane
         var item = FindShown(name, target);
         if (item == null) return;
         Files.SelectedItem = item;
-        var dlg = new InputDialog(L.T("Zmień nazwę"), L.T("Nowa nazwa:"), item.Name, selectWithoutExtension: !item.IsDirectory) { Owner = Window.GetWindow(this) };
+        var dlg = new InputDialog(L.T("Zmień nazwę"), L.T("Nowa nazwa:"), item.Name, selectWithoutExtension: !item.IsDirectory, ok: L.T("Zmień nazwę"), check: name => NameRules.File(name)) { Owner = Window.GetWindow(this) };
         if (dlg.ShowDialog() != true) return;
         _inlineItem = item;
         RenameBox.Text = dlg.Value;

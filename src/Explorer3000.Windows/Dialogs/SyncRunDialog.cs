@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Explorer3000.Services.Sync;
@@ -29,32 +30,27 @@ public sealed class SyncRunDialog : DialogBase
     /// <summary>Zgłoszenie do <see cref="Operations.Busy"/>: zamknięcie programu pyta, zamiast uciąć przebieg.</summary>
     IDisposable? _busy;
     readonly TextBlock _title;
-    readonly TextBlock _info;
-    readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0) };
-    readonly ListBox _list = new() { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), FontFamily = new FontFamily("Consolas"), FontSize = 12, Visibility = Visibility.Collapsed };
-    readonly Button _primary = new() { MinWidth = 130, IsDefault = true, Visibility = Visibility.Collapsed };
-    readonly Button _cancel = new() { Content = L.T("Anuluj"), MinWidth = 100, Margin = new Thickness(8, 0, 0, 0) };
-    readonly Button _report = new() { Content = L.T("Pokaż raport"), MinWidth = 120, Visibility = Visibility.Collapsed, ToolTip = L.T("Podsumowanie i dziennik: co po kolei zrobiono") };
-    readonly Button _override = new()
-    {
-        Content = L.T("Synchronizuj mimo to"),
-        MinWidth = 130,
-        Margin = new Thickness(0, 0, 8, 0),
-        Visibility = Visibility.Collapsed,
-        ToolTip = L.T("Pusta strona albo inny folder celu jest zamierzony - przeanalizuj jeszcze raz bez tego zabezpieczenia"),
-    };
-    readonly Button _deleteAnyway = new()
-    {
-        Content = L.T("Usuń mimo to"),
-        MinWidth = 120,
-        Margin = new Thickness(0, 0, 8, 0),
-        Visibility = Visibility.Collapsed,
-        ToolTip = L.T("Usunięcia są zamierzone - pokaż listę zmian razem z nimi"),
-    };
+    /// <summary>Które foldery, a w trakcie pracy: który plik.</summary>
+    readonly Controls.WorkPlace _where = new();
+    readonly ProgressBar _bar = new() { Height = 6, MinHeight = 6, IsIndeterminate = true, Maximum = 1000 };
+    readonly Slot _barPlace;
+    /// <summary>Pod tytułem: wyjaśnienie, podgląd zmian, postęp albo to, co się nie udało.</summary>
+    readonly Variants _content;
+    readonly TextBlock _explain;
+    readonly Controls.SyncProgressPanel _progress = new(graphHeight: 212);
+    readonly Controls.SyncPreviewPanel _preview;
+    /// <summary>Obok tytułu podglądu: ile miejsca potrzeba i ile jest wolne.</summary>
+    readonly TextBlock _room = Steady.Room(Pieces.Text("", 14), new SyncRoom("", 9999L << 30, 1).Text, new SyncRoom("", 9999L << 30, null).Text);
+    List<SyncRoom> _rooms = [];
+    readonly Controls.ErrorList _errors = new();
+    readonly System.Windows.Controls.Border _errorsBox;
+    /// <summary>„Synchronizuj” przed wykonaniem, „Pokaż raport” po nim: nigdy razem, więc w jednym miejscu.</summary>
+    readonly Variants _next;
+    readonly Button _primary;
+    readonly Button _report;
+    readonly Button _cancel;
     static readonly Brush AlertBrush = Look.Alert;
-    readonly Controls.SyncProgressPanel _progress = new() { Visibility = Visibility.Collapsed };
-    readonly Controls.SyncPreviewPanel _preview = new() { Visibility = Visibility.Collapsed };
-    readonly CancellationTokenSource _cts = new();
+    CancellationTokenSource _cts = new();
     IDisposable? _lock;
     SyncPlan? _plan;
     bool _running;
@@ -76,7 +72,9 @@ public sealed class SyncRunDialog : DialogBase
     bool _finished;
 
     /// <summary>Przebieg skończony, na ekranie wynik: ▶ może zacząć od nowa w świeżym oknie.</summary>
-    public bool IsDone => _finished && !_running;
+    public bool IsDone => _finished && !_running && !_again;
+    /// <summary>„Spróbuj ponownie” w tym samym oknie: na ekranie jest nowa analiza, a nie wynik.</summary>
+    bool _again;
 
     /// <summary>W kolejce: okno zakończone bez błędów (albo bez zmian) zamyka się samo po chwili.</summary>
     public bool AutoCloseOnSuccess { get; init; }
@@ -98,7 +96,7 @@ public sealed class SyncRunDialog : DialogBase
         }
     }
 
-    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base(L.T($"Synchronizacja: {job.Name}"), 980)
+    public SyncRunDialog(SyncJob job, bool skipPreview = false) : base(L.T($"Synchronizacja: {job.Name}"), 1000)
     {
         _job = job;
         _skipPreview = skipPreview;
@@ -107,91 +105,49 @@ public sealed class SyncRunDialog : DialogBase
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        _title = Label(L.T("Analiza folderów…"));
+        _title = Steady.Line(Label(L.T("Analiza folderów…"), size: 15));
         _title.FontWeight = FontWeights.SemiBold;
-        _title.FontSize = 15;
-        _info = Label(job.IsFolders ? SyncRunner.PairsText(job)
-            : $"{SyncBackups.KindName(job.Kind)}: {SyncBackups.Describe(job)}", secondary: true, size: 13);
-        _info.Margin = new Thickness(0, 6, 0, 0);
-        _bar.IsIndeterminate = true;
+        _where.Margin = new Thickness(0, 4, 0, 8);
+        _where.Show(Folders());
+        if (job.Pairs.Count > 2) _where.ToolTip = string.Join("\n", job.Pairs.Select(p => $"{p.Left} {SyncRunner.PairArrow(job.Mode)} {p.Right}"));
+        _explain = Steady.Lines(Label("", secondary: true), 3);
+        _explain.TextAlignment = TextAlignment.Center;
+        _explain.VerticalAlignment = VerticalAlignment.Center;
+        _explain.Margin = new Thickness(80, 0, 80, 0);
+        _errorsBox = Card(_errors, new Thickness(12, 8, 12, 8));
+        _preview = new Controls.SyncPreviewPanel(job.Versioning);
+        _content = new Variants(_explain, _progress, _preview, _errorsBox) { Height = job.IsFolders ? 484 : 230, Margin = new Thickness(0, 10, 0, 0) };
+        Status.Clear();
 
-        _primary.SetResourceReference(BackgroundProperty, "E3AccentBrush");
-        _primary.Foreground = Look.OnAccent;
-        _primary.Click += (_, _) => Primary();
-        _cancel.Click += (_, _) =>
-        {
-            if (_running) _cts.Cancel();
-            else Close();
-        };
-
-        _override.Click += async (_, _) =>
-        {
-            if (_plan == null) return;
-            var why = new List<string>();
-            if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.EmptySide))
-                why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza)."));
-            if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.TargetIdentity))
-                why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo folder celu nie wygląda na zapamiętany cel (brak znacznika, inny dysk albo brak folderu). Tak bywa, gdy dysk nie jest podłączony albo zamontowany - wtedy kopia trafiłaby na dysk systemowy. Jeśli to właściwy folder (np. nowy dysk kopii), po udanej synchronizacji zostanie zapamiętany jako cel."));
-            if (MessageBox.Show(this,
-                    string.Join("\n\n", why) + "\n\n" + L.T("Kontynuować, bo to zamierzone? Przed wykonaniem zobaczysz listę zmian."),
-                    L.T("Synchronizuj mimo to"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-            _overrides = _plan.Overrides(_overrides);
-            await ReanalyzeAsync();
-        };
-
-        // „Usuń mimo to”: zmiany par wstrzymanych limitem usuwania wracają do planu (bez ponownej analizy).
-        _deleteAnyway.Click += async (_, _) =>
-        {
-            if (_plan == null || _running) return;
-            var held = _plan.Pairs.Where(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold).ToList();
-            int del = held.Sum(p => p.DeleteFiles), total = held.Sum(p => p.TargetFiles);
-            if (MessageBox.Show(this,
-                    L.T($"Synchronizacja usunie {del} z {total} plików w celu ({100.0 * del / Math.Max(1, total):0.#}%), a limit zadania to {_job.MaxDeletePercent}%. Tak bywa, gdy pliki w źródle zostały usunięte przez pomyłkę albo zaszyfrowane.")
-                    + "\n\n" + (_job.Versioning ? L.T("Usunięte pliki trafią do folderu wersji.") : L.T("Usunięte pliki trafią do Kosza."))
-                    + " " + L.T("Pokazać listę zmian razem z usunięciami? Synchronizacja zacznie się dopiero po „Synchronizuj”."),
-                    L.T("Usuń mimo to"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-            if (_hooks.RestartIfAfterRan())
-            {
-                _hookLog.Clear();
-                _releaseDeletes = true;
-                await ReanalyzeAsync();
-                return;
-            }
-            _plan.ReleaseDeleteLimit();
-            ShowPreview();
-        };
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        _report.Click += (_, _) =>
+        _primary = Primary(L.T("Synchronizuj"), Run);
+        _report = Button(L.T("Pokaż raport"), () =>
         {
             if (Result == null) return;
             new ReportDialog(L.T($"Raport: {_job.Name}"), SyncReport.Markdown(_job, Result, scheduled: false), _entry?.ReportPath).Show();
-        };
-        buttons.Children.Add(_report);
-        buttons.Children.Add(_override);
-        buttons.Children.Add(_deleteAnyway);
-        buttons.Children.Add(_primary);
-        buttons.Children.Add(_cancel);
+        });
+        _report.ToolTip = L.T("Podsumowanie i dziennik: co po kolei zrobiono");
+        _next = new Variants(_primary, _report);
+        _cancel = Steady.Captions(Button(L.T("Przerwij"), () =>
+        {
+            if (_running) Stop();
+            else Close();
+        }), L.T("Przerwij"), L.T("Przerywanie…"), L.T("Anuluj"), L.T("Zamknij"));
 
-        // Podgląd zmian, potem postęp i wynik.
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), MinHeight = job.IsFolders ? 540 : 330 };
-        body.Children.Add(_title);
-        body.Children.Add(_info);
-        body.Children.Add(_bar);
-        body.Children.Add(_progress);
-        body.Children.Add(_preview);
-        body.Children.Add(_list);
-        body.Children.Add(buttons);
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        var head = new DockPanel();
+        DockPanel.SetDock(_room, Dock.Right);
+        _room.Margin = new Thickness(20, 0, 0, 0);
+        _room.VerticalAlignment = VerticalAlignment.Center;
+        _room.TextAlignment = TextAlignment.Right;
+        head.Children.Add(_room);
+        head.Children.Add(_title);
+        body.Children.Add(head);
+        body.Children.Add(_where);
+        body.Children.Add(_barPlace = new Slot(_bar, shown: true));
+        body.Children.Add(_content);
+        body.Children.Add(Buttons(_next, _cancel));
         SetBody(body);
-
-        // Długi komunikat zawija się zamiast wychodzić poza okno.
-        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-        var line = new FrameworkElementFactory(typeof(TextBlock));
-        line.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
-        line.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-        _list.ItemTemplate = new DataTemplate { VisualTree = line };
+        Working(job.IsFolders ? L.T("Analiza folderów…") : L.T("Kopia…"));
 
         Loaded += async (_, _) =>
         {
@@ -204,7 +160,7 @@ public sealed class SyncRunDialog : DialogBase
             if (_running)
             {
                 e.Cancel = true; // najpierw przerwij, okno zamknie się po zatrzymaniu
-                _cts.Cancel();
+                Stop();
             }
         };
         Closed += (_, _) =>
@@ -217,9 +173,86 @@ public sealed class SyncRunDialog : DialogBase
         };
     }
 
+    /// <summary>Skąd i dokąd, w dwóch liniach. Przy kilku parach dwie pierwsze, a reszta w dymku.</summary>
+    string Folders()
+    {
+        if (!_job.IsFolders) return $"{SyncBackups.KindName(_job.Kind)}\n{SyncBackups.Describe(_job)}";
+        var pairs = _job.Pairs;
+        if (pairs.Count == 1)
+            return SyncRunner.PairArrow(_job.Mode) != "→" ? L.T($"Lewa:   {pairs[0].Left}\nPrawa: {pairs[0].Right}") : L.T($"Z:   {pairs[0].Left}\nDo: {pairs[0].Right}");
+        var lines = pairs.Take(2).Select(p => $"{p.Left} {SyncRunner.PairArrow(_job.Mode)} {p.Right}").ToList();
+        if (pairs.Count > 2) lines[1] += L.T($"   (i jeszcze par: {pairs.Count - 2})");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Etap bez własnego widoku (analiza, polecenie, kopia): tytuł, pasek i jedno zdanie o tym, co się dzieje.</summary>
+    void Working(string title)
+    {
+        _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _title.Text = title;
+        _bar.IsIndeterminate = true;
+        _barPlace.Shown = true;
+        _explain.Text = !_job.IsFolders ? L.T("Program robi kopię. Możesz w tym czasie dalej pracować, także w głównym oknie programu.")
+            : _skipPreview ? L.T("Program porównuje foldery po obu stronach, a potem od razu zacznie synchronizację.")
+            : L.T("Program porównuje foldery po obu stronach. Niczego jeszcze nie zmienia: najpierw pokaże listę zmian.");
+        _content.Show(_explain);
+        ShowRoom(false);
+        _next.Show(null);
+        Status.Clear();
+    }
+
+    /// <summary>Przerwanie na życzenie: bieżący plik albo polecenie jeszcze się kończy, więc widać, że program to robi.</summary>
+    void Stop()
+    {
+        _cts.Cancel();
+        _cancel.Content = L.T("Przerywanie…");
+        _cancel.IsEnabled = false;
+    }
+
+    async void Override()
+    {
+        if (_plan == null) return;
+        var why = new List<string>();
+        if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.EmptySide))
+            why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo jedna strona jest pusta. Tak bywa przy odłączonym dysku - wtedy synchronizacja usunęłaby wszystko po drugiej stronie (do Kosza)."));
+        if (_plan.Pairs.Any(p => p.Overridable && p.Block == SyncBlock.TargetIdentity))
+            why.Add(L.T("Zabezpieczenie zatrzymało synchronizację, bo folder celu nie wygląda na zapamiętany cel (brak znacznika, inny dysk albo brak folderu). Tak bywa, gdy dysk nie jest podłączony albo zamontowany - wtedy kopia trafiłaby na dysk systemowy. Jeśli to właściwy folder (np. nowy dysk kopii), po udanej synchronizacji zostanie zapamiętany jako cel."));
+        if (ChoiceDialog.Ask(this, L.T("Synchronizuj mimo to"),
+                string.Join("\n\n", why) + "\n\n" + L.T("Kontynuować, bo to zamierzone? Przed wykonaniem zobaczysz listę zmian."),
+                L.T("Kontynuuj"), L.T("Anuluj")) != 0)
+            return;
+        _overrides = _plan.Overrides(_overrides);
+        await ReanalyzeAsync();
+    }
+
+    /// <summary>„Usuń mimo to”: zmiany par wstrzymanych limitem usuwania wracają do planu (bez ponownej analizy).</summary>
+    async void DeleteAnyway()
+    {
+        if (_plan == null || _running) return;
+        var held = _plan.Pairs.Where(p => p.Fatal != null && p.Block == SyncBlock.DeleteThreshold).ToList();
+        int del = held.Sum(p => p.DeleteFiles), total = held.Sum(p => p.TargetFiles);
+        if (ChoiceDialog.Ask(this, L.T("Usuń mimo to"),
+                L.T($"Synchronizacja usunie {del} z {total} plików w celu ({100.0 * del / Math.Max(1, total):0.#}%), a limit zadania to {_job.MaxDeletePercent}%. Tak bywa, gdy pliki w źródle zostały usunięte przez pomyłkę albo zaszyfrowane.")
+                + "\n\n" + (_job.Versioning ? L.T("Usunięte pliki trafią do folderu wersji.") : L.T("Usunięte pliki trafią do Kosza."))
+                + " " + L.T("Pokazać listę zmian razem z usunięciami? Synchronizacja zacznie się dopiero po „Synchronizuj”."),
+                L.T("Usuń mimo to"), L.T("Anuluj")) != 0)
+            return;
+        if (_hooks.RestartIfAfterRan())
+        {
+            _hookLog.Clear();
+            _releaseDeletes = true;
+            await ReanalyzeAsync();
+            return;
+        }
+        _plan.ReleaseDeleteLimit();
+        ShowPreview();
+    }
+
     void SetRunning(bool running)
     {
         _running = running;
+        _cancel.IsEnabled = true;
+        if (running) _cancel.Content = L.T("Przerwij");
         UpdateBusy();
     }
 
@@ -237,7 +270,7 @@ public sealed class SyncRunDialog : DialogBase
     /// <summary>„Przerwij i zamknij” przy zamykaniu programu.</summary>
     void Interrupt()
     {
-        if (_running) _cts.Cancel();
+        if (_running) Stop();
         else Close(); // podgląd: zamknięcie uruchamia „po”
     }
 
@@ -247,20 +280,16 @@ public sealed class SyncRunDialog : DialogBase
         _lock = null;
     }
 
-    /// <summary>Ponowna analiza po świadomym pominięciu zabezpieczenia - zawsze z listą zmian przed wykonaniem.</summary>
+    /// <summary>Od nowa w tym samym oknie: pominięte zabezpieczenie, podłączony dysk, zainstalowany program. Zawsze z listą zmian przed wykonaniem.</summary>
     async Task ReanalyzeAsync()
     {
         _skipPreview = false;
+        _again = true;
+        _cancel.IsDefault = false;
+        if (_cts.IsCancellationRequested) _cts = new CancellationTokenSource();
         if (_hooks.RestartIfAfterRan()) _hookLog.Clear(); // kolejka uruchomiła już „po”: od nowa z „przed”
-        _primary.Visibility = Visibility.Collapsed;
-        _override.Visibility = Visibility.Collapsed;
-        _deleteAnyway.Visibility = Visibility.Collapsed;
-        _title.ClearValue(TextBlock.ForegroundProperty);
-        _title.Text = L.T("Analiza folderów…");
-        _list.Visibility = Visibility.Collapsed;
-        _preview.Visibility = Visibility.Collapsed;
-        _bar.Visibility = Visibility.Visible;
-        _bar.IsIndeterminate = true;
+        _where.Show(Folders());
+        Working(_job.IsFolders ? L.T("Analiza folderów…") : L.T("Kopia…"));
         ReleaseLock();
         await AnalyzeAsync();
     }
@@ -270,17 +299,18 @@ public sealed class SyncRunDialog : DialogBase
         _lock = SyncRunner.TryLock(_job);
         if (_lock == null)
         {
-            Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), null);
+            Done(L.T("To zadanie już trwa (np. uruchomione z harmonogramu)."), []);
+            Status.Warn(L.T("Poczekaj, aż tamto uruchomienie się skończy, i spróbuj ponownie."), Retry);
             return;
         }
         if (_hooks.NeedsBefore && _job.Before is { IsSet: true } before)
         {
             SetRunning(true);
-            _cancel.Content = L.T("Przerwij");
             _title.Text = L.T("Polecenie przed synchronizacją…");
-            _info.Text = before.Program;
+            _where.Show(before.Program);
             var held = await Task.Run(() => SyncHooks.RunBefore(_job, _hookLog, _cts.Token));
             SetRunning(false);
+            _where.Show(Folders());
             if (held != null)
             {
                 Result = held;
@@ -299,12 +329,12 @@ public sealed class SyncRunDialog : DialogBase
         try
         {
             SetRunning(true);
-            _cancel.Content = L.T("Przerwij");
+            _title.Text = L.T("Analiza folderów…");
             var started = System.Diagnostics.Stopwatch.StartNew();
             var last = SyncRunner.LoadScanStats(_job);
             var scan = new Progress<SyncScanProgress>(p =>
             {
-                if (!_running) return;
+                if (!_running || _cts.IsCancellationRequested) return;
                 var est = SyncRunner.ScanEstimate(last, p.TotalFiles, started.Elapsed);
                 _title.Text = L.T($"Analiza folderów… {SyncSpeedMeter.Clock(started.Elapsed)}")
                     + (est is { } e ? $" · {e.Fraction:P0}" + (e.Remaining is { } r ? L.T($" · zostało ok. {SyncSpeedMeter.Clock(r)}") : "") : "")
@@ -312,10 +342,9 @@ public sealed class SyncRunDialog : DialogBase
                 if (est is { } e2)
                 {
                     _bar.IsIndeterminate = false;
-                    _bar.Maximum = 1000;
                     _bar.Value = e2.Fraction * 1000;
                 }
-                _info.Text = L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}");
+                _where.Show(L.T($"Lewa: {p.LeftFiles:N0} plików, {Fmt.Size(p.LeftBytes)}    Prawa: {p.RightFiles:N0} plików, {Fmt.Size(p.RightBytes)}\n{p.Current}"));
             });
             // Kolejka (bez podglądu) działa jak harmonogram: brakującego folderu celu nie tworzy.
             var options = new SyncPlanOptions(Interactive: !_skipPreview, _overrides);
@@ -326,7 +355,8 @@ public sealed class SyncRunDialog : DialogBase
                 _releaseDeletes = false;
                 _plan.ReleaseDeleteLimit();
             }
-            _info.Text = SyncRunner.PairsText(_job);
+            _where.Show(Folders());
+            _rooms = await Task.Run(() => SyncRoom.Of(_plan));
         }
         catch (OperationCanceledException)
         {
@@ -338,18 +368,17 @@ public sealed class SyncRunDialog : DialogBase
         {
             SetRunning(false);
             RunAfterDetached("errors");
-            Done(L.T("Analiza się nie udała"), new[] { ex.Message });
+            Done(L.T("Analiza się nie udała"), [ex.Message]);
             return;
         }
         SetRunning(false);
-        _cancel.Content = L.T("Anuluj");
         ShowPreview();
         if (!_plan.HasChanges && !_plan.Fatals.Any())
         {
             await RecordUpToDateAsync();
             if (_skipPreview) Finish(success: Result?.Ok == true);
         }
-        else if (_skipPreview && !_plan.Fatals.Any()) Primary();
+        else if (_skipPreview && !_plan.Fatals.Any()) Run();
         else if (_skipPreview)
         {
             RunAfterDetached("held");
@@ -374,10 +403,19 @@ public sealed class SyncRunDialog : DialogBase
         }
         await AfterHookAsync(result);
         SetRunning(false);
+        _cancel.Content = L.T("Zamknij");
         Result = result;
         _entry = SyncRunner.Record(_job, result, scheduled: false);
+        if (!result.Ok)
+        {
+            // Foldery są takie same, ale nie udało się np. polecenie „po”: bez tego okno mówiło, że wszystko gra.
+            Done(result.Headline(), result.Errors);
+            return;
+        }
         ReleaseLock(); // skończone: otwarte okno z wynikiem nie może blokować harmonogramu
-        _report.Visibility = Visibility.Visible;
+        _again = false;
+        _title.Text = SyncPreview.IdleTitle(plan);
+        _next.Show(_report);
         AfterSuccess(result);
     }
 
@@ -392,11 +430,10 @@ public sealed class SyncRunDialog : DialogBase
         if (!_skipPreview && SyncTargets.ShouldAsk(_job))
         {
             var roots = SyncTargets.Unmarked(_job).Select(u => u.Root).ToList();
-            consent = MessageBox.Show(this, SyncRunner.MarkQuestion(roots) + "\n\n" + L.T("Tak - oznacz.  Nie - nie pytaj więcej.  Anuluj - nie teraz (zapytaj po ponownym uruchomieniu programu)."),
-                L.T("Oznaczyć folder celu?"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+            consent = ChoiceDialog.Ask(this, L.T("Pilnować folderu docelowego?"), SyncRunner.MarkQuestion(roots), L.T("Pilnuj"), L.T("Nie, nie pytaj więcej"), L.T("Nie teraz")) switch
             {
-                MessageBoxResult.Yes => true,
-                MessageBoxResult.No => false,
+                0 => true,
+                1 => false,
                 _ => null,
             };
             if (consent == null) SyncTargets.Postpone(_job);
@@ -410,59 +447,56 @@ public sealed class SyncRunDialog : DialogBase
     void ShowPreview()
     {
         var plan = _plan!;
-        _bar.IsIndeterminate = false;
-        _bar.Value = 0;
-        _bar.Visibility = Visibility.Collapsed;
-
-        var parts = new List<string>();
-        if (plan.Copies > 0) parts.Add(L.T($"skopiuje {plan.Copies}"));
-        if (plan.Overwrites > 0) parts.Add(L.T($"zaktualizuje {plan.Overwrites}"));
-        // Kosz wyłączony albo za mały na plik: Windows usunie na stałe - nie piszemy wtedy „do Kosza”.
-        var bins = RecycleBinReader.ForPreview();
-        int gone = SyncRecycleCheck.Find(plan, bins).Count(g => g.Action.IsDelete);
-        if (plan.Deletes > 0)
-            parts.Add(plan.Job.Versioning ? L.T($"usunie {plan.Deletes} (do folderu wersji)")
-                : gone == 0 ? L.T($"usunie {plan.Deletes} (do Kosza)")
-                : gone < plan.Deletes ? L.T($"usunie {plan.Deletes} (część na stałe)")
-                : L.T($"usunie {plan.Deletes} (na stałe)"));
-        if (plan.CreatedDirs > 0) parts.Add(L.T($"utworzy folderów {plan.CreatedDirs}"));
-        if (plan.CopyBytes > 0) parts.Add(Fmt.Size(plan.CopyBytes));
+        _barPlace.Shown = false;
         // Pominięta para (zabezpieczenie) to nie „zsynchronizowane” - tytuł musi to mówić wprost.
         int skipped = plan.Pairs.Count(p => p.Fatal != null);
         _title.Text = skipped > 0
             ? (skipped == plan.Pairs.Count ? L.T("Wstrzymano - nic nie zostanie zrobione") : L.T($"Wstrzymano {skipped} z {plan.Pairs.Count} par folderów"))
-              + (plan.HasChanges ? L.T($". Pozostałe: {string.Join(", ", parts)}") : "")
-            : plan.HasChanges ? L.T($"Zmiany: {string.Join(", ", parts)}") : SyncPreview.IdleTitle(plan);
+            : plan.HasChanges ? L.T("Podgląd zmian") : SyncPreview.IdleTitle(plan);
+        ShowRoom(true);
         if (skipped > 0) _title.Foreground = AlertBrush;
-        else _title.ClearValue(TextBlock.ForegroundProperty);
-        _override.Visibility = plan.CanOverride ? Visibility.Visible : Visibility.Collapsed;
-        _deleteAnyway.Visibility = plan.DeleteLimitHit ? Visibility.Visible : Visibility.Collapsed;
+        else _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
 
-        // Podsumowanie po ludzku (z wstrzymanymi parami, konfliktami i błędami odczytu), filtr i lista zmian.
-        _list.Visibility = Visibility.Collapsed;
-        _preview.Show(plan, bins);
-        _preview.Visibility = Visibility.Visible;
+        // Ostrzeżenia (wstrzymane pary, konflikty, błędy odczytu, pliki bez Kosza), kafelki z liczbami i lista zmian.
+        _preview.Show(plan, RecycleBinReader.ForPreview());
+        _content.Show(_preview);
+        if (skipped > 0) ShowHeld(plan);
+        else if (plan.HasChanges) Status.Info(L.T("To tylko podgląd, nic się jeszcze nie zmieniło. Sprawdź listę i kliknij „Synchronizuj” albo „Anuluj”."));
+        else Status.Clear();
 
-        if (plan.HasChanges)
-        {
-            _primary.Content = L.T("Synchronizuj");
-            _primary.Visibility = Visibility.Visible;
-            _primary.Focus();
-        }
-        else
-        {
-            _cancel.Content = L.T("Zamknij");
-        }
+        _next.Show(plan.HasChanges ? _primary : null);
+        _cancel.Content = plan.HasChanges ? L.T("Anuluj") : L.T("Zamknij");
+        if (plan.HasChanges) _primary.Focus();
     }
 
-    async void Primary()
+    /// <summary>Najciaśniejszy dysk; pozostałe w dymku.</summary>
+    void ShowRoom(bool shown)
+    {
+        shown &= _rooms.Count > 0;
+        _room.Text = shown ? _rooms[0].Text : "";
+        if (_rooms.Any(r => r.Short)) _room.Foreground = Look.Error;
+        else _room.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        _room.ToolTip = !shown ? null : string.Join("\n", _rooms.Select(r => $"{r.Folder}: {r.Text}"));
+    }
+
+    /// <summary>Wstrzymane pary: powód stoi w podsumowaniu, tu jest to, co można z nim zrobić.</summary>
+    void ShowHeld(SyncPlan plan)
+    {
+        var ways = new List<(string, Action)>();
+        if (plan.CanOverride) ways.Add((L.T("Synchronizuj mimo to"), Override));
+        if (plan.DeleteLimitHit) ways.Add((L.T("Usuń mimo to"), DeleteAnyway));
+        bool safety = ways.Count > 0;
+        ways.Add(Retry);
+        Status.Warn(safety
+            ? L.T("Program wstrzymał synchronizację, żeby nie stracić plików. Kontynuuj tylko wtedy, gdy opisana wyżej sytuacja jest zamierzona.")
+            : L.T("Usuń powód opisany wyżej, na przykład podłącz dysk, i spróbuj ponownie."), [.. ways]);
+    }
+
+    (string, Action) Retry => (L.T("Spróbuj ponownie"), () => _ = ReanalyzeAsync());
+
+    async void Run()
     {
         if (_plan == null || _running) return;
-        if (_primary.Content as string == L.T("Zamknij")) // tekst przycisku w języku interfejsu
-        {
-            Close();
-            return;
-        }
         if (_hooks.RestartIfAfterRan())
         {
             // Kolejka wstrzymała część par i uruchomiła już „po”: reszta też idzie od nowa z „przed”.
@@ -472,17 +506,13 @@ public sealed class SyncRunDialog : DialogBase
         }
 
         SetRunning(true);
-        _primary.Visibility = Visibility.Collapsed;
-        _override.Visibility = Visibility.Collapsed;
-        _deleteAnyway.Visibility = Visibility.Collapsed;
-        _cancel.Content = L.T("Przerwij");
-        _list.Visibility = Visibility.Collapsed;
-        _preview.Visibility = Visibility.Collapsed;
-        _bar.Visibility = Visibility.Collapsed;
-        _progress.Visibility = Visibility.Visible;
+        _next.Show(null);
+        Status.Clear();
         _progress.Start();
-        Look.TwoLines(_info, on: true);
+        _content.Show(_progress);
+        _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         _title.Text = L.T("Synchronizacja…");
+        ShowRoom(false);
 
         var progress = new LatestProgress<SyncProgress>(p =>
         {
@@ -490,7 +520,7 @@ public sealed class SyncRunDialog : DialogBase
             double frac = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.ItemsTotal > 0 ? (double)p.ItemsDone / p.ItemsTotal : 0;
             _title.Text = L.T($"Synchronizacja… {Math.Clamp(frac, 0, 1):P0}");
             _progress.Report(p);
-            _info.Text = p.Describe(); // skąd i dokąd
+            _where.Show(p.Describe()); // skąd i dokąd
         });
 
         SyncResult result;
@@ -513,16 +543,22 @@ public sealed class SyncRunDialog : DialogBase
         AfterSuccess(result);
     }
 
+    /// <summary>Opis postępu kopii, a pasek pokazuje ten sam procent, co napis. Bez procentu jeździ w kółko.</summary>
+    void ShowBackupProgress(string text)
+    {
+        if (!_running) return;
+        _where.Show($"{SyncBackups.KindName(_job.Kind)}\n{text}");
+        var done = SyncBackups.Fraction(text);
+        _bar.IsIndeterminate = done == null;
+        _bar.Value = (done ?? 0) * 1000;
+    }
+
     /// <summary>E7: kopia innego rodzaju - bez podglądu, z postępem w opisie i raportem po zakończeniu.</summary>
     async Task RunBackupAsync()
     {
         SetRunning(true);
-        _cancel.Content = L.T("Przerwij");
         _title.Text = L.T("Kopia…");
-        var progress = new Progress<string>(t =>
-        {
-            if (_running) _info.Text = t;
-        });
+        var progress = new Progress<string>(ShowBackupProgress);
         var job = _job;
         var result = await Task.Run(() => SyncBackups.Run(job, _cts.Token, progress));
         await AfterHookAsync(result);
@@ -539,7 +575,7 @@ public sealed class SyncRunDialog : DialogBase
         if (_job.After is { IsSet: true } after)
         {
             _title.Text = L.T("Polecenie po synchronizacji…");
-            _info.Text = after.Program;
+            _where.Show(after.Program);
         }
         var log = _hookLog.ToList();
         await Task.Run(() => SyncHooks.RunAfter(_job, result, log));
@@ -556,23 +592,51 @@ public sealed class SyncRunDialog : DialogBase
         catch { } // „async void”: błąd polecenia w tle nie może zamknąć programu
     }
 
-    void Done(string title, IEnumerable<string>? errors)
+    void Done(string title, IReadOnlyList<string> errors)
     {
         ReleaseLock(); // skończone: otwarte okno z wynikiem nie może blokować harmonogramu
+        _again = false;
+        bool ok = errors.Count == 0 && Result is { Cancelled: false };
+        ShowRoom(false);
         _title.Text = title;
-        if (_progress.Visibility == Visibility.Visible) Look.TwoLines(_info, on: false);
-        _info.Text = ""; // czas i prędkości pokazuje panel postępu
-        _bar.Visibility = Visibility.Collapsed;
-        _list.Items.Clear();
-        foreach (var e in errors?.Take(1000) ?? Enumerable.Empty<string>()) _list.Items.Add(SystemMessages.Explain(e));
-        _list.Visibility = _list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _primary.Visibility = Visibility.Collapsed;
-        _override.Visibility = Visibility.Collapsed;
-        _deleteAnyway.Visibility = Visibility.Collapsed;
-        _report.Visibility = Result != null ? Visibility.Visible : Visibility.Collapsed;
+        if (!ok) _title.Foreground = AlertBrush;
+        _where.Show(Folders()); // czas i prędkości pokazuje panel postępu
+        _barPlace.Shown = false;
+        if (errors.Count > 0)
+        {
+            var missing = Result?.MissingProgram;
+            _errors.Show(errors);
+            _content.Show(_errorsBox);
+            if (missing == null) Status.Error(L.T("Popraw to, co jest na liście, i spróbuj ponownie. To, co już się udało, zostaje."), Retry);
+            else
+            {
+                var ways = new List<(string, Action)>();
+                if (SystemPackages.InstallHint(missing) is { } command)
+                    ways.Add((L.T("Kopiuj polecenie"), () => ShareUi.CopyText(command, L.T("Skopiowano polecenie. Wklej je w terminalu."))));
+                ways.Add(Retry);
+                Status.Error(L.T("Kopia nie ruszyła, bo brakuje programu. Zainstaluj go, a potem kliknij „Spróbuj ponownie”."), [.. ways]);
+            }
+        }
+        else if (Result?.Cancelled == true)
+        {
+            if (_content.Current != _progress) _explain.Text = "";
+            Status.Warn(_job.IsFolders ? L.T("Synchronizacja została przerwana. To, co już skopiowano, zostaje, a następne uruchomienie dokończy resztę.")
+                : L.T("Kopia została przerwana i jest niepełna. Uruchom ją jeszcze raz, żeby powstała cała."), Retry);
+        }
+        else if (ok && !_job.IsFolders)
+        {
+            _explain.Text = L.T("Kopia jest gotowa. Co do niej trafiło, pokazuje raport.");
+            Status.Clear();
+        }
+        else
+        {
+            if (_content.Current != _progress) _explain.Text = "";
+            Status.Clear();
+        }
+        _next.Show(Result != null ? _report : null);
         _cancel.Content = L.T("Zamknij");
         _cancel.IsDefault = true;
         _cancel.Focus();
-        Finish(success: Result is { Ok: true, Cancelled: false } && _list.Items.Count == 0);
+        Finish(success: ok);
     }
 }

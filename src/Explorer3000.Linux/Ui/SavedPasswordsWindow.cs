@@ -15,10 +15,10 @@ public sealed class SavedPasswordsWindow : DialogWindow
 {
     readonly Border _frame = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(10, 6), BorderBrush = Look.Stroke };
     readonly StackPanel _list = new() { Spacing = 2 };
-    readonly TextBlock _note = Look.Text("", 12, muted: true);
-    readonly WrapPanel _actions = new();
+    readonly ListMessage _empty = new(); // pusto, sprawdzanie, zablokowana: w miejscu listy
+    readonly Notice _note = new(3);
     readonly List<(CheckBox Box, SavedPassword Item)> _rows = new();
-    Button? _forget;
+    readonly Button _forget, _all, _refresh;
     int _generation;
     readonly Action _onChanged;
 
@@ -28,13 +28,20 @@ public sealed class SavedPasswordsWindow : DialogWindow
     public SavedPasswordsWindow() : base(L.T("Zapisane hasła"), 680)
     {
         Body.Children.Add(Look.Text(L.T("Hasła zapamiętane przez program: do którego hosta i sposobu połączenia należą i gdzie leżą. Samych haseł lista nie pokazuje ani nie kopiuje. Każdy sposób połączenia ma własny wpis (np. pliki SFTP na dwóch portach to dwa hasła)."), 12, muted: true));
-        _frame.Child = new ScrollViewer { Content = _list, Height = 400 };
+        _frame.Child = new Grid { Height = 400, Children = { new ScrollViewer { Content = _list }, _empty } };
         Body.Children.Add(_frame);
-        _note.MinHeight = 32;
-        _actions.MinHeight = 36;
         Body.Children.Add(_note);
-        Body.Children.Add(_actions);
+        _forget = Steady.Captions(Small(L.T("Zapomnij zaznaczone…"), () => _ = ForgetSelectedAsync(), L.T("Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają")),
+            L.T("Zapomnij zaznaczone…"), L.T($"Zapomnij zaznaczone ({9999})…"));
+        _all = Small(L.T("Zaznacz wszystkie"), () =>
+        {
+            bool all = _rows.All(r => r.Box.IsChecked == true);
+            foreach (var (box, _) in _rows) box.IsChecked = !all;
+        }, L.T("Drugie kliknięcie odznacza wszystkie"));
+        _refresh = Small(L.T("Odśwież"), () => _ = RefreshAsync());
+        Body.Children.Add(new WrapPanel { Children = { _forget, _all, _refresh } });
         AddButton(L.T("Zamknij"), () => Close(true), primary: true);
+        UpdateButtons();
         _onChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = RefreshAsync());
         Hosts.Changed += _onChanged;
         Closed += (_, _) => Hosts.Changed -= _onChanged;
@@ -53,28 +60,22 @@ public sealed class SavedPasswordsWindow : DialogWindow
     async Task RefreshAsync()
     {
         int generation = ++_generation;
-        _list.Children.Clear();
-        _rows.Clear();
-        _actions.Children.Clear();
-        _forget = null;
+        Clear();
         if (Hosts.IsLocked)
         {
-            _frame.IsVisible = false;
-            _note.Text = L.T("Baza hostów jest zablokowana. Lista zapisanych haseł pokaże się po odblokowaniu.");
-            _actions.Children.Add(Small(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
+            _empty.Show(L.T("Baza hostów jest zablokowana"), L.T("Lista zapisanych haseł pokaże się po odblokowaniu."),
+                Look.Button(L.T("Odblokuj…"), () => _ = HostsVaultUi.EnsureUnlockedAsync(this)));
             return;
         }
         // Bez secret-tool program nie zapisuje haseł w pęku kluczy i nie umie ich z niego usunąć.
         bool tool = SecretToolStore.Available;
         if (!tool && !Hosts.IsEncrypted)
         {
-            _frame.IsVisible = false;
-            _note.Text = L.T($"Brak programu secret-tool, więc program nie zapamiętuje haseł w pęku kluczy i nie pokaże ich listy. Instalacja: {SystemPackages.Hint(SystemPackages.SecretTool)}");
-            _actions.Children.Add(Small(L.T("Odśwież"), () => _ = RefreshAsync()));
+            _empty.Show(L.T("Nie da się pokazać listy haseł"), L.T("Program nie zapamiętuje haseł bez programu secret-tool."));
+            MissingSecretTool(L.T("Brakuje programu secret-tool, więc haseł nie ma gdzie zapisać."));
             return;
         }
-        _frame.IsVisible = true;
-        _note.Text = L.T("Sprawdzanie zapisanych haseł…");
+        _empty.Show(L.T("Sprawdzanie zapisanych haseł…"));
         var candidates = SavedPasswords.Candidates(Hosts.Database, App.Config.RemoteConnections.ToList());
         var system = tool ? HostsVaultUi.Vault?.System : null;
         SavedPasswordScan scan;
@@ -84,7 +85,10 @@ public sealed class SavedPasswordsWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            if (generation == _generation) _note.Text = L.T($"Nie udało się sprawdzić zapisanych haseł: {ex.Message}");
+            if (generation != _generation) return;
+            _empty.Show(L.T("Nie udało się sprawdzić zapisanych haseł"), L.T("Odblokuj pęk kluczy systemu i spróbuj ponownie."), // z przyciskiem, szczegóły pod listą
+                Look.Button(L.T("Spróbuj ponownie"), () => _ = RefreshAsync()));
+            _note.Error(ex.Message);
             return;
         }
         if (generation != _generation) return;
@@ -96,11 +100,25 @@ public sealed class SavedPasswordsWindow : DialogWindow
         Render(scan, tool);
     }
 
+    void Clear()
+    {
+        _list.Children.Clear(); // układ: lista przewija się w ramce o stałej wysokości
+        _rows.Clear();
+        _note.Clear();
+        _empty.Hide();
+        UpdateButtons();
+    }
+
+    void MissingSecretTool(string text) =>
+        Pieces.MissingPackage(_note, this, text, SystemPackages.SecretTool, () => _ = RefreshAsync());
+
     void Render(SavedPasswordScan scan, bool tool)
     {
-        _list.Children.Clear();
-        _rows.Clear();
-        if (scan.Items.Count == 0) _list.Children.Add(Look.Text(L.T("Brak zapisanych haseł."), 13, muted: true));
+        Clear();
+        if (scan.Items.Count == 0 && scan.SystemError != null)
+            _empty.Show(L.T("Nie udało się sprawdzić zapisanych haseł"), L.T("Szczegóły są pod listą."));
+        else if (scan.Items.Count == 0)
+            _empty.Show(L.T("Brak zapisanych haseł"), L.T("Hasło zapisze się, gdy przy łączeniu zaznaczysz „Zapamiętaj”."));
         else if (!scan.Items.Any(i => i.Section == SavedPasswordSection.Hosts))
             _list.Children.Add(Look.Text(L.T("Żaden host nie ma zapisanego hasła."), 13, muted: true));
         foreach (var section in scan.Items.GroupBy(i => i.Section))
@@ -120,10 +138,10 @@ public sealed class SavedPasswordsWindow : DialogWindow
                 // Host z licznikiem, pod nim jego hasła (wcięte).
                 foreach (var (hostName, group, items) in SavedPasswords.ByHost(section))
                 {
-                    var title = Look.Text($"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? L.T($"   · grupa {group}") : "")}", 13, bold: true);
+                    var title = Steady.Line(Look.Text($"{hostName}   ({SavedPasswords.CountText(items.Count)}){(group.Length > 0 ? L.T($"   · grupa {group}") : "")}", 13, bold: true));
                     title.Margin = new Thickness(0, 6, 0, 0);
                     _list.Children.Add(title);
-                    foreach (var item in items) AddRow(item, indent: 18, showHost: false);
+                    foreach (var item in items) AddRow(item, indent: 32, showHost: false);
                 }
             }
             else
@@ -132,46 +150,39 @@ public sealed class SavedPasswordsWindow : DialogWindow
 
         var lines = new List<string>();
         if (scan.Items.Count > 0) lines.Add(L.T($"Zapisane: {SavedPasswords.CountText(scan.Items.Count)}."));
-        if (!tool) lines.Add(L.T($"Pęk kluczy nie został sprawdzony: brak programu secret-tool ({SystemPackages.Hint(SystemPackages.SecretTool)})."));
-        else if (scan.SystemError != null) lines.Add(L.T($"Pęk kluczy: nie wszystko udało się sprawdzić ({scan.SystemError})."));
-        else if (scan.SystemChecked && !scan.SystemListed)
-            lines.Add(L.T("Pęk kluczy nie podał listy wpisów (usługa Secret Service przez D-Bus niedostępna) - wpisy bez hosta mogą się nie pokazać."));
-        _note.Text = string.Join(" ", lines);
-
-        _actions.Children.Clear();
-        _forget = Small(L.T("Zapomnij zaznaczone…"), () => _ = ForgetSelectedAsync(), L.T("Usuwa zaznaczone hasła z magazynu i rozłącza połączenia, które ich używają"));
-        _forget.IsEnabled = false;
-        _actions.Children.Add(_forget);
-        if (_rows.Count > 1)
-            _actions.Children.Add(Small(L.T("Zaznacz wszystkie"), () =>
-            {
-                bool all = _rows.All(r => r.Box.IsChecked == true);
-                foreach (var (b, _) in _rows) b.IsChecked = !all;
-            }, L.T("Drugie kliknięcie odznacza wszystkie")));
-        _actions.Children.Add(Small(L.T("Odśwież"), () => _ = RefreshAsync()));
+        if (!tool) MissingSecretTool(string.Join(" ", lines.Append(L.T("Pęku kluczy nie sprawdzono, bo brakuje programu secret-tool."))));
+        else if (scan.SystemError != null)
+            _note.Warn(string.Join(" ", lines.Append(L.T($"Pęk kluczy: nie wszystko udało się sprawdzić. Odblokuj go i kliknij „Odśwież”. ({SystemMessages.Explain(scan.SystemError)})"))));
+        else
+        {
+            if (scan.SystemChecked && !scan.SystemListed)
+                lines.Add(L.T("Pęk kluczy nie podał listy wpisów (usługa Secret Service przez D-Bus niedostępna) - wpisy bez hosta mogą się nie pokazać."));
+            _note.Info(string.Join(" ", lines));
+        }
+        UpdateButtons();
     }
 
     void AddRow(SavedPassword item, double indent, bool showHost)
     {
-        var title = Look.Text(showHost ? item.HostName + (item.Group.Length > 0 ? L.T($"   (grupa {item.Group})") : "") : item.KindName, 13, bold: showHost);
+        var title = Steady.Line(Look.Text(showHost ? item.HostName + (item.Group.Length > 0 ? L.T($"   (grupa {item.Group})") : "") : item.KindName, 13, bold: showHost));
         var parts = new List<string>();
         if (showHost) parts.Add(item.KindName);
         if (SavedPasswords.AddressOf(item) is { } address) parts.Add(address);
         else if (item.User.Length > 0) parts.Add(L.T($"użytkownik {item.User}"));
         parts.Add(item.LocationName);
-        var sub = Look.Text(string.Join("   ·   ", parts), 12, muted: true);
-        var box = new CheckBox { Content = new StackPanel { Children = { title, sub } }, Margin = new Thickness(indent, 0, 0, 0) };
+        var sub = Steady.Line(Look.Text(string.Join("   ·   ", parts), 12, muted: true));
+        var box = new CheckBox { Content = new StackPanel { Children = { title, sub } }, Margin = new Thickness(indent, 0, 0, 0), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
         ToolTip.SetTip(box, L.T($"Wpis: {item.Target}"));
-        box.IsCheckedChanged += (_, _) => UpdateForgetButton();
+        box.IsCheckedChanged += (_, _) => UpdateButtons();
         _rows.Add((box, item));
         _list.Children.Add(box);
     }
 
-    void UpdateForgetButton()
+    void UpdateButtons()
     {
-        if (_forget == null) return;
         int n = _rows.Count(r => r.Box.IsChecked == true);
-        _forget.IsEnabled = n > 0;
+        Pieces.Enable(_forget, n > 0, _rows.Count == 0 ? L.T("Nie ma haseł do zapomnienia.") : L.T("Najpierw zaznacz hasła na liście."));
+        Pieces.Enable(_all, _rows.Count > 1, L.T("Działa, gdy na liście są co najmniej dwa hasła."));
         _forget.Content = n > 1 ? L.T($"Zapomnij zaznaczone ({n})…") : L.T("Zapomnij zaznaczone…");
     }
 
@@ -179,7 +190,7 @@ public sealed class SavedPasswordsWindow : DialogWindow
     {
         var items = _rows.Where(r => r.Box.IsChecked == true).Select(r => r.Item).ToList();
         if (items.Count == 0) return;
-        if (!await Dialogs.Confirm(this, Title ?? "", SavedPasswords.ConfirmText(items), L.T("Zapomnij"), L.T("Anuluj"))) return;
+        if (!await Dialogs.Confirm(this, Title ?? "", SavedPasswords.ConfirmText(items), L.T("Zapomnij"), L.T("Anuluj"), danger: true)) return;
         if (Hosts.IsLocked && items.Any(i => i.Location == SecretLocation.Vault) && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         var system = SecretToolStore.Available ? HostsVaultUi.Vault?.System : null;
         SavedPasswordForget result;
@@ -191,7 +202,10 @@ public sealed class SavedPasswordsWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Dialogs.Info(this, Title ?? "", L.T($"Nie udało się zapomnieć haseł:\n{ex.Message}"));
+            Cursor = null;
+            Body.IsEnabled = true;
+            if (await Dialogs.Retry(this, Title ?? "", L.T("Nie udało się zapomnieć haseł. Odblokuj pęk kluczy systemu i spróbuj ponownie.") + "\n\n" + SystemMessages.Explain(ex.Message)))
+                await ForgetSelectedAsync();
             return;
         }
         finally
@@ -204,7 +218,7 @@ public sealed class SavedPasswordsWindow : DialogWindow
         if (result.Removed.Count > 0)
             App.Ops.Status(result.Removed.Count == 1 ? L.T("Zapomniano zapisane hasło") : L.T($"Zapomniano zapisane hasła: {result.Removed.Count}"));
         if (result.Failed.Count > 0)
-            await Dialogs.Info(this, Title ?? "", L.T($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n{string.Join("\n", result.Failed.Take(10).Select(f => $"• {f.Item.Describe()}: {f.Error}"))}") + busyNote);
+            await Dialogs.Info(this, Title ?? "", L.T($"Nie udało się zapomnieć {result.Failed.Count} haseł:\n{string.Join("\n", result.Failed.Take(10).Select(f => $"• {f.Item.Describe()}: {SystemMessages.Explain(f.Error)}"))}") + "\n\n" + L.T("Odblokuj pęk kluczy systemu, zaznacz je na liście i zapomnij jeszcze raz.") + busyNote);
         else if (busyNote.Length > 0)
             await Dialogs.Info(this, Title ?? "", busyNote.Trim());
         await RefreshAsync();

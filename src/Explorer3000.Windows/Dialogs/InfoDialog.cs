@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Wpf.Ui.Controls;
 using Button = System.Windows.Controls.Button;
 using TextBlock = System.Windows.Controls.TextBlock;
 using TextBox = System.Windows.Controls.TextBox;
@@ -9,48 +8,38 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace Explorer3000.Dialogs;
 
 /// <summary>Proste okno "etykieta: wartość" z kopiowaniem (hash, podpis, MotW, ADS).</summary>
-public sealed class InfoDialog : FluentWindow
+public sealed class InfoDialog : DialogBase
 {
     readonly Grid _rows = new();
     readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
     readonly StackPanel _notes = new();
 
-    public InfoDialog(string title, string subtitle)
+    // SHA-256 (64 znaki stałej szerokości) ma być widoczny w całości
+    public InfoDialog(string title, string subtitle) : base(title, 820)
     {
-        Title = title;
-        Width = 820; // SHA-256 (64 znaki stałej szerokości) ma być widoczny w całości
         SizeToContent = SizeToContent.Height;
-        MaxHeight = 760;
         ResizeMode = ResizeMode.CanResize;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
-        ExtendsContentIntoTitleBar = true;
-        WindowBackdropType = WindowBackdropType.Mica;
 
         _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
         _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var head = new TextBlock { Text = subtitle, FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 12), TextTrimming = TextTrimming.CharacterEllipsis };
-        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var close = Cancel(L.T("Zamknij"));
         close.Click += (_, _) => Close();
-
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
         DockPanel.SetDock(close, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(_buttons);
 
-        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
-        body.Children.Add(head);
-        body.Children.Add(_rows);
-        body.Children.Add(_notes);
-        body.Children.Add(footer);
-
-        var root = new StackPanel();
-        root.SetResourceReference(Panel.BackgroundProperty, "E3WindowBrush");
-        root.Children.Add(new TitleBar { Title = title, ShowMaximize = false, ShowMinimize = false });
-        root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 700 });
-        Content = root;
+        SetBody(new StackPanel
+        {
+            Margin = new Thickness(20, 4, 20, 20),
+            Children =
+            {
+                new TextBlock { Text = subtitle, FontWeight = FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 0, 0, 12), TextTrimming = TextTrimming.CharacterEllipsis },
+                _rows, _notes, footer,
+            },
+        });
     }
 
     public TextBox AddRow(string label, string value, bool copyable = true, bool multiline = false)

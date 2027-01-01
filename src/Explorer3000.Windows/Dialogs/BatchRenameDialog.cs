@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
@@ -28,12 +29,14 @@ public sealed class BatchRenameDialog : DialogBase
         public RowView(BatchRenameDialog owner, BatchRenameRow row) { _owner = owner; Row = row; }
         public string OldName => PathUtil.Printable(Row.OldName);
         public string NewName => Replace && !Row.OccupantIsOlder ? L.T("(do kosza, zostaje nowszy)") : PathUtil.Printable(Row.NewName);
-        public string Notes => Row.Error ?? "";
+        public string Notes => Row.CanReplaceOlder ? "" : Row.Error ?? "";
         public Visibility ReplaceVisibility => Row.CanReplaceOlder ? Visibility.Visible : Visibility.Collapsed;
-        public string ReplaceLabel => L.T("zastąp starszy plik");
-        public string ReplaceTip => Row.OccupantIsOlder
+        // Jeden wiersz jak u pozostałych: powód jest w napisie i w dymku.
+        public string ReplaceLabel => L.T("nazwa zajęta, zastąp starszy");
+        public Brush ReplaceBrush => Replace ? Look.Muted : Look.Error;
+        public string ReplaceTip => Row.Error + "\n" + (Row.OccupantIsOlder
             ? L.T($"„{PathUtil.Printable(Row.NewName)}” jest starszy - trafi do kosza, a ten plik przejmie nazwę.")
-            : L.T($"Ten plik jest starszy - trafi do kosza, a nowszy „{PathUtil.Printable(Row.NewName)}” zostaje.");
+            : L.T($"Ten plik jest starszy - trafi do kosza, a nowszy „{PathUtil.Printable(Row.NewName)}” zostaje."));
         public bool Replace
         {
             get => _owner._replaceOlder.Contains(Row.From);
@@ -57,14 +60,15 @@ public sealed class BatchRenameDialog : DialogBase
     List<RowView> _views = new();
     bool _updatingAll;
 
-    // Komórka „Uwagi”: komunikat i - przy kolizji plik na plik - pole „zastąp starszy plik”.
+    // Komórka „Uwagi”: komunikat albo - przy kolizji plik na plik - pole „nazwa zajęta, zastąp starszy”.
     const string NotesTemplate =
         "<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">" +
-        "<StackPanel>" +
-        "<TextBlock Text=\"{Binding Notes}\" Foreground=\"IndianRed\" TextTrimming=\"CharacterEllipsis\"/>" +
-        "<CheckBox Content=\"{Binding ReplaceLabel}\" ToolTip=\"{Binding ReplaceTip}\" Visibility=\"{Binding ReplaceVisibility}\" " +
-        "IsChecked=\"{Binding Replace, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}\"/>" +
-        "</StackPanel></DataTemplate>";
+        "<Grid>" +
+        "<TextBlock Text=\"{Binding Notes}\" Foreground=\"IndianRed\" TextTrimming=\"CharacterEllipsis\" VerticalAlignment=\"Center\"/>" +
+        "<CheckBox MinHeight=\"0\" Padding=\"6,0,0,0\" VerticalAlignment=\"Center\" ToolTip=\"{Binding ReplaceTip}\" Visibility=\"{Binding ReplaceVisibility}\" " +
+        "IsChecked=\"{Binding Replace, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}\">" +
+        "<TextBlock Text=\"{Binding ReplaceLabel}\" Foreground=\"{Binding ReplaceBrush}\" TextTrimming=\"CharacterEllipsis\"/>" +
+        "</CheckBox></Grid></DataTemplate>";
 
     readonly List<(string Path, bool IsDirectory, DateTime Modified)> _items;
     readonly BatchRenameOptions _o = new();
@@ -75,9 +79,11 @@ public sealed class BatchRenameDialog : DialogBase
     readonly TextBlock _summary;
     readonly Button _ok;
 
-    public BatchRenameDialog(IReadOnlyList<FileItem> items) : base(L.T($"Zmień nazwy ({items.Count})"), 760)
+    public BatchRenameDialog(IReadOnlyList<FileItem> items) : base(L.T($"Zmień nazwy ({items.Count})"), 780)
     {
         Height = 640;
+        MinWidth = 640;
+        MinHeight = 560;
         _items = items.Select(i => (i.FullPath, i.IsDirectory, i.Modified)).ToList();
 
         var body = new DockPanel { Margin = new Thickness(20, 4, 20, 18) };
@@ -109,27 +115,29 @@ public sealed class BatchRenameDialog : DialogBase
         }
 
         _template = new TextBox { Text = "{name}" };
-        var help = Label(L.T("{name} nazwa · {n} numer · {date} data modyfikacji"), secondary: true, size: 12);
+        var help = Label(L.T("{name} nazwa · {n} numer · {date} data"), secondary: true, size: 12);
         help.VerticalAlignment = VerticalAlignment.Center;
         help.Margin = new Thickness(10, 0, 0, 6);
         Row(L.T("Wzór nazwy"), _template, help);
 
         _find = new TextBox();
         _regex = new CheckBox { Content = L.T("Wyrażenie regularne"), Margin = new Thickness(10, 0, 0, 6) };
+        _regex.ToolTip = L.T("Dla zaawansowanych: w polu „Znajdź” działa wzorzec regex, np. \\d+ to dowolna liczba");
         Row(L.T("Znajdź"), _find, _regex);
         _replace = new TextBox();
-        _matchCase = new CheckBox { Content = L.T("Wielkość liter"), Margin = new Thickness(10, 0, 0, 6) };
+        _matchCase = new CheckBox { Content = L.T("Rozróżniaj wielkość liter"), Margin = new Thickness(10, 0, 0, 6) };
         Row(L.T("Zamień na"), _replace, _matchCase);
 
         var num = new StackPanel { Orientation = Orientation.Horizontal };
-        _start = new TextBox { Text = "1", Width = 70 };
-        _digits = new TextBox { Text = "1", Width = 50 };
+        _start = new TextBox { Text = "1", Width = 90, MaxLength = 6 };
+        _digits = new TextBox { Text = "1", Width = 60, MaxLength = 1 };
+        foreach (var number in new[] { _start, _digits }) number.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsAsciiDigit);
         num.Children.Add(_start);
         num.Children.Add(new TextBlock { Text = "  " + L.T("cyfr:") + "  ", VerticalAlignment = VerticalAlignment.Center });
         num.Children.Add(_digits);
         Row(L.T("Numer od"), num);
 
-        _case = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
+        _case = new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var c in new[] { L.T("bez zmian"), L.T("małe litery"), L.T("WIELKIE LITERY"), L.T("Każde Słowo Wielką") }) _case.Items.Add(c);
         _case.SelectedIndex = 0;
         Row(L.T("Wielkość liter"), _case);
@@ -148,7 +156,7 @@ public sealed class BatchRenameDialog : DialogBase
 
         var buttons = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         DockPanel.SetDock(buttons, Dock.Bottom);
-        _summary = Label("", secondary: true, size: 13);
+        _summary = Steady.Line(Label("", secondary: true, size: 13));
         _summary.VerticalAlignment = VerticalAlignment.Center;
         var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 100, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         _ok = new Button { Content = L.T("Zmień nazwy"), MinWidth = 120, IsDefault = true };
@@ -165,10 +173,8 @@ public sealed class BatchRenameDialog : DialogBase
         // Kolizje „plik na plik” (np. „pc (1).txt” → „pc.txt”): zastąpić starszy - za jednym razem albo w wierszu.
         _replaceAll = new CheckBox
         {
-            Content = L.T("Przy kolizji z istniejącym plikiem zastąp starszy plik (starszy trafia do kosza, Ctrl+Z cofa)"),
+            Content = L.T("Gdy nowa nazwa jest już zajęta, zastąp starszy plik (starszy trafia do kosza, Ctrl+Z cofa)"),
             Margin = new Thickness(0, 8, 0, 0),
-            Visibility = Visibility.Collapsed,
-            IsThreeState = false,
         };
         _replaceAll.Click += (_, _) =>
         {
@@ -191,10 +197,14 @@ public sealed class BatchRenameDialog : DialogBase
             HeadersVisibility = DataGridHeadersVisibility.Column,
             CanUserSortColumns = false,
             SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 28,
         };
-        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Obecna nazwa"), Binding = new System.Windows.Data.Binding(nameof(RowView.OldName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Nowa nazwa"), Binding = new System.Windows.Data.Binding(nameof(RowView.NewName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        _grid.Columns.Add(new DataGridTemplateColumn { Header = L.T("Uwagi"), CellTemplate = (DataTemplate)XamlReader.Parse(NotesTemplate), Width = new DataGridLength(230) });
+        var cut = new Style(typeof(System.Windows.Controls.TextBlock));
+        cut.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        cut.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Obecna nazwa"), Binding = new System.Windows.Data.Binding(nameof(RowView.OldName)), ElementStyle = cut, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Nowa nazwa"), Binding = new System.Windows.Data.Binding(nameof(RowView.NewName)), ElementStyle = cut, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _grid.Columns.Add(new DataGridTemplateColumn { Header = L.T("Uwagi"), CellTemplate = (DataTemplate)XamlReader.Parse(NotesTemplate), Width = new DataGridLength(250) });
         body.Children.Add(_grid);
         SetBody(body);
 
@@ -239,9 +249,10 @@ public sealed class BatchRenameDialog : DialogBase
     void UpdateSummary()
     {
         var conflicts = _rows.Where(r => r.CanReplaceOlder).ToList();
-        _replaceAll.Visibility = conflicts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Pieces.Enable(_replaceAll, conflicts.Count > 0, L.T("Teraz niepotrzebne: żadna nowa nazwa nie jest zajęta przez inny plik"));
         _updatingAll = true;
-        _replaceAll.IsChecked = conflicts.Count > 0 && conflicts.All(r => _replaceOlder.Contains(r.From));
+        _replaceAll.IsChecked = conflicts.Count > 0 && conflicts.All(r => _replaceOlder.Contains(r.From)) ? true
+            : _replaceOlder.Count == 0 ? false : null;
         _updatingAll = false;
         int changed = _rows.Count(r => r.Changed), replaced = _replaceOlder.Count;
         int errors = _rows.Count(r => r.Error != null) - replaced;

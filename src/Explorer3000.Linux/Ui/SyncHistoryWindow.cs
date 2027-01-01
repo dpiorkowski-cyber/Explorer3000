@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Explorer3000.Linux.Services;
+using Explorer3000.Services;
 using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Linux.Ui;
@@ -20,11 +21,13 @@ namespace Explorer3000.Linux.Ui;
 public sealed class SyncHistoryWindow : Window
 {
     static readonly IBrush OkBrush = Look.Ok;
-    static readonly IValueConverter StatusBrush = new FuncValueConverter<string, IBrush>(s => s == "OK" ? OkBrush : s == SyncReport.Held ? Look.Held : Look.Alert);
+    static IBrush StatusBrush(string? s) => s == "OK" ? OkBrush : s == SyncReport.Held ? Look.Held : Look.Alert;
     static SyncHistoryWindow? _open;
 
     readonly DataGrid _grid;
     readonly GridSort _sort;
+    /// <summary>Na środku pustej listy: dlaczego jest pusta i co dalej.</summary>
+    readonly ListMessage _empty = new();
     readonly TextBlock _count = Look.Text("", 12, muted: true);
     readonly ComboBox _period, _outcome, _job;
     readonly Button _prev, _next;
@@ -78,6 +81,7 @@ public sealed class SyncHistoryWindow : Window
         _job.ItemsSource = choices.Select(c => new ComboBoxItem
         {
             Content = c.Display,
+            ContentTemplate = Pieces.ShortText,
             FontWeight = c.IsGroup || c.Ids == null ? FontWeight.SemiBold : FontWeight.Normal,
         }).ToList();
         int i = keep == null ? -1 : choices.FindIndex(c => c.Same(keep));
@@ -88,8 +92,9 @@ public sealed class SyncHistoryWindow : Window
     SyncHistoryWindow()
     {
         Title = L.T("Historia synchronizacji");
-        Width = 1060;
+        Width = 1200;
         Height = 600;
+        MinWidth = 1100; // węższe ucinało filtry i nazwy zadań
         MinHeight = 300;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = App.Config?.AlwaysOnTop == true;
@@ -134,32 +139,39 @@ public sealed class SyncHistoryWindow : Window
             Width = new DataGridLength(250),
             CellTemplate = new FuncDataTemplate<SyncHistoryEntry>((_, _) =>
             {
-                var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };
+                var t = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0), TextTrimming = TextTrimming.CharacterEllipsis };
                 t.Bind(TextBlock.TextProperty, new Binding(nameof(SyncHistoryEntry.StatusText)));
-                t.Bind(TextBlock.ForegroundProperty, new Binding(nameof(SyncHistoryEntry.Status)) { Converter = StatusBrush });
+                GridCells.Colored(t, nameof(SyncHistoryEntry.Status), s => StatusBrush(s as string));
                 return t;
             }, supportsRecycling: true),
         };
         _sort.Add(status, L.T("Status"), nameof(SyncHistoryEntry.Status));
         _grid.Columns.Add(status);
-        var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(160), desc: true);
-        Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(90), right: true, desc: true);
-        Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(80), right: true, desc: true);
+        var started = Col(L.T("Czas wykonania"), nameof(SyncHistoryEntry.StartedText), nameof(SyncHistoryEntry.Started), new DataGridLength(180), desc: true);
+        Col(L.T("Trwało"), nameof(SyncHistoryEntry.DurationText), nameof(SyncHistoryEntry.Seconds), new DataGridLength(95), right: true, desc: true);
+        Col(L.T("Pliki"), nameof(SyncHistoryEntry.FilesText), nameof(SyncHistoryEntry.Files), new DataGridLength(100), right: true, desc: true);
         Col(L.T("Rozmiar"), nameof(SyncHistoryEntry.SizeText), nameof(SyncHistoryEntry.Bytes), new DataGridLength(100), right: true, desc: true);
-        _grid.Columns.Add(LinkColumn(L.T("Podsumowanie"), L.T("Pokaż"), ShowSummary, 120));
-        _grid.Columns.Add(LinkColumn(L.T("Raport"), "Markdown", OpenReport, 100));
+        _grid.Columns.Add(LinkColumn(L.T("Podsumowanie"), L.T("Pokaż"), e => ShowSummary(e, this), 115, L.T("Co zrobiło to uruchomienie, w oknie programu")));
+        _grid.Columns.Add(LinkColumn(L.T("Raport"), L.T("Otwórz"), OpenReport, 75, L.T("Pełny raport z dziennikiem jako plik tekstowy (Markdown)")));
 
         _grid.DoubleTapped += (_, _) =>
         {
-            if (_grid.SelectedItem is SyncHistoryEntry e) ShowSummary(e);
+            if (_grid.SelectedItem is SyncHistoryEntry e) ShowSummary(e, this);
         };
 
         var folder = new Button { Content = L.T("Folder raportów"), Margin = new Thickness(0, 0, 8, 0) };
         ToolTip.SetTip(folder, SyncHistory.ReportsDir);
         folder.Click += (_, _) =>
         {
-            Directory.CreateDirectory(SyncHistory.ReportsDir);
-            MainWindow.Reveal(SyncHistory.ReportsDir);
+            try
+            {
+                Directory.CreateDirectory(SyncHistory.ReportsDir);
+                MainWindow.Reveal(SyncHistory.ReportsDir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _ = Dialogs.Info(this, L.T("Folder raportów"), L.T($"Nie udało się otworzyć folderu raportów. {SystemMessages.Explain(ex)}\n\nSprawdź, czy dysk z danymi programu ma wolne miejsce i czy możesz w nim zapisywać."));
+            }
         };
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center, IsCancel = true };
         close.Click += (_, _) => Close();
@@ -184,11 +196,12 @@ public sealed class SyncHistoryWindow : Window
         footer.Children.Add(folder);
         footer.Children.Add(pager);
         _count.VerticalAlignment = VerticalAlignment.Center;
-        footer.Children.Add(_count);
+        footer.Children.Add(Steady.Line(_count));
+        Steady.Room(_pageText, L.T($"Strona {LastPage} z {LastPage}"));
 
-        _period = new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) };
-        _outcome = new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 };
-        _job = new ComboBox { MinWidth = 260, MaxWidth = 380, MaxDropDownHeight = 520, Margin = new Thickness(0, 0, 8, 0) };
+        _period = Steady.Choice(new ComboBox { ItemsSource = SyncHistoryFilter.Periods, SelectedIndex = 0, MinWidth = 170, Margin = new Thickness(0, 0, 8, 0) });
+        _outcome = Steady.Choice(new ComboBox { ItemsSource = SyncHistoryFilter.Outcomes, SelectedIndex = 0, MinWidth = 170 });
+        _job = new ComboBox { Width = 320, MaxDropDownHeight = 520, Margin = new Thickness(0, 0, 8, 0), ItemTemplate = Pieces.ShortText };
         ToolTip.SetTip(_job, L.T("Tylko uruchomienia wybranego zadania albo całej grupy (układ jak w panelu Synchronizacja)"));
         // Szukanie po nazwie zadania albo grupy: zawęża listę zadań i od razu historię (pierwsza pozycja = wszystkie pasujące).
         ToolTip.SetTip(_search, L.T("Nazwa zadania albo grupy"));
@@ -217,7 +230,7 @@ public sealed class SyncHistoryWindow : Window
         DockPanel.SetDock(filters, Dock.Top);
         root.Children.Add(footer);
         root.Children.Add(filters);
-        root.Children.Add(_grid);
+        root.Children.Add(new Panel { Children = { _grid, _empty } });
         Content = root;
 
         Reload();
@@ -238,8 +251,10 @@ public sealed class SyncHistoryWindow : Window
         };
     }
 
+    static int LastPage => SyncHistory.MaxEntries / SyncHistory.PageSize;
+
     /// <summary>Kolumna z odnośnikiem; nieaktywny, gdy plik raportu został już usunięty (przycinanie starych raportów).</summary>
-    static DataGridTemplateColumn LinkColumn(string header, string text, Action<SyncHistoryEntry> click, double width) => new()
+    static DataGridTemplateColumn LinkColumn(string header, string text, Action<SyncHistoryEntry> click, double width, string tip) => new()
     {
         Header = header,
         Width = new DataGridLength(width),
@@ -252,11 +267,16 @@ public sealed class SyncHistoryWindow : Window
                 Padding = new Thickness(6, 0),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Foreground = Look.Accent,
                 Cursor = new Cursor(StandardCursorType.Hand),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            b.Bind(IsEnabledProperty, new Binding(nameof(SyncHistoryEntry.HasReport)));
+            GridCells.Colored(b, Look.AccentText);
+            ToolTip.SetTip(b, tip);
+            // Wiersze są używane ponownie: stan i powód idą za wierszem, który pokazują.
+            b.DataContextChanged += (_, _) =>
+            {
+                if (b.DataContext is SyncHistoryEntry e) Pieces.Enable(b, e.HasReport, L.T("Raport tego uruchomienia jest już usunięty: program trzyma tylko najnowsze."));
+            };
             b.Click += (_, _) =>
             {
                 if (b.DataContext is SyncHistoryEntry e) click(e);
@@ -297,18 +317,51 @@ public sealed class SyncHistoryWindow : Window
         }
         else _view.Refresh();
         if (selected != null) _grid.SelectedItem = _entries.FirstOrDefault(e => e.Report == selected);
-        _count.Text = SyncHistoryFilter.Footer(_page, filtered.Count, _all.Count);
+        _count.Text = filtered.Count == 0 ? "" : SyncHistoryFilter.Footer(_page, filtered.Count, _all.Count);
         _pageText.Text = L.T($"Strona {_page + 1} z {pages}");
-        _prev.IsEnabled = _page > 0;
-        _next.IsEnabled = _page < pages - 1;
+        Pieces.Enable(_prev, _page > 0, L.T("To najnowsze uruchomienia."));
+        Pieces.Enable(_next, _page < pages - 1, L.T("Starszych uruchomień nie ma."));
+        ShowEmpty(filtered.Count);
     }
 
-    internal static void ShowSummary(SyncHistoryEntry entry)
+    void ShowEmpty(int filtered)
     {
-        if (entry.ReportPath is not { } path || !File.Exists(path)) return;
+        if (filtered > 0)
+        {
+            _empty.Hide();
+            return;
+        }
+        if (_all.Count == 0)
+            _empty.Show(L.T("Nie było jeszcze żadnej synchronizacji"), L.T("Uruchom zadanie z panelu „Synchronizacja” albo ustaw mu harmonogram, a tutaj pojawi się wynik."),
+                Look.Button(L.T("Jak działa synchronizacja"), () => new HelpWindow(L.T("Synchronizacja folderów")).Show(this)));
+        else
+            _empty.Show(L.T("Nic nie pasuje do filtrów"), L.T($"Uruchomień w historii: {_all.Count:N0}. Zmień filtry u góry albo pokaż wszystkie."),
+                Look.Button(L.T("Pokaż wszystkie"), ShowAll));
+    }
+
+    void ShowAll()
+    {
+        _search.Text = "";
+        _job.SelectedIndex = 0;
+        _period.SelectedIndex = 0;
+        _outcome.SelectedIndex = 0;
+    }
+
+    /// <param name="owner">Nad nim komunikat, gdy raportu nie da się odczytać.</param>
+    internal static void ShowSummary(SyncHistoryEntry entry, Window? owner = null)
+    {
+        if (entry.ReportPath is not { } path || !File.Exists(path))
+        {
+            if (owner != null) _ = Dialogs.Info(owner, L.T("Raport"), L.T("Raport tego uruchomienia jest już usunięty: program trzyma tylko najnowsze."));
+            return;
+        }
         string text;
         try { text = File.ReadAllText(path); }
-        catch { return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (owner != null) _ = Dialogs.Info(owner, L.T("Raport"), L.T($"Nie udało się odczytać raportu. {SystemMessages.Explain(ex)}\n\nSpróbuj otworzyć go jeszcze raz albo zajrzyj do folderu raportów."));
+            return;
+        }
         new ReportWindow(L.T($"Raport: {entry.JobName} ({entry.StartedText})"), text, path).Show();
     }
 

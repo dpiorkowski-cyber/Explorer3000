@@ -66,21 +66,25 @@ public sealed class GridSort
     {
         foreach (var (col, c) in _cols)
         {
-            if (col != _col)
-            {
-                col.Header = c.Header;
-                continue;
-            }
-            var arrow = new TextBlock { Text = _desc ? "▼" : "▲", FontSize = 9, Foreground = Look.Accent, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(arrow, Dock.Right);
-            col.Header = new DockPanel
-            {
-                Children =
-                {
-                    arrow,
-                    new TextBlock { Text = c.Header, Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
-                },
-            };
+            col.Header = col == _col ? Marked(c.Header, _desc) : c.Header;
         }
+    }
+
+    /// <summary>
+    /// Nagłówek kolumny, po której sortujemy: kolor akcentu, pogrubienie i strzałka. Strzałka osobno, żeby w wąskiej
+    /// kolumnie skracała się nazwa, a nie strzałka.
+    /// </summary>
+    public static Control Marked(string header, bool descending)
+    {
+        var arrow = new TextBlock { Text = descending ? "▼" : "▲", FontSize = 9, Foreground = Look.AccentText, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(arrow, Dock.Right);
+        return new DockPanel
+        {
+            Children =
+            {
+                arrow,
+                new TextBlock { Text = header, Foreground = Look.AccentText, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
     }
 }

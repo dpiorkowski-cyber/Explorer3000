@@ -171,12 +171,12 @@ public static class HostCommand
             }
             else
             {
-                if (char.IsControl(c)) throw new HostCommandException(L.T("Argumenty zawierają znak sterujący."));
+                if (char.IsControl(c)) throw new HostCommandException(L.T("W argumentach jest niewidoczny znak, np. koniec wiersza. Wpisz je jeszcze raz."));
                 sb.Append(c);
                 inToken = true;
             }
         }
-        if (quote != '\0') throw new HostCommandException(L.T("Argumenty: niezamknięty cudzysłów."));
+        if (quote != '\0') throw new HostCommandException(L.T("W argumentach brakuje drugiego cudzysłowu."));
         if (inToken) result.Add(new TemplateArg(sb.ToString(), quoted));
         return result;
     }

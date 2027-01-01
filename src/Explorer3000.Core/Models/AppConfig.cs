@@ -57,6 +57,8 @@ public sealed class AppConfig
     /// <summary>Grupy „Przypiętych” zwinięte do samego nagłówka.</summary>
     public List<string> PinnedGroupsCollapsed { get; set; } = new();
     public double SidebarWidth { get; set; } = 240;
+    /// <summary>Węziej nagłówki „Hosty” i „Przypięte” nie mieszczą się obok swoich przycisków.</summary>
+    public const double MinSidebarWidth = 190;
     public bool SidebarVisible { get; set; } = true;
     public bool SidebarThisPcExpanded { get; set; } = true;
     public bool SidebarUserExpanded { get; set; } = true;
@@ -80,10 +82,13 @@ public sealed class AppConfig
     /// <summary>Menu „Widok”: pliki ukryte (wyszarzone; chronione pliki systemowe Windows dalej schowane) i rozszerzenia nazw.</summary>
     public bool ShowHidden { get; set; }
 
-    /// <summary>Ostatnio wybrany format w „Spakuj…” (<c>Archives.PackFormat</c>: 0 zip, 1 tar.gz, 2 7z).</summary>
-    public int LastPackFormat { get; set; }
+    /// <summary>Domyślny format w „Spakuj…” (<c>Archives.PackFormat</c>: 0 zip, 1 tar.gz, 2 7z). Zmienia go tylko „Ustaw jako domyślne” (<c>PackDefaults</c>).</summary>
+    public int PackDefaultFormat { get; set; } = 2;
 
-    /// <summary>„Spakuj…”: dowiązania symboliczne zapisywane jako dowiązania (ostatni wybór; na początku wyłączone).</summary>
+    /// <summary>Domyślny stopień kompresji w „Spakuj…” (<c>PackLevel</c>: 0 zwykły, 1 szybki, 2 mały plik).</summary>
+    public int PackDefaultLevel { get; set; }
+
+    /// <summary>„Spakuj…”: dowiązania symboliczne zapisywane jako dowiązania (część ustawień domyślnych; na początku wyłączone).</summary>
     public bool PackKeepLinks { get; set; }
     public bool ShowExtensions { get; set; } = true;
 
@@ -109,7 +114,7 @@ public sealed class AppConfig
     /// <summary>Wspólne ustawienia dla kilku komputerów (folder i czy przy starcie; hasło w magazynie haseł).</summary>
     public SharedSettingsOptions SharedSettings { get; set; } = new();
 
-    /// <summary>Podpowiedzi lokalnego modelu w Porządkach (domyślnie wyłączone).</summary>
+    /// <summary>Lokalny model, który dopisuje zdania do raportu z Porządków (domyślnie wyłączony).</summary>
     public LocalModelOptions LocalModel { get; set; } = new();
 
     /// <summary>Widok → Rozmiary folderów: liczone w tle i pokazywane w kolumnie „Rozmiar”.</summary>
@@ -257,6 +262,12 @@ public sealed class AppConfig
     /// <summary>Linux, próba: okno na natywnym Waylandzie zamiast XWayland. Czytane przy starcie programu.</summary>
     public bool NativeWayland { get; set; }
 
+    /// <summary>
+    /// Pliki zastąpione przy kopiowaniu i przenoszeniu idą do kosza. To stan początkowy przełącznika w oknie „Pliki już
+    /// istnieją”: wyłącza go ten, komu na małym dysku ważniejsze jest miejsce.
+    /// </summary>
+    public bool KeepReplaced { get; set; } = true;
+
     /// <summary>Okno postępu kopiowania / przenoszenia zamyka się samo po zakończeniu bez błędów (domyślnie zostaje z podsumowaniem).</summary>
     public bool TransferAutoClose { get; set; }
 
@@ -351,7 +362,7 @@ public sealed class AppConfig
             Language = L.SystemSetting;
         WindowWidth = Math.Max(700, WindowWidth);
         WindowHeight = Math.Max(450, WindowHeight);
-        SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, 150, 600);
+        SidebarWidth = Math.Clamp(double.IsNaN(SidebarWidth) ? 240 : SidebarWidth, MinSidebarWidth, 600);
         Pinned.RemoveAll(p => string.IsNullOrWhiteSpace(p.Path));
         Editors ??= new();
         KeyShortcuts ??= new();

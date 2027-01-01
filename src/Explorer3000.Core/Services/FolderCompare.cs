@@ -47,8 +47,8 @@ public sealed class CompareRow
 
     public string LeftSizeText => SizeText(LeftSize, left: true);
     public string RightSizeText => SizeText(RightSize, left: false);
-    public string LeftModifiedText => LeftModified is { } m ? m.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "";
-    public string RightModifiedText => RightModified is { } m ? m.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "";
+    public string LeftModifiedText => LeftModified is { } m ? Fmt.When(m.ToLocalTime(), seconds: true) : "";
+    public string RightModifiedText => RightModified is { } m ? Fmt.When(m.ToLocalTime(), seconds: true) : "";
     /// <summary>Do sortowania po rozmiarze (brak elementu = -1).</summary>
     public long LeftBytes => LeftSize ?? -1;
     public long RightBytes => RightSize ?? -1;
@@ -63,9 +63,9 @@ public sealed class CompareRow
 
     string SizeText(long? size, bool left)
     {
-        if (size is not { } s) return State == (left ? CompareState.OnlyRight : CompareState.OnlyLeft) ? "brak" : "";
+        if (size is not { } s) return State == (left ? CompareState.OnlyRight : CompareState.OnlyLeft) ? L.T("brak") : "";
         // Folder po obu stronach nie ma własnego rozmiaru (tylko foldery po jednej stronie mają sumę).
-        if (IsContainer) return "folder";
+        if (IsContainer) return L.T("folder");
         return Fmt.Size(s);
     }
 }
@@ -124,38 +124,49 @@ public static class FolderCompare
 
     public static int Count(IEnumerable<CompareRow> rows, Filter f) => rows.Count(r => Matches(r, f));
 
-    /// <summary>Podsumowanie w jednym zdaniu, np. „3 tylko po lewej (12 MB) · 1 różny · 120 takich samych”.</summary>
-    public static string Summary(CompareResult r)
+    /// <summary>Ile zajmują pliki, które są tylko po jednej stronie; null dla pozostałych przycisków filtra.</summary>
+    public static long? Bytes(IEnumerable<CompareRow> rows, Filter f) => f switch
     {
-        if (r.AreFiles)
-        {
-            var row = r.Rows[0];
-            return row.State == CompareState.Same ? L.T("Pliki są takie same (ta sama zawartość).") : L.T($"Pliki się różnią: {row.Note?.ToLowerInvariant()}.");
-        }
-        // Bez tej wzmianki „takie same” zachęca do usunięcia jednej strony, choć dowiązanie może być tylko w niej.
-        string links = r.SkippedLinks == 0 ? "" : L.T($" · pominięto {r.SkippedLinks} {SyncPreview.Pl(r.SkippedLinks, "dowiązanie", "dowiązania", "dowiązań")}");
-        string errors = r.Errors.Count == 0 ? "" : L.T($" · nie udało się odczytać {r.Errors.Count} {SyncPreview.Pl(r.Errors.Count, "elementu", "elementów", "elementów")}");
-        string deep = r.DeepChecked == 0 ? "" : L.T($" · porównano zawartość {r.DeepChecked} {SyncPreview.Pl(r.DeepChecked, "pliku", "plików", "plików")}");
-        if (r.Identical) return L.T("Foldery są takie same.") + deep + links;
-        int same = r.Count(CompareState.Same);
+        Filter.OnlyLeft => rows.Where(r => Matches(r, f) && !r.IsContainer).Sum(r => r.LeftSize ?? 0),
+        Filter.OnlyRight => rows.Where(r => Matches(r, f) && !r.IsContainer).Sum(r => r.RightSize ?? 0),
+        _ => null,
+    };
+
+    /// <summary>Wynik jednym zdaniem. Liczby stoją na przyciskach nad listą, więc tu ich nie ma.</summary>
+    public static string Verdict(CompareResult r)
+    {
+        if (!r.AreFiles) return r.Identical ? L.T("Foldery są takie same.") : r.Rows.All(x => x.State == CompareState.Same) ? L.T("Nie znaleziono różnic w tym, co dało się odczytać.") : L.T("Foldery się różnią.");
+        var row = r.Rows[0];
+        if (row.State == CompareState.Same) return L.T("Pliki są takie same (ta sama zawartość).");
+        long more = (row.RightSize ?? 0) - (row.LeftSize ?? 0);
+        return more > 0 ? L.T($"Pliki się różnią: prawy jest większy o {Fmt.Size(more)}.") : more < 0 ? L.T($"Pliki się różnią: lewy jest większy o {Fmt.Size(-more)}.")
+            : L.T($"Pliki się różnią: {row.Note?.ToLowerInvariant()}.");
+    }
+
+    /// <summary>To, czego z listy nie widać: porównana zawartość, pominięte dowiązania, nieodczytane elementy. Pusty, gdy nie ma o czym mówić.</summary>
+    public static string Remarks(CompareResult r)
+    {
         var parts = new List<string>();
-        List<CompareRow> Rows(CompareState s) => r.Rows.Where(x => !x.IsContainer && x.State == s).ToList();
-        var onlyLeft = Rows(CompareState.OnlyLeft);
-        if (onlyLeft.Count > 0) parts.Add(L.T($"{onlyLeft.Count:N0} tylko po lewej ({Fmt.Size(onlyLeft.Sum(x => x.LeftSize ?? 0))})"));
-        var onlyRight = Rows(CompareState.OnlyRight);
-        if (onlyRight.Count > 0) parts.Add(L.T($"{onlyRight.Count:N0} tylko po prawej ({Fmt.Size(onlyRight.Sum(x => x.RightSize ?? 0))})"));
-        var different = Rows(CompareState.Different).Count;
-        if (different > 0) parts.Add($"{different:N0} {SyncPreview.Pl(different, "różny", "różne", "różnych")}");
-        if (same > 0) parts.Add($"{same:N0} {SyncPreview.Pl(same, "taki sam", "takie same", "takich samych")}");
-        return (parts.Count == 0 ? L.T("Nie znaleziono różnic") : string.Join(" · ", parts)) + deep + links + errors;
+        if (r.Errors.Count > 0) parts.Add(L.T($"nie udało się odczytać {r.Errors.Count} {SyncPreview.Pl(r.Errors.Count, "elementu", "elementów", "elementów")}"));
+        // Bez tej wzmianki „takie same” zachęca do usunięcia jednej strony, choć dowiązanie może być tylko w niej.
+        if (r.SkippedLinks > 0) parts.Add(L.T($"pominięto {r.SkippedLinks} {SyncPreview.Pl(r.SkippedLinks, "dowiązanie", "dowiązania", "dowiązań")}"));
+        if (r.DeepChecked > 0) parts.Add(L.T($"porównano zawartość {r.DeepChecked} {SyncPreview.Pl(r.DeepChecked, "pliku", "plików", "plików")}"));
+        var text = string.Join(" · ", parts);
+        return text.Length == 0 ? "" : char.ToUpper(text[0]) + text[1..] + ".";
     }
 
     public static CompareResult Compare(string left, string right, bool deep = false,
         IProgress<CompareProgress>? progress = null, CancellationToken ct = default)
     {
         if (File.Exists(left) && File.Exists(right)) return CompareFiles(left, right, progress, ct);
-        if (!Directory.Exists(left)) throw new DirectoryNotFoundException(L.T($"Folder nie istnieje: {left}"));
-        if (!Directory.Exists(right)) throw new DirectoryNotFoundException(L.T($"Folder nie istnieje: {right}"));
+        // Jeden z dwóch plików zniknął albo został przeniesiony.
+        if (File.Exists(left) || File.Exists(right))
+        {
+            var gone = File.Exists(left) ? right : left;
+            if (!Directory.Exists(gone)) throw new FileNotFoundException(L.T($"Nie ma już pliku „{Path.GetFileName(gone)}”."));
+        }
+        foreach (var side in new[] { left, right })
+            if (!Directory.Exists(side)) throw new DirectoryNotFoundException(L.T($"Folder nie istnieje: {side}"));
 
         var result = new CompareResult { Left = left, Right = right, Deep = deep };
         var ctx = new Ctx(result, deep, progress, ct);

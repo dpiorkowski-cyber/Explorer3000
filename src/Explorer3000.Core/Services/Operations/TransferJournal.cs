@@ -27,7 +27,7 @@ public sealed class TransferJournal : IDisposable
 
     /// <summary>Pierwszy wiersz: polecenie użytkownika.</summary>
     internal sealed record Header(int Version, string Title, bool IsMove, bool LeaveMounted, string TargetDir, List<string> Sources,
-        Dictionary<string, ConflictChoice> Choices, DateTime Started, string Boot);
+        Dictionary<string, ConflictChoice> Choices, DateTime Started, string Boot, bool KeepReplaced = false);
 
     /// <summary>Plik tymczasowy dużego pliku: skąd wznowić (<see cref="Line.Synced"/>).</summary>
     internal sealed record PartFile(string Source, string Dest, string Path, FileStamp Stamp);
@@ -87,7 +87,7 @@ public sealed class TransferJournal : IDisposable
         if (plan.TemporarySource || plan.IsArranged) return null;
         var choices = new Dictionary<string, ConflictChoice>(StringComparer.Ordinal);
         foreach (var s in plan.Steps.Where(s => s.IsConflict)) choices[s.Dest] = s.Choice;
-        return Create(new Header(Version, title, plan.IsMove, plan.LeaveMounted, plan.TargetDir, sources.Select(PathUtil.Normalize).ToList(), choices, DateTime.UtcNow, BootId()));
+        return Create(new Header(Version, title, plan.IsMove, plan.LeaveMounted, plan.TargetDir, sources.Select(PathUtil.Normalize).ToList(), choices, DateTime.UtcNow, BootId(), plan.KeepReplaced));
     }
 
     internal static TransferJournal? Create(Header header)

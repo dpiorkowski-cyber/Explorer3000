@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -72,8 +73,8 @@ public static class MenuActions
                 return new MenuAction(items && t.Items.Count > 1 ? WithKey(L.T("Kopiuj ścieżki"), Cmd.CopyPath) : BuiltinLabel(id), pane.CopyPathsAsText);
             case "pin" when t.FolderTarget is string folder:
                 return App.Ops.IsPinned(folder)
-                    ? new MenuAction(L.T("Odepnij z paska"), () => App.Ops.Unpin(folder))
-                    : new MenuAction(items ? L.T("Przypnij do paska") : L.T("Przypnij ten folder do paska"), () => App.Ops.Pin(folder));
+                    ? new MenuAction(L.T("Odepnij z paska bocznego"), () => App.Ops.Unpin(folder))
+                    : new MenuAction(items ? L.T("Przypnij do paska bocznego") : L.T("Przypnij ten folder do paska bocznego"), () => App.Ops.Pin(folder));
             case "favorite" when files && t.Items.Any(i => !i.IsDirectory && !i.IsDrive):
             {
                 // Ulubione to pliki - foldery przypina się na pasku bocznym.
@@ -284,7 +285,7 @@ public static class MenuActions
 
     static void ShowHashes(string path, Window owner)
     {
-        var dlg = new InfoDialog(L.T("Hash pliku"), PathUtil.Printable(Path.GetFileName(path))) { Owner = owner };
+        var dlg = new InfoDialog(L.T("Suma kontrolna pliku"), PathUtil.Printable(Path.GetFileName(path))) { Owner = owner };
         var sha256 = dlg.AddRow("SHA-256", L.T("liczę…"));
         var sha1 = dlg.AddRow("SHA-1", L.T("liczę…"));
         var md5 = dlg.AddRow("MD5", L.T("liczę…"));
@@ -322,10 +323,10 @@ public static class MenuActions
         }
         if (sha == null)
         {
-            App.Ops.Warn(L.T("Nie udało się policzyć hasha pliku."));
+            App.Ops.Warn(L.T("Nie udało się policzyć sumy kontrolnej pliku."));
             return;
         }
-        App.Ops.Status(L.T("Otwieram VirusTotal (wysłany tylko hash)"));
+        App.Ops.Status(L.T("Otwieram VirusTotal (wysłana tylko suma kontrolna)"));
         OpenUrl("https://www.virustotal.com/gui/file/" + sha);
     }
 
@@ -365,8 +366,7 @@ public static class MenuActions
             dlg.AddRow("Zone.Identifier", raw.Trim(), multiline: true);
             dlg.AddButton(L.T("Odblokuj (usuń znacznik)"), () =>
             {
-                if (MessageBox.Show(dlg, L.T("Usunąć Mark-of-the-Web?\n\nWindows przestanie ostrzegać przy otwieraniu tego pliku, a SmartScreen i Office nie potraktują go jako pobranego z internetu."),
-                        L.T("Odblokuj plik"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                if (!Pieces.Confirm(dlg, L.T("Odblokuj plik"), L.T("Usunąć Mark-of-the-Web?\n\nWindows przestanie ostrzegać przy otwieraniu tego pliku, a SmartScreen i Office nie potraktują go jako pobranego z internetu."), L.T("Odblokuj"), L.T("Anuluj")))
                     return;
                 try
                 {
@@ -427,9 +427,7 @@ public static class MenuActions
         if (a.Confirm)
         {
             var what = targets.Count == 1 ? PathUtil.Printable(Path.GetFileName(targets[0].TrimEnd('\\'))) : Fmt.Count(targets.Count);
-            if (MessageBox.Show(owner, L.T($"Uruchomić „{PathUtil.Printable(a.Name)}” dla: {what}?"), L.T("Własna akcja"),
-                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
+            if (!Pieces.Confirm(owner, L.T("Własna akcja"), L.T($"Uruchomić „{PathUtil.Printable(a.Name)}” dla: {what}?"), L.T("Uruchom"), L.T("Anuluj"))) return;
         }
 
         var batches = a.MultiMode == "once" || t.IsBackground
@@ -508,7 +506,7 @@ public static class MenuActions
         if (n < MenuConfig.SuggestAfterUses) return;
 
         App.Ops.Prompt(L.T($"Często używasz „{label}” z „Wszystkie opcje Windows”. Dodać do menu?"),
-            (L.T("Tak"), () =>
+            (L.T("Dodaj do menu"), () =>
             {
                 int at = m.Entries.FindLastIndex(e => e.Kind == MenuEntryKind.Windows);
                 if (at < 0) at = m.Entries.FindIndex(e => e.Kind == MenuEntryKind.Extra) - 1;

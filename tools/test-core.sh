@@ -34,7 +34,10 @@ dotnet test "$proj" --no-build --nologo --list-tests >"$logs/lista" 2>&1 9>&- & 
 bad=0
 for i in "${!pids[@]}"; do
   if wait "${pids[$i]}" && grep -q '^Passed!' "$logs/$i"; then grep '^Passed!' "$logs/$i"
-  else bad=1; echo "BŁĄD w części: ${parts[$i]}"; grep -v 'warning' "$logs/$i" | tail -60; fi
+  else
+    bad=1; echo "BŁĄD w części: ${parts[$i]}"; grep -v 'warning' "$logs/$i" | tail -60
+    echo "Nieudane testy:"; grep -P '^  Failed ' "$logs/$i" | sort -u # wszystkie, także spoza końcówki wyżej
+  fi
 done
 wait "$list"
 total=$(cat "$logs"/[0-9]* | grep -oP '^(Passed|Failed)!.*Total: *\K\d+' | awk '{s+=$1} END {print s+0}')

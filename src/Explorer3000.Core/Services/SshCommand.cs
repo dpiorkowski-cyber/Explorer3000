@@ -110,7 +110,7 @@ public static class SshCommand
         try
         {
             var (code, output) = RunKeygen(keygen, KnownHostsRemoveArgs(host, port));
-            return code == 0 ? null : output.Trim() is { Length: > 0 } o ? o : L.T($"ssh-keygen zakończył się kodem {code}.");
+            return code == 0 ? null : output.Trim() is { Length: > 0 } o ? o : L.T($"Program ssh-keygen zgłosił błąd i nie podał przyczyny (kod {code}). Spróbuj jeszcze raz.");
         }
         catch (Exception ex)
         {

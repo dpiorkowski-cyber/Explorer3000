@@ -124,27 +124,24 @@ public static class SystemServices
         return ShareEdit.UfwCommand(ports, lan);
     }
 
+    static string Protocol(SystemService s) => KindName(s.Kind) + (s.Kind is SystemServiceKind.Ftp or SystemServiceKind.Ssh ? L.T($", port {s.Port}") : "");
+
+    /// <summary>Skąd program o tym wie, ostatnie zdanie okna „Szczegóły i adresy”.</summary>
+    public static string About(SystemService s) => Path.IsPathFullyQualified(s.Source)
+        ? L.T($"Ustawione w systemie ({Protocol(s)}), w pliku {s.Source}.") : L.T($"Ustawione w systemie ({Protocol(s)}): {s.Source}.");
+
     /// <summary>Podpowiedź wiersza.</summary>
     public static string Tooltip(SystemService s)
     {
         var lines = new List<string>
         {
-            KindName(s.Kind) + (s.Kind is SystemServiceKind.Ftp or SystemServiceKind.Ssh ? L.T($", port {s.Port}") : "") + " - " + s.Where,
+            Protocol(s) + " - " + s.Where,
             s.Running switch { true => L.T("Działa"), false => L.T("Zatrzymane"), _ => L.T("Stan nieznany") },
             L.T($"Ustawione w systemie: {s.Source}"),
         };
         lines.AddRange(s.Warnings.Select(w => "⚠ " + w));
         lines.AddRange(s.Info.Select(i => "• " + i));
         return string.Join("\n", lines);
-    }
-
-    /// <summary>Okno „Szczegóły i adresy”: podpowiedź wiersza i adresy dla innych urządzeń.</summary>
-    public static string Details(SystemService s, IReadOnlyList<LanAddress>? lan = null)
-    {
-        var text = Tooltip(s);
-        var addresses = Addresses(s, lan);
-        if (addresses.Count > 0) text += "\n\n" + L.T("Adresy:") + "\n" + string.Join("\n", addresses);
-        return text;
     }
 
     /// <summary>Usługę da się zatrzymać / uruchomić z programu (udziały SMB nie: zatrzymanie Samby zabrałoby wszystkie).</summary>

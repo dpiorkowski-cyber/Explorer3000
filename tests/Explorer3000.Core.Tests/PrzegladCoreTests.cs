@@ -79,6 +79,28 @@ public sealed class PrzegladCoreTests : IDisposable
     }
 
     [Fact]
+    public void Ssh_config_key_path_may_use_a_variable()
+    {
+        var home = P("dom");
+        var config = WriteFile("dom/.ssh/config", "Host a\n  HostName a.example\n  IdentityFile ${E3K_KLUCZE_TEST}/id_a\n");
+        Environment.SetEnvironmentVariable("E3K_KLUCZE_TEST", P("klucze"));
+        try { Assert.Equal(P("klucze/id_a"), HostImport.FromSshConfig(config, home).Single().Host.KeyPath); }
+        finally { Environment.SetEnvironmentVariable("E3K_KLUCZE_TEST", null); }
+    }
+
+    /// <summary>Import z menu mówił „nie znaleziono hostów”, choć plik był, tylko bez prawa odczytu.</summary>
+    [Fact]
+    public void Unreadable_ssh_config_is_an_error_and_not_an_empty_list()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var config = WriteFile("dom/.ssh/config", "Host a\n  HostName a.example\n");
+        File.SetUnixFileMode(config, UnixFileMode.None);
+        Assert.Throws<UnauthorizedAccessException>(() => HostImport.FromSshConfig(config, P("dom"), mustRead: true));
+        Assert.Empty(HostImport.FromSshConfig(config, P("dom")));
+        Assert.Empty(HostImport.FromSshConfig(P("dom/.ssh/nie-ma"), P("dom"), mustRead: true));
+    }
+
+    [Fact]
     public void Remmina_profiles_on_different_ports_of_one_address_become_separate_hosts()
     {
         var items = HostImport.ParseRemmina(new[]

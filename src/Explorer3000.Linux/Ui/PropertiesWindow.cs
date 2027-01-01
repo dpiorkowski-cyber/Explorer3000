@@ -20,8 +20,8 @@ public sealed class PropertiesWindow : DialogWindow
 {
     readonly string _path;
     readonly CheckBox[,] _bits = new CheckBox[3, 3];
-    readonly TextBlock _octal = Look.Text("", 13, bold: true);
-    readonly TextBlock _status = Look.Text("", 12, muted: true);
+    readonly TextBlock _octal = Steady.Room(Look.Text("", 13, bold: true), "7777");
+    Button? _apply;
     readonly CancellationTokenSource _cts = new();
     UnixFileMode _original;
     bool _updating;
@@ -41,10 +41,15 @@ public sealed class PropertiesWindow : DialogWindow
             return;
         }
         var path = items.Count == 1 ? items[0].FullPath : currentFolder;
+        if (!Path.Exists(path) && new FileInfo(path).LinkTarget == null) // zerwane dowiązanie też ma właściwości
+        {
+            _ = Dialogs.Info(owner, L.T("Właściwości"), L.F("Tego elementu już tu nie ma:\n{0}\n\nMógł zostać usunięty albo przeniesiony. Odśwież folder klawiszem F5.", PathUtil.Printable(path)));
+            return;
+        }
         new PropertiesWindow(path).Show(owner);
     }
 
-    PropertiesWindow(string path) : base(L.T("Właściwości"), 560)
+    PropertiesWindow(string path) : base(L.T("Właściwości"), 600)
     {
         _path = path;
         bool dir = Directory.Exists(path);
@@ -75,13 +80,14 @@ public sealed class PropertiesWindow : DialogWindow
             var l = Look.Text(L.T("Otwiera"), 13, muted: true);
             l.VerticalAlignment = VerticalAlignment.Center;
             var current = OpenWith.For(path).Default;
-            var app = new TextBlock { Text = current?.Name ?? L.T("(nie ustawiono)"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+            var app = Steady.Line(new TextBlock { Text = current?.Name ?? L.T("nie wybrano programu"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
             var change = new Button { Content = L.T("Zmień…"), Padding = new Thickness(10, 2), Margin = new Thickness(12, 0, 0, 0) };
             change.Click += async (_, _) =>
             {
                 if (await OpenWith.ChooseDefaultAsync(path, this) is { } chosen) app.Text = chosen.Name;
             };
-            var panel = new StackPanel { Orientation = Orientation.Horizontal, Children = { app, change } };
+            var panel = new DockPanel { Children = { change, app } };
+            DockPanel.SetDock(change, Dock.Right);
             Grid.SetRow(l, r);
             Grid.SetRow(panel, r);
             Grid.SetColumn(panel, 1);
@@ -94,7 +100,7 @@ public sealed class PropertiesWindow : DialogWindow
         if (dir)
         {
             Row(L.T("Rozmiar"), L.T("liczę…"));
-            sizeText = (SelectableTextBlock)info.Children[^1];
+            sizeText = Steady.Line((SelectableTextBlock)info.Children[^1]);
         }
         else Row(L.T("Rozmiar"), $"{Fmt.Size(((FileInfo)fsi).Length)} ({((FileInfo)fsi).Length:N0} B)");
         Row(L.T("Zmodyfikowany"), FileDate.Text(() => fsi.LastWriteTime, "dd.MM.yyyy HH:mm:ss"));
@@ -139,13 +145,14 @@ public sealed class PropertiesWindow : DialogWindow
         }
         Body.Children.Add(grid);
         var octalRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        octalRow.Children.Add(Look.Text(L.T("Zapis ósemkowy:"), 13, muted: true));
+        octalRow.Children.Add(Look.Text(L.T("Liczbą (jak w poleceniu chmod):"), 13, muted: true));
         octalRow.Children.Add(_octal);
         Body.Children.Add(octalRow);
         if (!dir)
             Body.Children.Add(Look.Text(L.T("Skrypt albo program uruchomisz po zaznaczeniu „Wykonanie” dla właściciela."), 12, muted: true));
-        _status.MinHeight = 32; // błąd zapisu ma dwie linie
-        Body.Children.Add(_status);
+        _apply = AddButton(L.T("Zastosuj"), Apply, primary: true);
+        AddButton(L.T("Zamknij"), () => Close());
+        Status.Clear();
 
         try
         {
@@ -154,12 +161,10 @@ public sealed class PropertiesWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            _status.Text = L.T($"Nie można odczytać uprawnień: {ex.Message}");
-            foreach (var cb in _bits) cb.IsEnabled = false;
+            Status.Error(L.T($"Nie można odczytać uprawnień: {ex.Message}"));
+            foreach (var cb in _bits) Pieces.Enable(cb, false, L.T("Nie udało się odczytać uprawnień"));
+            Pieces.Enable(_apply, false, L.T("Nie udało się odczytać uprawnień"));
         }
-
-        AddButton(L.T("Zastosuj"), Apply, primary: true);
-        AddButton(L.T("Zamknij"), () => Close());
 
         if (dir && sizeText != null) _ = CountAsync(path, sizeText);
     }
@@ -199,27 +204,30 @@ public sealed class PropertiesWindow : DialogWindow
     void UpdateOctal()
     {
         if (_updating) return;
-        _octal.Text = Convert.ToString((int)FromChecks() & 0xFFF, 8).PadLeft(3, '0');
+        var mode = FromChecks();
+        _octal.Text = Convert.ToString((int)mode & 0xFFF, 8).PadLeft(3, '0');
+        if (_apply != null) Pieces.Enable(_apply, mode != _original, L.T("Najpierw zmień coś w tabeli uprawnień"));
     }
 
     void Apply()
     {
         var mode = FromChecks();
-        if (mode == _original)
-        {
-            _status.Text = L.T("Bez zmian.");
-            return;
-        }
         try
         {
             File.SetUnixFileMode(_path, mode);
             _original = mode;
-            _status.Text = L.T($"Zapisano uprawnienia {_octal.Text}.");
+            UpdateOctal();
+            Status.Ok(L.T($"Zapisano uprawnienia {_octal.Text}."));
         }
         catch (Exception ex)
         {
-            _status.Text = L.T($"Nie udało się zmienić uprawnień: {ex.Message} (element innego użytkownika zmienisz tylko z uprawnieniami administratora).");
+            Status.Error(L.T($"Nie udało się zmienić uprawnień: {ex.Message}"), AdminMode.Available ? [(L.T("Otwórz folder jako administrator"), OpenAsAdmin)] : []);
         }
+    }
+
+    void OpenAsAdmin()
+    {
+        if (AdminMode.Launch(Path.GetDirectoryName(_path) ?? _path) is { } error) Status.Error(error);
     }
 
     async Task CountAsync(string path, SelectableTextBlock target)
@@ -244,7 +252,7 @@ public sealed class PropertiesWindow : DialogWindow
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            target.Text = L.T($"nie udało się policzyć: {ex.Message}");
+            target.Text = L.T($"nie udało się policzyć: {SystemMessages.Explain(ex)}");
         }
     }
 

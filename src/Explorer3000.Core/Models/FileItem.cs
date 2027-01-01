@@ -54,16 +54,7 @@ public sealed class FileItem : INotifyPropertyChanged
     public string ParentFolder => System.IO.Path.GetDirectoryName(OriginalPath ?? FullPath) ?? "";
 
     /// <summary><see cref="ParentFolder"/> z katalogiem domowym skróconym do „~” (jak w pasku adresu) - widać koniec ścieżki.</summary>
-    public string ParentFolderText
-    {
-        get
-        {
-            var folder = ParentFolder;
-            if (OperatingSystem.IsWindows()) return folder;
-            var home = KnownPaths.Profile.TrimEnd('/');
-            return home.Length > 1 && (folder == home || folder.StartsWith(home + "/", StringComparison.Ordinal)) ? "~" + folder[home.Length..] : folder;
-        }
-    }
+    public string ParentFolderText => Services.PathUtil.Short(ParentFolder);
 
     /// <summary>Szukanie w treści: „numer linii: fragment” pierwszego trafienia (kolumna „Trafienie”).</summary>
     public string? Match { get; set; }
@@ -154,6 +145,8 @@ public sealed class FileItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string ModifiedText => Modified == default ? "" : Modified.ToString("dd.MM.yyyy HH:mm");
+    /// <summary>Sam dzień, do wąskiego panelu (<see cref="Services.ColumnFit"/>).</summary>
+    public string ModifiedDay => Modified == default ? "" : Modified.ToString("dd.MM.yyyy");
     public string CreatedText => Created == default || IsDrive ? "" : Created.ToString("dd.MM.yyyy HH:mm");
     public string SizeText => IsDrive ? DriveSpaceText
         : Size is long s ? Fmt.Size(s)

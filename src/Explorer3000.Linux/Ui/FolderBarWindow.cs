@@ -23,17 +23,18 @@ public sealed class FolderBarWindow : Window
 {
     /// <summary>Wysokość wiersza i liczba wierszy kolumny, powyżej której kolumna się przewija.</summary>
     const double RowHeight = 26, RowsPerColumn = 8;
-    const double ColumnMin = 150, ColumnMax = 220;
+    const double ColumnWidth = 190;
 
     static readonly IBrush FolderBrush = Look.FolderBrush;
 
     readonly FolderBarWatcher _watcher;
     readonly WrapPanel _columns = new() { Orientation = Orientation.Horizontal };
-    readonly TextBlock _hint = Look.Text("", 11, muted: true);
+    readonly TextBlock _hint = Steady.Lines(Look.Text("", 11, muted: true), 3);
     ForeignDialog? _dialog;
     IntPtr _hiddenFor;
     bool _registered;
     string _signature = "";
+    bool _sized;
 
     // Punkty montowania z ostatniego odczytu w tle (odczyt może trwać przy zawieszonym udziale sieciowym).
     List<MountInfo> _mounts = new();
@@ -50,7 +51,7 @@ public sealed class FolderBarWindow : Window
         Topmost = true;
         CanResize = false;
         SizeToContent = SizeToContent.WidthAndHeight;
-        MaxWidth = 2 * ColumnMax + 40;
+        MaxWidth = 2 * ColumnWidth + 40;
         WindowStartupLocation = WindowStartupLocation.Manual;
 
         var header = new DockPanel { Margin = new Thickness(10, 6, 4, 6) };
@@ -66,7 +67,7 @@ public sealed class FolderBarWindow : Window
         header.Children.Add(Look.Text(L.T("Explorer3000: przejdź do folderu"), 11, muted: true));
 
         _hint.Margin = new Thickness(10, 2, 10, 8);
-        _hint.MaxWidth = 300;
+        _hint.Width = ColumnWidth - 10;
         _hint.HorizontalAlignment = HorizontalAlignment.Left;
         _columns.Margin = new Thickness(4, 0, 4, 0);
 
@@ -132,6 +133,7 @@ public sealed class FolderBarWindow : Window
         if (!sameDialog)
         {
             _hiddenFor = IntPtr.Zero;
+            _sized = false;
             Fill();
             RefreshMounts();
         }
@@ -187,6 +189,7 @@ public sealed class FolderBarWindow : Window
         var sig = string.Join("|", groups.Select(g => g.Title + ":" + string.Join(";", g.Items.Select(i => i.Sub + ">" + i.Path))));
         if (sig == _signature) return; // bez zmian: nie przebudowujemy (nie miga)
         _signature = sig;
+        // układ: pasek ma stałą wielkość od pokazania do zamknięcia okna programu, kolumny przewijają się w środku
         _columns.Children.Clear();
         foreach (var g in groups) _columns.Children.Add(Column(g));
     }
@@ -197,7 +200,7 @@ public sealed class FolderBarWindow : Window
         header.TextWrapping = TextWrapping.NoWrap;
         header.TextTrimming = TextTrimming.CharacterEllipsis;
         header.Margin = new Thickness(10, 0, 4, 3);
-        if (g.Accent) header.Foreground = Look.Accent;
+        if (g.Accent) header.Foreground = Look.AccentText;
 
         var items = new StackPanel { Spacing = 1 };
         string sub = "";
@@ -218,7 +221,7 @@ public sealed class FolderBarWindow : Window
             }
             items.Children.Add(Row(p));
         }
-        var column = new StackPanel { MinWidth = ColumnMin, MaxWidth = ColumnMax, Margin = new Thickness(0, 0, 6, 8) };
+        var column = new StackPanel { Width = ColumnWidth, Margin = new Thickness(0, 0, 6, 8) };
         column.Children.Add(header);
         column.Children.Add(new ScrollViewer
         {
@@ -234,8 +237,8 @@ public sealed class FolderBarWindow : Window
     {
         PlaceKind.Drive => Look.Icon(Look.DriveGeo, Look.Muted, 14),
         PlaceKind.Home => Look.Icon(Look.HomeGeo, Look.Muted, 14),
-        PlaceKind.Cloud => Look.Icon(Look.CloudGeo, Look.Accent, 14),
-        PlaceKind.Network => Look.Icon(Look.DriveGeo, Look.Accent, 14),
+        PlaceKind.Cloud => Look.Icon(Look.CloudGeo, Look.AccentText, 14),
+        PlaceKind.Network => Look.Icon(Look.DriveGeo, Look.AccentText, 14),
         PlaceKind.Pinned => Look.Icon(Look.FolderGeo, FolderBrush, 14),
         _ => Look.Icon(Look.FolderGeo, FolderBrush, 14),
     };
@@ -244,7 +247,7 @@ public sealed class FolderBarWindow : Window
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         sp.Children.Add(IconFor(p.Kind));
-        sp.Children.Add(new TextBlock { Text = p.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = ColumnMax - 50, VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock { Text = p.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = ColumnWidth - 45, VerticalAlignment = VerticalAlignment.Center });
         var b = new Border { Child = sp, Padding = new Thickness(10, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
         ToolTip.SetTip(b, p.Path);
         b.PointerEntered += (_, _) => b.Background = Look.Hover;
@@ -293,6 +296,20 @@ public sealed class FolderBarWindow : Window
     }
 
     /// <summary>
+    /// Wielkość z pierwszej treści przy tym oknie obowiązuje do jego zamknięcia: dysk podłączony później dochodzi w środku,
+    /// a pasek nie rośnie komuś pod ręką.
+    /// </summary>
+    void Fit(double maxWidth, double maxHeight)
+    {
+        if (_sized) return;
+        _sized = true;
+        var root = (Control)Content!;
+        root.Measure(new Size(maxWidth, maxHeight));
+        SizeToContent = SizeToContent.Manual;
+        (Width, Height) = (Math.Min(maxWidth, root.DesiredSize.Width), Math.Min(maxHeight, root.DesiredSize.Height));
+    }
+
+    /// <summary>
     /// Z prawej strony okna, a gdy tam brak miejsca na kolumnę, z lewej (po stronie z większym miejscem); zawsze
     /// w obrębie ekranu. Szerokość ograniczona do miejsca obok okna (kolumny się zawijają), wysokość do ekranu.
     /// </summary>
@@ -304,14 +321,15 @@ public sealed class FolderBarWindow : Window
         int gap = (int)(6 * scale);
         int roomRight = area.Right - (d.X + d.Width) - gap;
         int roomLeft = d.X - area.X - gap;
-        int minRoom = (int)((ColumnMin + 30) * scale);
+        int minRoom = (int)((ColumnWidth + 30) * scale);
         bool right = roomRight >= minRoom || roomRight >= roomLeft;
 
         // Ograniczenia w jednostkach okna (DIP); zmiana wywoła nowy układ i SizeChanged → Place jeszcze raz.
-        double maxW = Math.Clamp((right ? roomRight : roomLeft) / scale, ColumnMin + 30, 4 * (ColumnMax + 6) + 30);
+        double maxW = Math.Clamp((right ? roomRight : roomLeft) / scale, ColumnWidth + 30, 4 * (ColumnWidth + 6) + 30);
         double maxH = Math.Max(200, area.Height / scale);
         if (Math.Abs(MaxWidth - maxW) > 1) MaxWidth = maxW;
         if (Math.Abs(MaxHeight - maxH) > 1) MaxHeight = maxH;
+        Fit(maxW, maxH);
 
         int w = (int)Math.Ceiling((Bounds.Width > 0 ? Bounds.Width : 220) * scale);
         int h = (int)Math.Ceiling((Bounds.Height > 0 ? Bounds.Height : 300) * scale);

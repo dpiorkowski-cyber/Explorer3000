@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
@@ -111,6 +112,17 @@ public sealed class CustomActionDialog : DialogBase
 
         var ok = new Wpf.Ui.Controls.Button { Content = L.T("Zapisz"), Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, IsDefault = true, MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => Save();
+        var why = Steady.Line(Label("", secondary: true, size: 12));
+        why.Margin = new Thickness(0, 8, 0, 0);
+        void Check()
+        {
+            why.Text = string.IsNullOrWhiteSpace(_name.Text) ? L.T("Wpisz nazwę, pod którą akcja ma być w menu.")
+                : string.IsNullOrWhiteSpace(_program.Text) ? L.T("Wpisz program, który akcja ma uruchomić.") : "";
+            Pieces.Enable(ok, why.Text.Length == 0, why.Text);
+        }
+        _name.TextChanged += (_, _) => Check();
+        _program.TextChanged += (_, _) => Check();
+        Check();
         var cancel = new Button { Content = L.T("Anuluj"), IsCancel = true, MinWidth = 90 };
 
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
@@ -126,6 +138,7 @@ public sealed class CustomActionDialog : DialogBase
         body.Children.Add(grid);
         body.Children.Add(help);
         body.Children.Add(checks);
+        body.Children.Add(why);
         body.Children.Add(footer);
         SetBody(body);
 
@@ -157,8 +170,8 @@ public sealed class CustomActionDialog : DialogBase
             cm.Items.Add(mi);
         }
         Add(L.T("Otwórz w VS Code"), L.T("Otwórz w VS Code"), "code", "\"{path}\"", "both", hide: true);
-        Add(L.T("sigcheck: wersja, podpis, hashe"), "sigcheck", "cmd.exe", "/k sigcheck -a -h \"{path}\"", "files", ".exe;.dll;.sys");
-        Add(L.T("strings: teksty z pliku binarnego"), "strings", "cmd.exe", "/k strings -n 6 \"{path}\" | more", "files");
+        Add(L.T("sigcheck: wersja, podpis, sumy kontrolne"), "sigcheck", "cmd.exe", "/k sigcheck -a -h \"{path}\"", "files", ".exe;.dll;.sys");
+        Add(L.T("strings: napisy ze środka programu"), "strings", "cmd.exe", "/k strings -n 6 \"{path}\" | more", "files");
         Add(L.T("Mój skrypt PowerShell na zaznaczonych"), L.T("Mój skrypt"), "powershell.exe", "-NoExit -File \"C:\\skrypty\\skrypt.ps1\" {paths}", "both", multi: "once");
         Add(L.T("PowerShell tutaj jako administrator"), "PowerShell (admin)", "powershell.exe", "-NoExit -Command Set-Location -LiteralPath '{dir}'", "background", admin: true);
         cm.IsOpen = true;
@@ -166,11 +179,6 @@ public sealed class CustomActionDialog : DialogBase
 
     void Save()
     {
-        if (string.IsNullOrWhiteSpace(_name.Text) || string.IsNullOrWhiteSpace(_program.Text))
-        {
-            System.Windows.MessageBox.Show(this, L.T("Podaj nazwę i program."), L.T("Własna akcja"), MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
         _a.Name = _name.Text.Trim();
         _a.Program = _program.Text.Trim();
         _a.Arguments = _args.Text;

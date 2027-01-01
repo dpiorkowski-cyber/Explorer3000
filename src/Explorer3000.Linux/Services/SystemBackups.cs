@@ -89,13 +89,7 @@ public static class SystemBackups
     public static async Task<string> Journal(SystemTimer t)
     {
         var (code, output, error) = await Task.Run(() => Run("journalctl", SystemTimers.JournalArgs(t), 15000));
-        var text = output.TrimEnd();
-        if (error.Trim().Length > 0) text = (text.Length > 0 ? text + "\n\n" : "") + error.Trim();
-        if (code != 0 && text.Length == 0) text = L.T($"journalctl zakończył się kodem {code}.");
-        if (!t.User && (error.Contains("permission", StringComparison.OrdinalIgnoreCase) || error.Contains("not seeing messages", StringComparison.OrdinalIgnoreCase)))
-            text += "\n\n" + L.T("Dziennik systemowy wymaga przynależności do grupy systemd-journal (albo adm). Możesz też wpisać w terminalu:") + "\n" +
-                    "sudo journalctl " + string.Join(" ", SystemTimers.JournalArgs(t));
-        return text.Length == 0 ? L.T("Brak wpisów w dzienniku.") : text;
+        return SystemTimers.JournalText(t, code, output, error);
     }
 
     /// <summary>Uruchamia usługę timera użytkownika (<c>systemctl --user start</c>, bez czekania na koniec). Null = OK, inaczej błąd.</summary>
@@ -104,7 +98,7 @@ public static class SystemBackups
         if (!t.User) throw new InvalidOperationException("system unit");
         var (code, _, error) = await Task.Run(() => Run("systemctl", new[] { "--user", "start", "--no-block", t.Service }, 15000));
         _lastScan = DateTime.MinValue; // stan „trwa” przy następnym odświeżeniu
-        return code == 0 ? null : (error.Trim().Length > 0 ? error.Trim() : L.T($"systemctl zakończył się kodem {code}."));
+        return code == 0 ? null : (error.Trim().Length > 0 ? error.Trim() : L.T($"Program systemctl zgłosił błąd i nie podał przyczyny (kod {code}). Spróbuj jeszcze raz."));
     }
 
     static (int Code, string Output, string Error) Run(string exe, IEnumerable<string> args, int timeoutMs)

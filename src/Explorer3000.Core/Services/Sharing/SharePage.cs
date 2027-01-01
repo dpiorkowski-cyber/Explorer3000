@@ -63,7 +63,7 @@ static class SharePage
         var b = Start(s, name);
         b.Append("<main class=\"card\"><h1>").Append(folder ? "📁 " : "📄 ").Append(E(name)).Append("</h1>");
         b.Append("<p class=\"muted\">").Append(E(size)).Append("</p>");
-        b.Append("<p class=\"muted small\">").Append(E(L.T($"Link ważny do {expiresUtc.ToLocalTime():yyyy-MM-dd HH:mm}"))).Append(left > 0
+        b.Append("<p class=\"muted small\">").Append(E(L.T($"Link ważny do {Fmt.When(expiresUtc.ToLocalTime())}"))).Append(left > 0
             ? E(" · " + L.T($"pozostało pobrań: {left}")) : "").Append("</p>");
         b.Append("<p><a class=\"button\" href=\"").Append(E(downloadHref)).Append("\" download>")
          .Append(E(folder ? L.T("Pobierz folder (zip)") : L.T("Pobierz"))).Append("</a></p>");
@@ -118,7 +118,7 @@ static class SharePage
         catch (ArgumentOutOfRangeException) { return null; }
     }
 
-    static string WrittenText(FileSystemInfo e) => Written(e) is { } utc ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
+    static string WrittenText(FileSystemInfo e) => Written(e) is { } utc ? Fmt.When(utc.ToLocalTime()) : "";
 
     public static string Listing(SharedFolder s, string urlPath, IReadOnlyList<FileSystemInfo> entries, int uploaded, string? error, string sort = "name")
     {

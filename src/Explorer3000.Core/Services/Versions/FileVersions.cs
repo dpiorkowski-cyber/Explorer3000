@@ -20,6 +20,17 @@ public sealed record FileVersion(string From, DateTime Saved, DateTime Modified,
     public int Repeats { get; init; } = 1;
     /// <summary>Taka sama jak plik, który leży tu teraz.</summary>
     public bool IsCurrent { get; init; }
+
+    /// <summary>Czym różni się od pliku, który leży tu teraz: „starsza, mniejsza o 1,2 MB”. Pusty, gdy pliku już nie ma.</summary>
+    public string Against(FileInfo? now)
+    {
+        if (now is not { Exists: true } || IsDirectory) return "";
+        if (IsCurrent) return L.T("taka sama jak teraz");
+        var age = FileDate.Local(now) - Modified;
+        string when = age.Duration() <= FileVersions.Same ? L.T("ta sama data") : age > TimeSpan.Zero ? L.T("starsza") : L.T("nowsza");
+        long more = Size - now.Length;
+        return when + ", " + (more == 0 ? L.T("ten sam rozmiar") : more > 0 ? L.T($"większa o {Fmt.Size(more)}") : L.T($"mniejsza o {Fmt.Size(-more)}"));
+    }
 }
 
 /// <summary>Miejsce, w którym mogą być wcześniejsze wersje.</summary>
@@ -41,7 +52,7 @@ public sealed record FileVersionSource(string Title, Func<CancellationToken, IRe
 public static class FileVersions
 {
     /// <summary>Czasy modyfikacji w tej tolerancji to ta sama wersja (FAT zapisuje co 2 s).</summary>
-    static readonly TimeSpan Same = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan Same = TimeSpan.FromSeconds(2);
 
     /// <summary>Gdzie szukać wersji tej ścieżki. Szybkie: nic jeszcze nie przegląda.</summary>
     public static IReadOnlyList<FileVersionSource> Sources(string path, IReadOnlyList<SyncJob> jobs)

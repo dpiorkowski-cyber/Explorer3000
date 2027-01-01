@@ -20,13 +20,29 @@ public static class ShareEdit
     /// <summary>Czy sposób działa na tej platformie (SMB wymaga obsługi udziałów systemowych).</summary>
     public static bool Available(ShareProtocol p) => p != ShareProtocol.Smb || ShareManager.System != null;
 
-    /// <summary>Krótki opis protokołu do okna (kto się połączy i czym).</summary>
-    public static string ProtocolHelp(ShareProtocol p) => p switch
+    /// <summary>Sposoby w kolejności okna: najpierw ten, który otworzy każdy.</summary>
+    public static readonly ShareProtocol[] Ways = [ShareProtocol.Https, ShareProtocol.Smb, ShareProtocol.Ftps];
+
+    /// <summary>„Kto ma to otworzyć?”: wybór po tym, kto dostanie folder, a nie po skrócie.</summary>
+    public static string Audience(ShareProtocol p) => p switch
     {
-        ShareProtocol.Ftps => L.T("Dla komputerów: FileZilla, WinSCP, Explorer3000 (Hosty), menedżer plików Linuksa. Szyfrowane, działa, dopóki działa Explorer3000."),
-        ShareProtocol.Smb => L.T("Udział systemowy (jak w Eksploratorze Windows i Nemo): dysk sieciowy na innych komputerach. Działa także po zamknięciu programu - do zatrzymania."),
-        _ => L.T("Dla telefonów i telewizorów: strona w przeglądarce, logowanie hasłem albo kodem QR. Szyfrowane, działa, dopóki działa Explorer3000."),
+        ShareProtocol.Https => L.T("Ktokolwiek w przeglądarce"),
+        ShareProtocol.Smb => L.T("Komputer z Windows albo Linuksem"),
+        _ => L.T("Program do przesyłania plików"),
     };
+
+    /// <summary>Czego ta osoba potrzebuje i co zobaczy. Skrót w nawiasie jest dla tych, którzy go znają.</summary>
+    public static string AudienceHelp(ShareProtocol p) => !Available(p) ? L.T($"Na tym komputerze nie da się tak udostępniać. ({ProtocolName(p)})") : p switch
+    {
+        ShareProtocol.Https => L.T("Telefon, telewizor, tablet, dowolny komputer. Dostaje link albo kod QR. (HTTPS)"),
+        ShareProtocol.Smb => L.T("Folder widać w menedżerze plików jak dysk sieciowy. (SMB)"),
+        _ => L.T("Na przykład FileZilla albo WinSCP, także inny Explorer3000. (FTPS)"),
+    };
+
+    /// <summary>Jak długo folder jest dostępny.</summary>
+    public static string Lifetime(ShareProtocol p) => p == ShareProtocol.Smb
+        ? L.T("Dostępny także po zamknięciu programu, dopóki go nie zatrzymasz.")
+        : L.T("Dostępny, dopóki działa Explorer3000. Połączenie jest szyfrowane.");
 
     /// <summary>Nazwa domyślna: nazwa folderu (dla dysku sama litera albo „/”).</summary>
     public static string DefaultName(string path)
@@ -94,7 +110,7 @@ public static class ShareEdit
                 return L.T($"Port {s.EffectivePort} jest zajęty przez jednorazowe linki - wybierz inny.");
         }
         if (s.UploadOnly && !(s.Protocol == ShareProtocol.Https && s.Login == ShareLogin.Password))
-            return L.T("Skrzynka (tylko wysyłanie) działa tylko na stronie HTTPS z logowaniem hasłem.");
+            return L.T("„Tylko wysyłanie do mnie” działa w przeglądarce i z hasłem.");
         return null;
     }
 
@@ -135,8 +151,72 @@ public static class ShareEdit
             var who = s.SeparateAccount ? L.T("osobne konto do udziałów") : L.T("konto tego komputera");
             return s.ReadOnly ? L.T($"{who}, tylko odczyt") : L.T($"{who}, odczyt i zapis");
         }
-        if (s.DropBox) return L.T($"użytkownik {s.User}, tylko wysyłanie (skrzynka)");
+        if (s.DropBox) return L.T($"użytkownik {s.User}, tylko wysyłanie do mnie");
         return s.ReadOnly ? L.T($"użytkownik {s.User}, tylko odczyt") : L.T($"użytkownik {s.User}, odczyt i zapis");
+    }
+
+    /// <summary>Kto i co może: bez nazwy użytkownika, bo ta stoi w swoim wierszu obok hasła.</summary>
+    public static string RightsText(SharedFolder s) =>
+        s.Login == ShareLogin.Guest ? L.T("bez hasła, tylko odczyt")
+        : s.DropBox && s.Protocol != ShareProtocol.Smb ? L.T("tylko wysyłanie do mnie")
+        : s.ReadOnly ? L.T("tylko odczyt") : L.T("odczyt i zapis");
+
+    /// <summary>Jedno zdanie pod adresem: jak z niego skorzystać. Reszta jest pod „?” (<see cref="HowToConnectMore"/>).</summary>
+    public static string HowToConnect(SharedFolder s) => s.Protocol switch
+    {
+        ShareProtocol.Https => L.T("Telefon: zeskanuj kod aparatem. Komputer albo telewizor: wpisz adres w przeglądarce. Przeglądarka ostrzeże o certyfikacie, to normalne."),
+        ShareProtocol.Smb => L.T("Wpisz adres w menedżerze plików na drugim urządzeniu, w tej samej sieci."),
+        _ => L.T("Wpisz adres w programie do FTP, np. FileZilla albo WinSCP, albo w Explorer3000. Przy pierwszym połączeniu zapyta o certyfikat."),
+    };
+
+    public static string HowToConnectMore(SharedFolder s) => s.Protocol switch
+    {
+        ShareProtocol.Https => (s.Login == ShareLogin.Password
+                ? L.T("Kod QR sam loguje: strona otworzy się od razu, bez wpisywania hasła. Pokazuj go tylko osobom, którym dajesz dostęp. Działa do zatrzymania udostępnienia.")
+                : L.T("Kod QR zawiera sam adres. Kto jest w tej samej sieci, otworzy stronę bez hasła."))
+            + "\n\n" + L.T("Przeglądarka napisze, że połączenie nie jest prywatne, bo certyfikat wystawił ten komputer, a nie urząd. Wybierz „Zaawansowane”, potem „Przejdź dalej”. Połączenie i tak jest szyfrowane. Kto chce mieć pewność, porównuje odcisk z sekcją „Certyfikat”."),
+        ShareProtocol.Smb => L.T("Windows: wpisz adres w pasku adresu Eksploratora plików. W oknie logowania podaj użytkownika i hasło, zaznacz „Zapamiętaj poświadczenia”.")
+            + "\n\n" + L.T("Mac: Finder, menu Idź, „Połącz z serwerem…”, wpisz adres, potem „Zarejestrowany użytkownik”.")
+            + "\n\n" + L.T("Linux i telefon: wpisz adres w menedżerze plików albo w aplikacji, która obsługuje SMB."),
+        _ => L.T("Program na drugim komputerze pokaże certyfikat tego komputera. Porównaj odcisk z sekcją „Certyfikat” i zaakceptuj. Udostępnienie działa tylko w sieci lokalnej i tylko z szyfrowaniem (FTPS jawny, AUTH TLS)."),
+    };
+
+    /// <summary>Gotowa wiadomość dla drugiej osoby: co to jest, adres, logowanie i ostrzeżenie, którego się przestraszy.</summary>
+    /// <param name="user">Null przy udostępnieniu bez hasła.</param>
+    /// <param name="password">Null, gdy program go nie zna: wtedy wiadomość mówi, że hasło przyjdzie osobno.</param>
+    public static string Message(SharedFolder s, IReadOnlyList<string> addresses, string? user, string? password)
+    {
+        var lines = new List<string> { L.T($"Folder „{s.Name}” ({RightsText(s)})") };
+        if (s.Protocol == ShareProtocol.Smb)
+        {
+            if (WindowsAddress(addresses) is { } unc) lines.Add(L.T($"Windows: {unc}"));
+            if (OtherAddress(addresses) is { } url) lines.Add(L.T($"Mac, Linux, telefon: {url}"));
+        }
+        else if (addresses.Count > 0) lines.Add(L.T($"Adres: {addresses[0]}"));
+        if (user != null) lines.Add(L.T($"Użytkownik: {user}"));
+        if (user != null) lines.Add(password != null ? L.T($"Hasło: {password}") : L.T("Hasło podam osobno."));
+        lines.Add(s.Protocol switch
+        {
+            ShareProtocol.Https => L.T("Działa w tej samej sieci. Przeglądarka ostrzeże o certyfikacie: wybierz „Zaawansowane”, potem „Przejdź dalej”."),
+            ShareProtocol.Smb => L.T("Działa w tej samej sieci. Wpisz adres w menedżerze plików."),
+            _ => L.T("Działa w tej samej sieci. Otwórz adres w programie FileZilla albo WinSCP i zaakceptuj certyfikat."),
+        });
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Adres udziału SMB dla Windows (\\komputer\udział).</summary>
+    public static string? WindowsAddress(IReadOnlyList<string> addresses) => addresses.FirstOrDefault(a => a.StartsWith(@"\\", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Adres udziału SMB dla reszty: z numerem IP, bo nazwy „.local” nie każdy telefon znajdzie. Windows zna tylko swoją
+    /// postać adresu, więc z niej powstaje ta druga.
+    /// </summary>
+    public static string? OtherAddress(IReadOnlyList<string> addresses)
+    {
+        var smb = addresses.Where(a => a.StartsWith("smb://", StringComparison.Ordinal))
+            .Concat(addresses.Where(a => a.StartsWith(@"\\", StringComparison.Ordinal)).Select(a => a[2..].Split('\\', 2)).Where(a => a.Length == 2)
+                .Select(a => $"smb://{a[0]}/{Uri.EscapeDataString(Uri.UnescapeDataString(a[1]))}")).ToList();
+        return smb.FirstOrDefault(a => IPAddress.TryParse(a[6..].Split('/')[0], out _)) ?? smb.FirstOrDefault();
     }
 
     /// <summary>Podpowiedź wiersza w pasku bocznym.</summary>

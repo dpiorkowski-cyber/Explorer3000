@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Explorer3000.Controls;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
 using TextBlock = System.Windows.Controls.TextBlock;
@@ -36,99 +37,145 @@ public sealed class RecommendedDialog : DialogBase
 
     static string WingetPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
 
-    readonly StackPanel _list = new();
+    /// <summary>Czy w systemie jest winget (bez niego nie ma czym instalować).</summary>
+    static bool HasWinget => File.Exists(WingetPath);
+
+    readonly List<Row> _rows = new();
+    bool _busy;
 
     public RecommendedDialog() : base(L.T("Polecane programy"), 760)
     {
+        StatusLines = 2;
         SizeToContent = SizeToContent.Height;
-        MaxHeight = 820;
+        ResizeMode = ResizeMode.NoResize;
 
         var intro = Label(L.T("Programy, które dobrze współpracują z Explorer3000. Instalacja idzie przez winget z oficjalnego repozytorium Microsoftu, w oknie konsoli widać postęp, a niektóre programy poproszą o uprawnienia administratora."), secondary: true, size: 13);
         intro.Margin = new Thickness(0, 0, 0, 12);
-
-        var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        close.Click += (_, _) => Close();
-
+        // Wiersze stoją od razu, przy każdym w stałym miejscu dopiero później wiadomo, co z nim.
+        var list = new StackPanel();
+        foreach (var p in Programs)
+        {
+            var row = new Row(p);
+            row.Install.Click += async (_, _) => await InstallAsync(p, row);
+            _rows.Add(row);
+            list.Children.Add(row.View);
+        }
+        Status.Clear();
+        var close = Primary(L.T("Zamknij"), Close);
+        close.IsCancel = true;
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         body.Children.Add(intro);
-        body.Children.Add(new ScrollViewer { Content = _list, Height = 600, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        body.Children.Add(close);
+        body.Children.Add(new ScrollViewer { Content = list, Height = Math.Min(540, SystemParameters.WorkArea.Height - 280), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        body.Children.Add(Buttons(close));
         SetBody(body);
 
         Loaded += async (_, _) => await RefreshAsync();
     }
 
+    /// <summary>Wiersz programu: opis po lewej, po prawej jeden z trzech stanów w miejscu o stałej szerokości.</summary>
+    sealed class Row
+    {
+        public readonly TextBlock Checking = Label(L.T("Sprawdzam…"), secondary: true, size: 12);
+        public readonly TextBlock Installed = new() { Text = L.T("✓ zainstalowany"), FontWeight = FontWeights.SemiBold };
+        public readonly TextBlock Hint = Steady.Lines(Label("", secondary: true, size: 12), 3);
+        public readonly Button Install;
+        public readonly Variants State;
+        public readonly Border View;
+
+        public Row(Recommended p)
+        {
+            var name = Label(p.Name);
+            name.FontWeight = FontWeights.SemiBold;
+            var text = new StackPanel { Children = { name, Label(p.Description, secondary: true, size: 13) } };
+            Installed.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentTextBrush");
+            Install = Steady.Captions(new Button { Content = L.T("Zainstaluj"), HorizontalAlignment = HorizontalAlignment.Right }, L.T("Zainstaluj"), L.T("Instaluję…"));
+            foreach (var c in new FrameworkElement[] { Checking, Installed, Hint }) c.VerticalAlignment = VerticalAlignment.Center;
+            State = new Variants(Checking, Installed, Install, Hint) { Width = 170, Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            var site = new Button { Content = L.T("Strona www ↗"), ToolTip = p.Url, VerticalAlignment = VerticalAlignment.Center };
+            site.Click += (_, _) => MenuActions.OpenUrl(p.Url);
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(State, 1);
+            Grid.SetColumn(site, 2);
+            grid.Children.Add(text);
+            grid.Children.Add(State);
+            grid.Children.Add(site);
+            View = new Border { Child = grid, Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 8, 8), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1) };
+            View.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        }
+    }
+
     async Task RefreshAsync()
     {
-        _list.Children.Clear();
-        _list.Children.Add(Label(L.T("Sprawdzam, co jest zainstalowane…"), secondary: true));
         var installed = await Task.Run(() => Programs.Select(p =>
         {
             try { return p.Detect(); }
             catch { return false; }
         }).ToArray());
-
-        _list.Children.Clear();
-        bool hasWinget = File.Exists(WingetPath);
-        for (int i = 0; i < Programs.Length; i++)
-            _list.Children.Add(MakeRow(Programs[i], installed[i], hasWinget));
+        for (int i = 0; i < Programs.Length; i++) Show(_rows[i], Programs[i], installed[i], HasWinget);
     }
 
-    UIElement MakeRow(Recommended p, bool installed, bool hasWinget)
+    void Show(Row row, Recommended p, bool installed, bool hasWinget)
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var text = new StackPanel();
-        var name = Label(p.Name);
-        name.FontWeight = FontWeights.SemiBold;
-        text.Children.Add(name);
-        text.Children.Add(Label(p.Description, secondary: true, size: 13));
-        grid.Children.Add(text);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        Grid.SetColumn(actions, 1);
-        grid.Children.Add(actions);
-
-        var site = new Button { Content = L.T("Strona"), Margin = new Thickness(6, 0, 0, 0) };
-        site.Click += (_, _) => MenuActions.OpenUrl(p.Url);
-
         if (installed)
         {
-            var ok = new TextBlock { Text = L.T("✓ zainstalowany"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
-            ok.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
-            actions.Children.Add(ok);
+            row.State.Show(row.Installed);
+            return;
         }
-        else if (hasWinget)
+        if (hasWinget)
         {
-            var install = new Button { Content = L.T("Zainstaluj") };
-            install.Click += async (_, _) =>
-            {
-                install.IsEnabled = false;
-                install.Content = L.T("Instaluję…");
-                try
-                {
-                    var proc = Process.Start(new ProcessStartInfo(WingetPath,
-                        $"install --id {p.WingetId} -e --source winget --accept-source-agreements --accept-package-agreements")
-                    {
-                        UseShellExecute = true,
-                    });
-                    if (proc != null) await proc.WaitForExitAsync();
-                }
-                catch (Exception ex)
-                {
-                    App.Ops.Warn(L.T($"Nie udało się uruchomić winget:\n{ex.Message}"));
-                }
-                AppDetect.Reset();
-                await RefreshAsync();
-            };
-            actions.Children.Add(install);
+            row.Install.Content = L.T("Zainstaluj");
+            row.Install.ToolTip = $"winget install --id {p.WingetId}";
+            row.State.Show(row.Install);
+            Pieces.Enable(row.Install, !_busy, L.T("Poczekaj, aż skończy się poprzednia instalacja."));
+            return;
         }
-        actions.Children.Add(site);
+        row.Hint.Text = L.T("W systemie nie ma winget: pobierz program z jego strony."); // układ: trzy linie o stałej wysokości
+        row.State.Show(row.Hint);
+    }
 
-        var border = new Border { Child = grid, Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1) };
-        border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-        return border;
+    Task InstallAsync(Recommended p, Row row) => RunInstallAsync(p.Name, row, () => WingetAsync(p.WingetId), () => _ = InstallAsync(p, row));
+
+    async Task RunInstallAsync(string name, Row row, Func<Task<string?>> install, Action retry)
+    {
+        if (_busy) return; // winget nie lubi równoległych instalacji
+        _busy = true;
+        foreach (var other in _rows) Pieces.Enable(other.Install, false, L.T("Poczekaj, aż skończy się poprzednia instalacja."));
+        row.Install.Content = L.T("Instaluję…");
+        Status.Info(L.F("Instaluję {0}…", name));
+        string? error;
+        try { error = await install(); }
+        catch (Exception ex) { error = ex.Message; }
+        _busy = false;
+        foreach (var other in _rows) Pieces.Enable(other.Install, true, "");
+        if (error != null) Failed(name, error, retry);
+        else
+        {
+            Status.Ok(L.T($"Zainstalowano: {name}"));
+            App.Ops.Status(L.T($"Zainstalowano: {name}"));
+        }
+        AppDetect.Reset();
+        await RefreshAsync();
+    }
+
+    void Failed(string name, string error, Action retry)
+    {
+        var text = L.T($"Nie udało się zainstalować {name}: {SystemMessages.Explain(error)}");
+        ErrorLog.WriteShown(text);
+        Status.Error(text, (L.T("Spróbuj ponownie"), retry));
+    }
+
+    /// <summary>Instalacja w oknie konsoli winget; null = udało się.</summary>
+    static async Task<string?> WingetAsync(string id)
+    {
+        using var proc = Process.Start(new ProcessStartInfo(WingetPath, $"install --id {id} -e --source winget --accept-source-agreements --accept-package-agreements")
+        {
+            UseShellExecute = true,
+        });
+        if (proc == null) return L.T("Nie udało się uruchomić winget.");
+        await proc.WaitForExitAsync();
+        return proc.ExitCode == 0 ? null : L.T($"Instalacja się nie udała albo została przerwana (winget, kod {proc.ExitCode}). Spróbuj jeszcze raz.");
     }
 }

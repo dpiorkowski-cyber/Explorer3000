@@ -38,7 +38,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
-    Action? _toastAction;
     int _hoverIndex = -1;
 
     Point _tabDragStart;
@@ -66,13 +65,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         InitializeComponent();
         App.Ops = new Operations(this);
+        BuildOverlays();
+        Steady.Line(StatusText);
+        Steady.Line(InfoText);
+        Steady.Room(SortButtonText, SortPrefs.Presets.Select(p => p.Short).ToArray());
+        TabsPlace.SizeChanged += (_, _) => FitTabs();
 
         _saveTimer.Tick += (_, _) =>
         {
             _saveTimer.Stop();
             ConfigService.Save(Cfg);
         };
-        _toastTimer.Tick += (_, _) => HideToast();
+        _toastTimer.Tick += (_, _) =>
+        {
+            if (!_toast.IsMouseOver) HideToast(); // ktoś właśnie czyta albo celuje w przycisk
+        };
         _hoverTimer.Tick += (_, _) =>
         {
             _hoverTimer.Stop();
@@ -319,57 +326,136 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // Pasek stanu i toast
     // =====================================================================
 
-    public void SetStatus(string text) => StatusText.Text = text;
+    public void SetStatus(string text) => StatusText.Text = SystemMessages.Explain(text);
 
+    const double OverlayWidth = 640;
+    readonly Notice _toastText = new() { BorderThickness = default };
+    readonly Notice _problemText = new(3) { BorderThickness = default };
+    readonly StackPanel _problemButtons = new() { Orientation = Orientation.Horizontal, Height = 34, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 4, 10, 10) };
+    Slot _toast = null!, _problem = null!;
+
+    /// <summary>Powiadomienie i błąd u dołu okna: zawsze tej samej wielkości, dłuższy tekst przewija się w środku.</summary>
+    void BuildOverlays()
+    {
+        Slot AtBottom(UIElement content, Brush frame, VerticalAlignment closeAt)
+        {
+            var close = new Button
+            {
+                Content = new Wpf.Ui.Controls.SymbolIcon { Symbol = Wpf.Ui.Controls.SymbolRegular.Dismiss16, FontSize = 12 },
+                Padding = new Thickness(8, 6, 8, 6), Background = Brushes.Transparent, BorderThickness = default,
+                VerticalAlignment = closeAt, Margin = new Thickness(4, 6, 6, 6), ToolTip = L.T("Zamknij powiadomienie"),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(close, L.T("Zamknij powiadomienie"));
+            close.Click += (_, _) => HideToast();
+            DockPanel.SetDock(close, Dock.Right);
+            var row = new DockPanel();
+            row.Children.Add(close);
+            row.Children.Add(content);
+            var bar = new Border
+            {
+                Width = OverlayWidth, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = frame, Child = row,
+            };
+            bar.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+            bar.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+            var place = new Slot(bar) { Margin = new Thickness(0, 0, 0, 18) };
+            Grid.SetColumnSpan(place, 7);
+            return place;
+        }
+        _toast = AtBottom(_toastText, (Brush)FindResource("E3AccentBrush"), VerticalAlignment.Center);
+        // Błąd ma przyciski pod tekstem: obok niego zostawało miejsca na trzy słowa w linii.
+        var problem = new StackPanel();
+        problem.Children.Add(_problemText);
+        problem.Children.Add(_problemButtons);
+        _problem = AtBottom(problem, Look.Error, VerticalAlignment.Top);
+        CenterGrid.Children.Add(_toast);
+        CenterGrid.Children.Add(_problem);
+        CenterGrid.SizeChanged += (_, _) =>
+        {
+            // układ: zależy tylko od szerokości okna. W szerokim karty stają obok powiadomienia, w wąskim nad miejscem na nie.
+            ProgressHost.Margin = new Thickness(0, 0, 18, CenterGrid.ActualWidth >= OverlayWidth + 2 * (380 + 18 + 12) ? 18 : 150);
+        };
+    }
+
+    /// <summary>Powiadomienie u dołu okna, samo znika. Z przyciskiem, gdy jest co dalej zrobić.</summary>
     public void ShowToast(string text, string? actionText, Action? action)
     {
-        ToastText.Text = text;
-        _toastAction = action;
-        ToastButton.Content = actionText;
-        ToastButton.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
-        Toast.Visibility = Visibility.Visible;
-        _toastTimer.Stop();
+        HideToast();
+        _toastText.Info(SystemMessages.Explain(text), action == null ? [] : [(actionText!, () =>
+        {
+            HideToast();
+            action();
+        })]);
+        _toastText.Background = null; // tło daje cały pasek
+        _toast.Shown = true;
+        _toastTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(text.Length / 12.0, 8, 20));
         _toastTimer.Start();
     }
 
-    /// <summary>
-    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
-    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
-    /// </summary>
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
+    /// <summary>Coś się nie udało: komunikat zostaje, aż ktoś go zamknie albo wybierze, co dalej.</summary>
+    public void ShowProblem(string text, params (string Label, Action Run)[] actions)
     {
-        PromptText.Text = text;
-        PromptText.FontSize = emphasis ? 15 : 14;
-        PromptText.FontWeight = emphasis ? FontWeights.SemiBold : FontWeights.Normal;
-        PromptText.MaxWidth = emphasis ? 640 : 560;
-        PromptBar.Padding = emphasis ? new Thickness(20, 14, 20, 14) : new Thickness(16, 8, 16, 8);
-        PromptBar.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
-        if (emphasis) PromptBar.BorderBrush = Look.Prompt;
-        else PromptBar.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
-        PromptBar.Effect = emphasis
-            ? new System.Windows.Media.Effects.DropShadowEffect { Color = Look.Of(ThemeSlot.Prompt).Color, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.7 }
-            : null;
-        PromptButtons.Children.Clear();
-        bool first = true;
+        HideToast();
+        _problemText.Error(text);
+        _problemText.Background = null;
+        _problemButtons.Children.Clear(); // układ: rząd przycisków ma stałą wysokość, a pasek stałą szerokość
+        foreach (var (label, run) in actions.DefaultIfEmpty((L.T("OK"), () => { })))
+        {
+            var b = new Button { Content = label, Margin = new Thickness(8, 0, 0, 0) };
+            b.Click += (_, _) =>
+            {
+                HideToast();
+                run();
+            };
+            _problemButtons.Children.Add(b);
+        }
+        _problem.Shown = true;
+    }
+
+    /// <summary>
+    /// Pytanie z kilkoma przyciskami u góry okna (np. nowa wersja programu), znika po wybraniu odpowiedzi. Gruba ramka, cień
+    /// i wyróżniony pierwszy przycisk, żeby go nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    {
+        var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Margin = new Thickness(6, 0, 0, 0), Padding = emphasis ? new Thickness(16, 7, 16, 7) : new Thickness(12, 4, 12, 4) };
-            if (emphasis && first)
+            var b = new Button { Content = label, Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(6, 6, 0, 0) };
+            if (row.Children.Count == 0)
             {
                 b.Background = Look.Prompt;
                 b.Foreground = Look.OnPrompt;
                 b.FontWeight = FontWeights.SemiBold;
             }
-            first = false;
             b.Click += (_, _) =>
             {
-                PromptBar.Visibility = Visibility.Collapsed;
+                HidePrompt();
                 action();
             };
-            PromptButtons.Children.Add(b);
+            row.Children.Add(b);
         }
-        PromptBar.Visibility = Visibility.Visible;
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(row);
+        var bar = new Border
+        {
+            Width = OverlayWidth,
+            Padding = new Thickness(20, 14, 20, 14),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(2.5),
+            BorderBrush = Look.Prompt,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Look.Of(ThemeSlot.Prompt).Color, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.7 },
+            Child = content,
+        };
+        bar.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
+        bar.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        HidePrompt();
+        PromptHost.Children.Add(bar);
     }
+
+    // układ: pasek pytania leży nad panelami, powstaje od razu w całości i nic od niego nie zależy
+    void HidePrompt() => PromptHost.Children.Clear();
 
     /// <summary>Karta postępu z „Przerwij” w prawym dolnym rogu; Dispose ją zamyka.</summary>
     public ProgressCard StartProgress(string title, int delayMs = 0)
@@ -382,15 +468,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void HideToast()
     {
         _toastTimer.Stop();
-        Toast.Visibility = Visibility.Collapsed;
-        _toastAction = null;
-    }
-
-    void ToastButton_Click(object sender, RoutedEventArgs e)
-    {
-        var action = _toastAction;
-        HideToast();
-        action?.Invoke();
+        _toast.Shown = _problem.Shown = false;
     }
 
     public void RefreshVisiblePanes()
@@ -493,13 +571,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             _preview = new PreviewPanel();
             _preview.CloseRequested += TogglePreview;
-            PreviewHost.Content = _preview;
+            PreviewHost.Content = _preview; // układ: panel podglądu powstaje raz, w kolumnie o ustalonej szerokości
         }
         PreviewColumn.MinWidth = visible ? 200 : 0;
         PreviewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
         PreviewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        PreviewHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        PreviewSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        PreviewHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: kolumnę podglądu włącza i wyłącza użytkownik
+        PreviewSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: jw.
         UpdatePreview();
     }
 
@@ -657,7 +735,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Dictionary<PaneState, FilePane>? reuse = null;
         if (_views.Remove(ws, out var old))
         {
-            WorkspaceHost.Children.Remove(old.Root);
+            WorkspaceHost.Children.Remove(old.Root); // układ: obszar zajmuje całe miejsce paneli, nic od niego nie zależy
             reuse = new Dictionary<PaneState, FilePane>(old.AllPanes);
         }
         ws.Normalize();
@@ -671,7 +749,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void DropView(Workspace ws)
     {
         if (!_views.Remove(ws, out var view)) return;
-        WorkspaceHost.Children.Remove(view.Root);
+        WorkspaceHost.Children.Remove(view.Root); // układ: jw.
         foreach (var pane in view.AllPanes.Values)
             pane.Shutdown();
     }
@@ -682,9 +760,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void RebuildTabs()
     {
-        TabsPanel.Children.Clear();
+        TabsPanel.Children.Clear(); // układ: równe zakładki, zaraz wracają w te same miejsca
         for (int i = 0; i < Cfg.Workspaces.Count; i++)
-            TabsPanel.Children.Add(CreateTab(i));
+            TabsPanel.Children.Add(CreateTab(i)); // układ: zakładki mają równą szerokość, przebudowane stają w tych samych miejscach
+        FitTabs();
         // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
         Dispatcher.BeginInvoke(ShowActiveTab, System.Windows.Threading.DispatcherPriority.Loaded);
     }
@@ -703,27 +782,26 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         UpdateTabArrows();
     }
 
-    void UpdateTabArrows()
+    const double TabWidth = 150, TabGap = 4;
+
+    /// <summary>Strzałki po bokach są, gdy zakładki nie mieszczą się w oknie.</summary>
+    void FitTabs()
     {
-        bool overflow = TabsScroll.ExtentWidth > TabsScroll.ViewportWidth + 1;
-        var left = overflow && TabsScroll.HorizontalOffset > 1 ? Visibility.Visible : Visibility.Collapsed;
-        var right = overflow && TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (left != TabsLeftButton.Visibility || right != TabsRightButton.Visibility) _arrowsToggled = true;
-        TabsLeftButton.Visibility = left;
-        TabsRightButton.Visibility = right;
+        const double addButton = 60;
+        bool arrows = Cfg.Workspaces.Count * (TabWidth + TabGap) + addButton > TabsPlace.ActualWidth;
+        // układ: zależą tylko od szerokości okna i liczby obszarów, przewijanie je wyszarza, a nie chowa
+        TabsLeftButton.Visibility = TabsRightButton.Visibility = arrows ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    bool _arrowsToggled;
+    void UpdateTabArrows()
+    {
+        TabsLeftButton.IsEnabled = TabsScroll.HorizontalOffset > 1;
+        TabsRightButton.IsEnabled = TabsScroll.HorizontalOffset < TabsScroll.ScrollableWidth - 1;
+    }
 
     void TabsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateTabArrows();
 
-    // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
-    // zakładki (inaczej strzałki mogły nie dawać przewinąć do końca).
-    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (_arrowsToggled) _arrowsToggled = false;
-        else ShowActiveTab();
-    }
+    void TabsScroll_SizeChanged(object sender, SizeChangedEventArgs e) => ShowActiveTab();
 
     void TabsScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
@@ -743,24 +821,24 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var ws = Cfg.Workspaces[index];
         bool active = index == Cfg.ActiveWorkspace;
 
-        var text = new TextBlock
+        var text = Steady.Line(new TextBlock
         {
-            Text = ws.Name,
+            Text = ws.IsTemporary ? "📂 " + ws.Name : ws.Name,
             VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
             FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-        };
-        if (ws.IsTemporary) text.Text = "📂 " + ws.Name;
-        FrameworkElement content = text;
+        });
+        var content = new DockPanel();
+        TextBlock? close = null;
         if (ws.IsTemporary)
         {
-            var close = new TextBlock
+            close = new TextBlock
             {
                 Text = "✕",
-                Margin = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
                 ToolTip = L.T("Zamknij zakładkę"),
-                Foreground = text.Foreground,
             };
             if (!active) close.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             close.MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -770,17 +848,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 _tabPressIndex = -1;
                 CloseWorkspace(index);
             };
-            var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            sp.Children.Add(text);
-            sp.Children.Add(close);
-            content = sp;
+            DockPanel.SetDock(close, Dock.Right);
+            content.Children.Add(close);
         }
+        content.Children.Add(text);
 
         var tab = new Border
         {
             Child = content,
-            Padding = new Thickness(16, 6, 16, 6),
-            Margin = new Thickness(0, 0, 4, 0),
+            Width = TabWidth,
+            Padding = new Thickness(10, 6, 10, 6),
+            Margin = new Thickness(0, 0, TabGap, 0),
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
@@ -793,7 +871,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             tab.SetResourceReference(Border.BackgroundProperty, "E3AccentBrush");
             tab.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
             text.Foreground = Look.OnAccent;
-            if (content is StackPanel tsp && tsp.Children.Count > 1 && tsp.Children[1] is TextBlock x) x.Foreground = Look.OnAccent;
+            if (close != null) close.Foreground = Look.OnAccent;
         }
         else
         {
@@ -915,7 +993,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void RenameWorkspace(int index)
     {
         var ws = Cfg.Workspaces[index];
-        var dlg = new InputDialog(L.T("Zmień nazwę obszaru"), L.T("Nazwa:"), ws.Name) { Owner = this };
+        var dlg = new InputDialog(L.T("Zmień nazwę obszaru"), L.T("Nazwa obszaru:"), ws.Name, ok: L.T("Zmień nazwę"), check: NameRules.Any) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
         ws.Name = dlg.Value.Trim();
         RebuildTabs();
@@ -992,8 +1070,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (Cfg.Workspaces.Count(w => !w.IsTemporary) <= 1) return;
         var ws = Cfg.Workspaces[index];
-        if (MessageBox.Show(this, L.T($"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka."),
-                L.T("Usuń obszar"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!Pieces.Confirm(this, L.T("Usuń obszar"),
+                L.T($"Usunąć obszar „{ws.Name}”?\n\nZniknie jego układ paneli i zapamiętane foldery domowe. Pliki zostaną na swoich miejscach."),
+                L.T("Usuń"), L.T("Anuluj")))
             return;
 
         var active = Cfg.Workspaces[Cfg.ActiveWorkspace];
@@ -1031,7 +1110,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var ws = Cfg.Workspaces[index];
         var current = ws.Panes.FirstOrDefault()?.CurrentPath;
         var dlg = new InputDialog(L.T("Zachowaj jako obszar"), L.T("Nazwa obszaru:"),
-            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : L.T("Nowy obszar")) { Owner = this };
+            current != null && !KnownPaths.IsThisPc(current) ? PathUtil.DisplayName(current) : L.T("Nowy obszar"), ok: L.T("Zachowaj"), check: NameRules.Any) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.Value)) return;
         ws.Name = dlg.Value.Trim();
         ws.IsTemporary = false;
@@ -1219,11 +1298,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void ApplySidebarVisibility()
     {
         bool visible = Cfg.SidebarVisible;
-        SidebarColumn.MinWidth = visible ? 150 : 0;
+        SidebarColumn.MinWidth = visible ? AppConfig.MinSidebarWidth : 0;
         SidebarColumn.Width = visible ? new GridLength(Cfg.SidebarWidth) : new GridLength(0);
         SidebarSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        SidebarHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        SidebarSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SidebarHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: pasek boczny włącza i wyłącza użytkownik
+        SidebarSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: jw.
     }
 
     void ToggleSidebar()
@@ -1248,12 +1327,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         FavoritesColumn.MinWidth = visible ? min : 0;
         FavoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         FavoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        FavoritesHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        FavoritesSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        FavoritesHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: panel ulubionych włącza i wyłącza użytkownik
+        FavoritesSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; // układ: jw.
         FavoritesIcon.Filled = visible;
         if (visible)
         {
-            FavoritesIcon.SetResourceReference(ForegroundProperty, "E3AccentBrush");
+            FavoritesIcon.SetResourceReference(ForegroundProperty, "E3AccentTextBrush");
             _favorites.Refresh();
         }
         else
@@ -1484,7 +1563,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         FrameworkElement Row(ImageSource? icon, string text, string? detail, string path, double? usage = null, Action? click = null)
         {
-            var name = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300 };
+            var name = Steady.Line(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
             var line = new DockPanel();
             var img = new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(img, Dock.Left);
@@ -1511,39 +1590,50 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 12, Opacity = 0.7, Margin = new Thickness(8, 10, 0, 3) };
 
-        var body = new StackPanel { Width = 440, Margin = new Thickness(8) };
-
-        // Wpisana ścieżka z podpowiedziami.
-        var box = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 0, 0, 4) };
-        var hintsList = new StackPanel();
-        void ShowHints()
+        // Miejsca do wyboru albo, w trakcie pisania, pasujące foldery: na zmianę w tej samej liście stałej wysokości.
+        var body = new StackPanel();
+        var hints = new StackPanel();
+        static ScrollViewer List(StackPanel rows) => new() { Content = rows, Height = 400, Margin = new Thickness(0, 4, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        ScrollViewer places = List(body), matching = List(hints);
+        var lists = new Variants(places, matching);
+        var box = new Wpf.Ui.Controls.TextBox { PlaceholderText = L.T(@"C:\ścieżka\do\folderu") };
+        var help = Steady.Line(new TextBlock { FontSize = 12, Margin = new Thickness(8, 4, 8, 0) });
+        void Help(string? problem = null)
         {
-            hintsList.Children.Clear();
+            help.Text = problem ?? L.T("Enter analizuje wpisany folder. Możesz też wybrać z listy.");
+            if (problem == null) help.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            else help.Foreground = Look.Warning;
+        }
+        Help();
+        box.TextChanged += (_, _) =>
+        {
+            Help();
+            // układ: lista pasujących folderów przewija się w miejscu stałej wysokości
+            hints.Children.Clear();
             var text = box.Text.Trim().Trim('"');
+            matching.ScrollToTop();
+            lists.Show(text.Length < 2 ? places : matching);
             if (text.Length < 2) return;
             try
             {
                 string? dir = text.EndsWith('\\') ? text : Path.GetDirectoryName(text);
                 string prefix = text.EndsWith('\\') ? "" : Path.GetFileName(text);
-                if (dir == null || !Directory.Exists(dir)) return;
-                var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
-                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", opts).Take(8))
-                    hintsList.Children.Add(Row(ShellPathIcons.Get(d), d, null, d));
+                if (dir != null && Directory.Exists(dir))
+                    foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System })
+                                 .Take(200).Order(StringComparer.CurrentCultureIgnoreCase).Take(20))
+                        hints.Children.Add(Row(ShellPathIcons.Get(d), PathUtil.DisplayName(d), null, d)); // sama nazwa: początek ścieżki stoi w polu, całość w dymku
             }
-            catch { }
-        }
-        box.TextChanged += (_, _) => ShowHints();
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { } // niżej: brak pasujących
+            if (hints.Children.Count == 0 && !Directory.Exists(text)) Help(L.T("Nie ma folderu, który tak się zaczyna. Popraw ścieżkę."));
+        };
         box.KeyDown += (_, ev) =>
         {
             if (ev.Key != Key.Enter) return;
             ev.Handled = true;
             var p = box.Text.Trim().Trim('"');
             if (Directory.Exists(p)) Analyze(p);
-            else SetStatus(L.T($"Nie ma takiego folderu: {p}"));
+            else Help(L.T("Nie ma takiego folderu. Popraw ścieżkę albo wybierz z listy."));
         };
-        body.Children.Add(Header(L.T("Ścieżka (Enter analizuje)")));
-        body.Children.Add(box);
-        body.Children.Add(hintsList);
 
         // Foldery otwarte w panelach, aktywny pierwszy.
         var view = CurrentView;
@@ -1560,20 +1650,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     p == view?.Active ? L.T("aktywny panel") : null, p.State.CurrentPath));
         }
 
-        // Dyski z zajętością.
-        // Dochodzą po chwili: odłączony dysk sieciowy odpowiada po kilkunastu sekundach.
-        var disks = new StackPanel();
-        body.Children.Add(disks);
-        _ = FillDisks();
-        async Task FillDisks()
-        {
-            var drives = (await Task.Run(DriveList.Get)).Where(d => !d.Locked && d.Total > 0).ToList();
-            if (drives.Count == 0) return;
-            disks.Children.Add(Header(L.T("Dyski")));
-            foreach (var d in drives)
-                disks.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, L.T($"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}"), d.Root, 1.0 - (double)d.Free / d.Total));
-        }
-
         // Duplikaty: okno szukania kopii, startuje z folderem aktywnego panelu (więcej folderów dodaje się w oknie).
         body.Children.Add(Header(L.T("Duplikaty")));
         var dupFolder = view?.Active is { IsThisPc: false, IsRemote: false } activePane && FolderProbe.Exists(activePane.State.CurrentPath) ? activePane.State.CurrentPath : null;
@@ -1584,7 +1660,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else DuplicatesDialog.ShowFor();
         }));
 
-        var border = new Border { Child = new ScrollViewer { Content = body, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
+        // Dyski na końcu, bo dochodzą po chwili: odłączony dysk sieciowy odpowiada po kilkunastu sekundach.
+        body.Children.Add(Header(L.T("Dyski")));
+        var disks = new StackPanel();
+        var loading = Steady.Line(new TextBlock { Text = L.T("Wczytywanie…"), Margin = new Thickness(8, 5, 8, 5) });
+        loading.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        disks.Children.Add(loading);
+        body.Children.Add(disks);
+        _ = FillDisks();
+        async Task FillDisks()
+        {
+            var drives = (await Task.Run(DriveList.Get)).Where(d => !d.Locked && d.Total > 0).ToList();
+            disks.Children.Clear(); // układ: dyski są ostatnie na liście przewijanej w miejscu stałej wysokości
+            foreach (var d in drives)
+                disks.Children.Add(Row(ShellPathIcons.Get(d.Root), d.DisplayName, L.T($"{Fmt.Size(d.Total - d.Free)} z {Fmt.Size(d.Total)}"), d.Root, 1.0 - (double)d.Free / d.Total));
+        }
+
+        var content = new StackPanel { Width = 440, Margin = new Thickness(8) };
+        content.Children.Add(box);
+        content.Children.Add(help);
+        content.Children.Add(lists);
+        var border = new Border { Child = content, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
         border.SetResourceReference(Border.BackgroundProperty, "ApplicationBackgroundBrush");
         border.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         border.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -1639,7 +1735,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         double rw = view.Root.ActualWidth, rh = view.Root.ActualHeight;
         double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
         var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
-        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var hint = Steady.Line(new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 });
         var popup = new System.Windows.Controls.Primitives.Popup
         {
             PlacementTarget = CompareMenuButton,
@@ -1652,7 +1748,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         void Paint()
         {
-            hint.Text = first == null ? L.T("Wybierz pierwszy panel") : L.T($"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)");
+            hint.Text = first == null ? L.T("Kliknij pierwszy panel do porównania") : L.T("Kliknij drugi panel, porównanie zacznie się od razu");
             foreach (var (p, t) in tiles)
             {
                 if (p == first) t.SetResourceReference(Border.BackgroundProperty, "SystemAccentColorPrimaryBrush");
@@ -1673,7 +1769,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 Padding = new Thickness(4),
                 Cursor = ok ? Cursors.Hand : Cursors.Arrow,
                 Opacity = ok ? 1 : 0.4,
-                ToolTip = p.IsThisPc ? L.T("Ten komputer") : p.State.CurrentPath,
+                ToolTip = ok ? p.State.CurrentPath : L.T("Tu nie ma folderu, który da się porównać. Otwórz w tym panelu zwykły folder."),
                 Child = new TextBlock
                 {
                     Text = p.IsThisPc ? L.T("Ten komputer") : PathUtil.DisplayName(p.State.CurrentPath),
@@ -1709,7 +1805,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         Paint();
 
-        var body = new StackPanel { Margin = new Thickness(12) };
+        canvas.HorizontalAlignment = HorizontalAlignment.Center;
+        var body = new StackPanel { Margin = new Thickness(12), Width = maxW };
         body.Children.Add(hint);
         body.Children.Add(canvas);
         var border = new Border { Child = body, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
@@ -1747,7 +1844,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     void SidebarSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {
-        Cfg.SidebarWidth = Math.Clamp(SidebarColumn.ActualWidth, 150, 600);
+        Cfg.SidebarWidth = Math.Clamp(SidebarColumn.ActualWidth, AppConfig.MinSidebarWidth, 600);
         ScheduleSave();
     }
 
@@ -1779,7 +1876,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     void UpdateLayoutButton()
     {
         var t = LayoutTemplates.Get(CurrentWorkspace.Template);
-        LayoutButton.Content = BuildThumb(t, 24, 16, true);
+        LayoutButton.Content = BuildThumb(t, 24, 16, true); // układ: miniatura układu ma zawsze 24x16
         LayoutButton.ToolTip = LayoutTip(t.DisplayName);
     }
 
@@ -1806,11 +1903,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 Content = stack,
                 Margin = new Thickness(3),
-                Padding = new Thickness(8, 8, 8, 6),
+                Padding = active ? new Thickness(7, 7, 7, 5) : new Thickness(8, 8, 8, 6), // z grubszą ramką kafelek ma tę samą wielkość
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 BorderThickness = new Thickness(active ? 2 : 1),
             };
-            if (active) btn.SetResourceReference(Control.BorderBrushProperty, "E3AccentBrush");
+            if (active) btn.SetResourceReference(Control.BorderBrushProperty, "E3AccentTextBrush");
             var id = t.Id;
             btn.Click += (_, _) =>
             {
@@ -1919,24 +2016,26 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var settings = new MenuItem { Header = L.T("Ustawienia programu…") };
         settings.Click += (_, _) => ShowProgramSettings();
         cm.Items.Add(settings);
-        var analysis = new MenuItem { Header = L.T("Analiza plików") };
-        var limit = new MenuItem { Header = L.T($"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…") };
+        var analysis = new MenuItem { Header = L.T("Widok analityka: co liczyć samo") };
+        analysis.Items.Add(new MenuItem { Header = L.T("Sumy kontrolne, podpisy i entropia. Pozostałe pliki policzysz klawiszem F9."), IsEnabled = false });
+        var limit = new MenuItem { Header = L.T($"Tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…") };
         limit.Click += (_, _) =>
         {
-            var dlg = new InputDialog(L.T("Limit analizy"), L.T("Pliki większe niż (MB) są liczone tylko na żądanie (F9):"), Cfg.AnalystMaxFileSizeMb.ToString()) { Owner = this };
-            if (dlg.ShowDialog() == true && int.TryParse(dlg.Value.Trim(), out var mb) && mb > 0)
-            {
-                Cfg.AnalystMaxFileSizeMb = mb;
-                ScheduleSave();
-            }
+            static int? Megabytes(string text) => int.TryParse(text.Trim(), out var n) && n is >= 1 and <= 100_000 ? n : null;
+            var dlg = new InputDialog(L.T("Widok analityka"), L.T("Największy plik liczony samoczynnie, w MB. Większe policzysz klawiszem F9:"), Cfg.AnalystMaxFileSizeMb.ToString(),
+                ok: L.T("Zapisz"), check: text => Megabytes(text) == null ? L.T("Wpisz liczbę od 1 do 100000.") : null) { Owner = this };
+            if (dlg.ShowDialog() != true || Megabytes(dlg.Value) is not { } mb) return;
+            Cfg.AnalystMaxFileSizeMb = mb;
+            ScheduleSave();
+            SetStatus(L.T($"Widok analityka liczy samoczynnie pliki do {mb} MB"));
         };
-        var net = new MenuItem { Header = L.T("Automatycznie na dyskach sieciowych"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnNetwork };
+        var net = new MenuItem { Header = L.T("Także na dyskach sieciowych (pobiera całe pliki przez sieć)"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnNetwork };
         net.Click += (_, _) =>
         {
             Cfg.AnalystAutoOnNetwork = net.IsChecked;
             ScheduleSave();
         };
-        var removable = new MenuItem { Header = L.T("Automatycznie na dyskach wymiennych"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnRemovable };
+        var removable = new MenuItem { Header = L.T("Także na dyskach USB, kartach i płytach (czyta całe pliki)"), IsCheckable = true, IsChecked = Cfg.AnalystAutoOnRemovable };
         removable.Click += (_, _) =>
         {
             Cfg.AnalystAutoOnRemovable = removable.IsChecked;

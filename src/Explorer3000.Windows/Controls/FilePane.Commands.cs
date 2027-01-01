@@ -22,6 +22,8 @@ public partial class FilePane
             Thumbnails = _thumbMode,
             CanPaste = App.Ops.CanPaste,
             CanPasteShortcut = App.Ops.CanPasteShortcut,
+            CanBack = _back.Count > 0,
+            CanForward = _forward.Count > 0,
         };
     }
 
@@ -125,7 +127,7 @@ public partial class FilePane
     public void RefreshShortcutTips()
     {
         BackButton.ToolTip = Keys.Map.Tip(L.T("Wstecz"), Cmd.Back);
-        ForwardButton.ToolTip = Keys.Map.Tip(L.T("Dalej"), Cmd.Forward);
+        ForwardButton.ToolTip = Keys.Map.Tip(L.T("Naprzód"), Cmd.Forward);
         RefreshButton.ToolTip = Keys.Map.Tip(L.T("Odśwież"), Cmd.Refresh);
         AnalystButton.ToolTip = Keys.Map.Tip(L.T("Widok analityka"), Cmd.Analyst);
         SearchButton.ToolTip = Keys.Map.Tip(L.T("Szukaj (albo zacznij pisać)"), Cmd.Search);

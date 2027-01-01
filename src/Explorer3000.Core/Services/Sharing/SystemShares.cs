@@ -75,23 +75,6 @@ public static class SmbNames
         return ($@"\\{host}\{shareName}", $"smb://{host}/{Uri.EscapeDataString(shareName)}");
     }
 
-    /// <summary>Jak połączyć się z udziałem z innych urządzeń (koniec kreatora logowania).</summary>
-    public static string ConnectInstructions(string shareName, string? ip, string user)
-    {
-        var (unc, url) = ConnectAddresses(shareName, ip);
-        return string.Join("\n\n",
-            L.T($"Windows: wpisz {unc} w pasku adresu Eksploratora plików albo Explorer3000. W oknie logowania podaj użytkownika {user} i hasło (zaznacz „Zapamiętaj poświadczenia”)."),
-            L.T($"Mac: Finder → Idź → Połącz z serwerem… → {url}, potem „Zarejestrowany użytkownik”."),
-            L.T($"Linux i telefon (np. aplikacja plików z obsługą SMB): {url}, użytkownik {user}."));
-    }
-
-    /// <summary>Dane logowania do skopiowania i wysłania komuś.</summary>
-    public static string CredentialsText(string shareName, string? ip, string user, string password)
-    {
-        var (unc, url) = ConnectAddresses(shareName, ip);
-        return L.T($"Adres: {unc} (Windows) albo {url}\nUżytkownik: {user}\nHasło: {password}");
-    }
-
     /// <summary>Nazwa udziału: bez znaków niedozwolonych w SMB, do 80 znaków.</summary>
     public static string? NameError(string name)
     {

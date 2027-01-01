@@ -61,9 +61,10 @@ sealed class BackgroundLayer : Panel
         }
         bool tiled = background.Tiled;
         _image.Source = _picture;
+        // układ: warstwy tła leżą pod całą zawartością okna i niczego w nim nie przesuwają
         _image.IsVisible = _picture != null && !tiled;
-        _tiles.IsVisible = _picture != null && tiled || background.Pattern != WindowPattern.None;
-        _dim.IsVisible = _picture != null;
+        _tiles.IsVisible = _picture != null && tiled || background.Pattern != WindowPattern.None;  // układ: tło, jak wyżej
+        _dim.IsVisible = _picture != null;  // układ: tło, jak wyżej
         _dim.Opacity = background.Dim / 100.0;
         IsVisible = _picture != null || background.Pattern != WindowPattern.None;
         if (background.Pattern == WindowPattern.None)

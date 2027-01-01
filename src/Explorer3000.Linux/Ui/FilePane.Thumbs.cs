@@ -32,6 +32,7 @@ public partial class FilePane
     Button _viewButton = null!;
     TextBlock _viewIcon = null!;
     Slider _thumbSlider = null!;
+    Slot _thumbSliderSlot = null!;
     Border _gridHost = null!;
     bool _thumbMode;
     bool _syncingSelection;
@@ -46,11 +47,10 @@ public partial class FilePane
     public static event Action<FilePane, int>? ThumbSizeChanged;
 
     /// <summary>Przycisk lista / miniatury i suwak rozmiaru do nagłówka (prawa strona, przed „Szukaj”).</summary>
-    void BuildThumbControls(Panel right)
+    void BuildThumbControls(Panel right, Button viewButton)
     {
-        _viewIcon = Look.Symbol(Look.Sym.Grid);
-        _viewButton = new Button { Content = _viewIcon, Padding = new Thickness(7, 5), Margin = new Thickness(0, 0, 2, 0), Background = Brushes.Transparent };
-        _viewButton.Click += (_, _) => ToggleThumbs();
+        _viewButton = viewButton;
+        _viewIcon = (TextBlock)viewButton.Content!;
         _thumbSlider = new Slider
         {
             Minimum = ViewPrefs.MinSize,
@@ -58,7 +58,6 @@ public partial class FilePane
             Width = 90,
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
             SmallChange = 16,
             LargeChange = 32,
         };
@@ -70,7 +69,7 @@ public partial class FilePane
             if (e.Property == RangeBase.ValueProperty) SetThumbSize((int)Math.Round(_thumbSlider.Value), save: true);
         };
         right.Children.Insert(0, _viewButton);
-        right.Children.Insert(0, _thumbSlider);
+        right.Children.Insert(0, _thumbSliderSlot = new Slot(_thumbSlider));
         SizeChanged += (_, e) =>
         {
             if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 1) UpdateViewButton();
@@ -92,7 +91,7 @@ public partial class FilePane
         };
     }
 
-    /// <summary>Siatka miniatur w tym samym wierszu co lista.</summary>
+    /// <summary>Siatka miniatur w tym samym miejscu co lista.</summary>
     ListBox BuildThumbList(Border gridHost)
     {
         _gridHost = gridHost;
@@ -101,8 +100,7 @@ public partial class FilePane
             SelectionMode = SelectionMode.Multiple,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Margin = new Thickness(6, 0, 4, 4),
-            IsVisible = false,
+            Margin = new Thickness(6, 0, 4, 0),
             // Bez tego klik w puste miejsce zostawiał klawiaturę w poprzednim panelu i Ctrl+V nie działało.
             Focusable = true,
             FocusAdorner = null,
@@ -171,18 +169,17 @@ public partial class FilePane
 
     void UpdateViewHosts()
     {
-        _gridHost.IsVisible = !_thumbMode;
-        _thumbs.IsVisible = _thumbMode && _grid.IsVisible;
+        _listSlot.Shown = !_thumbMode;
+        _thumbSlot.Shown = _thumbMode;
         UpdateColumnView();
     }
 
     void UpdateViewButton()
     {
+        // układ: obie ikony mają tę samą szerokość
         _viewIcon.Text = (_thumbMode ? Look.Sym.List : Look.Sym.Grid).ToString();
-        ToolTip.SetTip(_viewButton, _thumbMode ? L.T("Lista szczegółów (zapamiętane dla tego folderu)") : L.T("Miniatury (zapamiętane dla tego folderu)"));
-        _viewButton.IsVisible = !IsPlace && !_overflow.Contains(_viewButton);
-        _thumbSlider.IsVisible = _thumbMode && Bounds.Width > 430;
-        _fitHeader?.Invoke(); // suwak i „miniatury” pojawiają się i znikają - przyciski trzeba dopasować od nowa
+        _thumbSliderSlot.Shown = _thumbMode;
+        UpdateHeaderButtons();
     }
 
     /// <summary>Przełącza lista / miniatury dla bieżącego folderu i zapamiętuje wybór.</summary>
@@ -373,7 +370,7 @@ public partial class FilePane
         var item = ShownItem(name, target);
         if (item == null || TopLevel.GetTopLevel(this) is not Window owner) return;
         _grid.SelectedItem = item;
-        var newName = await Dialogs.Input(owner, L.T("Zmień nazwę"), L.T("Nowa nazwa:"), item.Name, selectWithoutExtension: !item.IsDirectory);
+        var newName = await Dialogs.Input(owner, L.T("Zmień nazwę"), L.T("Nowa nazwa:"), item.Name, selectWithoutExtension: !item.IsDirectory, ok: L.T("Zmień nazwę"), check: name => NameRules.File(name));
         if (newName == null) return;
         _inlineItem = item;
         _renameBox.Text = newName;
@@ -418,13 +415,13 @@ public partial class FilePane
         {
             _version++;
             _requested = false;
-            _image.IsVisible = false;
+            _image.IsVisible = false; // układ: kafelek ma stałą wielkość, a ikona i miniatura to samo miejsce
             _image.Source = null;
-            _icon.IsVisible = true;
+            _icon.IsVisible = true; // układ: kafelek ma stałą wielkość, a ikona i miniatura to samo miejsce
             var item = DataContext as FileItem;
             _icon.Data = Look.GeometryFor(item);
             _icon.Fill = Look.BrushFor(item);
-            _name.Text = item?.DisplayName;
+            _name.Text = item?.DisplayName; // układ: nazwa ma stałe dwa wiersze
             ToolTip.SetTip(this, item?.Name);
         }
 
@@ -439,8 +436,8 @@ public partial class FilePane
                 bmp = await Thumbnails.GetAsync(item, px, remote, () => Volatile.Read(ref _version) == version);
             if (version != _version || bmp == null) return;
             _image.Source = bmp;
-            _image.IsVisible = true;
-            _icon.IsVisible = false;
+            _image.IsVisible = true; // układ: kafelek ma stałą wielkość, a ikona i miniatura to samo miejsce
+            _icon.IsVisible = false; // układ: kafelek ma stałą wielkość, a ikona i miniatura to samo miejsce
         }
     }
 }

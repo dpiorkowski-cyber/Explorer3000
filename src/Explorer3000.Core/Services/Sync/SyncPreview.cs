@@ -16,7 +16,7 @@ public sealed class SyncPreviewRow
     public long Bytes { get; init; }
     public string SizeText => Change is SyncChange.Folder or SyncChange.Conflict or SyncChange.Error || Bytes == 0 && IsDirectory ? "" : Fmt.Size(Bytes);
     public DateTime? Modified { get; init; }
-    public string ModifiedText => Modified is { } m ? m.ToString("yyyy-MM-dd HH:mm") : "";
+    public string ModifiedText => Modified is { } m ? Fmt.When(m) : "";
     public bool IsDirectory { get; init; }
     public string? Note { get; init; }
     /// <summary>Pełna ścieżka miejsca, które się zmieni (do podpowiedzi).</summary>
@@ -40,16 +40,27 @@ public sealed record SyncSummaryLine(string Text, bool Alert = false);
 /// <summary>Podgląd planu: wiersze listy, liczniki do filtra i podsumowanie „po ludzku”.</summary>
 public static class SyncPreview
 {
-    public static readonly (SyncChange? Change, string Label)[] Filters =
-    {
+    /// <summary>Kafelki nad listą: co zrobi zadanie. Przy usuwaniu od razu widać, dokąd pójdą usunięte pliki.</summary>
+    public static (SyncChange? Change, string Label)[] Filters(bool versions) =>
+    [
         (null, L.T("Wszystko")),
-        (SyncChange.Copy, L.T("Kopiowanie")),
-        (SyncChange.Update, L.T("Aktualizacja")),
-        (SyncChange.Delete, L.T("Usuwanie")),
+        (SyncChange.Copy, L.T("Skopiuje")),
+        (SyncChange.Update, L.T("Zaktualizuje")),
+        (SyncChange.Delete, DeleteLabel(versions)),
         (SyncChange.Folder, L.T("Nowe foldery")),
         (SyncChange.Conflict, L.T("Konflikty")),
         (SyncChange.Error, L.T("Błędy odczytu")),
-    };
+    ];
+
+    /// <param name="permanent">Ile z usuwanych elementów Windows usunie na stałe: Kosz jest wyłączony albo za mały.</param>
+    public static string DeleteLabel(bool versions, int deletes = 0, int permanent = 0) =>
+        versions ? L.T("Usunie (do folderu wersji)")
+        : permanent == 0 ? L.T("Usunie (do kosza)")
+        : permanent < deletes ? L.T("Usunie (część na stałe)")
+        : L.T("Usunie (na stałe)");
+
+    /// <summary>Kolejność na liście: najpierw błędy, konflikty i usuwanie, potem reszta, w każdej grupie od najnowszych.</summary>
+    public static List<SyncPreviewRow> Sorted(IEnumerable<SyncPreviewRow> rows) => rows.OrderBy(r => r.Order).ThenByDescending(r => r.Modified).ToList();
 
     /// <param name="bins">Windows: ustawienia Kosza (<see cref="SyncRecycleCheck"/>), do uwagi przy plikach, które przepadną.</param>
     public static List<SyncPreviewRow> Rows(SyncPlan plan, Func<string, RecycleBinSettings?>? bins = null)
@@ -90,7 +101,8 @@ public static class SyncPreview
                     SyncChange.Copy => toRight ? L.T("Kopiuj →") : L.T("← Kopiuj"),
                     SyncChange.Update => toRight ? L.T("Aktualizuj →") : L.T("← Aktualizuj"),
                     SyncChange.Folder => toRight ? L.T("Nowy folder →") : L.T("← Nowy folder"),
-                    SyncChange.Delete => toRight ? L.T("Usuń z prawej") : L.T("Usuń z lewej"),
+                    // Strona ma znaczenie tylko w zadaniu dwustronnym, w kopii znika zawsze z celu.
+                    SyncChange.Delete => plan.Job.Mode != SyncMode.TwoWay ? L.T("Usuń") : toRight ? L.T("Usuń z prawej") : L.T("Usuń z lewej"),
                     _ => L.T("Konflikt"),
                 };
                 var parent = Path.GetDirectoryName(a.Relative) ?? "";

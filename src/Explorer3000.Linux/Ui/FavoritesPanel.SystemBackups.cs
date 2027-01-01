@@ -45,13 +45,13 @@ public sealed partial class FavoritesPanel
     void OnSystemBackupsChanged()
     {
         if (SystemBackups.Signature == _systemBackupsShown) return;
-        if (_pointerDown) _rebuildAfterClick = true;
+        if (_pointerDown || _menu != null) _rebuildLater = true;
         else RebuildSync();
     }
 
     Border MakeSystemCategoryRow(IReadOnlyList<SystemTimer> timers, bool collapsed)
     {
-        var dock = new DockPanel();
+        var dock = new DockPanel { Height = RowHeight };
         var chevron = new TextBlock { Text = collapsed ? "▸" : "▾", FontSize = 11, Width = 14, Foreground = Look.Muted, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(chevron, Dock.Left);
         dock.Children.Add(chevron);
@@ -61,14 +61,16 @@ public sealed partial class FavoritesPanel
         DockPanel.SetDock(icon, Dock.Left);
         dock.Children.Add(icon);
         int errors = timers.Count(t => t.StatusKey == "ERR");
-        var count = new TextBlock
+        // Liczba błędów przychodzi sama (timer w systemie): miejsce na nią jest od razu.
+        var count = Steady.Room(new TextBlock
         {
             Text = errors > 0 ? $"{timers.Count} · !{errors}" : timers.Count.ToString(),
             FontSize = 11,
-            Foreground = errors > 0 ? Look.Alert : Look.Muted,
+            Foreground = errors > 0 ? Look.Error : Look.Muted,
             Margin = new Thickness(6, 0, 4, 0),
+            TextAlignment = TextAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-        };
+        }, "99 · !99");
         DockPanel.SetDock(count, Dock.Right);
         dock.Children.Add(count);
         dock.Children.Add(new TextBlock { Text = L.T("Z systemu"), FontWeight = FontWeight.SemiBold, Foreground = Look.Muted, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
@@ -76,7 +78,7 @@ public sealed partial class FavoritesPanel
         var row = new Border
         {
             Child = dock,
-            Padding = new Thickness(4, 5, 4, 3),
+            Padding = new Thickness(4 + Indent, 5, 4, 3),
             Margin = new Thickness(0, 8, 0, 0),
             CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent,
@@ -98,7 +100,7 @@ public sealed partial class FavoritesPanel
                 refresh.Click += (_, _) => SystemBackups.Refresh(TimeSpan.Zero);
                 cm.Items.Add(toggle);
                 cm.Items.Add(refresh);
-                cm.Open(row);
+                OpenMenu(cm, row);
             }
         };
         row.PointerReleased += (_, e) =>
@@ -119,33 +121,14 @@ public sealed partial class FavoritesPanel
 
     Border MakeSystemTimerRow(SystemTimer t)
     {
-        var dock = new DockPanel();
         var glyph = Look.Symbol(Look.Sym.Clock, 14, Look.Muted);
         glyph.Width = 16;
-        glyph.Margin = new Thickness(4, 0, 8, 0);
+        glyph.Margin = new Thickness(0, 0, 6, 0);
         glyph.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(glyph, Dock.Left);
-        dock.Children.Add(glyph);
-
-        void Badge(string text, IBrush brush)
-        {
-            var b = new TextBlock { Text = text, FontSize = 11, Foreground = brush, Margin = new Thickness(6, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(b, Dock.Right);
-            dock.Children.Add(b);
-        }
-        switch (t.StatusKey)
-        {
-            case "OK": Badge("✓", OkBrush); break;
-            case "ERR": Badge("!", Look.Alert); break;
-            case "RUN": Badge(L.T("trwa"), Look.Accent); break;
-        }
-        Badge(t.User ? L.T("użytk.") : L.T("system"), Look.Muted);
-        dock.Children.Add(new TextBlock { Text = t.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-
         var row = new Border
         {
-            Child = dock,
-            Padding = new Thickness(4 + Indent, 4, 4, 4),
+            Child = StateRow(glyph, t.Name, SyncStateText.Of(t, DateTime.Now), scheduled: false, button: null),
+            Padding = new Thickness(4 + 2 * Indent, 4, 4, 4),
             CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
@@ -176,10 +159,12 @@ public sealed partial class FavoritesPanel
         cm.Items.Add(journal);
         if (t.User)
         {
-            var run = new MenuItem { Header = L.T("Uruchom teraz"), IsEnabled = t.StatusKey != "RUN" };
+            var run = new MenuItem { Header = Why(L.T("Uruchom teraz"), t.StatusKey != "RUN" ? null : L.T("właśnie trwa")), IsEnabled = t.StatusKey != "RUN" };
             run.Click += async (_, _) =>
             {
-                if (await SystemBackups.StartUser(t) is { } err) App.Ops.Warn(L.T($"Nie udało się uruchomić {t.Service}:\n{err}"));
+                if (await SystemBackups.StartUser(t) is { } err)
+                    _ = Sidebar.Problem(this, L.T("Z systemu"), L.T($"Nie udało się uruchomić {t.Service}:\n{err}") + "\n\n" + L.T("Powód widać w dzienniku."),
+                        L.T("Dziennik…"), () => SystemBackupWindow.ShowFor(t));
                 else App.Ops.Status(L.T($"Uruchomiono {t.Service}"));
                 SystemBackups.Refresh(TimeSpan.Zero);
             };
@@ -199,6 +184,6 @@ public sealed partial class FavoritesPanel
         var refresh = new MenuItem { Header = L.T("Odśwież") };
         refresh.Click += (_, _) => SystemBackups.Refresh(TimeSpan.Zero);
         cm.Items.Add(refresh);
-        cm.Open(anchor);
+        OpenMenu(cm, anchor);
     }
 }

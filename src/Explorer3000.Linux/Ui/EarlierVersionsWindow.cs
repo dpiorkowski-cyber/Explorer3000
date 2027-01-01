@@ -23,25 +23,21 @@ public sealed class EarlierVersionsWindow : Window
 {
     static readonly List<EarlierVersionsWindow> Open = new();
 
-    sealed record Row(FileVersion V)
+    sealed record Row(FileVersion V, string Against)
     {
-        const string Format = "yyyy-MM-dd HH:mm:ss";
-        public string Modified => V.Modified.ToString(Format, CultureInfo.InvariantCulture);
-        public string Saved => V.Saved.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        public string Modified => Fmt.When(V.Modified, seconds: true);
+        public string Saved => Fmt.When(V.Saved);
         public string Size => V.IsDirectory ? "" : Fmt.Size(V.Size);
-        public string From
-        {
-            get
-            {
-                var from = V.Repeats > 1 ? L.T($"{V.From} i {V.Repeats - 1:N0} {L.Pl(V.Repeats - 1, "inne miejsce", "inne miejsca", "innych miejsc")}") : V.From;
-                return V.IsCurrent ? L.T($"{from} (taka jak teraz)") : from;
-            }
-        }
+        public string From => V.Repeats > 1 ? L.T($"{V.From} i {V.Repeats - 1:N0} {L.Pl(V.Repeats - 1, "inne miejsce", "inne miejsca", "innych miejsc")}") : V.From;
     }
 
     readonly string _path;
     readonly bool _isFolder;
-    readonly TextBlock _now = Look.Text("", 12, muted: true), _status = Look.Text("", 12, muted: true);
+    readonly TextBlock _now = Look.Text("", 12, muted: true);
+    /// <summary>Ile znaleziono, czego jeszcze szukam, błędy i wynik przywracania.</summary>
+    readonly Notice _status = new(2) { Margin = new Thickness(20, 0, 20, 0) };
+    /// <summary>Na środku pustej listy: dlaczego jest pusta i co dalej.</summary>
+    readonly ListMessage _empty = new() { Margin = new Thickness(20, 32, 20, 10) }; // pod nagłówkiem kolumn
     readonly DataGrid _grid;
     readonly StackPanel _notes = new() { Spacing = 8, Margin = new Thickness(20, 0, 20, 0) };
     readonly Button _replace, _beside, _open, _reveal;
@@ -49,6 +45,10 @@ public sealed class EarlierVersionsWindow : Window
     readonly CancellationTokenSource _closing = new();
     readonly List<FileVersion> _found = new();
     readonly List<string> _searching = new(), _errors = new();
+    /// <summary>Miejsca, w których szukanie się nie udało: „Spróbuj ponownie” zagląda tylko do nich.</summary>
+    readonly List<FileVersionSource> _failed = new();
+    /// <summary>Wynik ostatniego przywrócenia; szukanie, które jeszcze trwa, go nie przykrywa.</summary>
+    Action? _done;
     /// <summary>Wersje wydobyte do podglądu albo otwarcia: skąd i gdzie leżą.</summary>
     readonly Dictionary<FileVersion, string> _extracted = new(ReferenceEqualityComparer.Instance);
     bool _busy;
@@ -71,18 +71,15 @@ public sealed class EarlierVersionsWindow : Window
         Title = L.T($"Wcześniejsze wersje: {Path.GetFileName(path)}");
         Width = 980;
         Height = 560;
-        MinWidth = 640;
-        MinHeight = 340;
+        MinWidth = 860;
+        MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = App.Config.AlwaysOnTop;
 
-        var heading = Look.Text(path, 15, bold: true);
-        heading.TextWrapping = TextWrapping.NoWrap;
-        heading.TextTrimming = TextTrimming.PrefixCharacterEllipsis;
-        ToolTip.SetTip(heading, path);
+        var heading = Steady.Line(Look.Text(path, 15, bold: true));
         var top = new StackPanel { Spacing = 2, Margin = new Thickness(20, 14, 20, 10) };
         top.Children.Add(heading);
-        top.Children.Add(_now);
+        top.Children.Add(Steady.Line(_now));
 
         _grid = new DataGrid
         {
@@ -104,7 +101,7 @@ public sealed class EarlierVersionsWindow : Window
             _grid.Columns.Add(new DataGridTemplateColumn
             {
                 Header = L.T("Rozmiar"),
-                Width = new DataGridLength(110),
+                Width = new DataGridLength(95),
                 CellTemplate = new FuncDataTemplate<Row>((_, _) =>
                 {
                     var t = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 14, 0) };
@@ -113,6 +110,7 @@ public sealed class EarlierVersionsWindow : Window
                 }, supportsRecycling: true),
             });
         }
+        if (!_isFolder) _grid.Columns.Add(Column(L.T("Względem obecnego pliku"), nameof(Row.Against), 210));
         _grid.Columns.Add(Column(L.T("Kopia z dnia"), nameof(Row.Saved), 160));
         _grid.Columns.Add(Column(L.T("Skąd"), nameof(Row.From), 0));
         _grid.SelectionChanged += (_, _) => UpdateButtons();
@@ -135,10 +133,11 @@ public sealed class EarlierVersionsWindow : Window
         DockPanel.SetDock(close, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _replace, _beside, _open, _reveal } });
-        _status.Margin = new Thickness(20, 6, 20, 0);
+        // Podpowiedzi przybywa tylko przy otwieraniu okna; wiele miejsc przewija się w swoim polu.
+        var notes = new ScrollViewer { Content = _notes, MaxHeight = 150, Margin = new Thickness(0, 0, 0, 8) };
 
         var bottom = new StackPanel();
-        bottom.Children.Add(_notes);
+        bottom.Children.Add(notes);
         bottom.Children.Add(_status);
         bottom.Children.Add(footer);
         var body = new DockPanel();
@@ -146,7 +145,7 @@ public sealed class EarlierVersionsWindow : Window
         DockPanel.SetDock(bottom, Dock.Bottom);
         body.Children.Add(top);
         body.Children.Add(bottom);
-        body.Children.Add(_grid);
+        body.Children.Add(new Panel { Children = { _grid, _empty } });
         var all = new Panel();
         all.Children.Add(body);
         all.Children.Add(_quickLook);
@@ -183,8 +182,6 @@ public sealed class EarlierVersionsWindow : Window
 
     void Search()
     {
-        _found.Clear();
-        _notes.Children.Clear();
         ShowNow();
         var sources = FileVersions.Sources(_path, App.Config.SyncJobs);
         foreach (var source in sources)
@@ -200,12 +197,13 @@ public sealed class EarlierVersionsWindow : Window
     {
         var file = new FileInfo(_path);
         _now.Text = _isFolder ? L.T("Folder z wybranego dnia można otworzyć i odzyskać z niego także usunięte pliki.")
-            : file.Exists ? L.T($"Teraz: zmieniony {FileDate.Local(file).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}, {Fmt.Size(file.Length)}")
+            : file.Exists ? L.T($"Teraz: zmieniony {Fmt.When(FileDate.Local(file), seconds: true)}, {Fmt.Size(file.Length)}")
             : L.T("Tego pliku już tu nie ma.");
     }
 
     async Task LookInto(FileVersionSource source)
     {
+        _done = null;
         _searching.Add(source.Title);
         ShowFound();
         try
@@ -216,7 +214,8 @@ public sealed class EarlierVersionsWindow : Window
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            _errors.Add($"{source.Title}: {ex.Message}");
+            _errors.Add($"{source.Title}: {SystemMessages.Explain(ex)}");
+            _failed.Add(source);
         }
         _searching.Remove(source.Title);
         if (!_closing.IsCancellationRequested) ShowFound();
@@ -225,19 +224,39 @@ public sealed class EarlierVersionsWindow : Window
     void ShowFound()
     {
         var keep = Selected;
-        var rows = FileVersions.Merge(_found, _path).Select(v => new Row(v)).ToList();
+        var now = _isFolder ? null : new FileInfo(_path);
+        var rows = FileVersions.Merge(_found, _path).Select(v => new Row(v, v.Against(now))).ToList();
         _grid.ItemsSource = rows;
         _grid.SelectedItem = rows.FirstOrDefault(r => keep != null && r.V.Path == keep.Path && r.V.Saved == keep.Saved && r.V.From == keep.From)
                              ?? rows.FirstOrDefault(r => !r.V.IsCurrent) ?? rows.FirstOrDefault();
-        var parts = new List<string>();
-        if (_searching.Count > 0) parts.Add(L.T($"Szukam: {string.Join(", ", _searching)}…"));
-        else if (rows.Count == 0) parts.Add(_notes.Children.Count > 0 ? L.T("W miejscach, do których program ma dostęp, nie ma wcześniejszych wersji.")
-            : L.T("Nie ma wcześniejszych wersji. Program szuka ich w migawkach systemu (btrfs), w kopiach zapasowych restic i w synchronizacji z zachowywaniem wersji."));
-        else parts.Add(L.T($"Wersji: {rows.Count:N0}"));
-        parts.AddRange(_errors);
-        _status.Text = string.Join("\n", parts);
+        ShowState(rows.Count);
         UpdateButtons();
         if (rows.Count > 0 && !_grid.IsKeyboardFocusWithin && !_quickLook.IsOpen) Dispatcher.UIThread.Post(() => _grid.Focus(), DispatcherPriority.Input);
+    }
+
+    void ShowState(int rows)
+    {
+        if (rows > 0) _empty.Hide();
+        else if (_searching.Count > 0) _empty.Show(L.T("Szukam wcześniejszych wersji…"));
+        else if (_errors.Count > 0) _empty.Show(L.T("Nie udało się przeszukać wszystkich miejsc"), L.T("Powód jest niżej."));
+        else if (_notes.Children.Count > 0) _empty.Show(L.T("W miejscach, do których program ma dostęp, nie ma wcześniejszych wersji."), L.T("Pozostałe miejsca opisane są niżej."));
+        else _empty.Show(L.T("Nie ma wcześniejszych wersji."), L.T("Program szuka ich w migawkach systemu (btrfs), w kopiach zapasowych restic i w synchronizacji z zachowywaniem wersji."),
+            Look.Button(L.T("Jak mieć wcześniejsze wersje"), () => new HelpWindow(L.T("Duże operacje, sumy i wcześniejsze wersje")).Show(this)));
+
+        if (_done != null) _done();
+        else if (_errors.Count > 0)
+            _status.Error(L.T("Nie wszędzie dało się zajrzeć. Sprawdź, czy dysk z kopią jest podłączony, i spróbuj ponownie.") + "\n" + string.Join("\n", _errors), (L.T("Spróbuj ponownie"), Retry));
+        else if (_searching.Count > 0) _status.Info(L.T($"Szukam: {string.Join(", ", _searching)}…"));
+        else if (rows > 0) _status.Info(L.T($"Wersji: {rows:N0}"));
+        else _status.Clear();
+    }
+
+    void Retry()
+    {
+        var again = _failed.ToList();
+        _failed.Clear();
+        _errors.Clear();
+        foreach (var source in again) _ = LookInto(source);
     }
 
     /// <summary>Miejsce, do którego nie ma dostępu, i polecenie, które go daje.</summary>
@@ -247,7 +266,7 @@ public sealed class EarlierVersionsWindow : Window
         body.Children.Add(Look.Text(source.Hint ?? "", 13));
         if (source.Command is { } command)
         {
-            var copy = Look.Button(L.T("Kopiuj"), () => _ = Clipboard?.SetTextAsync(command) ?? Task.CompletedTask);
+            var copy = Pieces.CopyButton(() => command);
             var line = new DockPanel();
             DockPanel.SetDock(copy, Dock.Right);
             line.Children.Add(copy);
@@ -262,14 +281,15 @@ public sealed class EarlierVersionsWindow : Window
     {
         var body = new DockPanel();
         var frame = Look.Framed(body);
-        var show = Look.Button(L.T("Pokaż…"), () =>
+        var show = new Button { Content = L.T("Pokaż…") };
+        show.Click += (_, _) =>
         {
-            _notes.Children.Remove(frame);
+            Pieces.Enable(show, false, L.T("Te migawki już przeszukałem albo właśnie to robię."));
             _ = LookInto(source);
-        });
+        };
         DockPanel.SetDock(show, Dock.Right);
         body.Children.Add(show);
-        var text = Look.Text(L.T("Są tu też migawki snappera, które czyta tylko administrator. System może zapytać o hasło."), 13);
+        var text = Look.Text(L.T("Są tu też migawki systemu (snapper), które czyta tylko administrator. System może zapytać o hasło."), 13);
         text.VerticalAlignment = VerticalAlignment.Center;
         body.Children.Add(text);
         _notes.Children.Add(frame);
@@ -281,11 +301,12 @@ public sealed class EarlierVersionsWindow : Window
 
     void UpdateButtons()
     {
-        var v = _busy ? null : Selected;
-        _replace.IsEnabled = v is { IsCurrent: false };
-        _beside.IsEnabled = v != null;
-        _open.IsEnabled = v is { IsDirectory: false } or { Path: not null };
-        _reveal.IsEnabled = v?.Path != null;
+        var v = Selected;
+        var none = _busy ? L.T("Poczekaj, aż skończy się poprzednia czynność.") : v == null ? L.T("Najpierw wybierz wersję na liście.") : null;
+        Pieces.Enable(_replace, none == null && v is { IsCurrent: false }, none ?? L.T("Ta wersja jest taka sama jak obecny plik."));
+        Pieces.Enable(_beside, none == null, none ?? "");
+        Pieces.Enable(_open, none == null && v is { IsDirectory: false } or { Path: not null }, none ?? L.T("Tego folderu nie da się otworzyć z kopii. Przywróć go obok."));
+        Pieces.Enable(_reveal, none == null && v?.Path != null, none ?? L.T("Ta wersja siedzi w kopii, nie jest plikiem na dysku. Otwórz ją albo przywróć obok."));
     }
 
     async Task Work(Func<FileVersion, Task> work)
@@ -293,22 +314,31 @@ public sealed class EarlierVersionsWindow : Window
         if (_busy || Selected is not { } version) return;
         _busy = true;
         UpdateButtons();
+        if (version.Path == null) _status.Info(L.T("Wydobywam wersję z kopii, to może potrwać. Zamknięcie okna to przerywa."));
         try { await work(version); }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { await Dialogs.Info(this, L.T("Wcześniejsze wersje"), ex.Message); }
+        catch (Exception ex)
+        {
+            var error = L.T($"Nie udało się. Usuń przyczynę i spróbuj jeszcze raz. Szczegóły: {SystemMessages.Explain(ex)}");
+            _done = () => _status.Error(error);
+        }
         finally
         {
             _busy = false;
-            UpdateButtons();
+            if (!_closing.IsCancellationRequested) ShowFound();
+            _done = null;
         }
     }
 
     Task Restore(bool beside) => Work(async version =>
     {
+        if (!beside && !await Dialogs.Confirm(this, L.T("Zastąpić obecny plik?"),
+                L.T($"{_path}\n\nW jego miejsce wejdzie wersja zmieniona {Fmt.When(version.Modified, seconds: true)}. Obecny plik trafi do kosza, a Ctrl+Z w głównym oknie cofa zamianę."),
+                L.T("Zastąp"), L.T("Anuluj"))) return;
         if (await App.Ops.RestoreVersionAsync(version, _extracted.GetValueOrDefault(version), _path, beside) is not { } done) return;
         ShowNow();
-        ShowFound();
-        _status.Text = beside || version.IsDirectory ? L.T($"Przywrócono obok: {Path.GetFileName(done)}") : L.T("Przywrócono. Poprzedni plik jest w koszu, a Ctrl+Z w głównym oknie cofa zamianę.");
+        var text = beside || version.IsDirectory ? L.T($"Przywrócono obok: {Path.GetFileName(done)}") : L.T("Przywrócono. Poprzedni plik jest w koszu, a Ctrl+Z w głównym oknie cofa zamianę.");
+        _done = () => _status.Ok(text, (L.T("Pokaż w folderze"), () => MainWindow.Reveal(done)));
     });
 
     Task OpenSelected() => Work(async version =>

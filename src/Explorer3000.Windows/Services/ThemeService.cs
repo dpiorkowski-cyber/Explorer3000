@@ -87,6 +87,8 @@ public static class ThemeService
 
         var selection = palette[ThemeSlot.Selection];
         colors["E3AccentBrush"] = Brush(palette[ThemeSlot.Accent]);
+        colors["E3AccentTextBrush"] = Brush(palette[ThemeSlot.AccentText]); // napisy, ikony i ramki: sam kolor główny jest za ciemny na ciemnym tle
+        colors["E3AccentSoftBrush"] = Brush(palette[ThemeSlot.Drop]);
         colors["E3OnAccentBrush"] = Brush(palette[ThemeSlot.OnAccent]);
         colors["E3SelectionBrush"] = Brush(selection);
         colors["E3SelectionInactiveBrush"] = Brush(selection.Fade(0.5));

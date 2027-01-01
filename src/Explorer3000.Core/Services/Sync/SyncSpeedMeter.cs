@@ -23,6 +23,7 @@ public sealed class SyncSpeedMeter
     /// <summary>Dokłada próbkę: <paramref name="seconds"/> od startu i ile już zrobiono.</summary>
     public void Add(double seconds, long bytesDone, int itemsDone)
     {
+        if (_samples.Count > 0 && bytesDone < _samples[^1].Bytes) _samples.Clear(); // następny etap liczy od zera
         _samples.Add((seconds, bytesDone, itemsDone));
         while (_samples.Count > 2 && seconds - _samples[1].T >= WindowSeconds) _samples.RemoveAt(0);
 

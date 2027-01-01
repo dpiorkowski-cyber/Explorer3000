@@ -91,8 +91,21 @@ public sealed class ChecksumsTests : IDisposable
             [("dobry", ChecksumState.Ok), ("folder/zmieniony", ChecksumState.Different), ("brakujący", ChecksumState.Missing),
              ("folder\\z-windows", ChecksumState.Ok), ("folder/nowy", ChecksumState.Unlisted)],
             rows.Select(r => (r.Name, r.State)));
-        Assert.Contains("zgodne: 2, zmienione: 1, brakujące: 1", Checksums.Summary(rows));
+        Assert.Equal("Nie wszystko się zgadza.", Checksums.Summary(rows));
         Assert.Equal(seen[^1].BytesTotal, seen[^1].BytesDone);
+    }
+
+    [Theory]
+    [InlineData(ChecksumState.Different, "Pobierz go")]
+    [InlineData(ChecksumState.Error, "dymek")]
+    [InlineData(ChecksumState.Missing, "w tym samym folderze")]
+    [InlineData(ChecksumState.Ok, null)]
+    [InlineData(ChecksumState.Unlisted, null)]
+    public void Advice_says_what_to_do(ChecksumState state, string? expected)
+    {
+        var advice = Checksums.Advice([new ChecksumRow("a", "/a", ChecksumState.Ok, 0, null), new ChecksumRow("b", "/b", state, 0, null)]);
+        if (expected == null) Assert.Null(advice);
+        else Assert.Contains(expected, advice);
     }
 
     [Fact]

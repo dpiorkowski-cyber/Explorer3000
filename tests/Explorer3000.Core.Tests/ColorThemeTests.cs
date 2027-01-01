@@ -31,8 +31,7 @@ public sealed class ColorThemeTests : OwnConfigFolder
         foreach (var windows in new[] { false, true })
         {
             var p = ThemeColors.Palette(BuiltInThemes.All.First(t => t.Id == id), dark, windows);
-            // Domyślny ma kolory sprzed motywów, więc próg jest dla niego niższy: nie zmieniamy go tutaj.
-            bool old = id.Length == 0;
+            bool standard = id.Length == 0;
             void Check(ThemeSlot front, Argb back, double least)
             {
                 double contrast = Argb.Contrast(p[front].Over(back), back);
@@ -44,12 +43,27 @@ public sealed class ColorThemeTests : OwnConfigFolder
             Check(ThemeSlot.Text, card, 7);
             Check(ThemeSlot.Text, p.Solid(ThemeSlot.Menu), 7);
             Check(ThemeSlot.Text, p[ThemeSlot.Selection].Over(card), 4.5);
-            Check(ThemeSlot.TextMuted, card, old ? 4 : 4.5);
-            Check(ThemeSlot.OnAccent, p[ThemeSlot.Accent], old ? 3.5 : 4);
-            if (old) continue;
+            Check(ThemeSlot.TextMuted, card, 4.5);
+            Check(ThemeSlot.OnAccent, p[ThemeSlot.Accent], 4.5);
+            Check(ThemeSlot.AccentText, card, 4.5);
+            Check(ThemeSlot.AccentText, window, 4.5);
+            if (standard)
+            {
+                // Tymi kolorami program pisze: wynik synchronizacji, błąd pod polem, rodzaj zmiany w podglądzie.
+                foreach (var slot in new[]
+                         {
+                             ThemeSlot.Ok, ThemeSlot.Connected, ThemeSlot.Warning, ThemeSlot.Alert, ThemeSlot.Held, ThemeSlot.Error, ThemeSlot.SyncCopy, ThemeSlot.SyncUpdate,
+                             ThemeSlot.SyncDelete, ThemeSlot.CompareLeft, ThemeSlot.CompareRight, ThemeSlot.CompareDifferent, ThemeSlot.GroupRun,
+                         })
+                {
+                    Check(slot, card, 4.5);
+                    Check(slot, window, 4.5);
+                }
+                continue;
+            }
             foreach (var slot in new[]
                      {
-                         ThemeSlot.Accent, ThemeSlot.Folder, ThemeSlot.File, ThemeSlot.Document, ThemeSlot.Image, ThemeSlot.Media, ThemeSlot.CodeFile, ThemeSlot.Program,
+                         ThemeSlot.Folder, ThemeSlot.File, ThemeSlot.Document, ThemeSlot.Image, ThemeSlot.Media, ThemeSlot.CodeFile, ThemeSlot.Program,
                          ThemeSlot.Ok, ThemeSlot.Connected, ThemeSlot.Warning, ThemeSlot.Alert, ThemeSlot.Held, ThemeSlot.Error,
                      })
                 Check(slot, card, slot is ThemeSlot.Folder or ThemeSlot.File ? 2.5 : 3);

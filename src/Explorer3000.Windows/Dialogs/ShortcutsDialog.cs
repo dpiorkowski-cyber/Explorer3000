@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Wpf.Ui.Controls;
@@ -22,9 +23,10 @@ public sealed class ShortcutsDialog : DialogBase
     static ShortcutsDialog? _open;
 
     readonly TextBox _search = new();
-    readonly ComboBox _set = new() { MinWidth = 220 };
+    readonly ComboBox _set = Steady.Choice(new() { MinWidth = 220 });
     readonly StackPanel _rows = new() { Margin = new Thickness(0, 0, 14, 0) };
-    readonly TextBlock _nothing = new() { Text = L.T("Nic nie pasuje"), Opacity = 0.7, Margin = new Thickness(16, 8, 16, 0), Visibility = Visibility.Collapsed };
+    readonly Variants _list;
+    readonly FrameworkElement _scroll, _none;
     readonly Button _resetAll = new() { Content = L.T("Przywróć wszystkie domyślne"), Padding = new Thickness(12, 5, 12, 5) };
     readonly Action _save;
     static AppConfig Cfg => App.Config;
@@ -79,14 +81,19 @@ public sealed class ShortcutsDialog : DialogBase
         bottom.Children.Add(close);
         bottom.Children.Add(_resetAll);
 
+        var scroll = new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var clear = Button(L.T("Wyczyść szukanie"), () => _search.Text = "");
+        clear.HorizontalAlignment = HorizontalAlignment.Center;
+        clear.Margin = new Thickness(0, 8, 0, 0);
+        var nothing = new StackPanel { Margin = new Thickness(0, 8, 14, 0), Children = { Pieces.Empty(L.T("Żadne polecenie nie pasuje do wpisanego tekstu.")), clear } };
+        (_scroll, _none) = (scroll, nothing);
+        _list = new Variants(scroll, nothing) { Margin = new Thickness(16, 0, 2, 0) };
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
-        DockPanel.SetDock(_nothing, Dock.Top);
         root.Children.Add(top);
         root.Children.Add(bottom);
-        root.Children.Add(_nothing);
-        root.Children.Add(new ScrollViewer { Content = _rows, Margin = new Thickness(16, 0, 2, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        root.Children.Add(_list);
         SetBody(root);
 
         // Zestaw da się też przełączyć w „Ustawieniach programu”.
@@ -110,7 +117,7 @@ public sealed class ShortcutsDialog : DialogBase
 
     void Fill()
     {
-        _rows.Children.Clear();
+        _rows.Children.Clear(); // układ: lista w przewijanym polu o stałym miejscu
         var words = PaletteSearch.Fold(_search.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool Fits(AppCommand c)
         {
@@ -122,33 +129,36 @@ public sealed class ShortcutsDialog : DialogBase
             _rows.Children.Add(new TextBlock { Text = AppCommands.GroupName(group.Key), FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4) });
             foreach (var c in group) _rows.Children.Add(Row(c));
         }
-        _nothing.Visibility = _rows.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _resetAll.IsEnabled = Cfg.KeyShortcuts.Count > 0;
+        _list.Show(_rows.Children.Count == 0 ? _none : _scroll);
+        Pieces.Enable(_resetAll, Cfg.KeyShortcuts.Count > 0, L.T("Wszystkie skróty są już domyślne."));
     }
 
     FrameworkElement Row(AppCommand c)
     {
-        var name = new TextBlock { Text = c.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var keys = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        // Wszystko od góry wiersza: druga linia skrótów nie przesuwa pierwszej (np. po zmianie zestawu).
+        var name = new TextBlock { Text = c.Name, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        var keys = new WrapPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         foreach (var chord in Keys.Map.KeysOf(c.Id)) keys.Children.Add(Chip(c, chord));
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (KeyChanges.Changed(Cfg.KeyShortcuts, c.Id))
-            buttons.Children.Add(Small(L.T("Domyślny"), L.T($"Przywróć domyślny skrót: {c.Name}"), () =>
-            {
-                KeyChanges.Reset(Cfg.KeyShortcuts, c.Id);
-                Apply();
-            }));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
+        // Miejsce na „Domyślny” jest w każdym wierszu, więc pierwsza zmiana skrótu nie przesuwa kolumn.
+        buttons.Children.Add(new Slot(Small(L.T("Domyślny"), L.T($"Przywróć domyślny skrót: {c.Name}"), () =>
+        {
+            KeyChanges.Reset(Cfg.KeyShortcuts, c.Id);
+            Apply();
+        }), KeyChanges.Changed(Cfg.KeyShortcuts, c.Id)));
         buttons.Children.Add(Small(L.T("Dodaj skrót…"), L.T($"Dodaj skrót: {c.Name}"), () => Assign(c)));
 
-        var grid = new Grid { MinHeight = 34 };
+        // Wszystkie wiersze jednej wysokości: dwie linie skrótów, a gdyby było ich więcej, przewijają się w kratce.
+        var chips = new ScrollViewer { Content = keys, Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var grid = new Grid { Height = 56 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(keys, 1);
+        Grid.SetColumn(chips, 1);
         Grid.SetColumn(buttons, 2);
         grid.Children.Add(name);
-        grid.Children.Add(keys);
+        grid.Children.Add(chips);
         grid.Children.Add(buttons);
         return grid;
     }
@@ -203,9 +213,7 @@ public sealed class ShortcutsDialog : DialogBase
 
     void ResetAll()
     {
-        if (System.Windows.MessageBox.Show(this, L.T("Usunąć wszystkie własne skróty i wrócić do domyślnych z wybranego zestawu?"), L.T("Skróty klawiszowe"),
-                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.No) != System.Windows.MessageBoxResult.Yes)
-            return;
+        if (!Pieces.Confirm(this, L.T("Skróty klawiszowe"), L.T("Usunąć wszystkie własne skróty i wrócić do domyślnych z wybranego zestawu?"), L.T("Przywróć"), L.T("Anuluj"))) return;
         Cfg.KeyShortcuts.Clear();
         Apply();
     }
@@ -215,9 +223,9 @@ public sealed class ShortcutsDialog : DialogBase
     {
         public KeyChord? Result { get; private set; }
 
-        readonly TextBlock _pressed = new() { Text = L.T("Naciśnij klawisze…"), FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 10) };
-        readonly TextBlock _note = new() { Text = " ", TextWrapping = TextWrapping.Wrap, MinHeight = 40 };
-        readonly Button _ok = new() { Content = L.T("Przypisz"), MinWidth = 90, IsEnabled = false, Focusable = false, Padding = new Thickness(12, 5, 12, 5) };
+        readonly TextBlock _pressed = Steady.Line(new TextBlock { Text = L.T("Naciśnij klawisze…"), FontSize = 20, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 10, 0, 10) });
+        readonly TextBlock _note = Steady.Lines(new TextBlock(), 3);
+        readonly Button _ok = new() { Content = L.T("Przypisz"), MinWidth = 90, Focusable = false, Padding = new Thickness(12, 5, 12, 5) };
         readonly AppCommand _command;
         KeyChord? _chord;
 
@@ -235,6 +243,7 @@ public sealed class ShortcutsDialog : DialogBase
             };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { cancel, _ok } };
             var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20), Children = { new TextBlock { Text = command.Name, TextWrapping = TextWrapping.Wrap }, _pressed, _note, buttons } };
+            Pieces.Enable(_ok, false, L.T("Najpierw naciśnij nowy skrót."));
             SetBody(body);
             PreviewKeyDown += OnKey;
         }
@@ -268,13 +277,13 @@ public sealed class ShortcutsDialog : DialogBase
 
         void Show(KeyChord? chord, string note, bool error, bool warning = false)
         {
-            _pressed.Text = chord?.Label ?? L.T("Naciśnij klawisze…");
-            _note.Text = note;
+            _pressed.Text = chord?.Label ?? L.T("Naciśnij klawisze…"); // układ: jedna linia o stałej wysokości
+            _note.Text = note; // układ: trzy linie o stałej wysokości
             if (error) _note.Foreground = Look.Error;
             else if (warning) _note.Foreground = Look.Warning;
             else _note.ClearValue(TextBlock.ForegroundProperty);
             _chord = error ? null : chord;
-            _ok.IsEnabled = _chord != null;
+            Pieces.Enable(_ok, _chord != null, note);
         }
     }
 }

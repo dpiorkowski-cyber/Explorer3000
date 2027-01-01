@@ -14,7 +14,7 @@ using Explorer3000.Services;
 namespace Explorer3000.Linux.Ui;
 
 /// <summary>
-/// „Eksportuj jako Markdown do analizy przez LLM” z analizy zajętości: podgląd dokładnie tego tekstu, który trafi do
+/// „Raport do czatu AI…” z analizy zajętości: podgląd dokładnie tego tekstu, który trafi do
 /// schowka albo pliku, i opcje (długość, głębokość drzewa, anonimizacja nazw, duplikaty). Dane pochodzą z gotowej
 /// analizy - zmiana opcji niczego nie skanuje ponownie, tylko duplikaty czytają pliki.
 /// </summary>
@@ -22,14 +22,13 @@ public sealed class DiskReportWindow : Window
 {
     readonly DiskReportSession _session;
     readonly DiskReportSettings _cfg = App.Config.DiskReport;
-    readonly ComboBox _limit = new() { MinWidth = 140 };
-    readonly ComboBox _depth = new() { MinWidth = 120 };
+    readonly ComboBox _limit = Steady.Choice(new() { MinWidth = 140 });
+    readonly ComboBox _depth = Steady.Choice(new() { MinWidth = 120 });
     readonly CheckBox _anonymize = new() { Content = L.T("Anonimizuj nazwy") };
     readonly CheckBox _duplicates = new() { Content = L.T("Szukaj duplikatów (od 1 MB)") };
-    readonly TextBlock _progress = Look.Text("", 12, muted: true);
-    readonly ProgressBar _bar = new() { Height = 3, MinHeight = 3, IsVisible = false, Margin = new Thickness(0, 4, 0, 0) };
+    readonly WorkState _work = new() { Margin = new Thickness(0, 4, 0, 0) };
     readonly TextBox _preview;
-    readonly TextBlock _length = Look.Text("", 12, muted: true);
+    readonly TextBlock _length = Steady.Line(Look.Text("", 12, muted: true));
     readonly Button _copy, _save;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     string? _text;
@@ -38,7 +37,7 @@ public sealed class DiskReportWindow : Window
     public DiskReportWindow(DiskUsageScanner scanner, DiskNode root)
     {
         _session = new DiskReportSession(scanner, root);
-        Title = L.T($"Raport dla LLM: {PathUtil.DisplayName(root.FullPath)}");
+        Title = L.T($"Raport do czatu AI: {PathUtil.DisplayName(root.FullPath)}");
         Width = 1040;
         Height = 760;
         MinWidth = 720;
@@ -73,13 +72,11 @@ public sealed class DiskReportWindow : Window
         Option(_depth, L.T("Drzewo"));
         Option(_anonymize);
         Option(_duplicates);
-        _progress.TextWrapping = TextWrapping.NoWrap;
-        _progress.TextTrimming = TextTrimming.CharacterEllipsis;
+        NoDuplicates();
         var top = new StackPanel { Margin = new Thickness(20, 14, 20, 8) };
         top.Children.Add(Look.Text(DiskReportSession.Intro, 13));
         top.Children.Add(options);
-        top.Children.Add(_progress);
-        top.Children.Add(_bar);
+        top.Children.Add(_work);
 
         // ---------------- podgląd: surowy tekst, bo taki się wkleja
         _preview = new TextBox
@@ -97,14 +94,14 @@ public sealed class DiskReportWindow : Window
 
         // ---------------- stopka
         _length.VerticalAlignment = VerticalAlignment.Center;
-        _length.TextWrapping = TextWrapping.NoWrap;
-        _length.TextTrimming = TextTrimming.CharacterEllipsis;
+        Steady.SameWidthDigits(_length);
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Close();
-        _copy = new Button { Content = L.T("Kopiuj"), MinWidth = 100, IsDefault = true, IsEnabled = false, Margin = new Thickness(0, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
+        _copy = new Button { Content = L.T("Kopiuj"), MinWidth = 100, IsDefault = true, Margin = new Thickness(0, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
         _copy.Classes.Add("accent");
         _copy.Click += async (_, _) => await CopyAsync();
-        _save = new Button { Content = L.T("Zapisz .md…"), IsEnabled = false, Margin = new Thickness(12, 0, 8, 0) };
+        _save = new Button { Content = L.T("Zapisz .md…"), Margin = new Thickness(12, 0, 8, 0) };
+        Ready(false);
         _save.Click += async (_, _) => await SaveAsync();
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 14) };
         foreach (var b in new[] { close, _copy, _save })
@@ -153,7 +150,7 @@ public sealed class DiskReportWindow : Window
     {
         // Do czasu nowego tekstu nie da się skopiować starego (np. sprzed włączenia anonimizacji).
         _text = null;
-        _copy.IsEnabled = _save.IsEnabled = false;
+        Ready(false);
         _length.Text = L.T("Układam raport…");
         try
         {
@@ -162,45 +159,54 @@ public sealed class DiskReportWindow : Window
             _text = text;
             _preview.Text = text;
             _length.Text = DiskReportSession.LengthText(text);
-            _copy.IsEnabled = _save.IsEnabled = true;
+            Ready(true);
         }
         catch (Exception ex)
         {
-            if (!_closed) _length.Text = L.T($"Błąd: {ex.Message}");
+            if (_closed) return;
+            _length.Text = L.T("Nie ma raportu do skopiowania.");
+            Failed(L.T($"Nie udało się ułożyć raportu: {SystemMessages.Explain(ex.Message)}"), () => _ = RefreshAsync());
         }
     }
+
+    void Ready(bool ready)
+    {
+        var why = L.T("Raport się jeszcze układa.");
+        Pieces.Enable(_copy, ready, why);
+        Pieces.Enable(_save, ready, why);
+    }
+
+    void NoDuplicates() => _work.Info(L.T("Duplikaty nie są dodane do raportu. Żeby je dodać, zaznacz „Szukaj duplikatów”."));
+
+    void Failed(string text, Action retry) => _work.Error(text, (L.T("Spróbuj ponownie"), retry));
 
     async Task DuplicatesChangedAsync()
     {
         if (_duplicates.IsChecked != true)
         {
             _session.StopDuplicates();
-            _progress.Text = "";
+            NoDuplicates();
         }
         else if (_session.Duplicates == null)
         {
             _timer.Start();
-            _bar.IsVisible = true;
             var search = _session.FindDuplicatesAsync();
             UpdateProgress();
             try
             {
                 if (!await search || _closed) return;
-                _progress.Text = "";
+                _work.Ok(L.T("Duplikaty są dodane do raportu."));
             }
             catch (Exception ex)
             {
-                if (!_closed) _progress.Text = L.T($"Błąd: {ex.Message}");
+                if (!_closed) Failed(L.T($"Nie udało się poszukać duplikatów: {SystemMessages.Explain(ex.Message)}"), () => _ = DuplicatesChangedAsync());
                 return;
             }
             finally
             {
                 // Ponowne zaznaczenie zaczyna nowe szukanie, zanim to się skończy - pasek należy wtedy do nowego.
                 if (_session.Finder == null)
-                {
                     _timer.Stop();
-                    _bar.IsVisible = false;
-                }
             }
         }
         await RefreshAsync();
@@ -209,9 +215,7 @@ public sealed class DiskReportWindow : Window
     void UpdateProgress()
     {
         if (_duplicates.IsChecked != true || _session.Finder is not { } f) return; // przerwane jeszcze chwilę się kończy
-        _progress.Text = _session.ProgressText;
-        _bar.IsIndeterminate = f.Progress.Fraction == null;
-        if (f.Progress.Fraction is double x) _bar.Value = x * 100;
+        _work.Progress(_session.ProgressText, f.Progress.CurrentPath, f.Progress.Fraction);
     }
 
     async Task CopyAsync()
@@ -224,7 +228,7 @@ public sealed class DiskReportWindow : Window
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się skopiować raportu:\n{ex.Message}"));
+            Failed(L.T($"Nie udało się skopiować raportu: {SystemMessages.Explain(ex.Message)}"), () => _ = CopyAsync());
         }
     }
 
@@ -246,7 +250,7 @@ public sealed class DiskReportWindow : Window
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się zapisać pliku:\n{ex.Message}"));
+            Failed(L.T($"Nie udało się zapisać pliku. Wybierz inny folder. {SystemMessages.Explain(ex.Message)}"), () => _ = SaveAsync());
         }
     }
 

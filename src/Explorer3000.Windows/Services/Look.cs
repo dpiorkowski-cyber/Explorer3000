@@ -16,10 +16,16 @@ public static class Look
     /// <summary>Pędzel koloru z motywu; sam się zmienia razem z motywem.</summary>
     public static SolidColorBrush Of(ThemeSlot slot) => Slots[slot];
 
+    /// <summary>Kolor z motywu w stylu (wiersze tabel). Pędzel wpisany wprost styl zamraża i następna zmiana motywu się wywraca.</summary>
+    public static System.Windows.Setter Setter(System.Windows.DependencyProperty property, Brush brush) => new(property, new System.Windows.Data.Binding { Source = brush });
+
     public static Color ToColor(Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
     public static Argb ToArgb(Color c) => new(c.A, c.R, c.G, c.B);
 
+    /// <summary>Tylko na tła (główny przycisk, zaznaczona zakładka). Napisy, ikony i ramki: <see cref="AccentText"/>.</summary>
     public static readonly Brush Accent = Of(ThemeSlot.Accent);
+    /// <summary>Kolor główny jako napis, ikona albo ramka: jaśniejszy (na ciemnym) i ciemniejszy (na jasnym), żeby dało się go przeczytać.</summary>
+    public static readonly Brush AccentText = Of(ThemeSlot.AccentText);
     /// <summary>Napis na tle w kolorze głównym (aktywna zakładka, główny przycisk okna).</summary>
     public static readonly Brush OnAccent = Of(ThemeSlot.OnAccent);
     public static readonly Brush Muted = Of(ThemeSlot.TextMuted);
@@ -37,20 +43,11 @@ public static class Look
     public static readonly SolidColorBrush GraphData = Of(ThemeSlot.GraphData), GraphFiles = Of(ThemeSlot.GraphFiles);
     public static readonly Brush GraphBack = Of(ThemeSlot.GraphBack), GraphGrid = Of(ThemeSlot.GraphGrid), CodeBlock = Of(ThemeSlot.CodeBlock);
 
-    /// <summary>
-    /// Opis zmieniający się w trakcie pracy (kopiowany plik): zawsze dwie linie, dłuższy kończy się wielokropkiem. Bez
-    /// tego pasek i wykresy pod nim skakały przy każdej dłuższej ścieżce. Wyłączone: miejsce zostaje, a tekst jest cały.
-    /// </summary>
-    public static void TwoLines(System.Windows.Controls.TextBlock text, bool on)
-    {
-        text.MinHeight = Math.Ceiling(text.FontSize * text.FontFamily.LineSpacing * 2);
-        text.MaxHeight = on ? text.MinHeight : double.PositiveInfinity;
-        text.TextTrimming = on ? System.Windows.TextTrimming.CharacterEllipsis : System.Windows.TextTrimming.None;
-    }
-
-    static readonly SolidColorBrush OnPromptBrush = new(Colors.White), OnAlertBrush = new(Colors.White);
+    static readonly SolidColorBrush OnPromptBrush = new(Colors.White), OnAlertBrush = new(Colors.White), OnDangerBrush = new(Colors.White);
     /// <summary>Napis na pełnym tle stanu: biały albo ciemny, zależnie od tła (nie jest osobnym kolorem motywu).</summary>
-    public static readonly Brush OnPrompt = OnPromptBrush, OnAlert = OnAlertBrush;
+    public static readonly Brush OnPrompt = OnPromptBrush, OnAlert = OnAlertBrush, OnDanger = OnDangerBrush;
+    /// <summary>Tło przycisku, po którym nie ma odwrotu („Usuń trwale”).</summary>
+    public static readonly Brush Danger = Of(ThemeSlot.AdminBar);
 
     /// <summary>Kolory, które są teraz na ekranie.</summary>
     public static ThemePalette Palette { get; private set; } = ThemeColors.Palette(null, dark: true, style: null);
@@ -64,6 +61,7 @@ public static class Look
         foreach (var (slot, brush) in Slots) brush.Color = ToColor(palette[slot]);
         OnPromptBrush.Color = ToColor(palette[ThemeSlot.Prompt].TextOn());
         OnAlertBrush.Color = ToColor(palette[ThemeSlot.Alert].TextOn());
+        OnDangerBrush.Color = ToColor(palette[ThemeSlot.AdminBar].TextOn());
         Changed?.Invoke();
     }
 }

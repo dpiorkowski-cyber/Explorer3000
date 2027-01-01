@@ -15,7 +15,8 @@ public sealed class HelpWindow : Window
     readonly StackPanel _content = new() { Spacing = 10, Margin = new Thickness(20, 16, 24, 20) };
     readonly ScrollViewer _scroll;
 
-    public HelpWindow()
+    /// <param name="topic">Temat, na którym ma się otworzyć (jak w <see cref="HelpContent"/>); null = pierwszy.</param>
+    public HelpWindow(string? topic = null)
     {
         Title = L.T("Pomoc - Explorer3000");
         Width = 880;
@@ -25,7 +26,7 @@ public sealed class HelpWindow : Window
 
         var topics = HelpContent.Topics(windows: false);
         var titles = topics.Select(t => t.Title).Append(ShortcutsTitle).ToList();
-        var list = new ListBox { ItemsSource = titles, MinWidth = 240, Margin = new Thickness(10, 12, 0, 12), Background = Brushes.Transparent };
+        var list = new ListBox { ItemsSource = titles, ItemTemplate = Pieces.ShortText, Width = 270, Margin = new Thickness(10, 12, 0, 12), Background = Brushes.Transparent };
         list.SelectionChanged += (_, _) =>
         {
             if (list.SelectedItem is not string title) return;
@@ -43,7 +44,8 @@ public sealed class HelpWindow : Window
         {
             if (e.Key == Key.Escape) Close();
         };
-        list.SelectedIndex = 0;
+        list.SelectedIndex = topic == null ? 0 : Math.Max(0, titles.IndexOf(topic));
+        if (topic != null) Opened += (_, _) => list.ScrollIntoView(list.SelectedIndex);
     }
 
     static TextBlock Heading(string text)
@@ -55,12 +57,13 @@ public sealed class HelpWindow : Window
 
     void ShowTopic(HelpContent.Topic topic)
     {
+        // układ: treść tematu przewija się w swoim stałym polu, a zmienia ją tylko wybór innego
         _content.Children.Clear();
         _content.Children.Add(Heading(topic.Title));
         foreach (var p in topic.Points)
         {
             var row = new DockPanel();
-            var dot = new TextBlock { Text = "•", Foreground = Look.Accent, Margin = new Thickness(0, 0, 10, 0), FontSize = 14 };
+            var dot = new TextBlock { Text = "•", Foreground = Look.AccentText, Margin = new Thickness(0, 0, 10, 0), FontSize = 14 };
             DockPanel.SetDock(dot, Dock.Left);
             row.Children.Add(dot);
             row.Children.Add(new TextBlock { Text = p, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21 });
@@ -71,6 +74,7 @@ public sealed class HelpWindow : Window
 
     void ShowShortcuts()
     {
+        // układ: jak wyżej
         _content.Children.Clear();
         _content.Children.Add(Heading(ShortcutsTitle));
         // Skróty, które działają teraz: z wybranego zestawu i własne. Na początku to, co nie jest zwykłym skrótem.

@@ -145,7 +145,7 @@ public static class HostsVaultUi
         try
         {
             var result = await VaultDialogs.PasswordPrompt(owner ?? Owner(), L.T("Baza hostów"),
-                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."),
+                L.T("Baza hostów jest zaszyfrowana hasłem głównym. Podaj je, żeby zobaczyć hosty i używać zapamiętanych haseł."), L.T("Odblokuj"),
                 async pw =>
                 {
                     try
@@ -166,7 +166,11 @@ public static class HostsVaultUi
             _pending = null;
             tcs.TrySetResult(ok);
         }
-        if (ok) _autoLock?.Touch();
+        if (ok)
+        {
+            _autoLock?.Touch();
+            App.Ops?.Status(L.T("Baza hostów odblokowana")); // inaczej na pasku zostaje „zablokowana po bezczynności”
+        }
         return ok;
     }
 
@@ -188,7 +192,7 @@ public static class HostsVaultUi
         }
         catch (Exception ex)
         {
-            await Dialogs.Info(owner, L.T("Baza hostów"), L.T($"Nie udało się odłożyć pliku bazy:\n{ex.Message}"));
+            await Dialogs.Info(owner, L.T("Baza hostów"), L.T($"Nie udało się odłożyć pliku bazy na bok:\n{SystemMessages.Explain(ex)}\n\nPlik został na miejscu i nic w nim nie zmieniono. Zamknij inne programy, które mogą go używać, i spróbuj jeszcze raz."));
         }
     }
 

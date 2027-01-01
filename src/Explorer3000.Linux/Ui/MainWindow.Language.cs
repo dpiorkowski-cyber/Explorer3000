@@ -4,7 +4,7 @@ using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
 
-/// <summary>Język interfejsu (⚙ → „Język / Language”, kreator): zapis w config.json, zmiana po ponownym uruchomieniu.</summary>
+/// <summary>Język interfejsu (⚙ → Ustawienia programu → „Język / Language”, kreator): zapis w config.json, zmiana po ponownym uruchomieniu.</summary>
 public sealed partial class MainWindow
 {
     /// <summary>Pozycje wyboru: ustawienie i etykieta (nazwy języków zawsze w ich własnym języku).</summary>

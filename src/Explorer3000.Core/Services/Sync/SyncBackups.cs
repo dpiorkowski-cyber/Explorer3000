@@ -125,6 +125,17 @@ public static class SyncBackups
     /// <summary>Magazyn haseł systemu dla haseł repozytoriów restic (Linux: Secret Service, Windows: Menedżer poświadczeń).</summary>
     public static ISecretStore? Secrets { get; set; }
 
+    /// <summary>Ile zrobione (0-1) według opisu postępu „Kopia… 62% · plik”. Null = opis nie podaje procentu.</summary>
+    public static double? Fraction(string progress)
+    {
+        var said = progress.Split(" · ")[0]; // dalej jest nazwa pliku, w której też bywa „50%”
+        int end = said.IndexOf('%');
+        if (end < 0) return null;
+        int start = end;
+        while (start > 0 && (char.IsAsciiDigit(said[start - 1]) || char.IsWhiteSpace(said[start - 1]))) start--;
+        return int.TryParse(said.AsSpan(start, end - start).Trim(), out int percent) ? Math.Clamp(percent / 100.0, 0, 1) : null;
+    }
+
     public static string KindName(SyncJobKind kind) => kind switch
     {
         SyncJobKind.BtrfsSend => L.T("Migawki btrfs (snapper)"),
@@ -307,7 +318,7 @@ public static class BtrfsBackup
             {
                 RootHelper.DeleteReceived(b.Target, id, ct);
                 result.Deleted++;
-                SyncBackups.Log(result, L.T("Usunięto starą kopię migawki (retencja)"), Path.Combine(b.Target, id));
+                SyncBackups.Log(result, L.T("Usunięto starą kopię migawki, zgodnie z ustawieniem, ile ich trzymać"), Path.Combine(b.Target, id));
             }
             catch (IOException ex) { SyncBackups.Fail(result, L.T("Retencja"), Path.Combine(b.Target, id), ex.Message); }
         }
@@ -393,7 +404,7 @@ public sealed class BtrfsSourceSnapshot : IDisposable
         var sources = ConfiguredSources();
         if (sources.Count == 0) return RootHelper.InstallHint;
         var subs = job.Pairs.Select(p => SubvolumeFor(p.Left.Trim(), sources)).Distinct().ToList();
-        if (subs.Any(s => s == null)) return L.F("Folder źródłowy spoza podwolumenów pomocnika roota ({0}).", string.Join(", ", sources));
+        if (subs.Any(s => s == null)) return L.F("Pomocnik roota może robić migawki tylko tutaj: {0}, a folder źródłowy leży gdzie indziej. Zainstaluj pomocnika jeszcze raz i podaj ten folder po --source.", string.Join(", ", sources));
         if (subs.Count > 1) return L.T("Źródło z migawki: wszystkie foldery źródłowe muszą leżeć w jednym podwolumenie.");
         var sub = FsEntry.RealPath(subs[0]!);
         var mounts = MountLines().Select(m => m.Root).Where(m => m != sub && PathUtil.IsSameOrInside(m, sub)).ToList();

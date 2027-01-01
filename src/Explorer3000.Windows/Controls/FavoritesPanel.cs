@@ -24,9 +24,6 @@ public sealed partial class FavoritesPanel : UserControl
     public event Action<string>? ShowInFolderRequested;
     public event Action? ConfigChanged;
 
-    static readonly Brush BackupBrush = Look.Alert;
-    static readonly Brush MissingBrush = Look.Muted;
-
     readonly AppConfig _cfg;
     readonly StackPanel _rows = new();
     readonly StackPanel _syncRows = new();
@@ -51,26 +48,16 @@ public sealed partial class FavoritesPanel : UserControl
         // Zielona belka nad „Ulubione” jak nad „Synchronizacja” (tu tylko ozdobna, nic nie przesuwa).
         var favBar = new Border { Height = 5, Margin = new Thickness(6, 6, 6, 0), CornerRadius = new CornerRadius(2) };
         favBar.SetResourceReference(Border.BackgroundProperty, "E3AccentBrush");
-        // Nagłówek: po prawej „nowa grupa”, „zwiń wszystkie”, „rozwiń wszystkie” (jak w „Miejscach”).
         var favLine = new DockPanel { LastChildFill = true };
-        var expandAll = Sidebar.HeaderIcon(SymbolRegular.ArrowMaximizeVertical24, L.T("Rozwiń wszystkie grupy"), () => SetAllGroups(false));
-        var collapseAll = Sidebar.HeaderIcon(SymbolRegular.ArrowMinimizeVertical24, L.T("Zwiń wszystkie grupy"), () => SetAllGroups(true));
-        var newGroup = Sidebar.HeaderIcon(SymbolRegular.FolderAdd24, L.T("Nowa grupa…"), () => NewFavGroup(""));
-        foreach (var icon in new[] { expandAll, collapseAll, newGroup })
-        {
-            DockPanel.SetDock(icon, Dock.Right);
-            favLine.Children.Add(icon);
-        }
+        var favMore = Pieces.More(ShowFavMenu);
+        DockPanel.SetDock(favMore, Dock.Right);
+        favLine.Children.Add(favMore);
         favLine.Children.Add(SectionTitle(L.T("Ulubione")));
         var favHeader = new Border { Child = favLine, Background = Brushes.Transparent, Padding = new Thickness(12, 6, 8, 4) };
         favHeader.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
-            var cm = new ContextMenu { PlacementTarget = favHeader, Placement = PlacementMode.MousePoint };
-            var mi = new MenuItem { Header = L.T("Nowa grupa…") };
-            mi.Click += (_, _) => NewFavGroup("");
-            cm.Items.Add(mi);
-            cm.IsOpen = true;
+            ShowFavMenu(favHeader);
         };
         AttachDrop(favHeader, "", HeaderDrop);
         var favTop = new StackPanel();
@@ -135,12 +122,8 @@ public sealed partial class FavoritesPanel : UserControl
         frame.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
         Content = frame;
-        PreviewMouseLeftButtonUp += (_, _) =>
-        {
-            if (!_rebuildAfterClick) return;
-            _rebuildAfterClick = false;
-            Dispatcher.InvokeAsync(Rebuild); // po obsłużeniu kliknięcia
-        };
+        PreviewMouseUp += (_, _) => RebuildPostponed();
+        MouseLeave += (_, _) => RebuildPostponed(); // przycisk puszczony już poza panelem
         // Spóźniona albo zmieniona odpowiedź dysku (plik na wolnym udziale).
         Loaded += (_, _) =>
         {
@@ -153,11 +136,7 @@ public sealed partial class FavoritesPanel : UserControl
         Rebuild();
     }
 
-    void OnDiskChanged() => Dispatcher.InvokeAsync(() =>
-    {
-        if (Mouse.LeftButton == MouseButtonState.Pressed && IsMouseOver) _rebuildAfterClick = true;
-        else Rebuild();
-    });
+    void OnDiskChanged() => Dispatcher.InvokeAsync(RebuildWhenFree);
 
     static TextBlock SectionTitle(string text)
     {
@@ -172,12 +151,70 @@ public sealed partial class FavoritesPanel : UserControl
         bool open = !_cfg.SyncCollapsed;
         _favRow.Height = new GridLength(open ? 1 - _cfg.SyncPaneRatio : 1, GridUnitType.Star);
         _syncRow.Height = open ? new GridLength(_cfg.SyncPaneRatio, GridUnitType.Star) : GridLength.Auto;
+        // układ: sekcję zwija i rozwija tylko użytkownik (klik w nagłówek, „Dodaj do synchronizacji”), nic nad nagłówkiem się nie przesuwa
         _splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _syncScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        _syncChevron.Text = open ? "▾" : "▸";
+        _syncScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed; // układ: jak wyżej, klik użytkownika w nagłówek
+        _syncChevron.Text = open ? "▾" : "▸"; // układ: znaczek ma stałą szerokość 14
     }
 
-    bool _rebuildAfterClick;
+    bool _rebuildLater;
+    ContextMenu? _menu;
+
+    /// <summary>
+    /// Menu jest przypięte do wiersza, więc przebudowa w tle zamknęłaby je razem z nim: prawy klik na pliku, którego oryginał
+    /// właśnie zniknął, nic nie pokazywał. Dopóki menu jest otwarte, przebudowa czeka.
+    /// </summary>
+    void OpenMenu(ContextMenu menu)
+    {
+        menu.Closed += (_, _) =>
+        {
+            if (_menu == menu) _menu = null;
+            RebuildPostponed();
+        };
+        menu.IsOpen = true;
+        if (menu.IsOpen) _menu = menu;
+    }
+
+    /// <summary>„Więcej ▾” i prawy klik w nagłówku „Ulubione”.</summary>
+    void ShowFavMenu(FrameworkElement anchor)
+    {
+        var cm = HeaderMenu(anchor);
+        AddGroupActions(cm, _cfg.FavoriteGroups.Count > 0, () => NewFavGroup(""), SetAllGroups);
+        OpenMenu(cm);
+    }
+
+    /// <summary>Pod przyciskiem „Więcej ▾” albo przy myszy (prawy klik w nagłówku).</summary>
+    static ContextMenu HeaderMenu(FrameworkElement anchor) =>
+        new() { PlacementTarget = anchor, Placement = anchor is Button ? PlacementMode.Bottom : PlacementMode.MousePoint };
+
+    /// <summary>Czynności na grupach, takie same w obu sekcjach panelu.</summary>
+    static void AddGroupActions(ContextMenu cm, bool any, Action create, Action<bool> collapseAll)
+    {
+        void Add(string header, Action action, string? blocked = null)
+        {
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
+            mi.Click += (_, _) => action();
+            cm.Items.Add(mi);
+        }
+        Add(L.T("Nowa grupa…"), create);
+        Add(L.T("Rozwiń wszystkie grupy"), () => collapseAll(false), any ? null : L.T("nie ma jeszcze grup"));
+        Add(L.T("Zwiń wszystkie grupy"), () => collapseAll(true), any ? null : L.T("nie ma jeszcze grup"));
+    }
+
+    bool InUse => _menu != null || IsMouseOver && (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed);
+
+    /// <summary>Przebudowa z tła: nie pod trwającym kliknięciem ani otwartym menu.</summary>
+    void RebuildWhenFree()
+    {
+        if (InUse) _rebuildLater = true;
+        else Rebuild();
+    }
+
+    /// <summary>Odłożona przebudowa, gdy kliknięcie zostało obsłużone, a menu zamknięte.</summary>
+    void RebuildPostponed() => Dispatcher.InvokeAsync(() =>
+    {
+        if (_rebuildLater) RebuildWhenFree();
+    });
 
     // =====================================================================
     // Przypinanie - API dla reszty aplikacji
@@ -202,22 +239,33 @@ public sealed partial class FavoritesPanel : UserControl
     bool Remove(FavoriteFile fav)
     {
         // Oryginału już nie ma: kopia to jedyne, co zostało z pliku - jak przy odznaczeniu „Zachowaj kopię”, najpierw pytanie.
-        if (FavoritesStore.SourceOf(fav) == FavoriteSource.Backup &&
-            MessageBox.Show(Window.GetWindow(this), L.T($"Oryginał już nie istnieje:\n{PathUtil.Printable(fav.Path)}\n\nUsunąć jedyną kopię?"),
-                L.T("Kopia zapasowa"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-            return false;
+        if (Window.GetWindow(this) is { } w)
+        {
+            var name = FavoritesStore.DisplayName(fav);
+            if (FavoritesStore.SourceOf(fav) == FavoriteSource.Backup)
+            {
+                if (!ConfirmLastCopy(w, fav)) return false;
+            }
+            else if (!Pieces.Confirm(w, L.T("Ulubione"),
+                         fav.KeepCopy ? L.T($"Usunąć „{name}” z ulubionych?\nZniknie wpis na liście i kopia zapasowa. Sam plik zostaje.")
+                             : L.T($"Usunąć „{name}” z ulubionych?\nZniknie tylko wpis na liście. Sam plik zostaje."),
+                         L.T("Usuń"), L.T("Anuluj")))
+                return false;
+        }
         FavoritesStore.Remove(_cfg, fav);
         Rebuild();
         ConfigChanged?.Invoke();
         return true;
     }
 
+    static bool ConfirmLastCopy(Window owner, FavoriteFile fav) => Pieces.Confirm(owner, L.T("Kopia zapasowa"),
+        L.T($"Oryginał już nie istnieje:\n{PathUtil.Printable(fav.Path)}\n\nUsunąć jedyną kopię?"), L.T("Usuń kopię"), L.T("Anuluj"), danger: true);
+
     /// <summary>Stan wierszy (np. wynik synchronizacji) mógł się zmienić: przebudowa, ale nie pod trwającym kliknięciem.</summary>
     public void RefreshStatus()
     {
         if (Signature() == _signature) return;
-        if (Mouse.LeftButton == MouseButtonState.Pressed && IsMouseOver) _rebuildAfterClick = true;
-        else Rebuild();
+        RebuildWhenFree();
     }
 
     /// <summary>Kliknięcie, które aktywuje okno, przychodzi tuż po aktywacji: przebudowa w tej chwili podmieniała wiersze
@@ -280,11 +328,33 @@ public sealed partial class FavoritesPanel : UserControl
 
     const double Indent = 16;
 
+    /// <summary>Jedna wysokość wszystkich wierszy panelu: ▶, ⚠ i ikony z innych czcionek nie podnoszą żadnego z nich.</summary>
+    const double RowHeight = 20;
+
+    /// <summary>
+    /// Nazwa na całą szerokość wiersza, a przy prawym brzegu to, co akurat ma do pokazania (stan, ▶). Pole nazwy ma zawsze
+    /// tę samą wielkość: gdy stan się pojawia, długa nazwa skraca się wcześniej, a nic się nie przesuwa.
+    /// </summary>
+    static Grid NameLine(TextBlock name, params UIElement[] right)
+    {
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        var side = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var r in right) side.Children.Add(r);
+        side.SizeChanged += (_, e) => name.Padding = new Thickness(0, 0, e.NewSize.Width, 0); // układ: pole nazwy ma stałą wielkość, zmienia się tylko miejsce skrócenia
+        var line = new Grid();
+        line.Children.Add(name);
+        line.Children.Add(side);
+        return line;
+    }
+
     public void Rebuild()
     {
         FavoritesTree.Normalize(_cfg);
         SyncTree.Normalize(); // przed podpisem, żeby porządkowanie grup nie wywołało zbędnej przebudowy
         _signature = Signature();
+        _rebuildLater = false;
+        // układ: lista stałej wielkości przewijana w środku, wiersze mają jedną wysokość
         _rows.Children.Clear();
         _favoriteRows.Clear();
 
@@ -323,7 +393,7 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>Wiersz grupy: kliknięcie zwija / rozwija, prawy klik - menu, można go przeciągać i upuszczać na nim.</summary>
     Border MakeGroupRow(GroupNode<FavoriteFile> g, int depth, bool collapsed)
     {
-        var dock = new DockPanel { LastChildFill = true };
+        var dock = new DockPanel { Height = RowHeight };
         var chevron = new TextBlock { Text = collapsed ? "▸" : "▾", FontSize = 11, Width = 14, VerticalAlignment = VerticalAlignment.Center };
         chevron.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         DockPanel.SetDock(chevron, Dock.Left);
@@ -336,7 +406,7 @@ public sealed partial class FavoritesPanel : UserControl
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        icon.SetResourceReference(Control.ForegroundProperty, "E3AccentBrush");
+        icon.SetResourceReference(Control.ForegroundProperty, "E3AccentTextBrush");
         DockPanel.SetDock(icon, Dock.Left);
         dock.Children.Add(icon);
 
@@ -416,7 +486,7 @@ public sealed partial class FavoritesPanel : UserControl
         var kind = resolved == null ? RunKind.None : KindOf(resolved);
         bool runnable = kind != RunKind.None;
 
-        var dock = new DockPanel { LastChildFill = true };
+        var dock = new DockPanel { Height = RowHeight };
 
         FrameworkElement iconEl = source switch
         {
@@ -426,64 +496,32 @@ public sealed partial class FavoritesPanel : UserControl
             FavoriteSource.Backup => new Image { Source = ShellInfo.Get(fav.Path, false).Icon, Width = 16, Height = 16 },
             _ => new SymbolIcon { Symbol = SymbolRegular.Document24, FontSize = 16 },
         };
-        iconEl.Margin = new Thickness(4, 0, 8, 0);
+        // 14 z lewej: miejsce na ▸ grupy, więc plik w grupie stoi o poziom dalej niż jej nazwa.
+        iconEl.Margin = new Thickness(14, 0, 8, 0);
         iconEl.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(iconEl, Dock.Left);
         dock.Children.Add(iconEl);
 
-        // Znaczniki od prawej: ▶ (skrypt/program), „kopia” (obrys: kopia zapasowa jest; wypełnienie: oryginał
-        // zniknął i otworzy się kopia), „brak”.
-        Border Badge(string text, Brush? fill, Brush? outline)
+        // Przy prawym brzegu ▶ skryptu i stan słowem, tylko gdy jest co powiedzieć: reszta szerokości należy do nazwy.
+        var right = new List<UIElement>();
+        var (state, brush, stateTip) = source switch
         {
-            var t = new TextBlock { Text = text, FontSize = 11 };
-            var b = new Border
-            {
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 0, 5, 1),
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = t,
-                Background = fill ?? Brushes.Transparent,
-            };
-            if (fill != null) t.Foreground = Look.OnAlert;
-            else if (outline != null)
-            {
-                b.BorderBrush = outline;
-                b.BorderThickness = new Thickness(1);
-                t.Foreground = outline;
-            }
-            else t.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
-            DockPanel.SetDock(b, Dock.Right);
-            dock.Children.Add(b);
-            return b;
-        }
-
-        // Miejsce na ▶ zawsze zajęte (najwyżej niewidoczne), żeby „kopia” i „brak pliku” stały w jednej kolumnie.
-        var play = Badge("▶", null, null);
-        ((TextBlock)play.Child).FontSize = 14; // tej samej wielkości co ▶ przy zadaniach synchronizacji
-        if (!(runnable && source == FavoriteSource.Original)) play.Visibility = Visibility.Hidden;
-
-        switch (source)
-        {
-            case FavoriteSource.Backup:
-                Badge(L.T("kopia"), BackupBrush, null).ToolTip = L.T("Oryginał zniknął - otworzy się kopia zapasowa");
-                break;
-            case FavoriteSource.Missing:
-                Badge(L.T("brak pliku"), MissingBrush, null);
-                break;
-            default:
-                if (fav.KeepCopy) Badge(L.T("kopia"), null, BackupBrush).ToolTip = L.T("Zachowana kopia zapasowa (odświeżana po zmianie pliku)");
-                break;
-        }
-
-        var label = new TextBlock
-        {
-            Text = FavoritesStore.DisplayName(fav),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
+            FavoriteSource.Backup => (L.T("tylko kopia"), Look.Held, L.T("Oryginał zniknął - otworzy się kopia zapasowa")),
+            FavoriteSource.Missing => (L.T("zniknął"), Look.Held, L.T("Nie ma tego pliku")),
+            _ when fav.KeepCopy => (L.T("ma kopię"), Look.Muted, L.T("Zachowana kopia zapasowa (odświeżana po zmianie pliku)")),
+            _ => ("", Look.Muted, ""),
         };
+        if (state.Length > 0)
+            right.Add(new TextBlock { Text = state, FontSize = 11, Foreground = brush, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = stateTip });
+        if (runnable && source == FavoriteSource.Original)
+        {
+            var play = new TextBlock { Text = "▶", FontSize = 14, Width = 18, TextAlignment = TextAlignment.Center, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            play.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentTextBrush");
+            right.Add(play);
+        }
+        var label = new TextBlock { Text = FavoritesStore.DisplayName(fav) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        dock.Children.Add(label);
+        dock.Children.Add(NameLine(label, [.. right]));
 
         var row = new Border
         {
@@ -548,7 +586,9 @@ public sealed partial class FavoritesPanel : UserControl
         var path = FavoritesStore.Resolve(fav, out var source);
         if (path == null)
         {
-            App.Ops.Warn(L.T($"Plik jest niedostępny:\n{fav.Path}") + (fav.KeepCopy ? L.T("\n\nKopii zapasowej też nie ma.") : ""));
+            Fail(L.T($"Plik jest niedostępny:\n{fav.Path}") + (fav.KeepCopy ? L.T("\n\nKopii zapasowej też nie ma.") : "")
+                 + "\n\n" + L.T("Jeśli leży na innym dysku, podłącz go i kliknij jeszcze raz. Jeśli go już nie ma, usuń wpis z ulubionych."),
+                L.T("Usuń z ulubionych…"), () => Remove(fav));
             return;
         }
         var dir = source == FavoriteSource.Original ? Path.GetDirectoryName(path) : Path.GetDirectoryName(fav.Path);
@@ -559,7 +599,7 @@ public sealed partial class FavoritesPanel : UserControl
         var args = new List<string>();
         if (run && !ScriptLaunch.TrySplitArgs(fav.Arguments, out args, out var argError, backslashEscapes: false))
         {
-            App.Ops.Warn(L.T($"Nieprawidłowe argumenty „{FavoritesStore.DisplayName(fav)}”:\n{argError}"));
+            Fail(L.T($"Nieprawidłowe argumenty „{FavoritesStore.DisplayName(fav)}”:\n{argError}"), L.T("Popraw argumenty…"), () => EditArguments(fav));
             return;
         }
         try
@@ -570,9 +610,15 @@ public sealed partial class FavoritesPanel : UserControl
         {
             return; // anulowano okno "Otwórz za pomocą" albo UAC
         }
+        catch (ArgumentException ex) // argumentu z cudzysłowem nie da się przekazać przez cmd
+        {
+            Fail(L.T($"Nie udało się uruchomić:\n{path}\n\n{ex.Message}"), L.T("Popraw argumenty…"), () => EditArguments(fav));
+            return;
+        }
         catch (Exception ex)
         {
-            App.Ops.Warn(run ? L.T($"Nie udało się uruchomić:\n{path}\n\n{ex.Message}") : L.T($"Nie udało się otworzyć:\n{path}\n\n{ex.Message}"));
+            Fail(run ? L.T($"Nie udało się uruchomić:\n{path}\n\n{ex.Message}") : L.T($"Nie udało się otworzyć:\n{path}\n\n{ex.Message}"),
+                L.T("Spróbuj ponownie"), () => Open(fav, terminal));
             return;
         }
 
@@ -581,6 +627,8 @@ public sealed partial class FavoritesPanel : UserControl
             ? (run ? L.T($"Uruchomiono kopię zapasową: {name} (oryginał zniknął)") : L.T($"Otwarto kopię zapasową: {name} (oryginał zniknął)"))
             : (run ? L.T($"Uruchomiono: {name}") : L.T($"Otwarto: {name}")));
     }
+
+    void Fail(string text, string button, Action next) => Sidebar.Problem(this, L.T("Ulubione"), text, button, next);
 
     static ProcessStartInfo StartInfo(string path, RunKind kind, bool terminal, string dir, IReadOnlyList<string> args)
     {
@@ -602,7 +650,7 @@ public sealed partial class FavoritesPanel : UserControl
             // cmd /k zostawia okno po zakończeniu. Cudzysłowy: cmd zdejmuje zewnętrzną parę z całej reszty.
             // cmd ma własne zasady cudzysłowów (nie ArgumentList), więc każdy argument w "…"; cudzysłowu
             // w środku nie da się przekazać, a %ZMIENNA% cmd i tak rozwinie.
-            if (args.Any(a => a.Contains('"'))) throw new ArgumentException(L.T("Argument z cudzysłowem (\") nie może iść przez cmd."));
+            if (args.Any(a => a.Contains('"'))) throw new ArgumentException(L.T("Skrypt .bat albo .cmd nie przyjmie argumentu ze znakiem cudzysłowu (\"). Usuń ten znak."));
             var tail = string.Concat(args.Select(a => $" \"{a}\""));
             psi = new ProcessStartInfo(Path.Combine(system, "cmd.exe"))
             {
@@ -627,9 +675,9 @@ public sealed partial class FavoritesPanel : UserControl
     {
         var cm = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.MousePoint };
 
-        void Add(string header, Action action, bool enabled = true, bool? isChecked = null)
+        void Add(string header, Action action, string? blocked = null, bool? isChecked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             if (isChecked is bool c)
             {
                 mi.IsCheckable = true;
@@ -644,15 +692,15 @@ public sealed partial class FavoritesPanel : UserControl
         bool runnable = kind != RunKind.None;
         bool terminal = UseTerminal(fav, kind);
 
-        Add(runnable ? (terminal ? L.T("Uruchom w oknie konsoli") : L.T("Uruchom")) : L.T("Otwórz"), () => Open(fav), source != FavoriteSource.Missing);
+        Add(runnable ? (terminal ? L.T("Uruchom w oknie konsoli") : L.T("Uruchom")) : L.T("Otwórz"), () => Open(fav), source != FavoriteSource.Missing ? null : L.T("nie ma tego pliku"));
         if (runnable)
             Add(terminal ? L.T("Uruchom bez zostawiania konsoli") : L.T("Uruchom w oknie konsoli"), () => Open(fav, terminal: !terminal));
-        Add(L.T("Pokaż w folderze"), () => ShowInFolderRequested?.Invoke(fav.Path), FolderProbe.Exists(Path.GetDirectoryName(fav.Path)));
+        Add(L.T("Pokaż w folderze"), () => ShowInFolderRequested?.Invoke(fav.Path), FolderProbe.Exists(Path.GetDirectoryName(fav.Path)) ? null : L.T("folder niedostępny"));
         if (source == FavoriteSource.Backup && resolved != null)
             Add(L.T("Pokaż kopię zapasową"), () => ShowInFolderRequested?.Invoke(resolved));
 
         cm.Items.Add(new Separator());
-        Add(L.T("Zachowaj kopię"), () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original, fav.KeepCopy);
+        Add(L.T("Zachowaj kopię"), () => ToggleCopy(fav), fav.KeepCopy || source == FavoriteSource.Original ? null : L.T("brak oryginału do skopiowania"), fav.KeepCopy);
         if (runnable)
             Add(L.T("Zostawiaj okno konsoli"), () =>
             {
@@ -664,20 +712,18 @@ public sealed partial class FavoritesPanel : UserControl
             }, isChecked: terminal);
         if (runnable) Add(L.T("Argumenty…"), () => EditArguments(fav));
         Add(L.T("Zmień nazwę wyświetlaną…"), () => Rename(fav));
-        Add(L.T("Przesuń wyżej"), () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1));
-        Add(L.T("Przesuń niżej"), () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1));
+        Add(L.T("Przesuń wyżej"), () => MoveWithin(fav, -1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, -1) ? null : L.T("już pierwszy"));
+        Add(L.T("Przesuń niżej"), () => MoveWithin(fav, +1), FavoritesTree.CanMoveWithinGroup(_cfg, fav, +1) ? null : L.T("już ostatni"));
         cm.Items.Add(MoveToGroupMenu(fav));
         cm.Items.Add(new Separator());
         Add(fav.KeepCopy ? L.T("Usuń z ulubionych (i kopię)") : L.T("Usuń z ulubionych"), () => Remove(fav));
-        cm.IsOpen = true;
+        OpenMenu(cm);
     }
 
     async void ToggleCopy(FavoriteFile fav)
     {
         bool keep = !fav.KeepCopy;
-        if (!keep && FavoritesStore.SourceOf(fav) == FavoriteSource.Backup &&
-            MessageBox.Show(Window.GetWindow(this), L.T($"Oryginał już nie istnieje:\n{PathUtil.Printable(fav.Path)}\n\nUsunąć jedyną kopię?"),
-                L.T("Kopia zapasowa"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!keep && FavoritesStore.SourceOf(fav) == FavoriteSource.Backup && Window.GetWindow(this) is { } w && !ConfirmLastCopy(w, fav))
             return;
         try
         {
@@ -686,7 +732,8 @@ public sealed partial class FavoritesPanel : UserControl
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się zrobić kopii:\n{ex.Message}"));
+            Fail(L.T($"Nie udało się zrobić kopii:\n{ex.Message}") + "\n\n" + L.T("Sprawdź, czy na dysku jest miejsce i czy plik da się otworzyć, a potem spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => ToggleCopy(fav));
         }
         Rebuild();
         ConfigChanged?.Invoke();
@@ -694,7 +741,7 @@ public sealed partial class FavoritesPanel : UserControl
 
     void Rename(FavoriteFile fav)
     {
-        var dlg = new InputDialog(L.T("Nazwa w ulubionych"), L.T("Nazwa wyświetlana (puste = nazwa pliku):"), FavoritesStore.DisplayName(fav))
+        var dlg = new InputDialog(L.T("Nazwa w ulubionych"), L.T("Nazwa wyświetlana (puste = nazwa pliku):"), FavoritesStore.DisplayName(fav), ok: L.T("Zapisz"))
         {
             Owner = Window.GetWindow(this),
         };
@@ -708,20 +755,14 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>Argumenty skryptu / programu: jeden wiersz, z odstępem w cudzysłowie („"a b"”), bez interpretacji powłoki.</summary>
     void EditArguments(FavoriteFile fav)
     {
-        var text = fav.Arguments ?? "";
-        while (true)
+        var dlg = new InputDialog(L.T("Argumenty"),
+            L.T($"Argumenty dla „{FavoritesStore.DisplayName(fav)}” (oddzielone spacjami, z odstępem w cudzysłowie: \"a b\" albo 'a b'):"), fav.Arguments ?? "",
+            ok: L.T("Zapisz"), check: typed => ScriptLaunch.TrySplitArgs(typed, out _, out var error, backslashEscapes: false) ? null : error)
         {
-            var dlg = new InputDialog(L.T("Argumenty"),
-                L.T($"Argumenty dla „{FavoritesStore.DisplayName(fav)}” (oddzielone spacjami, z odstępem w cudzysłowie: \"a b\" albo 'a b'):"), text)
-            {
-                Owner = Window.GetWindow(this),
-            };
-            if (dlg.ShowDialog() != true) return;
-            text = dlg.Value.Trim();
-            if (ScriptLaunch.TrySplitArgs(text, out _, out var error, backslashEscapes: false)) break;
-            if (MessageBox.Show(Window.GetWindow(this), error + L.T("\n\nPoprawić?"), L.T("Argumenty"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
-        }
+            Owner = Window.GetWindow(this),
+        };
+        if (dlg.ShowDialog() != true) return;
+        var text = dlg.Value.Trim();
         fav.Arguments = text.Length == 0 ? null : text;
         Changed();
     }
@@ -750,6 +791,7 @@ public sealed partial class FavoritesPanel : UserControl
                 Header = new TextBlock { Text = header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
                 IsEnabled = !fav.Group.Equals(group, StringComparison.OrdinalIgnoreCase),
             };
+            if (!mi.IsEnabled) ((TextBlock)mi.Header).Text = "✓ " + header; // układ: menu jeszcze zamknięte
             mi.Click += (_, _) =>
             {
                 if (FavoritesTree.MoveItem(_cfg, fav, group)) Changed();
@@ -784,7 +826,7 @@ public sealed partial class FavoritesPanel : UserControl
         Add(L.T("Zmień nazwę…"), () => RenameFavGroup(g.Path));
         cm.Items.Add(new Separator());
         Add(g.Total > 0 ? L.T("Usuń grupę (zawartość zostaje w ulubionych)") : L.T("Usuń grupę"), () => DeleteFavGroup(g.Path));
-        cm.IsOpen = true;
+        OpenMenu(cm);
     }
 
     void ToggleGroup(string path)
@@ -802,14 +844,11 @@ public sealed partial class FavoritesPanel : UserControl
     /// <summary>Pyta o nazwę i tworzy grupę w <paramref name="parent"/>; zwraca jej ścieżkę albo null.</summary>
     string? NewFavGroup(string parent)
     {
-        var name = AskGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "");
+        var name = AskGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "", text => _cfg.FavoriteGroups.Contains(In(text), StringComparer.OrdinalIgnoreCase));
         if (name == null) return null;
-        var path = parent.Length == 0 ? name : parent + "/" + name;
-        if (!FavoritesTree.AddGroup(_cfg, path))
-        {
-            App.Ops.Warn(L.T($"Grupa „{name}” już tu jest."));
-            return null;
-        }
+        var path = In(name);
+        string In(string leaf) => parent.Length == 0 ? leaf : parent + "/" + leaf;
+        if (!FavoritesTree.AddGroup(_cfg, path)) return null;
         if (parent.Length > 0) FavoritesTree.SetCollapsed(_cfg, parent, false);
         Changed();
         return _cfg.FavoriteGroups.FirstOrDefault(x => x.Equals(path, StringComparison.OrdinalIgnoreCase)) ?? path;
@@ -817,20 +856,23 @@ public sealed partial class FavoritesPanel : UserControl
 
     void RenameFavGroup(string path)
     {
-        var name = AskGroupName(L.T("Nazwa grupy"), FavoritesTree.LeafOf(path));
+        var name = AskGroupName(L.T("Zmień nazwę grupy"), FavoritesTree.LeafOf(path));
         if (name == null || name == FavoritesTree.LeafOf(path)) return;
         var parent = FavoritesTree.ParentOf(path);
         var to = parent.Length == 0 ? name : parent + "/" + name;
         bool exists = !to.Equals(path, StringComparison.OrdinalIgnoreCase) &&
                       _cfg.FavoriteGroups.Contains(to, StringComparer.OrdinalIgnoreCase);
-        if (exists && MessageBox.Show(Window.GetWindow(this), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"),
-                L.T("Ulubione"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (exists && (Window.GetWindow(this) is not { } w ||
+                       !Pieces.Confirm(w, L.T("Ulubione"), L.T($"Grupa „{name}” już tu jest. Połączyć obie grupy?"), L.T("Połącz grupy"), L.T("Anuluj"))))
             return;
         if (FavoritesTree.RenameGroup(_cfg, path, to)) Changed();
     }
 
     void DeleteFavGroup(string path)
     {
+        if (Window.GetWindow(this) is not { } w || !Pieces.Confirm(w, L.T("Usuń grupę"),
+                L.T($"Usunąć grupę „{FavoritesTree.LeafOf(path)}”?\nZniknie tylko sama grupa. Jej pliki i podgrupy zostaną w ulubionych, poziom wyżej."),
+                L.T("Usuń grupę"), L.T("Anuluj"))) return;
         FavoritesTree.DeleteGroup(_cfg, path);
         var parent = FavoritesTree.ParentOf(path);
         App.Ops.Status(parent.Length == 0
@@ -840,19 +882,16 @@ public sealed partial class FavoritesPanel : UserControl
     }
 
     /// <summary>Nazwa grupy bez „/” (to separator podgrup); null = anulowano.</summary>
-    string? AskGroupName(string title, string current)
+    string? AskGroupName(string title, string current, Func<string, bool>? taken = null)
     {
-        while (true)
-        {
-            var dlg = new InputDialog(title, L.T("Nazwa grupy:"), current) { Owner = Window.GetWindow(this) };
-            if (dlg.ShowDialog() != true) return null;
-            var name = dlg.Value.Trim();
-            if (name.Length == 0) return null;
-            if (!name.Contains('/') && !name.Contains('\\')) return name;
-            App.Ops.Warn(L.T("Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę."));
-            current = name.Replace("/", " ").Replace("\\", " ");
-        }
+        if (Window.GetWindow(this) is not { } w) return null;
+        var dlg = new InputDialog(title, L.T("Nazwa grupy:"), current, ok: current.Length == 0 ? L.T("Utwórz") : L.T("Zmień nazwę"),
+            check: text => NameRules.Group(text, taken)) { Owner = w };
+        return dlg.ShowDialog() == true ? dlg.Value.Trim() : null;
     }
+
+    /// <summary>Niedostępna pozycja menu mówi dlaczego.</summary>
+    static string Why(string header, string? blocked) => blocked == null ? header : $"{header} ({blocked})";
 
     // =====================================================================
     // Upuszczanie
@@ -949,36 +988,23 @@ public sealed partial class FavoritesPanel : UserControl
     void AttachDrop(Border zone, string fileGroup, Func<Dragged, double, double, DropPlan?> plan)
     {
         zone.AllowDrop = true;
-        var basePadding = zone.Padding;
 
         DropPlan? PlanFor(DragEventArgs e) =>
             e.Data.GetDataPresent(ReorderFormat) && e.Data.GetData(ReorderFormat) is string s && ParseDrag(s) is { } d
                 ? plan(d, e.GetPosition(zone).Y, zone.ActualHeight)
                 : null;
 
+        // Kreska nad albo pod wierszem rysuje się na wierzchu, wiersz nie zmienia wielkości.
         void ShowMark(DropMark mark)
         {
-            if (mark == DropMark.Inside)
-            {
-                zone.BorderThickness = new Thickness(0);
-                zone.Padding = basePadding;
-                zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
-                return;
-            }
-            // Kreska nad albo pod wierszem (bez skoku układu).
-            bool up = mark == DropMark.Above;
-            zone.Background = Brushes.Transparent;
-            zone.SetResourceReference(Border.BorderBrushProperty, "E3AccentBrush");
-            zone.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
-            zone.Padding = up
-                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
-                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+            DropLine.Show(zone, mark switch { DropMark.Above => 1, DropMark.Below => 2, _ => 0 });
+            if (mark == DropMark.Inside) zone.SetResourceReference(Border.BackgroundProperty, "E3SelectionBrush");
+            else zone.Background = Brushes.Transparent;
         }
 
         void HideMark()
         {
-            zone.BorderThickness = new Thickness(0);
-            zone.Padding = basePadding;
+            DropLine.Show(zone, 0);
             zone.Background = Brushes.Transparent;
         }
 

@@ -37,8 +37,8 @@ public sealed partial class Sidebar
         var dropped = folders.ToList();
         foreach (var f in dropped)
         {
-            if (IsPinned(f)) continue;
-            var pin = new PinnedFolder { Path = PathUtil.Normalize(f) };
+            if (IsPinned(f) || PinnedPath.ForSaving(f) is not { } saved) continue;
+            var pin = new PinnedFolder { Path = saved };
             _cfg.Pinned.Add(pin);
             if (group.Length > 0) tree.MoveItem(pin, group);
         }
@@ -50,6 +50,7 @@ public sealed partial class Sidebar
 
     void RebuildPinned()
     {
+        // układ: lista stałej wielkości przewijana w środku, wiersze mają jedną wysokość
         _pinRows.Children.Clear();
         var tree = PinTree;
 
@@ -59,11 +60,11 @@ public sealed partial class Sidebar
             foreach (var g in node.Groups)
             {
                 bool collapsed = tree.IsCollapsed(g.Path);
-                _pinRows.Children.Add(PinGroupRow(g, level, collapsed));
+                _pinRows.Children.Add(PinGroupRow(g, level + 1, collapsed));
                 if (!collapsed) AddNode(g, level + 1);
             }
             for (int i = 0; i < node.Items.Count; i++)
-                _pinRows.Children.Add(PinRow(node.Items[i], node.Path, i + 1 < node.Items.Count ? node.Items[i + 1] : null, level));
+                _pinRows.Children.Add(PinRow(node.Items[i], node.Path, i + 1 < node.Items.Count ? node.Items[i + 1] : null, level + 1));
         }
         AddNode(tree.Build(), 0);
 
@@ -71,8 +72,8 @@ public sealed partial class Sidebar
         {
             Background = Brushes.Transparent,
             MinHeight = 60,
-            Padding = new Thickness(8, 6),
-            Child = Look.Text(_cfg.Pinned.Count == 0 ? L.T("Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska") : L.T("Przeciągnij tu folder, aby go przypiąć"), 11, muted: true),
+            Padding = new Thickness(24, 6, 8, 6),
+            Child = Look.Text(_cfg.Pinned.Count == 0 ? L.T("Przeciągnij tu folder albo użyj prawego kliku → Przypnij do paska bocznego") : L.T("Przeciągnij tu folder, aby go przypiąć"), 11, muted: true),
         };
         AttachPinTarget(hint, PinDrop.End, "");
         _pinRows.Children.Add(hint);
@@ -82,7 +83,9 @@ public sealed partial class Sidebar
     {
         bool exists = Available(pin.Path);
         var name = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var row = MakeRow(level, name, Look.Icon(Look.FolderGeo, exists ? Look.FolderBrush : Look.Muted), null, null,
+        // Folder na serwerze ma znak dysku sieciowego, jak udziały w sekcji „Sieć”.
+        var icon = RemotePath.IsRemote(pin.Path) ? Look.Symbol(Look.Sym.MapDrive, 16, Look.AccentText) : Look.Icon(Look.FolderGeo, exists ? Look.FolderBrush : Look.Muted);
+        var row = MakeRow(level, name, icon, null, null,
             exists ? pin.Path : L.T($"{pin.Path}\n(folder niedostępny)"));
         if (!exists) row.Opacity = 0.55;
         AttachNavigation(row, pin.Path, pinnable: true, pin: pin);
@@ -97,7 +100,7 @@ public sealed partial class Sidebar
     Border PinGroupRow(GroupNode<PinnedFolder> g, int level, bool collapsed)
     {
         void Toggle() => SetPinGroupCollapsed(g.Path, !collapsed);
-        var row = MakeRow(level, g.Name, Look.Icon(Look.FolderGeo, Look.Accent), !collapsed, _ => Toggle(),
+        var row = MakeRow(level, g.Name, Look.Icon(Look.FolderGeo, Look.AccentText), !collapsed, _ => Toggle(),
             L.T($"{g.Path.Replace("/", " › ")}\n{FolderCount(g.Total)}\nPrzeciągnij tu folder albo grupę, żeby włożyć do grupy"));
         OnLeft(row, Toggle);
         OnRight(row, () => ShowPinGroupMenu(row, g, collapsed));
@@ -115,17 +118,17 @@ public sealed partial class Sidebar
     void ShowPinnedHeaderMenu(Control anchor)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
-        bool any = _cfg.PinnedGroups.Count > 0;
+        var none = _cfg.PinnedGroups.Count > 0 ? null : L.T("nie ma jeszcze grup");
         Add(L.T("Nowa grupa…"), () => _ = NewPinGroup(""));
         cm.Items.Add(new Separator());
-        Add(L.T("Rozwiń wszystkie grupy"), () => SetAllPinGroups(false), any);
-        Add(L.T("Zwiń wszystkie grupy"), () => SetAllPinGroups(true), any);
+        Add(L.T("Rozwiń wszystkie grupy"), () => SetAllPinGroups(false), none);
+        Add(L.T("Zwiń wszystkie grupy"), () => SetAllPinGroups(true), none);
         cm.Open(anchor);
     }
 
@@ -156,7 +159,8 @@ public sealed partial class Sidebar
             // TextBlock, nie tekst: „_” w nazwie grupy nie może zostać skrótem klawiszowym.
             var mi = new MenuItem
             {
-                Header = new TextBlock { Text = header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
+                // ✓ mówi, czemu pozycja jest szara: folder już tu jest.
+                Header = new TextBlock { Text = current.Equals(group, StringComparison.OrdinalIgnoreCase) ? "✓ " + header : header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
                 IsEnabled = !current.Equals(group, StringComparison.OrdinalIgnoreCase),
             };
             mi.Click += (_, _) =>
@@ -199,14 +203,11 @@ public sealed partial class Sidebar
     /// <summary>Pyta o nazwę i tworzy grupę w <paramref name="parent"/>; zwraca jej ścieżkę albo null.</summary>
     async Task<string?> NewPinGroup(string parent)
     {
-        var name = await AskPinGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "");
+        var name = await AskPinGroupName(parent.Length == 0 ? L.T("Nowa grupa") : L.T("Nowa podgrupa"), "", text => PinTree.HasGroup(In(text)));
         if (name == null) return null;
-        var path = parent.Length == 0 ? name : parent + "/" + name;
-        if (!PinTree.AddGroup(path))
-        {
-            App.Ops.Warn(L.T($"Grupa „{name}” już tu jest."));
-            return null;
-        }
+        var path = In(name);
+        string In(string leaf) => parent.Length == 0 ? leaf : parent + "/" + leaf;
+        if (!PinTree.AddGroup(path)) return null;
         // Nową grupę ma być widać - także gdy całe „Przypięte” było zwinięte.
         if (_cfg.SidebarPinnedCollapsed)
         {
@@ -220,7 +221,7 @@ public sealed partial class Sidebar
     async void RenamePinGroup(string path)
     {
         var leaf = PinGroups.LeafOf(path);
-        var name = await AskPinGroupName(L.T("Nazwa grupy"), leaf);
+        var name = await AskPinGroupName(L.T("Zmień nazwę grupy"), leaf);
         if (name == null || name == leaf) return;
         var parent = PinGroups.ParentOf(path);
         var to = parent.Length == 0 ? name : parent + "/" + name;
@@ -233,8 +234,11 @@ public sealed partial class Sidebar
     }
 
     /// <summary>Usuwa grupę; jej foldery i podgrupy przechodzą poziom wyżej (nic nie zostaje odpięte).</summary>
-    void DeletePinGroup(string path)
+    async void DeletePinGroup(string path)
     {
+        if (OwnerWindow is not { } owner || !await Dialogs.Confirm(owner, L.T("Usuń grupę"),
+                L.T($"Usunąć grupę „{PinGroups.LeafOf(path)}”?\nZniknie tylko sama grupa. Jej foldery i podgrupy zostaną przypięte, poziom wyżej."),
+                L.T("Usuń grupę"), L.T("Anuluj"))) return;
         PinTree.DeleteGroup(path);
         var parent = PinGroups.ParentOf(path);
         App.Ops.Status(parent.Length == 0
@@ -244,17 +248,10 @@ public sealed partial class Sidebar
     }
 
     /// <summary>Nazwa grupy bez „/” (to separator podgrup); null = anulowano.</summary>
-    async Task<string?> AskPinGroupName(string title, string current)
+    async Task<string?> AskPinGroupName(string title, string current, Func<string, bool>? taken = null)
     {
         if (OwnerWindow is not { } w) return null;
-        while (true)
-        {
-            var name = (await Dialogs.Input(w, title, L.T("Nazwa grupy:"), current))?.Trim();
-            if (string.IsNullOrEmpty(name)) return null;
-            if (!name.Contains('/') && !name.Contains('\\')) return name;
-            await Dialogs.Info(w, "Explorer3000", L.T("Nazwa grupy nie może zawierać znaków / ani \\.\nPodgrupę zrobisz z menu grupy albo przeciągając grupę na grupę."));
-            current = name.Replace("/", " ").Replace("\\", " ");
-        }
+        return (await Dialogs.Input(w, title, L.T("Nazwa grupy:"), current, ok: current.Length == 0 ? L.T("Utwórz") : L.T("Zmień nazwę"), check: text => NameRules.Group(text, taken)))?.Trim();
     }
 
     // ---------------------------------------------------------- przeciąganie i upuszczanie
@@ -311,25 +308,11 @@ public sealed partial class Sidebar
     void AttachPinTarget(Border row, PinDrop kind, string group, PinnedFolder? pin = null, PinnedFolder? next = null)
     {
         DragDrop.SetAllowDrop(row, true);
-        var basePadding = row.Padding;
 
         void Mark(int mode) // 0 nic, 1 kreska nad, 2 kreska pod, 3 podświetlenie
         {
-            row.BorderThickness = new Thickness(0);
-            row.Padding = basePadding;
-            row.Background = Brushes.Transparent;
-            if (mode == 0) return;
-            if (mode == 3)
-            {
-                row.Background = Look.AccentSoft;
-                return;
-            }
-            row.BorderBrush = Look.Accent;
-            bool up = mode == 1;
-            row.BorderThickness = up ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2);
-            row.Padding = up
-                ? new Thickness(basePadding.Left, Math.Max(0, basePadding.Top - 2), basePadding.Right, basePadding.Bottom)
-                : new Thickness(basePadding.Left, basePadding.Top, basePadding.Right, Math.Max(0, basePadding.Bottom - 2));
+            DropLine(row, mode is 1 or 2 ? mode : 0);
+            row.Background = mode == 3 ? Look.AccentSoft : Brushes.Transparent;
         }
 
         // Co zrobi upuszczenie przeciąganego wiersza: opis, znacznik i zmiana konfiguracji; null = tu nie wolno.
@@ -400,7 +383,7 @@ public sealed partial class Sidebar
         // Foldery z panelu (tylko na nagłówek, grupę i pole pod listą; na folderze działa kopiowanie do niego).
         string[] Folders(DragEventArgs e) => kind == PinDrop.Item
             ? Array.Empty<string>()
-            : FilePane.PathsFrom(e.DataTransfer).Where(Directory.Exists).Where(p => !IsPinned(p)).ToArray();
+            : FilePane.FoldersFrom(e.DataTransfer).Where(p => !IsPinned(p)).ToArray();
 
         void Over(object? sender, DragEventArgs e)
         {
@@ -425,7 +408,7 @@ public sealed partial class Sidebar
             e.Handled = true;
             Mark(folders.Length > 0 ? 3 : 0);
             var where = kind == PinDrop.Group ? $" ({PinGroupLabel(group)})" : "";
-            if (folders.Length > 0) App.Ops.Status((folders.Length == 1 ? L.T("Przypnij do paska") : L.T($"Przypnij {folders.Length} {L.Pl(folders.Length, "folder", "foldery", "folderów")}")) + where);
+            if (folders.Length > 0) App.Ops.Status((folders.Length == 1 ? L.T("Przypnij do paska bocznego") : L.T($"Przypnij {folders.Length} {L.Pl(folders.Length, "folder", "foldery", "folderów")}")) + where);
         }
         row.AddHandler(DragDrop.DragEnterEvent, Over);
         row.AddHandler(DragDrop.DragOverEvent, Over);

@@ -37,21 +37,28 @@ public static class OpenWithWindow
         var search = new TextBox { Watermark = L.T("Szukaj programu…") };
         var showAll = new CheckBox { Content = L.T("Pokaż wszystkie programy") };
         var list = new ListBox { Height = 300 };
+        var nothing = new ListMessage();
+        var place = new Variants(list, nothing);
         // Typ z rozszerzenia - opis z rozszerzeniem; typ zgadnięty z treści - tylko typ. Dla nieznanego typu binarnego
         // bez tej opcji: program domyślny dla application/octet-stream otwierałby każdy nieznany plik.
         bool byName = ext.Length > 0 && MimeAssociations.TypeFromName(Path.GetFileName(files[0])) == mime;
+        bool known = mime != "application/octet-stream";
         var always = new CheckBox
         {
-            Content = byName
-                ? L.T($"Zawsze otwieraj pliki {ext} ({mime}) tym programem, także w innych programach")
-                : L.T($"Zawsze otwieraj pliki typu {mime} tym programem, także w innych programach"),
-            IsVisible = mime != "application/octet-stream" && !chooseDefault,
+            Content = new TextBlock
+            {
+                Text = !known ? L.T("Zawsze otwieraj pliki tego typu tym programem (niedostępne: nie wiadomo, jaki to typ pliku)")
+                    : byName ? L.T($"Zawsze otwieraj pliki {ext} ({mime}) tym programem, także w innych programach")
+                    : L.T($"Zawsze otwieraj pliki typu {mime} tym programem, także w innych programach"),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            IsEnabled = known,
             IsChecked = chooseDefault,
         };
         w.Body.Children.Add(search);
-        w.Body.Children.Add(list);
+        w.Body.Children.Add(place);
         w.Body.Children.Add(showAll);
-        w.Body.Children.Add(always);
+        if (!chooseDefault) w.Body.Children.Add(always);
 
         // Bez programów dla typu od razu wszystkie (inaczej lista byłaby pusta).
         if (suggested.Count == 0) showAll.IsChecked = true;
@@ -70,6 +77,12 @@ public static class OpenWithWindow
                 Tag = a,
             }).ToList();
             list.SelectedIndex = list.ItemCount > 0 ? 0 : -1;
+            if (list.ItemCount == 0)
+            {
+                if (showAll.IsChecked == true) nothing.Show(L.T("Nie ma takiego programu"), L.T("Sprawdź pisownię albo zainstaluj program i otwórz to okno jeszcze raz."));
+                else nothing.Show(L.T("Nie ma tu takiego programu"), L.T("Lista pokazuje tylko programy polecane dla tego typu plików."), Look.Button(L.T("Pokaż wszystkie programy"), () => showAll.IsChecked = true));
+            }
+            place.Show(list.ItemCount > 0 ? list : nothing);
         }
         search.TextChanged += (_, _) => Fill();
         showAll.IsCheckedChanged += (_, _) => Fill();

@@ -107,6 +107,53 @@ public sealed class PackingTests : IDisposable
         if (Has("unzip")) Run("unzip", "-tq", P("p.zip"));
     }
 
+    /// <summary>Kawałki ściskane na wielu rdzeniach: granice, puste pliki, zmiana stopnia w środku i pola 64-bitowe.</summary>
+    [Theory]
+    [InlineData(PackLevel.Fast, false)]
+    [InlineData(PackLevel.Normal, true)]
+    [InlineData(PackLevel.Small, false)]
+    public async Task Pieces_from_many_cores_make_one_ordinary_archive(PackLevel level, bool large)
+    {
+        const int block = PackQueue.Block;
+        var files = new Dictionary<string, byte[]>
+        {
+            ["pusty.txt"] = [], ["jeden.txt"] = [65], ["równo.txt"] = Text(block), ["dwa bloki.txt"] = Text(2 * block), ["ponad.txt"] = Text(3 * block + 1),
+            ["bez jednego.txt"] = Text(block - 1), ["film.mkv"] = Film(2 * block + 5), ["zażółć/gęślą.txt"] = Text(5000), ["zażółć/losowy.bin"] = Film(70_000),
+        };
+        foreach (var (name, data) in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(P("src", "p", name))!);
+            File.WriteAllBytes(P("src", "p", name), data);
+        }
+        var before = PackZip.Zip64From;
+        try
+        {
+            if (large) PackZip.Zip64From = 4000;
+            foreach (var format in new[] { Archives.PackFormat.Zip, Archives.PackFormat.TarGz })
+                Assert.Empty(await Archives.PackAsync([P("src", "p")], P("a" + Archives.Extension(format)), format, null, default, level: level));
+        }
+        finally { PackZip.Zip64From = before; }
+
+        using (var zip = ZipFile.OpenRead(P("a.zip")))
+            foreach (var (name, data) in files)
+            {
+                var entry = zip.GetEntry("p/" + name)!;
+                Assert.Equal(data.Length, entry.Length);
+                using var read = new MemoryStream();
+                using (var from = entry.Open()) from.CopyTo(read);
+                Assert.Equal(data, read.ToArray());
+            }
+        foreach (var format in new[] { ".zip", ".tar.gz" })
+        {
+            Assert.Empty(await Archives.ExtractAsync([Archives.Combine(P("a" + format), "p")], P("out" + format), null, default));
+            foreach (var (name, data) in files) Assert.Equal(data, File.ReadAllBytes(P("out" + format, "p", name)));
+        }
+        if (Has("gzip")) Run("gzip", "--test", P("a.tar.gz"));
+        if (Has("unzip")) Run("unzip", "-tq", P("a.zip"));
+        if (Has("7z")) foreach (var a in new[] { "a.zip", "a.tar.gz" }) Run("7z", "t", P(a));
+        if (Has("python3")) Run("python3", "-I", "-c", "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist()) == 11", P("a.zip"));
+    }
+
     [Theory]
     [InlineData(Archives.PackFormat.Zip)]
     [InlineData(Archives.PackFormat.TarGz)]

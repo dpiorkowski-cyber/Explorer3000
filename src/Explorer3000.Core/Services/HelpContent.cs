@@ -27,7 +27,7 @@ public static class HelpContent
             new(L.T("Pasek boczny i przypięte foldery"), new[]
             {
                 L.T("Ten komputer (dyski i pendrive'y), folder użytkownika i sekcja Przypięte. Kliknięcie otwiera folder w aktywnym panelu."),
-                L.T("Folder przypinasz prawym klikiem (Przypnij do paska) albo przeciągając go na „Przypięte”. Kolejność zmieniasz przeciąganiem."),
+                L.T("Folder przypinasz prawym klikiem (Przypnij do paska bocznego) albo przeciągając go na „Przypięte”. Kolejność zmieniasz przeciąganiem."),
                 L.T("Pliki można upuszczać prosto na foldery z paska. Ctrl+B chowa i pokazuje pasek."),
             }),
             new(L.T("Kopiowanie, przenoszenie, cofanie"), new[]
@@ -43,7 +43,7 @@ public static class HelpContent
                     ? L.T("Delete przenosi do Kosza bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem).")
                     : L.T("Delete przenosi do Kosza (tego samego co w Dolphinie, Nautilusie i Nemo) bez pytania, Shift+Delete usuwa trwale (z potwierdzeniem). „Kosz” w panelu bocznym (pod folderami użytkownika) pokazuje zawartość: Przywróć, Usuń trwale (Delete), Opróżnij kosz; pliki upuszczone na Kosz trafiają do kosza."),
                 L.T("Ctrl+Z cofa przeniesienie, kopiowanie, usunięcie i zmianę nazwy (do 20 operacji wstecz). Ctrl+Y ponawia cofniętą."),
-                L.T("F2 przy kilku zaznaczonych otwiera zmianę nazw: wzór z numerem {n} i datą {date}, znajdź i zamień, wielkość liter, podgląd na żywo. Gdy nowa nazwa jest zajęta przez inny plik (np. „pc (1).txt” → „pc.txt”), w kolumnie Uwagi jest „zastąp starszy plik”: starszy z dwóch idzie do kosza, nowszy zostaje pod tą nazwą (Ctrl+Z cofa). To samo pytanie pojawia się przy zmianie nazwy jednego pliku."),
+                L.T("F2 przy kilku zaznaczonych otwiera zmianę nazw: wzór z numerem {n} i datą {date}, znajdź i zamień, wielkość liter, podgląd na żywo. Gdy nowa nazwa jest zajęta przez inny plik (np. „pc (1).txt” → „pc.txt”), w kolumnie Uwagi jest „nazwa zajęta, zastąp starszy”: starszy z dwóch idzie do kosza, nowszy zostaje pod tą nazwą (Ctrl+Z cofa). To samo pytanie pojawia się przy zmianie nazwy jednego pliku."),
                 L.T("Oko na górnym pasku (Ctrl+H) pokazuje pliki ukryte, przygaszone. Tam też schowasz rozszerzenia nazw i włączysz okienko podglądu (Alt+P): obraz, tekst, miniatura PDF lub filmu, liczba elementów folderu. „Rozmiary folderów” liczy w tle rozmiar każdego folderu na liście (F5 liczy od nowa)."),
                 L.T("Windows: gdy inny program otworzy okno wyboru pliku (np. „Prześlij plik” w przeglądarce), nad nim pojawia się pasek z folderami otwartymi w Explorer3000 i przypiętymi. Klik przenosi okno do tego folderu. Wyłączysz go w ustawieniach (⚙)."),
                 L.T("Porównanie folderów: przycisk ⇄ na górnym pasku porównuje foldery dwóch ostatnio klikniętych paneli (▾ obok: wybór na miniaturze układu), a prawy klik → Porównaj… dwa zaznaczone foldery (albo pliki) albo element zaznaczony w jednym panelu z zaznaczonym w drugim. Lista pokazuje, co jest tylko po lewej, tylko po prawej i co się różni (rozmiar, data, na życzenie zawartość)."),
@@ -64,10 +64,10 @@ public static class HelpContent
             }).ToArray()),
             new(L.T("Porządki na starym dysku"), new[]
             {
-                L.T("„Porządki w tym folderze…” (prawy klik) dzielą zawartość na grupy: pliki, które masz już gdzie indziej, śmieci po systemie i programach, zdjęcia i filmy, duże i stare oraz resztę. „Porównaj z” wskazuje miejsca, w których masz pliki uporządkowane."),
-                L.T("Przy każdej pozycji wybierasz: zostaw (1), przenieś albo skopiuj (2), usuń (3), bez decyzji (0), a Spacja pokazuje podgląd. Nic się nie dzieje, dopóki nie klikniesz „Wykonaj plan…”. Decyzje są zapamiętane, więc można skończyć innego dnia."),
+                L.T("„Porządki w tym folderze…” (prawy klik) zaczynają od raportu z kilkoma propozycjami: co masz już gdzie indziej, co jest śmieciem po systemie, których filmów i dużych plików dawno nie używasz, a co jest tylko tutaj. „Pokaż te pliki” otwiera listę do propozycji. „Porównaj z” wskazuje miejsca, w których masz pliki uporządkowane."),
+                L.T("Na liście wybierasz: zostaw (1), przenieś albo skopiuj (2), do kwarantanny (3), bez decyzji (0), a Spacja pokazuje podgląd. Decyzja obejmuje zaznaczone pola po lewej (klawisz X), a gdy żadne nie jest zaznaczone, podświetlone wiersze. Nic się nie dzieje, dopóki nie klikniesz „Wykonaj plan…”. Decyzje są zapamiętane, więc można skończyć innego dnia."),
                 L.T("Usunięte pliki idą do kwarantanny w tym samym folderze i da się je stamtąd przywrócić. Miejsce na dysku zwalnia dopiero „Opróżnij kwarantannę…”. Przy przenoszeniu na inny dysk program porównuje kopię z oryginałem, zanim go usunie, a na koniec zapisuje raport."),
-                L.T("Podpowiedzi lokalnego modelu AI (np. Lemonade, llama.cpp, Ollama) są wyłączone, dopóki ich nie włączysz. Model dostaje ścieżki, rozmiary i daty, nigdy treść plików, a jego podpowiedź trzeba przyjąć (klawisz 4)."),
+                L.T("„Zapisz raport…” tworzy krótki tekst i obok tabelę ze wszystkimi plikami. „Dopytaj model” prosi lokalny model AI (np. Lemonade, llama.cpp, Ollama) o jedno zdanie do każdej propozycji. Jest wyłączony, dopóki go nie włączysz, i dostaje liczby oraz nazwy największych folderów i plików, nigdy treść."),
             }),
             new(L.T("Archiwa jak foldery"), new[]
             {
@@ -75,6 +75,7 @@ public static class HelpContent
                 L.T("Archiwa są tylko do odczytu: kopiowanie, przeciąganie i Ctrl+C / Ctrl+V z archiwum wypakowują pliki (konflikty, postęp i Ctrl+Z jak zwykle). Do środka archiwum nie da się nic dodać, usunąć ani zmienić nazwy."),
                 L.T("Archiwum z hasłem (zip AES, 7z) pyta o hasło od razu przy wejściu i pamięta je tylko do zamknięcia programu. Plik otwierany z archiwum to kopia tymczasowa."),
                 L.T("Prawy klik w archiwum: Wypakuj do drugiego panelu, Wypakuj całe archiwum obok, Zamknij archiwum. Na zwykłych plikach: „Spakuj…” (zip, tar.gz, a z 7-Zip także 7z) i „Wypakuj do folderu”. Archiwum na serwerze najpierw się pobiera."),
+                L.T("„Spakuj…” tworzy archiwum z zaznaczonych plików. Kompresja wybiera między szybkością a wielkością pliku. Z programem 7-Zip można ustawić hasło: w zip nazwy plików dalej widać, w 7z są ukryte. Zapomnianego hasła nie da się odzyskać."),
                 L.T("Gdy w zaznaczonych folderach są skróty do innych plików (dowiązania symboliczne), okno „Spakuj” pokazuje opcję „Dodaj też skróty”. Do archiwum trafia sam skrót, a nie plik, do którego prowadzi. Przy wypakowywaniu program odtwarza tylko te skróty, które prowadzą do plików z tego samego archiwum."),
             }),
             new(L.T("Widok miniatur"), new[]
@@ -99,7 +100,7 @@ public static class HelpContent
                 L.T("Dół panelu ulubionych: uproszczony FreeFileSync. Zielona belka zmienia podział, kliknięcie w „Synchronizacja” zwija sekcję."),
                 L.T("Rodzaje: lustrzana → (prawy folder staje się kopią lewego), obustronna ⇄ (zmiany i usunięcia z obu stron, wygrywa nowszy), scalanie ⇉ (brakujące pliki w obie strony, wygrywa nowszy, nic nie jest usuwane) i uaktualnij ↗ (tylko nowe i nowsze pliki z lewej, nic nie jest usuwane)."),
                 L.T("Kliknięcie w zadanie otwiera edycję, ▶ pokazuje podgląd zmian i synchronizuje. Kolejność zmieniasz przeciąganiem."),
-                L.T("Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (⚙ w nagłówku sekcji ustawia dwa takie katalogi)."),
+                L.T("Prawy klik na folderze → Dodaj do synchronizacji tworzy zadanie z kopią do domyślnego katalogu (dwa takie katalogi ustawiasz w „Więcej” w nagłówku sekcji → Ustawienia synchronizacji)."),
                 L.T("Po synchronizacji „Pokaż raport” wyświetla podsumowanie i dziennik (co po kolei zrobiono, błędy na górze). Prawy klik na zadaniu → Pokaż log: wszystkie uruchomienia, też z harmonogramu, najnowsze na górze (plik Markdown)."),
                 L.T("„+” → Importuj z FreeFileSync przenosi zadania z plików .ffs_gui / .ffs_batch."),
                 L.T("Folder po każdej stronie pary może leżeć na serwerze (SFTP, FTP, FTPS): „…” przy polu → Serwer, potem dopisz ścieżkę. Usunięte i nadpisane pliki na serwerze trafiają do .explorer3000-kosz/<data> w folderze pary (czyszczone po 30 dniach). Harmonogram łączy się tylko z zapamiętanym hasłem i potwierdzonym kluczem serwera. Serwer FTP bez poleceń MLSD i MFMT jest porównywany tylko po rozmiarze."),
@@ -116,7 +117,7 @@ public static class HelpContent
                 L.T("Raport zadań (Panel synchronizacji → Raport zadań): wszystkie zadania z ustawieniami, ostatnią udaną kopią i wynikiem, zapisywany jako zadania.md."),
                 L.T("Remote rclone jako folder pary: ☁ przy polu folderu wpisuje rclone:nazwa:ścieżka - program woła rclone bez montowania, z limitami zapytań. „Dane wrażliwe”: do chmury tylko przez remote typu crypt (inny = para wstrzymana)."),
                 L.T("Lista „Zadanie:” w oknie zadania wybiera rodzaj: synchronizacja folderów albo kopia - repozytorium restic") + (windows ? "." : L.T(", migawki btrfs (snapper) i maszyna wirtualna libvirt.")) + " " + L.T("Kopie korzystają z harmonogramu, historii, raportu i poleceń przed / po; ▶ uruchamia je od razu, bez podglądu. Stare kopie: 7 dziennych, 4 tygodniowe, 6 miesięcznych (do zmiany)."),
-                L.T("Kopia restic: wybierasz foldery, miejsce na kopię (folder, sftp:, rclone:, s3:…) i hasło, które trafia do magazynu haseł systemu. Kopia jest zaszyfrowana, więc zapisz hasło także poza komputerem. Prawy klik na zadaniu → „Przywróć z restic…” przywraca wybraną kopię do folderu."),
+                L.T("Kopia restic: wybierasz foldery, miejsce na kopię (folder, sftp:, rclone:, s3:…) i hasło, które trafia do magazynu haseł systemu. Kopia jest zaszyfrowana, więc zapisz hasło także poza komputerem. Prawy klik na zadaniu → „Przywróć z kopii…” przywraca wybraną kopię do folderu."),
             }.Concat(windows ? Array.Empty<string>() : new[]
             {
                 L.T("Migawki btrfs wymagają pomocnika roota: raz sudo bash /opt/explorer3000/root-helper/install-root-helper.sh --user <login> --source / --target <folder na dysku kopii> (skrypt do przejrzenia). Pomocnik robi tylko operacje na migawkach w miejscach z /etc/explorer3000/root-helper.conf; z --user działa też z harmonogramu bez hasła."),
@@ -141,11 +142,11 @@ public static class HelpContent
             }).ToArray()),
             new(L.T("Widok analityka"), new[]
             {
-                L.T("Ctrl+Shift+A: hashe, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz przyciskiem z kolumnami w nagłówku panelu albo prawym klikiem na nagłówku listy - osobno dla każdego panelu. W wąskim panelu Data modyfikacji i Typ chowają się same (w menu: „ukryta - panel za wąski”)."),
+                L.T("Ctrl+Shift+A: sumy kontrolne, podpis cyfrowy, pochodzenie pliku, entropia i inne kolumny. Kolumny wybierasz przyciskiem z kolumnami w nagłówku panelu albo prawym klikiem na nagłówku listy - osobno dla każdego panelu. W wąskim panelu Data modyfikacji i Typ chowają się same (w menu: „ukryta - panel za wąski”)."),
                 L.T("Liczone w tle tylko dla widocznych plików, bez zapytań do internetu. F9 liczy dla zaznaczonych, także dużych plików."),
                 L.T("Prawy klik na folderze albo dysku → Analizuj zajętość…: drzewo folderów od największego (liczone na żywo), dwuklik zagłębia się w folder, pod spodem największe pliki i typy plików."),
-                L.T("Analiza zajętości → „Eksportuj jako Markdown do analizy przez LLM…” (na dole okna albo prawy klik na folderze): tekst do wklejenia w Claude albo inny model językowy, który podpowie, co posprzątać. Zawiera drzewo największych folderów, największe i dawno nieużywane pliki oraz rozpoznane node_modules, cache, pliki tymczasowe, kopie, kosz, maszyny i archiwa w Pobranych. Najpierw widać podgląd - można w nim zmienić długość i głębokość drzewa i włączyć szukanie duplikatów - potem „Kopiuj” albo „Zapisz .md…”; program nigdzie go nie wysyła."),
-                L.T("Raport dla LLM zawiera nazwy plików i folderów, ale nie ich treść. „Anonimizuj nazwy” zamienia je na numery i zostawia rozszerzenia oraz nazwy techniczne. Datę ostatniego otwarcia plików raport podaje tylko wtedy, gdy dysk ją zapisuje (nie z opcją noatime ani przy wyłączonym zapisie w Windows)."),
+                L.T("Analiza zajętości → „Raport do czatu AI…” (na dole okna albo prawy klik na folderze): tekst do wklejenia w Claude albo inny model językowy, który podpowie, co posprzątać. Zawiera drzewo największych folderów, największe i dawno nieużywane pliki oraz rozpoznane node_modules, cache, pliki tymczasowe, kopie, kosz, maszyny i archiwa w Pobranych. Najpierw widać podgląd - można w nim zmienić długość i głębokość drzewa i włączyć szukanie duplikatów - potem „Kopiuj” albo „Zapisz .md…”; program nigdzie go nie wysyła."),
+                L.T("Raport do czatu AI zawiera nazwy plików i folderów, ale nie ich treść. „Anonimizuj nazwy” zamienia je na numery i zostawia rozszerzenia oraz nazwy techniczne. Datę ostatniego otwarcia plików raport podaje tylko wtedy, gdy dysk ją zapisuje (nie z opcją noatime ani przy wyłączonym zapisie w Windows)."),
                 L.T("Duplikaty: prawy klik na folderze (także na kilku zaznaczonych) → Znajdź duplikaty…, albo przycisk analizy zajętości na górnym pasku → Duplikaty. W oknie można dodać więcej folderów. Pliki o identycznej treści (ten sam rozmiar i SHA-256) są w grupach z miejscem do odzyskania; puste pliki, dowiązania i foldery chmury są pomijane. Pliki ukryte są pomijane, chyba że zaznaczysz „Uwzględnij pliki ukryte” (niezależnie od „Pokaż ukryte”; działa przy następnym szukaniu). Twarde dowiązania (kilka nazw tego samego pliku na dysku) to jeden plik, nie duplikat - w grupie jest tylko jedna z tych nazw."),
                 L.T("Domyślnie zostaje najstarszy plik z grupy, a kopie są zaznaczone; do wyboru „zostaw najnowszy” i „zostaw w wybranym folderze”, pola wyboru zmienisz też ręcznie (spacja). Zaznaczone trafiają tylko do Kosza (Ctrl+Z cofa), a z każdej grupy zawsze zostaje co najmniej jedna kopia."),
             }),
@@ -173,13 +174,13 @@ public static class HelpContent
                 L.T("Długie kopiowanie, usuwanie i pobieranie pliku pokazują kartę postępu w prawym dolnym rogu. „Przerwij” zatrzymuje operację bez połówek plików; jeśli przerwano zastępowanie istniejącego pliku, program o tym powie. Przerwane przenoszenie zostawia oryginały na miejscu."),
                 L.T("Plik z serwera otwiera się jako kopia; po zapisaniu zmian aplikacja zapyta, czy wysłać go z powrotem."),
                 L.T("Klucze SSH: prawy klik na „Hosty” albo na hoście → Klucze SSH…, albo „Klucze…” w oknie hosta. Lista kluczy z folderu .ssh (rodzaj, odcisk, czy jest hasło), nowy klucz ed25519 (systemowy ssh-keygen), import pliku klucza z uprawnieniami tylko dla Ciebie (PuTTY .ppk trzeba najpierw wyeksportować w PuTTYgen), kopiowanie i zapis klucza publicznego."),
-                L.T("„Zainstaluj na serwerach…” otwiera listę hostów (szukanie, grupy z polami wyboru) i dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id) po kolei na zaznaczonych, logując się obecnym sposobem; hosty z samym terminalem SSH przez jednorazowe połączenie SFTP. Przy każdym hoście widać wynik, „Przerwij” kończy bieżący host i zatrzymuje resztę. O hasło program pyta dla każdego hosta osobno, z opcją „to samo dla pozostałych” (tylko w pamięci do końca instalacji). Potem „Przełącz udane na logowanie tym kluczem”. Hasła do kluczy program nie zapisuje na dysku."),
+                L.T("„Wgraj klucz na serwery…” prowadzi w dwóch krokach. Najpierw zaznaczasz serwery, a program loguje się na nie po kolei tak jak dotąd i dopisuje klucz do ~/.ssh/authorized_keys (jak ssh-copy-id). W kolumnie „Klucz” widać wynik przy każdym serwerze, nieudane można ponowić. O hasło program pyta przy każdym serwerze osobno, z możliwością użycia tego samego dla pozostałych (tylko w pamięci, do końca wgrywania). Potem ten sam przycisk przełącza je na logowanie kluczem. Hasła do kluczy program nie zapisuje na dysku."),
             }),
             new(L.T("Menu kontekstowe i ustawienia"), new[]
             {
                 windows
-                    ? L.T("⚙ → Ustawienia programu → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
-                    : L.T("⚙ → Ustawienia programu → Własne akcje menu: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
+                    ? L.T("⚙ → Ustawienia programu → Okna i menu → Edytuj menu kontekstowe: kolejność, wybrane pozycje z menu Windows (7-Zip, VS Code…) i własne akcje z parametrami {path}, {dir}… Reszta menu Windows jest w „Wszystkie opcje Windows ▸”.")
+                    : L.T("⚙ → Ustawienia programu → Okna i menu → Własne akcje menu: kolejność i własne akcje z parametrami {path}, {dir}… (także w terminalu albo przez pkexec)."),
                 windows
                     ? L.T("⚙ → Ustawienia programu: motyw, język, domyślny eksplorator (Win+E i foldery z innych programów), praca w tle, pasek folderów przy oknach otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji.")
                     : L.T("⚙ → Ustawienia programu: motyw, język, domyślny menedżer plików i Super+E, praca w tle z ikoną w zasobniku, okna otwierania i zapisu. W samym ⚙: polecane programy, aktualizacje, folder konfiguracji."),
@@ -215,7 +216,7 @@ public static class HelpContent
                     : L.T("SMB - udział Samby (net usershare, jak w Nemo), smb://komputer.local/nazwa. Wymaga Samby - okno potrafi ją zainstalować i włączyć udziały (z oknem hasła) albo podpowie komendy. Logowanie kontem Samby (sudo smbpasswd -a użytkownik) albo gość. Działa także po zamknięciu programu - do zatrzymania."),
                 L.T("HTTPS - strona dla telefonów i telewizorów: lista plików, filmy z przewijaniem, zdjęcia, pobieranie folderu jako zip, wysyłanie plików przy „odczyt i zapis”. Kod QR w oknie szczegółów loguje telefon bez wpisywania hasła (do zatrzymania udostępnienia). Przeglądarka ostrzeże o certyfikacie - to normalne, połączenie jest szyfrowane."),
                 L.T("Dysk sieciowy (WebDAV): to samo udostępnienie HTTPS da się podłączyć jak dysk pod adresem https://komputer:port/dav - na Linuksie davs:// w menedżerze plików, na Windows „Mapuj dysk sieciowy” zawsze z nazwą komputera, nie z adresem IP (najpierw trzeba zaufać certyfikatowi tego komputera - instrukcja i plik certyfikatu są w oknie szczegółów). Windows pobiera tą drogą pliki tylko do 50 MB (limit zmienia administrator tamtego komputera) - na Windows lepiej dodać udostępnienie w Explorer3000 jako host „Pliki (WebDAV)” (bez limitu) albo udostępnić folder przez FTPS lub SMB."),
-                L.T("„Tylko wysyłanie (skrzynka)”: inni mogą wrzucać pliki, ale nie widzą zawartości folderu ani nie nadpiszą istniejących (plik o zajętej nazwie dostaje „ (2)”). Tylko HTTPS z hasłem."),
+                L.T("„Tylko wysyłanie do mnie”: inni mogą wrzucać pliki, ale nie widzą zawartości folderu ani nie nadpiszą istniejących (plik o zajętej nazwie dostaje „ (2)”). Tylko HTTPS z hasłem."),
                 L.T("Kod dla telewizora: w szczegółach udostępnienia HTTPS z hasłem - 6 cyfr do wpisania na stronie logowania zamiast hasła, ważny 10 minut i jednorazowy."),
                 L.T("Na telewizorze (po zalogowaniu kodem albo z „?tv=1” na końcu adresu) strona pokazuje duże kafelki ze zdjęciami i „Pokaz zdjęć”; do obsługi wystarczą strzałki i OK na pilocie. „Zwykły widok” wraca do listy."),
                 L.T("Jednorazowy link: prawy klik na pliku albo folderze → „Udostępnij link…”. Ważność 1 godzina, 24 godziny albo 7 dni, jedno pobranie albo bez limitu, kod QR; folder pobiera się jako zip. Link działa bez hasła dla każdego w sieci lokalnej, kto go zna; aktywne linki są w pasku bocznym („Jednorazowe linki”), tam też je unieważnisz. Adres linku program trzyma w magazynie haseł (jak hasła udostępnień; w ustawieniach tylko jego skrót), więc także po ponownym uruchomieniu skopiujesz go z listy aktywnych linków. Gdy magazyn jest niedostępny (np. baza haseł zablokowana hasłem głównym), link działa, tylko „Kopiuj” jest wyszarzone."),
@@ -240,7 +241,7 @@ public static class HelpContent
         if (!windows)
             list.Add(new(L.T("Okna otwierania i zapisu"), new[]
             {
-                L.T("⚙ → Ustawienia programu → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
+                L.T("⚙ → Ustawienia programu → Okna i menu → Okna otwierania i zapisu: „Prześlij plik” w przeglądarce i podobne okna (programy z portalem XDG, np. Chrome) mogą otwierać się w Explorer3000, z folderami z paneli, przypiętymi i ulubionymi. „Okno systemowe” w dolnym rogu wraca do zwykłego okna; wyłączenie z terminala: explorer3000 --portal-wylacz."),
                 L.T("Pasek folderów (tylko X11): obok okien „Otwórz / Zapisz” innych programów pojawia się lista folderów Explorer3000. W oknach GTK klik przełącza folder, w innych kopiuje ścieżkę do schowka."),
             }));
         list.Add(new(L.T("Baza hostów: hasło główne, eksport i kopie"), new[]
@@ -278,7 +279,7 @@ public static class HelpContent
             }));
         list.Add(new(L.T("Te same ustawienia na kilku komputerach"), new[]
         {
-            L.T("Okno „Baza hostów” → „Wspólne ustawienia…” (albo z palety poleceń): hosty, ulubione, motywy, skróty i zapisane wyszukiwania przez jeden zaszyfrowany plik w folderze, który sam się kopiuje (chmura, udział sieciowy). Na każdym komputerze wybierz ten sam folder i wpisz to samo hasło pliku."),
+            L.T("Okno „Baza hostów” → „Wspólne ustawienia…” (jest też w Ustawieniach programu i w palecie poleceń): hosty, ulubione, motywy, skróty i zapisane wyszukiwania przez jeden zaszyfrowany plik w folderze, który sam się kopiuje (chmura, udział sieciowy). Na każdym komputerze wybierz ten sam folder i wpisz to samo hasło pliku."),
             L.T("Synchronizacja dzieje się po „Synchronizuj teraz” i, jeśli włączysz, przy starcie programu. Gdy program działa, także w tle, i z drugiego komputera przyjdą nowe zmiany, pokaże powiadomienie: kliknięcie synchronizuje. Gdy tę samą rzecz zmienisz na obu komputerach, okno zapyta, którą wersję zostawić, a przy starcie program poczeka na Twój wybór. Pyta też, gdy dużo elementów miałoby zniknąć. Zapamiętane hasła i klucze SSH nie są wysyłane, a układ okna, dyski i zadania synchronizacji zostają osobne."),
         }));
         return list;
@@ -287,7 +288,7 @@ public static class HelpContent
     public static IReadOnlyList<(string Keys, string Action)> Shortcuts { get; } = new[]
     {
         (L.T("Enter / dwuklik"), L.T("Otwórz")),
-        ("Backspace, Alt+↑", L.T("Do folderu nadrzędnego")),
+        ("Backspace, Alt+↑", L.T("Folder wyżej")),
         (L.T("Alt+←, boczny przycisk myszy"), L.T("Wstecz")),
         ("Ctrl+C / Ctrl+X / Ctrl+V", L.T("Kopiuj / wytnij / wklej")),
         ("Ctrl+Shift+C", L.T("Kopiuj ścieżkę jako tekst")),
@@ -310,6 +311,6 @@ public static class HelpContent
         ("Ctrl+D", L.T("Dodaj zaznaczone pliki do ulubionych")),
         (L.T("Ctrl+F lub zacznij pisać"), L.T("Szukaj (Esc zamyka)")),
         ("Ctrl+Shift+A", L.T("Widok analityka")),
-        ("F9", L.T("Oblicz hashe i podpis dla zaznaczonych")),
+        ("F9", L.T("Policz sumy kontrolne i podpis dla zaznaczonych")),
     };
 }

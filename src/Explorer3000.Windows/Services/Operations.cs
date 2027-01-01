@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Collections.Specialized;
 using System.IO;
 using System.Windows;
@@ -401,12 +402,15 @@ public sealed partial class Operations
         if (forever.Count > 0)
         {
             string which = Describe(forever);
-            string msg = permanent
-                ? L.T($"Trwale usunąć {what}?\n\nTej operacji nie da się cofnąć.")
-                : L.T($"Ten dysk nie ma Kosza.\n\nUsunąć {which} na stałe? Tej operacji nie da się cofnąć.");
-            if (MessageBox.Show(_w, msg, L.T("Usuwanie"), MessageBoxButton.YesNo, MessageBoxImage.Warning,
-                    MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
+            bool canTrash = permanent && paths.Any(DeleteService.HasRecycleBin);
+            string why = permanent ? L.T("Nie trafi do kosza i nie da się tego odzyskać.") : L.T("Ten dysk nie ma kosza, więc nie da się tego odzyskać.");
+            switch (await DeleteDialog.AskAsync(_w, L.T("Usuwanie"), DeletePreview.Of(forever), why, canTrash))
+            {
+                case DeleteAnswer.Cancel: return;
+                case DeleteAnswer.Trash:
+                    await DeleteAsync(paths, permanent: false);
+                    return;
+            }
 
             Status(L.T("Usuwanie..."));
             List<string> errors;
@@ -440,9 +444,7 @@ public sealed partial class Operations
     async Task DeleteRemoteAsync(IReadOnlyList<string> paths)
     {
         string what = paths.Count == 1 ? L.T($"„{PathUtil.Printable(RemotePath.Name(paths[0]))}”") : Fmt.Count(paths.Count);
-        if (MessageBox.Show(_w, L.T($"Usunąć {what} z serwera?\n\nNa serwerze nie ma Kosza - tego nie da się cofnąć."), L.T("Usuwanie"),
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-            return;
+        if (await DeleteDialog.AskAsync(_w, L.T("Usuwanie z serwera"), DeletePreview.OfRemote(paths), L.T("Na serwerze nie ma kosza, więc nie da się tego odzyskać.")) != DeleteAnswer.Forever) return;
         Status(L.T("Usuwanie..."));
         var errors = new List<string>();
         int deleted = 0;
@@ -537,8 +539,9 @@ public sealed partial class Operations
         var text = occupantIsOlder
             ? L.T($"Plik „{shown}” już istnieje i jest starszy.\n\nZastąpić go? Starszy plik trafi do kosza (Ctrl+Z cofa).")
             : L.T($"Plik „{shown}” już istnieje i jest nowszy.\n\nZostawić nowszy? Ten plik (starszy) trafi do kosza (Ctrl+Z cofa).");
-        if (MessageBox.Show(_w, text, L.T("Plik o tej nazwie już istnieje"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-            return false;
+        // Przycisk odpowiada na pytanie z treści: gdy starszy jest zmieniany plik, niczego się tu nie „zastępuje”.
+        var yes = occupantIsOlder ? L.T("Zastąp starszy plik") : L.T("Zostaw nowszy");
+        if (!Pieces.Confirm(_w, L.T("Plik o tej nazwie już istnieje"), text, yes, L.T("Anuluj"))) return false;
         await RenameReplacingOlderAsync(plan);
         return true;
     }

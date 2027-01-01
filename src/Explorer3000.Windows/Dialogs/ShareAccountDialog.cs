@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Explorer3000.Services.Sharing;
@@ -23,7 +24,6 @@ public sealed class ShareAccountDialog : DialogBase
 
     readonly TextBox _name = new(), _password = new();
     readonly CheckBox _remember = new();
-    readonly TextBlock _error;
     readonly Button _ok;
     readonly string? _oldName, _saved;
     bool _busy;
@@ -32,6 +32,9 @@ public sealed class ShareAccountDialog : DialogBase
         : base(L.T("Osobne konto do udziałów SMB"), 600)
     {
         SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        StatusLines = 3;
+        Status.Clear(); // błąd i postęp zakładania konta
         _oldName = WindowsSmb.SeparateAccountName;
         _saved = _oldName != null ? savedPassword : null;
 
@@ -63,8 +66,8 @@ public sealed class ShareAccountDialog : DialogBase
         }
         body.Children.Add(passHead);
         var passRow = new DockPanel();
-        var copy = new Button { Content = L.T("Kopiuj"), Margin = new Thickness(6, 0, 0, 0) };
-        copy.Click += (_, _) => App.Ops.SetClipboardText(_password.Text);
+        var copy = Pieces.CopyButton(() => _password.Text);
+        copy.Margin = new Thickness(6, 0, 0, 0);
         var gen = new Button { Content = L.T("Losuj nowe"), Margin = new Thickness(6, 0, 0, 0) };
         gen.Click += (_, _) => _password.Text = SharePasswords.Generate();
         DockPanel.SetDock(copy, Dock.Right);
@@ -88,12 +91,6 @@ public sealed class ShareAccountDialog : DialogBase
             note.Margin = new Thickness(0, 10, 0, 0);
             body.Children.Add(note);
         }
-
-        _error = Label("", size: 13);
-        _error.Foreground = Look.Error;
-        _error.TextWrapping = TextWrapping.Wrap;
-        _error.Margin = new Thickness(0, 10, 0, 0);
-        body.Children.Add(_error);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         _ok = new Button { Content = _oldName == null ? L.T("Utwórz konto (administrator)") : L.T("Zapisz (administrator)"), MinWidth = 160, IsDefault = true };
@@ -135,12 +132,12 @@ public sealed class ShareAccountDialog : DialogBase
             ?? (string.Equals(name, Environment.UserName, StringComparison.OrdinalIgnoreCase) ? L.T("To nazwa Twojego konta - wybierz inną.") : null);
         if (err != null)
         {
-            _error.Text = err;
+            Status.Error(err);
             return;
         }
-        _ok.IsEnabled = false;
+        Pieces.Enable(_ok, false, L.T("Zakładanie konta do udziałów…"));
         _busy = true;
-        _error.Text = "";
+        Status.Info(L.T("Zakładam konto do udziałów. Windows może zapytać o hasło administratora."));
         App.Ops.Status(L.T("Zakładanie konta do udziałów…"));
         // Zmiana hasła albo nazwy: połączone komputery rozłączone, żeby nie wchodziły dalej starymi danymi.
         bool changed = _saved == null || p != _saved || name != _oldName;
@@ -150,8 +147,8 @@ public sealed class ShareAccountDialog : DialogBase
         }
         catch (Exception ex)
         {
-            _error.Text = ex.Message;
-            _ok.IsEnabled = true;
+            Status.Error(ex.Message);
+            Pieces.Enable(_ok, true, "");
             _busy = false;
             App.Ops.Status("");
             return;
@@ -161,8 +158,18 @@ public sealed class ShareAccountDialog : DialogBase
         App.Ops.SaveConfig();
         if (_remember.IsChecked == true)
         {
-            try { await Task.Run(() => ShareManager.SetSambaPassword(p)); }
-            catch (Exception ex) { MessageBox.Show(this, L.T($"Konto jest gotowe, ale programowi nie udało się zapamiętać hasła:\n{ex.Message}"), Title, MessageBoxButton.OK, MessageBoxImage.Warning); }
+            while (true)
+            {
+                try
+                {
+                    await Task.Run(() => ShareManager.SetSambaPassword(p));
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (!ChoiceDialog.Retry(this, Title, L.T("Konto jest gotowe, ale programowi nie udało się zapamiętać hasła.") + "\n\n" + SystemMessages.Explain(ex.Message))) break;
+                }
+            }
         }
         Account = name;
         Password = p;

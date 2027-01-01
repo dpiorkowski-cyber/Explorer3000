@@ -26,6 +26,8 @@ public sealed class TidyDecisions
 {
     sealed record Entry(TidyDecision Decision, int Files, long Size);
 
+    const int SavedVersion = 2;
+
     /// <summary>Zapisany plan. Klucz folderu kończy się separatorem.</summary>
     sealed record Saved(int Version, string Source, IReadOnlyList<string> Places, IReadOnlyList<string> Lists, List<SavedDecision> Decisions);
     sealed record SavedDecision(TidyGroup Group, string Key, TidyAction Action, string? Target);
@@ -49,10 +51,19 @@ public sealed class TidyDecisions
         var decisions = new TidyDecisions(index);
         if (Read(index.Request.Source) is { } saved)
             foreach (var d in saved.Decisions)
-                if (decisions.Resolve(d.Group, d.Key) is { } found)
-                    decisions._all[d.Group][d.Key] = new Entry(new TidyDecision(d.Action, d.Target), found.Files, found.Size);
+                foreach (var group in GroupsNow(saved.Version, d.Group))
+                    if (decisions.Resolve(group, d.Key) is { } found)
+                        decisions._all[group][d.Key] = new Entry(new TidyDecision(d.Action, d.Target), found.Files, found.Size);
         return decisions;
     }
+
+    /// <summary>Plany sprzed podziału grup (wersja 1): decyzja o kopiach dotyczyła obu ich rodzajów, a o zdjęciach i filmach także starych filmów.</summary>
+    static TidyGroup[] GroupsNow(int version, TidyGroup group) => (version, group) switch
+    {
+        (< SavedVersion, TidyGroup.Same) => [TidyGroup.Same, TidyGroup.SameHere],
+        (< SavedVersion, TidyGroup.Media) => [TidyGroup.Media, TidyGroup.OldVideos],
+        _ => [group],
+    };
 
     /// <summary>Z czym porównywano ten folder poprzednio.</summary>
     public static TidyRequest? LastRequest(string source) => Read(source) is { } saved ? new TidyRequest(saved.Source, saved.Places, saved.Lists) : null;
@@ -174,7 +185,7 @@ public sealed class TidyDecisions
         return () =>
         {
             SafeFile.CreateDirectory(Path.GetDirectoryName(path)!);
-            SafeFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(new Saved(1, _index.Request.Source, _index.Request.Places, _index.Request.Lists, decisions), Json));
+            SafeFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(new Saved(SavedVersion, _index.Request.Source, _index.Request.Places, _index.Request.Lists, decisions), Json));
         };
     }
 }

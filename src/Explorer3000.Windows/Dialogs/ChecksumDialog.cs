@@ -1,11 +1,11 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
 using MenuItem = System.Windows.Controls.MenuItem;
@@ -19,13 +19,20 @@ namespace Explorer3000.Dialogs;
 /// </summary>
 public sealed class ChecksumDialog : DialogBase
 {
+    /// <summary>Które wiersze widać. Pliki spoza listy tylko na życzenie: w Pobranych byłoby ich mnóstwo i nic by nie znaczyły.</summary>
+    enum RowFilter { Listed, Different, Error, Missing, Ok, Unlisted }
+
+    static bool Fits(ChecksumState state, RowFilter show) => show == RowFilter.Listed ? state != ChecksumState.Unlisted : state.ToString() == show.ToString();
+
     readonly string _list;
     readonly DataGrid _grid = GridParts.Create();
-    readonly WrapPanel _filters = new() { Margin = new Thickness(20, 10, 20, 0) };
-    readonly ProgressBar _bar = new() { Height = 4, Margin = new Thickness(20, 10, 20, 0), IsIndeterminate = true };
-    readonly TextBlock _status = Label("");
-    readonly Button _run = new() { Content = L.T("Zatrzymaj"), MinWidth = 160, Margin = new Thickness(8, 0, 8, 0) };
-    ChecksumState? _filter;
+    readonly FilterBar<RowFilter> _filters = new(
+    [
+        (RowFilter.Listed, L.T("Z listy")), (RowFilter.Different, L.T("Zmienione")), (RowFilter.Error, L.T("Nie do odczytania")),
+        (RowFilter.Missing, L.T("Brakujące")), (RowFilter.Ok, L.T("Zgodne")), (RowFilter.Unlisted, L.T("Poza listą")),
+    ]) { Margin = new Thickness(20, 10, 14, 0) };
+    readonly WorkState _work = new() { Margin = new Thickness(20, 10, 20, 0) };
+    readonly Button _run = Steady.Captions(new Button { Content = L.T("Zatrzymaj"), Margin = new Thickness(8, 0, 8, 0) }, L.T("Zatrzymaj"), L.T("Sprawdź ponownie"));
     ListCollectionView? _view;
     CancellationTokenSource? _cts;
 
@@ -43,27 +50,23 @@ public sealed class ChecksumDialog : DialogBase
         return true;
     }
 
-    ChecksumDialog(string list) : base(L.T("Sprawdzanie sum"), 860)
+    ChecksumDialog(string list) : base(L.T("Sprawdzanie sum"), 1080)
     {
         _list = list;
-        Height = 560;
-        MinWidth = 480;
-        MinHeight = 300;
+        Height = 600;
+        MinWidth = 560;
+        MinHeight = 400;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var name = Label(PathUtil.Printable(Path.GetFileName(list)), size: 15);
-        name.FontWeight = FontWeights.SemiBold;
+        var name = Steady.Line(Pieces.Text(PathUtil.Printable(Path.GetFileName(list)), 15, bold: true));
         name.Margin = new Thickness(20, 4, 20, 0);
-        var folder = Label(PathUtil.Printable(Path.GetDirectoryName(list) ?? ""), secondary: true, size: 12);
+        var folder = Steady.Line(Pieces.Text(PathUtil.Printable(Path.GetDirectoryName(list) ?? ""), 12, muted: true));
         folder.Margin = new Thickness(20, 2, 20, 0);
-        _status.FontWeight = FontWeights.SemiBold;
-        _status.Margin = new Thickness(20, 10, 20, 0);
-        _status.TextWrapping = TextWrapping.NoWrap;
-        _status.TextTrimming = TextTrimming.CharacterEllipsis;
 
         _grid.Margin = new Thickness(20, 4, 20, 0);
+        _grid.VerticalScrollBarVisibility = ScrollBarVisibility.Visible; // pasek, który znika po filtrze, poszerzał kolumnę „Plik”
         _grid.Columns.Add(GridParts.Text(L.T("Stan"), nameof(ChecksumRow.StateText), 140, nameof(ChecksumRow.Order), more: style =>
         {
             style.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
@@ -74,12 +77,14 @@ public sealed class ChecksumDialog : DialogBase
             {
                 Binding = new Binding(nameof(ChecksumRow.State)),
                 Value = state,
-                Setters = { new Setter(TextBlock.ForegroundProperty, brush) },
+                Setters = { Look.Setter(TextBlock.ForegroundProperty, brush) },
             });
         }));
         _grid.Columns.Add(GridParts.Text(L.T("Plik"), nameof(ChecksumRow.NameText), 0, nameof(ChecksumRow.Name)));
         _grid.Columns.Add(GridParts.Text(L.T("Rozmiar"), nameof(ChecksumRow.SizeText), 120, nameof(ChecksumRow.Size), right: true));
-        _grid.LoadingRow += (_, e) => e.Row.ToolTip = (e.Row.Item as ChecksumRow)?.Problem;
+        _grid.LoadingRow += (_, e) => e.Row.ToolTip = e.Row.Item is ChecksumRow row
+            ? PathUtil.Printable(row.FullPath) + (row.Problem == null ? "" : "\n" + SystemMessages.Explain(row.Problem))
+            : null;
         _grid.MouseDoubleClick += (_, e) =>
         {
             if (GridParts.RowAt<ChecksumRow>(e.OriginalSource) is { State: not ChecksumState.Missing } row) MainWindow.Reveal(row.FullPath);
@@ -99,14 +104,15 @@ public sealed class ChecksumDialog : DialogBase
             if (_cts != null) _cts.Cancel();
             else Start();
         };
-        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90 };
+        var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 10, 20, 16) };
         footer.Children.Add(asText);
         footer.Children.Add(_run);
         footer.Children.Add(close);
 
-        var top = new StackPanel { Children = { name, folder, _status, _bar, _filters } };
+        _filters.Changed += () => _view?.Refresh();
+        var top = new StackPanel { Children = { name, folder, _work, _filters } };
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -127,82 +133,53 @@ public sealed class ChecksumDialog : DialogBase
     {
         var cts = _cts = new CancellationTokenSource();
         _run.Content = L.T("Zatrzymaj");
-        _bar.Visibility = Visibility.Visible;
-        _bar.IsIndeterminate = true;
-        Say(L.T("Sprawdzam…"));
+        _grid.ItemsSource = _view = null; // poprzedni wynik nie ma udawać nowego
+        _filters.Clear();
+        _work.Progress(L.T("Sprawdzam…"));
         var progress = new LatestProgress<ChecksumProgress>(p =>
         {
             if (cts.IsCancellationRequested || _cts != cts) return;
-            _bar.IsIndeterminate = p.BytesTotal == 0;
-            _bar.Maximum = Math.Max(1, p.BytesTotal);
-            _bar.Value = p.BytesDone;
-            _status.Text = $"{p.Files:N0} / {p.FilesTotal:N0} · {Fmt.Size(p.BytesDone)} / {Fmt.Size(p.BytesTotal)} · {PathUtil.Printable(p.Current)}";
+            _work.Progress(L.T($"Sprawdzono {p.Files:N0} z {p.FilesTotal:N0} · {Fmt.Size(p.BytesDone)} z {Fmt.Size(p.BytesTotal)}"), p.Current,
+                p.BytesTotal == 0 ? null : (double)p.BytesDone / p.BytesTotal);
         });
         try
         {
             // Lista jeszcze raz z dysku: „Sprawdź ponownie” ma widzieć jej nową treść.
             var rows = await Task.Run(() => Checksums.Verify(_list, Checksums.Load(_list), progress, cts.Token));
-            if (cts.IsCancellationRequested) return;
+            cts.Token.ThrowIfCancellationRequested();
             _cts = null;
             ShowResult(rows);
-            var good = rows.All(r => r.State is ChecksumState.Ok or ChecksumState.Unlisted);
-            Say(Checksums.Summary(rows), good ? Look.Ok : Look.Error);
+            var text = string.Join(" ", new[] { Checksums.Summary(rows), Checksums.Advice(rows) }.OfType<string>());
+            if (rows.All(r => r.State is ChecksumState.Ok or ChecksumState.Unlisted)) _work.Ok(text);
+            else _work.Error(text);
         }
-        catch (OperationCanceledException) { Say(L.T("Zatrzymano sprawdzanie.")); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say(ex.Message, Look.Error); }
+        catch (OperationCanceledException) { _work.Info(L.T("Zatrzymano sprawdzanie, więc nie wiadomo, czy pliki są w porządku. „Sprawdź ponownie” zaczyna od początku.")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _work.Error(File.Exists(_list) ? L.T($"Nie udało się przeczytać listy sum: {ex.Message}") : L.T("Nie ma już pliku z listą sum. Jeśli leży na innym dysku, podłącz go jeszcze raz."), (L.T("Spróbuj ponownie"), Start));
+        }
         finally
         {
             _cts = null;
             _run.Content = L.T("Sprawdź ponownie");
-            _bar.Visibility = Visibility.Collapsed;
             cts.Dispose();
         }
     }
 
-    void Say(string text, Brush? color = null)
-    {
-        _status.Text = text;
-        if (color != null) _status.Foreground = color;
-        else _status.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-    }
-
     void ShowResult(List<ChecksumRow> rows)
     {
-        // Pliki spoza listy tylko na życzenie: w Pobranych byłoby ich mnóstwo i nic by nie znaczyły.
-        _filter = null;
-        _view = new ListCollectionView(rows) { Filter = o => _filter is { } only ? ((ChecksumRow)o).State == only : ((ChecksumRow)o).State != ChecksumState.Unlisted };
+        _view = new ListCollectionView(rows) { Filter = o => Fits(((ChecksumRow)o).State, _filters.Selected) };
         _view.SortDescriptions.Add(new SortDescription(nameof(ChecksumRow.Order), ListSortDirection.Ascending));
+        _filters.SetCounts(show => rows.Count(r => Fits(r.State, show)));
         _grid.ItemsSource = _view;
         _grid.Columns[0].SortDirection = ListSortDirection.Ascending;
         _grid.SelectedItem = null;
-
-        _filters.Children.Clear();
-        var buttons = new List<ToggleButton>();
-        void Filter(string label, ChecksumState? state, int count)
-        {
-            if (count == 0 && state != null) return;
-            var b = new ToggleButton { Content = $"{label} ({count:N0})", Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4, 10, 4), IsChecked = state == null };
-            b.Click += (_, _) =>
-            {
-                foreach (var other in buttons) other.IsChecked = other == b;
-                _filter = state;
-                _view?.Refresh();
-            };
-            buttons.Add(b);
-            _filters.Children.Add(b);
-        }
-        int Count(ChecksumState s) => rows.Count(r => r.State == s);
-        Filter(L.T("Z listy"), null, rows.Count - Count(ChecksumState.Unlisted));
-        Filter(L.T("Zmienione"), ChecksumState.Different, Count(ChecksumState.Different));
-        Filter(L.T("Nie do odczytania"), ChecksumState.Error, Count(ChecksumState.Error));
-        Filter(L.T("Brakujące"), ChecksumState.Missing, Count(ChecksumState.Missing));
-        Filter(L.T("Zgodne"), ChecksumState.Ok, Count(ChecksumState.Ok));
-        Filter(L.T("Poza listą"), ChecksumState.Unlisted, Count(ChecksumState.Unlisted));
     }
 
     void ShowRowMenu(ChecksumRow row)
     {
-        var show = new MenuItem { Header = L.T("Pokaż w folderze"), IsEnabled = row.State != ChecksumState.Missing };
+        bool there = row.State != ChecksumState.Missing;
+        var show = new MenuItem { Header = there ? L.T("Pokaż w folderze") : L.T("Pokaż w folderze (tego pliku nie ma)"), IsEnabled = there };
         show.Click += (_, _) => MainWindow.Reveal(row.FullPath);
         var copy = new MenuItem { Header = L.T("Kopiuj ścieżkę") };
         copy.Click += (_, _) => App.Ops.SetClipboardText(row.FullPath);

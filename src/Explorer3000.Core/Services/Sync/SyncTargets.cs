@@ -17,8 +17,8 @@ public static class SyncFsLimits
 {
     public static string? Note(string? fsType) => (fsType ?? "").ToLowerInvariant() switch
     {
-        "ntfs" or "ntfs3" or "fuseblk" => L.T("Cel jest na dysku NTFS: prawa Uniksa (np. wykonywalność skryptów), właściciel i dowiązania symboliczne nie zostaną zachowane, a pliki z : ? * \" < > | w nazwach mogą się nie skopiować. Na kopię systemu Linux lepszy jest dysk btrfs albo ext4."),
-        "vfat" or "msdos" or "exfat" => L.T("Cel jest na dysku FAT / exFAT: prawa Uniksa i dowiązania nie zostaną zachowane, daty mają dokładność 2 s, a FAT32 nie zapisze pliku większego niż 4 GB."),
+        "ntfs" or "ntfs3" or "fuseblk" => L.T("Cel jest na dysku NTFS, który nie zapisuje uprawnień Linuksa. W kopii skrypty i programy stracą prawo uruchamiania, zniknie właściciel plików i skróty (dowiązania symboliczne), a pliki z : ? * \" < > | w nazwach mogą się nie skopiować. Na kopię systemu Linux lepszy jest dysk btrfs albo ext4."),
+        "vfat" or "msdos" or "exfat" => L.T("Cel jest na dysku FAT / exFAT, który nie zapisuje uprawnień Linuksa. W kopii skrypty i programy stracą prawo uruchamiania, znikną skróty (dowiązania symboliczne), a daty będą zaokrąglone do 2 s. FAT32 nie zapisze też pliku większego niż 4 GB."),
         _ => null,
     };
 }
@@ -234,7 +234,7 @@ public static class SyncTargets
                 return L.T($"Cel niedostępny: folder „{root}” nie istnieje - dysk nie jest podłączony albo zamontowany? (zadanie ma zapamiętany ten folder jako cel)");
             var marker = ReadMarker(root);
             if (marker == null)
-                return L.T($"Cel niedostępny: w „{root}” nie ma znacznika celu ({MarkerName}) - dysk nie jest zamontowany (pusty punkt montowania) albo to inny folder.");
+                return L.T($"Cel niedostępny: w „{root}” nie ma pliku {MarkerName}, który program zostawił tam poprzednio. Dysk nie jest podłączony albo to inny folder.");
             if (marker.TargetId != id)
                 return L.T($"Cel niedostępny: „{root}” to inny dysk albo folder niż zapamiętany cel (znacznik {MarkerName} się nie zgadza).");
         }

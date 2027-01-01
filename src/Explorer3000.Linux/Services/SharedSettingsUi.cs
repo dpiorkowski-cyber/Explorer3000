@@ -90,7 +90,7 @@ public static class SharedSettingsUi
             {
                 if (owner == null) return L.T("Wspólne ustawienia: dużo elementów miałoby zniknąć, więc nic nie zmieniłem. Otwórz okno wspólnych ustawień i zsynchronizuj ręcznie.");
                 if (!await Dialogs.Confirm(owner, L.T("Wspólne ustawienia"),
-                        L.T("Synchronizacja usunie dużo elementów (na tym komputerze albo we wspólnym pliku). Kontynuować?"),
+                        L.T("Synchronizacja usunie dużo elementów (na tym komputerze albo we wspólnym pliku). Sprawdź listę niżej, bo tego nie da się cofnąć z tego okna. Usunąć?"),
                         L.T("Usuń"), L.T("Anuluj"), string.Join("\n", plan.MassDelete)))
                     return null;
             }
@@ -102,7 +102,7 @@ public static class SharedSettingsUi
         }
         catch (Exception ex) when (ex is SharedSettingsException or WrongPasswordException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return L.T($"Wspólne ustawienia: {ex.Message}");
+            return L.T($"Wspólne ustawienia: {SystemMessages.Explain(ex)}");
         }
         finally
         {

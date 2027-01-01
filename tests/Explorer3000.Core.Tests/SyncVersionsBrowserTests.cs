@@ -1,4 +1,5 @@
 using Explorer3000.Models;
+using Explorer3000.Services;
 using Explorer3000.Services.Sync;
 
 namespace Explorer3000.Core.Tests;
@@ -53,6 +54,33 @@ public sealed class SyncVersionsBrowserTests : SyncTestBase
         Assert.Equal(src, store.DefaultTarget);
         Assert.Contains(src, store.Targets);
         Assert.Contains(dst, store.Targets);
+    }
+
+    [Fact]
+    public void Changes_group_versions_by_day_and_lead_to_the_moment_before()
+    {
+        var (_, _, _, store) = Mirror();
+        Version(store.Folder, "a/plan.txt", T1, "1", T1.AddDays(-2));
+        Version(store.Folder, "a/plan.txt", T1.AddHours(3), "2", T1.AddDays(-1));
+        Version(store.Folder, "a/b/inny.txt", T1.AddMinutes(5), "3", T1.AddDays(-1));
+        Version(store.Folder, "c.txt", T2, "4", T1);
+        var index = SyncVersionsBrowser.Scan(store);
+
+        Assert.Equal([new SyncChangeDay(T2, 1), new SyncChangeDay(T1, 2)], index.Changes(""));
+        Assert.Equal([new SyncChangeDay(T1, 2)], index.Changes("a"));
+        Assert.Equal(new DateTime(2026, 12, 10, 11, 59, 0), index.Changes("a")[0].Before);
+        Assert.Equal(["", "a", Path.Combine("a", "b")], index.Folders("").OrderBy(f => f));
+        Assert.Equal([Path.Combine("a", "b")], index.Folders("B"));
+    }
+
+    [Fact]
+    public void Version_tells_how_it_differs_from_current_file()
+    {
+        var v = new SyncVersion("", "", T1, 5000);
+        Assert.Equal("ten sam rozmiar", v.Against(5000));
+        Assert.Equal("większy o " + Fmt.Size(1000), v.Against(4000));
+        Assert.Equal("mniejszy o " + Fmt.Size(3000), v.Against(8000));
+        Assert.Equal("", v.Against(null)); // pliku już nie ma
     }
 
     [Fact]

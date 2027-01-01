@@ -4,6 +4,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
@@ -17,8 +18,8 @@ namespace Explorer3000.Linux.Ui;
 /// </summary>
 public sealed class SshKeysWindow : DialogWindow
 {
-    readonly ListBox _list = new() { Height = 250 };
-    readonly TextBlock _empty = Look.Text(L.T("Brak kluczy. Utwórz nowy albo zaimportuj plik klucza."), 13, muted: true);
+    readonly ListBox _list = new() { Height = 424 }; // osiem kluczy naraz
+    readonly ListMessage _empty = new(); // brak kluczy albo nieczytelny folder: w miejscu listy
     readonly List<Button> _needKey = new();
     readonly bool _pick;
     readonly string? _hostId;
@@ -36,52 +37,46 @@ public sealed class SshKeysWindow : DialogWindow
     /// <param name="selectPath">Klucz zaznaczony na starcie (np. ten z okna połączenia).</param>
     public SshKeysWindow(string? hostId, bool pick, string? selectPath = null) : base(L.T("Klucze SSH"), 720)
     {
+        Status.Clear(); // wynik i błąd czynności na kluczu
         _pick = pick;
         _hostId = hostId;
-        Body.Children.Add(Look.Text(L.T($"Klucze prywatne w {SshKeys.Folder}. Hasła do kluczy nie są zapisywane przez program; przy połączeniu możesz je zapamiętać w pęku kluczy systemu."), 12, muted: true));
+        Body.Children.Add(Look.Text(L.T($"Klucze z folderu {SshKeys.Folder}. Klucz na serwerze zastępuje hasło: program loguje się sam."), 12, muted: true));
+        _list.Styles.Add(new Style(x => x.OfType<ListBoxItem>()) { Setters = { new Setter(PaddingProperty, new Thickness(12, 5)) } });
         _list.SelectionChanged += (_, _) => UpdateButtons();
         _list.DoubleTapped += (_, _) => { if (_pick && Selected != null) PickSelected(); };
-        _empty.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.VerticalAlignment = VerticalAlignment.Center;
-        _empty.IsHitTestVisible = false;
         var listHost = new Grid();
         listHost.Children.Add(_list);
         listHost.Children.Add(_empty);
         Body.Children.Add(listHost);
 
         var keyButtons = new WrapPanel();
-        keyButtons.Children.Add(Small(L.T("Nowy klucz…"), () => _ = GenerateAsync()));
+        var generate = Small(L.T("Nowy klucz…"), () => _ = GenerateAsync());
+        keyButtons.Children.Add(generate);
         keyButtons.Children.Add(Small(L.T("Importuj…"), () => _ = ImportAsync()));
         keyButtons.Children.Add(Small(L.T("Kopiuj klucz publiczny"), () => _ = CopyPublicAsync(), needKey: true));
-        keyButtons.Children.Add(Small(L.T("Zapisz klucz publiczny…"), () => _ = SavePublicAsync(), needKey: true));
         keyButtons.Children.Add(Small(L.T("Usuń…"), () => _ = DeleteKeyAsync(), needKey: true));
-        keyButtons.Children.Add(Small(L.T("Otwórz folder"), OpenFolder));
+        Button more = null!;
+        more = Small(L.T("Więcej ▾"), () => OpenMore(more));
+        keyButtons.Children.Add(more);
         Body.Children.Add(keyButtons);
+        void CheckKeygen()
+        {
+            bool found = SshKeys.FindSshKeygen() != null;
+            Pieces.Enable(generate, found, L.T("Brakuje programu ssh-keygen. Zainstaluj go przyciskiem na dole okna."));
+            if (!found)
+                Pieces.MissingPackage(Status, this, L.T("Nowego klucza nie da się utworzyć, bo brakuje programu ssh-keygen."), SystemPackages.OpenSshClient, () =>
+                {
+                    CheckKeygen();
+                    Status.Ok(L.T("Zainstalowano. Możesz utworzyć klucz."));
+                });
+        }
+        CheckKeygen();
 
-        Body.Children.Add(Look.Text(L.T("Serwer"), 13, bold: true));
-        var serverRow = new WrapPanel();
-        var install = Small(L.T("Zainstaluj na serwerach…"), () => _ = InstallAsync(), needKey: true);
-        ToolTip.SetTip(install, L.T("Wybór hostów (z szukaniem i grupami), instalacja po kolei, potem przełączenie udanych na logowanie tym kluczem"));
-        serverRow.Children.Add(install);
-        if (!pick && ContextHost is { } host)
-        {
-            _toPassword = Small(L.T($"Przełącz „{host.DisplayName}” na hasło konta…"), () => _ = SwitchToPasswordAsync());
-            ToolTip.SetTip(_toPassword, L.T("Np. gdy nie pamiętasz hasła do klucza: pliki SFTP hosta przestają używać klucza i logują się hasłem konta."));
-            serverRow.Children.Add(_toPassword);
-        }
-        Body.Children.Add(serverRow);
-        Body.Children.Add(Look.Text(L.T("„Zainstaluj na serwerach” dopisuje klucz publiczny do ~/.ssh/authorized_keys (jak ssh-copy-id) na wybranych hostach, logując się obecnym sposobem. Tam też jest „Tylko przełącz zaznaczone na ten klucz” (bez instalacji)."),
-            12, muted: true));
-
-        if (pick)
-        {
-            AddButton(L.T("Użyj tego klucza"), PickSelected, primary: true);
-            AddButton(L.T("Anuluj"), () => Close(false));
-        }
-        else
-        {
-            AddButton(L.T("Zamknij"), () => Close(true), primary: true);
-        }
+        var install = AddButton(L.T("Wgraj klucz na serwery…"), () => _ = InstallAsync(), primary: !pick);
+        ToolTip.SetTip(install, L.T("Wybierzesz serwery, na które program ma logować się tym kluczem zamiast hasłem."));
+        _needKey.Add(install);
+        if (pick) AddButton(L.T("Użyj tego klucza"), PickSelected, primary: true);
+        AddButton(pick ? L.T("Anuluj") : L.T("Zamknij"), () => Close(!pick));
         Reload(selectPath ?? ContextHost?.KeyPath);
     }
 
@@ -102,11 +97,32 @@ public sealed class SshKeysWindow : DialogWindow
 
     void UpdateButtons()
     {
-        foreach (var b in _needKey) b.IsEnabled = Selected != null;
-        if (_toPassword != null) _toPassword.IsEnabled = ContextKeyConnections().Count > 0;
+        foreach (var b in _needKey) Pieces.Enable(b, Selected != null, L.T("Najpierw zaznacz klucz na liście."));
     }
 
-    Button? _toPassword;
+    void OpenMore(Control anchor)
+    {
+        var cm = new ContextMenu();
+        MenuItem Add(string text, Action run)
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => run();
+            cm.Items.Add(item);
+            return item;
+        }
+        Pieces.Enable(Add(L.T("Zapisz klucz publiczny…"), () => _ = SavePublicAsync()), Selected != null, L.T("Najpierw zaznacz klucz na liście."));
+        Add(L.T("Otwórz folder"), OpenFolder);
+        if (!_pick && ContextHost is { } host)
+        {
+            cm.Items.Add(new Separator());
+            var name = host.DisplayName.Length > 30 ? host.DisplayName[..29] + "…" : host.DisplayName;
+            Pieces.Enable(Add(L.T($"Przełącz „{name}” na hasło konta…"), () => _ = SwitchToPasswordAsync()), ContextKeyConnections().Count > 0,
+                L.T("Pliki tego hosta nie logują się kluczem, więc nie ma czego przełączać."));
+        }
+        cm.PlacementTarget = anchor;
+        cm.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        cm.Open(anchor);
+    }
 
     /// <summary>Pliki SFTP hosta logują się dalej hasłem konta zamiast kluczem (np. zapomniane hasło do klucza).</summary>
     async Task SwitchToPasswordAsync()
@@ -115,7 +131,7 @@ public sealed class SshKeysWindow : DialogWindow
         var c = conns[0];
         if (!await Ask(L.T($"Host „{h.DisplayName}” (pliki SFTP) przestanie używać klucza {Path.GetFileName(c.KeyPath)} i będzie logować się hasłem konta {c.User}@{c.Host}.\n\n") +
                        L.T("Zapamiętane hasło do klucza zostanie usunięte z pęku kluczy. Sam plik klucza zostaje (terminal SSH dalej go używa).\n") +
-                       L.T("O hasło konta program zapyta przy następnym połączeniu (serwer musi pozwalać na logowanie hasłem)."))) return;
+                       L.T("O hasło konta program zapyta przy następnym połączeniu (serwer musi pozwalać na logowanie hasłem)."), L.T("Loguj hasłem"))) return;
         if (App.Hosts.IsLocked && !await HostsVaultUi.EnsureUnlockedAsync(this)) return;
         SshKeySwitchResult? r = null;
         if (!HostActions.Save(db => r = SshKeyBatch.SwitchToPassword(db, h.Id)) || r == null) return;
@@ -129,35 +145,51 @@ public sealed class SshKeysWindow : DialogWindow
             }
         });
         App.Ops.Status(L.T($"Host {h.DisplayName} loguje się teraz hasłem konta"));
+        Status.Ok(L.T($"Host {h.DisplayName} loguje się teraz hasłem konta."));
         Reload(Selected?.Path);
     }
+
     void Reload(string? select = null)
     {
         List<SshKeyInfo> keys;
+        string? problem = null;
         try { keys = SshKeys.List(); }
         catch (Exception ex)
         {
             keys = new();
-            _ = Warn(L.T($"Nie udało się odczytać folderu .ssh:\n{ex.Message}"));
+            problem = SystemMessages.Explain(ex.Message);
         }
         var items = new List<Control>();
         Control? selected = null;
         foreach (var k in keys)
         {
             var used = Connections.Where(c => c.Auth is RemoteAuth.Key or RemoteAuth.Auto && SamePath(c.KeyPath, k.Path)).Select(c => c.DisplayName).ToList();
-            var item = new StackPanel { Tag = k, Margin = new Thickness(2, 3) };
-            item.Children.Add(Look.Text(k.Name, 14, bold: true));
-            item.Children.Add(Look.Text($"{k.Type} · {(k.Encrypted ? L.T("z hasłem") : L.T("bez hasła"))}" + (k.Comment.Length > 0 ? $" · {k.Comment}" : "") +
-                                        (used.Count > 0 ? L.T($" · używa: {string.Join(", ", used)}") : ""), 12, muted: true));
-            var fp = Look.Text(k.Fingerprint, 11, muted: true);
+            // Odcisk stoi obok nazwy, nie pod nią: dwie linie na klucz zamiast trzech.
+            var item = new Grid { Tag = k, Margin = new Thickness(2, 2), ColumnDefinitions = new ColumnDefinitions("*,350"), RowDefinitions = new RowDefinitions("Auto,Auto") }; // odcisk ma zawsze 50 znaków
+            var name = Steady.Line(Look.Text(k.Name, 14, bold: true));
+            var fp = Steady.Line(Look.Text(k.Fingerprint, 11, muted: true));
             fp.FontFamily = new FontFamily("monospace");
+            fp.VerticalAlignment = VerticalAlignment.Center;
+            fp.Margin = new Thickness(12, 0, 0, 0);
+            var info = Steady.Line(Look.Text($"{k.Type} · {(k.Encrypted ? L.T("z hasłem") : L.T("bez hasła"))}" + (k.Comment.Length > 0 ? $" · {k.Comment}" : "") +
+                                        (used.Count > 0 ? L.T($" · używa: {string.Join(", ", used)}") : ""), 12, muted: true));
+            Grid.SetColumn(fp, 1);
+            Grid.SetRow(info, 1);
+            Grid.SetColumnSpan(info, 2);
+            item.Children.Add(name);
             item.Children.Add(fp);
+            item.Children.Add(info);
             items.Add(item);
             if (select != null && SamePath(select, k.Path)) selected = item;
         }
         _list.ItemsSource = items;
         _list.SelectedItem = selected ?? items.FirstOrDefault();
-        _empty.IsVisible = keys.Count == 0;
+        if (problem != null)
+            _empty.Show(L.T("Nie udało się odczytać folderu .ssh"), L.T("Sprawdź, czy masz prawo do tego folderu.") + "\n" + problem,
+                Look.Button(L.T("Spróbuj ponownie"), () => Reload(select)), Look.Button(L.T("Otwórz folder"), OpenFolder));
+        else if (keys.Count == 0)
+            _empty.Show(L.T("Brak kluczy"), L.T("Utwórz nowy („Nowy klucz…”) albo zaimportuj plik klucza („Importuj…”)."));
+        else _empty.Hide();
         UpdateButtons();
     }
 
@@ -165,7 +197,7 @@ public sealed class SshKeysWindow : DialogWindow
         a != null && b != null && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.Ordinal);
 
     Task Warn(string text) => Dialogs.Info(this, Title ?? L.T("Klucze SSH"), text);
-    Task<bool> Ask(string text, string? yes = null, string? no = null) => Dialogs.Confirm(this, Title ?? L.T("Klucze SSH"), text, yes ?? L.T("Tak"), no ?? L.T("Nie"));
+    Task<bool> Ask(string text, string yes, string? no = null) => Dialogs.Confirm(this, Title ?? L.T("Klucze SSH"), text, yes, no);
 
     void PickSelected()
     {
@@ -204,43 +236,47 @@ public sealed class SshKeysWindow : DialogWindow
         Row(L.T("Powtórz hasło"), pass2);
         w.Body.Children.Add(grid);
         w.Body.Children.Add(Look.Text(L.T("Hasło chroni klucz, gdyby ktoś skopiował plik. Program go nie zapisuje; przy połączeniu możesz je zapamiętać w pęku kluczy systemu."), 12, muted: true));
-        var error = new TextBlock { Foreground = Look.Error, IsVisible = false, TextWrapping = TextWrapping.Wrap };
-        w.Body.Children.Add(error);
+        var status = w.Status;
         bool ok = false;
-        w.AddButton(L.T("Utwórz"), () =>
+        var create = w.AddButton(L.T("Utwórz"), () => { ok = true; w.Close(true); }, primary: true);
+        // Powód stoi w oknie już w trakcie pisania, a przycisk jest szary.
+        void Check()
         {
             var n = (name.Text ?? "").Trim();
-            string? problem = !SshKeys.IsValidName(n) ? L.T("Nieprawidłowa nazwa pliku (bez ukośników i końcówek .pub, .przed-importem).")
-                : File.Exists(Path.Combine(SshKeys.Folder, n)) || File.Exists(Path.Combine(SshKeys.Folder, n + ".pub")) ? L.T("Taki plik już jest w folderze .ssh.")
-                : (pass.Text ?? "") != (pass2.Text ?? "") ? L.T("Hasła się różnią.")
+            string? problem = !SshKeys.IsValidName(n) ? L.T("Wpisz nazwę pliku bez ukośników i bez końcówek .pub i .przed-importem.")
+                : File.Exists(Path.Combine(SshKeys.Folder, n)) || File.Exists(Path.Combine(SshKeys.Folder, n + ".pub")) ? L.T("Taki plik już jest w folderze .ssh. Wpisz inną nazwę.")
+                : (pass.Text ?? "") != (pass2.Text ?? "") ? L.T("Hasła się różnią. Wpisz to samo hasło w obu polach.")
                 : null;
-            if (problem != null)
-            {
-                error.Text = problem;
-                error.IsVisible = true;
-                return;
-            }
-            ok = true;
-            w.Close(true);
-        }, primary: true);
+            if (problem == null) status.Clear();
+            else status.Warn(problem);
+            Pieces.Enable(create, problem == null, problem ?? "");
+        }
+        foreach (var box in new[] { name, pass, pass2 }) box.TextChanged += (_, _) => Check();
+        Check();
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         w.Opened += (_, _) => name.Focus();
         await w.ShowDialog<bool>(this);
         if (!ok) return;
-        IsEnabled = false;
+        await CreateAsync(name.Text!.Trim(), (comment.Text ?? "").Trim(), string.IsNullOrEmpty(pass.Text) ? null : pass.Text);
+    }
+
+    async Task CreateAsync(string name, string comment, string? passphrase)
+    {
+        Body.IsEnabled = false;
+        Status.Info(L.T($"Tworzę klucz {name}…"));
         try
         {
-            var p = string.IsNullOrEmpty(pass.Text) ? null : pass.Text;
-            var path = await SshKeys.GenerateAsync(name.Text!.Trim(), (comment.Text ?? "").Trim(), p);
+            var path = await SshKeys.GenerateAsync(name, comment, passphrase);
             Reload(path);
+            Status.Ok(L.T($"Utworzono klucz {name}. Żeby logować się nim na serwery, kliknij „Wgraj klucz na serwery…”."));
         }
         catch (Exception ex)
         {
-            await Warn(ex.Message);
+            Status.Error(ex.Message, (L.T("Spróbuj ponownie"), () => _ = CreateAsync(name, comment, passphrase)));
         }
         finally
         {
-            IsEnabled = true;
+            Body.IsEnabled = true;
         }
     }
 
@@ -250,7 +286,7 @@ public sealed class SshKeysWindow : DialogWindow
         if (files.Count == 0 || files[0].TryGetLocalPath() is not { } source) return;
         if (SshKeys.CheckPrivateKeyFile(source) is { } problem)
         {
-            await Warn(problem);
+            Status.Error(problem, (L.T("Wybierz inny plik…"), () => _ = ImportAsync()));
             return;
         }
         var name = SshKeys.ImportName(source);
@@ -266,14 +302,10 @@ public sealed class SshKeysWindow : DialogWindow
                 overwrite = true;
                 break;
             }
-            var input = await Dialogs.Input(this, L.T("Importuj klucz"), L.T("Nazwa pliku klucza w folderze .ssh:"), SshKeys.FreeName(name));
+            var input = await Dialogs.Input(this, L.T("Importuj klucz"), L.T("Nazwa pliku klucza w folderze .ssh:"), SshKeys.FreeName(name), ok: L.T("Dalej"),
+                check: text => NameRules.Any(text) ?? (SshKeys.IsValidName(text) ? null : L.T("Nazwa bez ukośników i bez końcówek .pub i .przed-importem.")));
             if (input == null) return;
             name = input.Trim();
-            if (!SshKeys.IsValidName(name))
-            {
-                await Warn(L.T("Nieprawidłowa nazwa pliku (bez ukośników i końcówek .pub, .przed-importem)."));
-                name = SshKeys.ImportName(source);
-            }
         }
         try
         {
@@ -284,7 +316,8 @@ public sealed class SshKeysWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Warn(L.T($"Nie udało się zaimportować klucza:\n{ex.Message}"));
+            Status.Error(L.T($"Nie udało się zaimportować klucza. Sprawdź, czy w folderze .ssh można zapisywać. {SystemMessages.Explain(ex.Message)}"),
+                (L.T("Spróbuj ponownie"), () => _ = ImportAsync()));
         }
     }
 
@@ -303,7 +336,8 @@ public sealed class SshKeysWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            await Warn(L.T($"Nie udało się usunąć klucza:\n{ex.Message}"));
+            Status.Error(L.T($"Nie udało się usunąć klucza. Możesz go usunąć ręcznie w folderze .ssh. {SystemMessages.Explain(ex.Message)}"),
+                (L.T("Otwórz folder"), OpenFolder));
         }
         Reload();
     }
@@ -317,7 +351,7 @@ public sealed class SshKeysWindow : DialogWindow
         }
         catch (Exception ex)
         {
-            _ = Warn(ex.Message);
+            Status.Error(L.T($"Nie udało się otworzyć folderu. Otwórz go ręcznie: {SshKeys.Folder}. {SystemMessages.Explain(ex.Message)}"));
         }
     }
 
@@ -331,12 +365,14 @@ public sealed class SshKeysWindow : DialogWindow
         if (Selected is not { } k || await PublicKeyOfAsync(k) is not { } pk) return;
         try
         {
-            if (GetTopLevel(this)?.Clipboard is { } clip) await clip.SetTextAsync(pk.Line);
+            await Pieces.CopyAsync(this, pk.Line);
             App.Ops.Status(L.T($"Skopiowano klucz publiczny {k.Name} do schowka"));
+            Status.Ok(L.T($"Skopiowano klucz publiczny {k.Name} do schowka."));
         }
         catch (Exception ex)
         {
-            await Warn(L.T($"Nie udało się skopiować do schowka:\n{ex.Message}"));
+            Status.Error(L.T($"Nie udało się skopiować do schowka. Zapisz klucz do pliku. {SystemMessages.Explain(ex.Message)}"),
+                (L.T("Zapisz klucz publiczny…"), () => _ = SavePublicAsync()));
         }
     }
 
@@ -349,10 +385,12 @@ public sealed class SshKeysWindow : DialogWindow
         {
             File.WriteAllText(path, pk.Line + "\n");
             App.Ops.Status(L.T($"Zapisano {path}"));
+            Status.Ok(L.T($"Zapisano {path}"));
         }
         catch (Exception ex)
         {
-            await Warn(L.T($"Nie udało się zapisać pliku:\n{ex.Message}"));
+            Status.Error(L.T($"Nie udało się zapisać pliku. Wybierz folder, w którym możesz zapisywać. {SystemMessages.Explain(ex.Message)}"),
+                (L.T("Spróbuj ponownie"), () => _ = SavePublicAsync()));
         }
     }
 
@@ -376,29 +414,42 @@ public sealed class SshKeysWindow : DialogWindow
     /// <summary>Klucz publiczny klucza; pyta o hasło, gdy bez niego nie da się go odczytać. Null = anulowano / błąd.</summary>
     public static async Task<SshKeys.PublicKey?> ReadPublicKeyAsync(Window owner, SshKeyInfo k)
     {
-        string? pass = null;
-        if (SshKeys.PublicKeyNeedsPassphrase(k.Path))
+        if (!SshKeys.PublicKeyNeedsPassphrase(k.Path))
         {
-            var w = new DialogWindow(L.T("Hasło do klucza"), 460);
-            w.Body.Children.Add(Look.Text(L.T($"Klucz {k.Name} jest chroniony hasłem i nie ma pliku .pub. Podaj hasło, żeby odczytać klucz publiczny.")));
-            var box = new TextBox { PasswordChar = '•' };
-            w.Body.Children.Add(box);
-            bool ok = false;
-            w.AddButton("OK", () => { ok = true; w.Close(true); }, primary: true);
-            w.AddButton(L.T("Anuluj"), () => w.Close(false));
-            w.Opened += (_, _) => box.Focus();
-            await w.ShowDialog<bool>(owner);
-            if (!ok) return null;
-            pass = box.Text ?? "";
+            while (true)
+            {
+                try { return SshKeys.ReadPublicKey(k.Path); }
+                catch (Exception ex)
+                {
+                    if (!await Dialogs.Retry(owner, L.T("Klucze SSH"), L.T($"Nie udało się odczytać klucza publicznego {k.Name}. Sprawdź, czy plik klucza nie jest uszkodzony i czy możesz go czytać.") + "\n\n" + SystemMessages.Explain(ex.Message)))
+                        return null;
+                }
+            }
         }
-        try
+        // Złe hasło zostawia okno otwarte z komunikatem.
+        var w = new DialogWindow(L.T("Hasło do klucza"), 460) { StatusLines = 3 };
+        w.Body.Children.Add(Look.Text(L.T($"Klucz {k.Name} jest chroniony hasłem i nie ma pliku .pub. Podaj hasło, żeby odczytać klucz publiczny.")));
+        var box = new TextBox { PasswordChar = '•' };
+        w.Body.Children.Add(box);
+        var status = w.Status;
+        SshKeys.PublicKey? key = null;
+        w.AddButton(L.T("Odczytaj klucz"), () =>
         {
-            return SshKeys.ReadPublicKey(k.Path, pass);
-        }
-        catch (Exception ex)
-        {
-            await Dialogs.Info(owner, L.T("Klucze SSH"), L.T($"Nie udało się odczytać klucza publicznego:\n{ex.Message}"));
-            return null;
-        }
+            try
+            {
+                key = SshKeys.ReadPublicKey(k.Path, box.Text ?? "");
+                w.Close(true);
+            }
+            catch (Exception ex)
+            {
+                status.Error(SystemMessages.Explain(ex.Message) + " " + L.T("Wpisz hasło jeszcze raz."));
+                box.Text = "";
+                box.Focus();
+            }
+        }, primary: true);
+        w.AddButton(L.T("Anuluj"), () => w.Close(false));
+        w.Opened += (_, _) => box.Focus();
+        await w.ShowDialog<bool>(owner);
+        return key;
     }
 }

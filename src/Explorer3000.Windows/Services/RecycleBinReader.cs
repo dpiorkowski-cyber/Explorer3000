@@ -22,6 +22,9 @@ public static class RecycleBinReader
         };
     }
 
+    /// <summary>Kosz dysku, na którym leży folder: czy jest włączony i ile mieści. Null jak w <see cref="ForPreview"/>.</summary>
+    public static RecycleBinSettings? For(string folder) => Read(Path.Combine(folder, "x"));
+
     /// <summary>Null: dysk bez Kosza albo nie da się sprawdzić (wtedy bez ostrzeżenia).</summary>
     static RecycleBinSettings? Read(string path)
     {

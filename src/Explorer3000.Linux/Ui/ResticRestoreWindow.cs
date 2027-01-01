@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
+using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Explorer3000.Services.Sync;
@@ -12,97 +12,217 @@ namespace Explorer3000.Linux.Ui;
 public sealed class ResticRestoreWindow : DialogWindow
 {
     readonly SyncJob _job;
-    readonly ListBox _list = new() { Height = 260, FontFamily = new FontFamily("monospace"), FontSize = 12 };
+    readonly SnapshotTable _list = new(224);
+    readonly TextBlock _about = Pieces.Line("", 13, muted: true);
     readonly TextBox _target = new();
-    readonly TextBlock _status = Look.Text("", 13, muted: true);
-    readonly Button _restore;
-    CancellationTokenSource _cts = new(); // nowe dla każdego przywracania (po „Zamknij” w trakcie zostałoby przerwane)
-    List<ResticSnapshot> _snaps = new();
-    bool _running;
+    readonly TextBlock _note = Pieces.Line("", 13, muted: true);
+    readonly Button _browse, _restore, _close;
+    CancellationTokenSource _cts = new(); // nowe dla każdego przywracania (po przerwaniu zostałoby przerwane)
+    /// <summary>Folder, do którego pliki już wróciły: główny przycisk prowadzi do niego, dopóki ktoś nie wybierze czego innego.</summary>
+    string? _restored;
+    /// <summary>Propozycja programu; własny wpis użytkownika zostaje przy zmianie dnia.</summary>
+    string _suggested = "";
+    bool _running, _loading;
 
-    public ResticRestoreWindow(SyncJob job) : base(L.T($"Przywróć z restic: {job.Name}"), 760)
+    public ResticRestoreWindow(SyncJob job) : base(L.T($"Przywróć z kopii: {job.Name}"), 760)
     {
         _job = job;
+        StatusLines = 3; // wynik i błąd bywają w trzech liniach
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Body.Children.Add(Look.Text(L.T("Migawki w repozytorium"), 14, bold: true));
-        Body.Children.Add(Look.Text(job.Backup?.Target ?? "", 12, muted: true));
+        Body.Children.Add(Question(L.T("Z którego dnia?"), _about));
         Body.Children.Add(_list);
-        Body.Children.Add(Look.Text(L.T("Przywróć do folderu (najlepiej pustego - pliki nie zastąpią oryginałów):"), 13));
-        _target.Text = Path.Combine(KnownPaths.Profile, "restic-przywrocone");
-        var browse = Look.Button("…", async () =>
+        Body.Children.Add(Look.Text(L.T("Dokąd?"), 14, bold: true));
+        _browse = Look.Button(L.T("Wybierz…"), async () =>
         {
             if (await FolderPickerWindow.PickAsync(this, L.T("Folder przywracania"), _target.Text) is { } p) _target.Text = p;
-        }, L.T("Wybierz folder"));
-        browse.Margin = new Thickness(6, 0, 0, 0);
+        });
+        _browse.Margin = new Thickness(6, 0, 0, 0);
         var row = new DockPanel();
-        DockPanel.SetDock(browse, Dock.Right);
-        row.Children.Add(browse);
+        DockPanel.SetDock(_browse, Dock.Right);
+        row.Children.Add(_browse);
         row.Children.Add(_target);
         Body.Children.Add(row);
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.MinHeight = 54; // wynik bywa w trzech liniach
-        Body.Children.Add(_status);
-        _restore = AddButton(L.T("Przywróć"), Restore, primary: true);
-        _restore.IsEnabled = false;
-        AddButton(L.T("Zamknij"), () =>
+        Body.Children.Add(_note);
+        Status.Clear();
+        _restore = AddButton(L.T("Przywróć"), () =>
+        {
+            if (_restored is { } done) Desktop.Open(done);
+            else Restore();
+        }, primary: true);
+        Steady.Captions(_restore, RestoreCaption(new DateTime(2000, 12, 30, 20, 0, 0)), L.T("Pokaż przywrócone pliki"));
+        _close = AddButton(L.T("Zamknij"), () =>
         {
             if (_running) _cts.Cancel();
             else Close();
         });
-        _list.SelectionChanged += (_, _) => _restore.IsEnabled = !_running && _list.SelectedIndex >= 0;
+        Steady.Captions(_close, L.T("Zamknij"), L.T("Przerwij"));
+        _list.Picked += () =>
+        {
+            if (_list.Selected is { } s && (_target.Text ?? "") == _suggested) _target.Text = _suggested = s.SuggestedFolder(KnownPaths.Profile);
+            Changed();
+        };
+        _target.TextChanged += (_, _) => Changed();
         Opened += async (_, _) => await LoadAsync();
         Closing += (_, _) => _cts.Cancel();
+        UpdateButtons();
+    }
+
+    /// <summary>Pytanie, na które odpowiada to, co pod nim, a po prawej jedna linia tego, co o nim wiadomo.</summary>
+    internal static Control Question(string text, TextBlock about)
+    {
+        var title = Look.Text(text, 14, bold: true);
+        title.Margin = new Thickness(0, 0, 16, 0);
+        about.TextAlignment = TextAlignment.Right;
+        about.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        Grid.SetColumn(about, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { title, about } };
+    }
+
+    internal static string RestoreCaption(DateTime time) => L.T($"Przywróć stan z {DayText.Short(time, DateTime.Now)}");
+
+    /// <summary>Inny dzień albo folder: poprzedni wynik już go nie dotyczy, więc przycisk znowu przywraca.</summary>
+    void Changed()
+    {
+        if (_restored != null) Status.Clear();
+        _restored = null;
+        UpdateButtons();
+    }
+
+    string Target()
+    {
+        var target = (_target.Text ?? "").Trim();
+        return target.StartsWith('~') ? KnownPaths.Profile + target[1..] : target;
+    }
+
+    void ShowNote()
+    {
+        var target = Target();
+        bool full = false;
+        try { full = Path.IsPathFullyQualified(target) && Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        _note.Text = target.Length == 0 ? L.T("Wybierz folder na przywrócone pliki.") // układ: jeden wiersz, dłuższy tekst się skraca
+            : full ? L.T("Ten folder nie jest pusty. Zanim program zastąpi w nim jakikolwiek plik, zapyta.")
+            : L.T("Nowy folder. Twoje obecne pliki zostają bez zmian.");
+        _note.Foreground = full && _restored == null ? Look.Warning : Look.Muted;
+    }
+
+    /// <summary>Błąd restic po ludzku: najpierw co zrobić, bo to ma być widać bez przewijania, a oryginał na końcu.</summary>
+    internal static string Why(string error)
+    {
+        bool Says(string text) => error.Contains(text, StringComparison.OrdinalIgnoreCase);
+        if (Says("wrong password") || Says(L.T("Złe hasło kopii."))) return L.T("Hasło kopii nie pasuje. Popraw je w edycji zadania (menu zadania → „Edytuj…”) i spróbuj ponownie.");
+        var advice = Says("no space left") ? L.T("Na dysku zabrakło miejsca. Zwolnij je i spróbuj ponownie.")
+            : L.T("Nie udało się. Sprawdź, czy dysk z kopią jest podłączony i czy hasło w edycji zadania jest właściwe.");
+        return advice + "\n" + L.T($"Szczegóły: {SystemMessages.Explain(error)}");
+    }
+
+    /// <summary>Bez programu restic nic się nie wczyta: komunikat z poleceniem instalacji.</summary>
+    internal static bool ResticMissing(Notice notice, Window window, Action installed)
+    {
+        if (ExternalTool.Exe("restic") != "restic" || Desktop.Which("restic") != null) return false;
+        Pieces.MissingPackage(notice, window, L.T("Do odczytu tej kopii potrzebny jest program restic, a nie ma go w systemie."), SystemPackages.Restic, installed);
+        return true;
+    }
+
+    void UpdateButtons()
+    {
+        var why = _running ? L.T("Przywracanie już trwa.")
+            : _loading ? L.T("Poczekaj, aż wczyta się lista kopii.")
+            : _list.Selected == null ? L.T("Najpierw wybierz dzień na liście.") : null;
+        _restore.Content = _restored != null ? L.T("Pokaż przywrócone pliki") : _list.Selected is { } s ? RestoreCaption(s.Time) : L.T("Przywróć");
+        Pieces.Enable(_restore, why == null, why ?? "");
+        foreach (var c in new Control[] { _list, _target, _browse }) Pieces.Enable(c, !_running, L.T("Trwa przywracanie. Żeby coś zmienić, najpierw je przerwij."));
+        ShowNote();
     }
 
     async Task LoadAsync()
     {
-        _status.Text = L.T("Wczytywanie listy migawek…");
+        if (ResticMissing(Status, this, () => _ = LoadAsync()))
+        {
+            _list.Empty.Show(L.T("Nie ma czym odczytać kopii"), L.T("Zainstaluj program restic przyciskiem na dole okna."));
+            return;
+        }
+        _loading = true;
+        _list.Show([]); // stara lista pod komunikatem myliłaby
+        _about.Text = ""; // układ: jeden wiersz, dłuższy tekst się skraca
+        _list.Empty.Show(L.T("Wczytywanie listy kopii…"));
+        Status.Clear();
+        UpdateButtons();
         try
         {
-            _snaps = await Task.Run(() => ResticBackup.Snapshots(_job, _cts.Token));
-            _list.ItemsSource = _snaps.Select(s => $"{s.Time:yyyy-MM-dd HH:mm}  {s.Id[..Math.Min(8, s.Id.Length)]}  {s.Host}  {string.Join(", ", s.Paths)}").ToList();
-            _status.Text = _snaps.Count == 0 ? L.T("Repozytorium nie ma jeszcze migawek.") : L.T($"Migawek: {_snaps.Count}. Wybierz jedną.");
-            if (_snaps.Count > 0) _list.SelectedIndex = 0;
+            var all = await Task.Run(() => ResticBackup.Snapshots(_job, _cts.Token));
+            _loading = false;
+            if (all.Count == 0)
+                _list.Empty.Show(L.T("Nie ma jeszcze żadnej kopii"), L.T("Uruchom zadanie kopii (▶), a potem sprawdź jeszcze raz."),
+                    Look.Button(L.T("Spróbuj ponownie"), () => _ = LoadAsync()));
+            else
+            {
+                _list.Empty.Hide();
+                _about.Text = ResticSnapshot.About(all); // układ: jeden wiersz, dłuższy tekst się skraca
+                _list.Show(all);
+            }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { _status.Text = ex.Message; }
+        catch (OperationCanceledException) { _loading = false; }
+        catch (Exception ex)
+        {
+            _loading = false;
+            _list.Empty.Show(L.T("Nie udało się odczytać listy kopii"), L.T("Powód i rada są na dole okna."));
+            Status.Error(Why(ex.Message), (L.T("Spróbuj ponownie"), () => _ = LoadAsync()));
+        }
+        UpdateButtons();
+    }
+
+    void Running(bool running)
+    {
+        _running = running;
+        _close.Content = running ? L.T("Przerwij") : L.T("Zamknij");
+        UpdateButtons();
     }
 
     async void Restore()
     {
-        if (_running || _list.SelectedIndex < 0) return;
-        var snap = _snaps[_list.SelectedIndex];
-        var target = (_target.Text ?? "").Trim();
-        if (target.StartsWith('~')) target = KnownPaths.Profile + target[1..];
+        if (_running || _list.Selected is not { } snap) return;
+        var target = Target();
         if (!Path.IsPathFullyQualified(target))
         {
-            _status.Text = L.T("Podaj pełną ścieżkę folderu.");
+            Status.Error(L.T("Podaj pełną ścieżkę folderu, np. /home/jan/przywrocone, albo wybierz go przyciskiem „Wybierz…”."));
             return;
         }
-        _running = true;
-        _restore.IsEnabled = false;
-        var progress = new Progress<string>(t => _status.Text = t);
+        Running(true);
+        var progress = new Progress<string>(t =>
+        {
+            if (_running) Status.Info(t);
+        });
         var cts = _cts = new CancellationTokenSource();
         using var busy = App.Ops.Busy(cts.Cancel); // zamknięcie programu pyta
         try
         {
             Directory.CreateDirectory(target);
-            _status.Text = L.T("Sprawdzanie folderu docelowego…");
+            Status.Info(L.T("Sprawdzanie folderu docelowego…"));
             var there = await Task.Run(() => ResticRestoreCheck.Find(_job, snap.Id, target, cts.Token));
             if (there.Count > 0 && !await Dialogs.Confirm(this, L.T("Przywracanie nadpisze pliki"),
-                    L.T($"Plików z migawki, które już są w tym folderze: {there.Count}. Przywrócenie zastąpi je wersją z migawki, np.:\n\n{string.Join("\n", there.Examples.Select(x => PathUtil.Printable(x)))}\n\nNadpisać?"),
-                    L.T("Nadpisz"), L.T("Anuluj")))
-                _status.Text = L.T("Anulowano - nic nie zmieniono.");
+                    L.T($"Plików z kopii, które już są w tym folderze: {there.Count}. Przywrócenie zastąpi je wersją z kopii i nie da się tego cofnąć, np.:\n\n{string.Join("\n", there.Examples.Select(x => PathUtil.Printable(x)))}\n\nNadpisać?"),
+                    L.T("Nadpisz"), L.T("Anuluj"), danger: true))
+                Status.Info(L.T("Anulowano - nic nie zmieniono."));
             else
             {
                 await Task.Run(() => ResticBackup.Restore(_job, snap.Id, target, cts.Token, progress));
-                _status.Text = L.T($"Przywrócono do {target}.");
+                Running(false); // spóźniony postęp nie przykryje wyniku
+                Status.Ok(L.T($"Gotowe. Pliki są w folderze {target}, w tych samych podfolderach co w kopii."));
+                _restored = target;
             }
         }
-        catch (OperationCanceledException) { _status.Text = L.T("Przerwano przywracanie."); }
-        catch (Exception ex) { _status.Text = ex.Message; }
-        _running = false;
-        _restore.IsEnabled = _list.SelectedIndex >= 0;
+        catch (OperationCanceledException)
+        {
+            Running(false);
+            Status.Warn(L.T("Przerwano przywracanie. Pliki przywrócone przed przerwaniem zostały w folderze."), (L.T("Pokaż folder"), () => Desktop.Open(target)));
+        }
+        catch (Exception ex)
+        {
+            Running(false);
+            Status.Error(Why(ex.Message), (L.T("Spróbuj ponownie"), Restore));
+        }
+        Running(false);
     }
 }

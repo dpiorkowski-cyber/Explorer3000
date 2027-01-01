@@ -158,8 +158,9 @@ public static class FileCopy
     /// w połowie nie zostawia uciętego pliku i nie niszczy pliku, który miał zostać zastąpiony. Wynik jak w <see cref="Copy"/>.
     /// </summary>
     /// <param name="journal">Dziennik operacji: duży plik da się potem dokończyć od miejsca przerwania.</param>
+    /// <param name="putAway">Odkłada zastępowany plik (do kosza) tuż przed podmianą i oddaje drogę powrotu.</param>
     public static CopyLoss CopySafe(string src, string dst, bool overwrite, Action<long> onBytes, CancellationToken ct, bool clone = false,
-        TransferJournal? journal = null)
+        TransferJournal? journal = null, Func<string, Action?>? putAway = null)
     {
         WinNames.Check(src);
         WinNames.Check(dst);
@@ -169,13 +170,25 @@ public static class FileCopy
         try
         {
             var loss = Copy(src, part, onBytes, ct, overwrite ? dst : null, clone, reserved, journal == null ? null : new Resume(journal, dst, started?.From ?? 0));
-            if (overwrite) MoveOver(part, dst);
+            if (overwrite) InPlaceOf(dst, putAway, () => MoveOver(part, dst));
             else PathUtil.Move(part, dst); // nie zastąpi nawet pliku, który pojawił się w trakcie kopiowania
             return loss;
         }
         catch (Exception ex)
         {
             if (!(ex is OperationCanceledException && journal?.Keeps(part) == true)) TryDelete(part);
+            throw;
+        }
+    }
+
+    /// <summary>Podmiana pliku <paramref name="dst"/>: stary jest odkładany tuż przed nią, a gdy się nie uda, wraca.</summary>
+    internal static void InPlaceOf(string dst, Func<string, Action?>? putAway, Action replace)
+    {
+        var back = putAway?.Invoke(dst);
+        try { replace(); }
+        catch
+        {
+            back?.Invoke();
             throw;
         }
     }

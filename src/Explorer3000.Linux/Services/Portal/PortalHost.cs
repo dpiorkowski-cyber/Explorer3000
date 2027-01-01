@@ -152,6 +152,7 @@ public static class PortalHost
                 window = await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     var w = new FileChooserWindow(request, Config, _state, _mime ?? MimeGlobs.CreateBuiltIn());
+                    ScreenAreas.Watch(w);
                     w.Show();
                     return w;
                 });

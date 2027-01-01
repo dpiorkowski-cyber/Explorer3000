@@ -7,6 +7,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Threading;
+using Explorer3000.Controls;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
 using MessageBox = System.Windows.MessageBox;
@@ -27,12 +28,11 @@ public sealed class DuplicatesDialog : DialogBase
     readonly Button _removeFolder;
     readonly CheckBox _skipSmall;
     readonly CheckBox _includeHidden;
-    readonly TextBlock _progress;
-    readonly TextBlock _current;
-    readonly ProgressBar _bar;
+    readonly WorkState _work = new() { Margin = new Thickness(20, 0, 20, 6) };
     readonly DataGrid _grid;
     readonly ComboBox _rule;
-    readonly TextBlock _summary;
+    readonly TextBlock _summary = Steady.Line(Pieces.Text("", 12, muted: true));
+    readonly Button _clear;
     readonly Button _delete;
     readonly DispatcherTimer _timer;
     readonly DispatcherTimer _summaryTimer;
@@ -48,13 +48,13 @@ public sealed class DuplicatesDialog : DialogBase
     {
         if (folders.Any(RemotePath.IsRemote))
         {
-            App.Ops.Warn(L.T("Duplikaty można szukać na dyskach i udziałach sieciowych, nie na serwerach (trzeba by pobrać wszystkie pliki)."));
+            App.Ops.Warn(L.T("Duplikaty można szukać na dyskach i udziałach sieciowych, nie na serwerach (trzeba by pobrać wszystkie pliki). Skopiuj najpierw folder z serwera na dysk i szukaj w nim."));
             return;
         }
         var missing = folders.FirstOrDefault(f => !Directory.Exists(f));
         if (missing != null)
         {
-            App.Ops.Warn(L.T($"Folder nie istnieje:\n{missing}"));
+            App.Ops.Warn(L.T($"Folder nie istnieje:\n{missing}\nOdśwież listę plików (F5) i wybierz folder jeszcze raz."));
             return;
         }
         new DuplicatesDialog(folders).Show();
@@ -71,19 +71,20 @@ public sealed class DuplicatesDialog : DialogBase
         foreach (var f in folders) AddFolder(f);
 
         // ---------------- góra: foldery i opcje
-        _folderList = new ListBox { ItemsSource = _folders, Height = 74, SelectionMode = SelectionMode.Extended };
-        _folderList.SelectionChanged += (_, _) => _removeFolder!.IsEnabled = _folderList.SelectedItems.Count > 0;
+        _folderList = new ListBox { ItemsSource = _folders, ItemTemplate = SyncHistoryDialog.ShortText, Height = 78, SelectionMode = SelectionMode.Extended };
+        ScrollViewer.SetHorizontalScrollBarVisibility(_folderList, ScrollBarVisibility.Disabled);
         var add = new Button { Content = L.T("Dodaj folder…"), MinWidth = 130, Margin = new Thickness(0, 0, 0, 6) };
         add.Click += (_, _) =>
         {
             if (FolderPickerDialog.Pick(this, L.T("Folder do przeszukania"), _folders.LastOrDefault(), allowRemote: false) is { } p) AddFolder(p);
         };
-        _removeFolder = new Button { Content = L.T("Usuń z listy"), MinWidth = 130, IsEnabled = false };
+        _removeFolder = new Button { Content = L.T("Usuń z listy"), MinWidth = 130 };
         _removeFolder.Click += (_, _) =>
         {
             foreach (var s in _folderList.SelectedItems.Cast<string>().ToList()) _folders.Remove(s);
             UpdateButtons();
         };
+        _folderList.SelectionChanged += (_, _) => EnableRemove();
         var folderButtons = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
         folderButtons.Children.Add(add);
         folderButtons.Children.Add(_removeFolder);
@@ -91,7 +92,7 @@ public sealed class DuplicatesDialog : DialogBase
         _skipSmall = new CheckBox { Content = L.T("Pomijaj małe pliki (poniżej 1 KB)"), IsChecked = true, Margin = new Thickness(0, 0, 0, 8) };
         // D17: niezależne od „Pokaż ukryte” listy plików; jak „Pomijaj małe pliki” - działa przy następnym szukaniu.
         _includeHidden = new CheckBox { Content = L.T("Uwzględnij pliki ukryte"), IsChecked = false, Margin = new Thickness(0, 0, 0, 8) };
-        _start = new Button { Content = L.T("Szukaj"), MinWidth = 130 };
+        _start = Steady.Captions(new Button { Content = L.T("Szukaj"), MinWidth = 130 }, L.T("Szukaj"), L.T("Szukaj ponownie"), L.T("Zatrzymaj"));
         _start.Click += (_, _) =>
         {
             if (_finder?.Progress.Running == true) _cts?.Cancel();
@@ -109,15 +110,7 @@ public sealed class DuplicatesDialog : DialogBase
         top.Children.Add(folderButtons);
         top.Children.Add(_folderList);
 
-        _progress = Label(L.T("Dodaj foldery i kliknij „Szukaj”. Puste pliki są pomijane, dowiązania i foldery chmury też (jak w analizie zajętości)."), size: 13);
-        _current = Label("", secondary: true, size: 12);
-        _current.TextWrapping = TextWrapping.NoWrap;
-        _current.TextTrimming = TextTrimming.CharacterEllipsis;
-        _bar = new ProgressBar { Height = 3, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
-        var status = new StackPanel { Margin = new Thickness(20, 0, 20, 6) };
-        status.Children.Add(_progress);
-        status.Children.Add(_current);
-        status.Children.Add(_bar);
+        _work.Info(L.T("Dodaj foldery i kliknij „Szukaj”. Puste pliki są pomijane, dowiązania i foldery chmury też (jak w analizie zajętości)."));
 
         // ---------------- lista grup
         _grid = new DataGrid
@@ -132,8 +125,10 @@ public sealed class DuplicatesDialog : DialogBase
             GridLinesVisibility = DataGridGridLinesVisibility.None,
             SelectionMode = DataGridSelectionMode.Extended,
             SelectionUnit = DataGridSelectionUnit.FullRow,
-            RowHeight = 26,
+            RowHeight = 28,
             EnableRowVirtualization = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Visible, // pasek, który pojawia się z wynikami, zwężał kolumny
         };
         VirtualizingPanel.SetIsVirtualizing(_grid, true);
         VirtualizingPanel.SetVirtualizationMode(_grid, VirtualizationMode.Recycling);
@@ -159,12 +154,13 @@ public sealed class DuplicatesDialog : DialogBase
 
         // ---------------- reguła i usuwanie
         _rule = new ComboBox { MinWidth = 260, Margin = new Thickness(8, 0, 0, 0) };
+        Steady.Choice(_rule);
         _rule.Items.Add(L.T("Zostaw najstarszy, zaznacz kopie"));
         _rule.Items.Add(L.T("Zostaw najnowszy, zaznacz pozostałe"));
         _rule.Items.Add(L.T("Zostaw w wybranym folderze…"));
         _rule.SelectedIndex = 0;
         _rule.SelectionChanged += (_, _) => ApplyRule();
-        var clear = new Button { Content = L.T("Odznacz wszystko"), Margin = new Thickness(8, 0, 0, 0) };
+        var clear = _clear = new Button { Content = L.T("Odznacz wszystko"), Margin = new Thickness(8, 0, 0, 0) };
         clear.Click += (_, _) => DuplicateFinder.ClearMarks(_groups);
         var ruleLabel = Label(L.T("Zaznacz:"), size: 13);
         ruleLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -172,12 +168,13 @@ public sealed class DuplicatesDialog : DialogBase
         rules.Children.Add(ruleLabel);
         rules.Children.Add(_rule);
         rules.Children.Add(clear);
+        var keys = Pieces.Text(L.T("Dwuklik pokazuje plik w panelu · spacja zaznacza i odznacza · prawy klik: więcej opcji"), 12, muted: true);
+        keys.Margin = new Thickness(20, 4, 20, 0);
+        var choosing = new StackPanel { Children = { rules, keys } };
 
-        _summary = Label("", secondary: true, size: 12);
         _summary.VerticalAlignment = VerticalAlignment.Center;
-        _summary.TextWrapping = TextWrapping.NoWrap;
-        _summary.TextTrimming = TextTrimming.CharacterEllipsis;
-        _delete = new Button { Content = L.T("Usuń zaznaczone do Kosza"), MinWidth = 180, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        Steady.SameWidthDigits(_summary);
+        _delete = new Button { Content = L.T("Przenieś zaznaczone do Kosza"), MinWidth = 200, Margin = new Thickness(0, 0, 8, 0) };
         _delete.Click += (_, _) => _ = DeleteMarkedAsync();
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true };
         close.Click += (_, _) => Close();
@@ -195,9 +192,9 @@ public sealed class DuplicatesDialog : DialogBase
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Place(body, top, 0);
-        Place(body, status, 1);
+        Place(body, _work, 1);
         Place(body, new Border { Margin = new Thickness(20, 0, 20, 0), Child = _grid }, 2);
-        Place(body, rules, 3);
+        Place(body, choosing, 3);
         Place(body, footer, 4);
         SetBody(body);
 
@@ -255,7 +252,7 @@ public sealed class DuplicatesDialog : DialogBase
     <DataTrigger Binding=""{Binding IsGroup, Mode=OneWay}"" Value=""True"">
       <Setter TargetName=""Text"" Property=""FontWeight"" Value=""SemiBold"" />
       <Setter TargetName=""Text"" Property=""Margin"" Value=""0,6,0,0"" />
-      <Setter TargetName=""Text"" Property=""Foreground"" Value=""{DynamicResource E3AccentBrush}"" />
+      <Setter TargetName=""Text"" Property=""Foreground"" Value=""{DynamicResource E3AccentTextBrush}"" />
     </DataTrigger>
     <DataTrigger Binding=""{Binding IsMarked, Mode=OneWay}"" Value=""True"">
       <Setter TargetName=""Text"" Property=""TextDecorations"" Value=""Strikethrough"" />
@@ -272,17 +269,25 @@ public sealed class DuplicatesDialog : DialogBase
         var full = PathUtil.Normalize(path);
         if (_folders.Any(f => PathUtil.SamePath(f, full))) return;
         _folders.Add(full);
-        if (_start != null) UpdateButtons(); // w konstruktorze przycisków jeszcze nie ma
+        if (_delete != null) UpdateButtons(); // w konstruktorze przycisków jeszcze nie ma
     }
+
+    void EnableRemove() => Pieces.Enable(_removeFolder, _folderList.SelectedItems.Count > 0, L.T("Zaznacz najpierw folder na liście."));
 
     void UpdateButtons()
     {
         bool running = _finder?.Progress.Running == true;
         _start.Content = running ? L.T("Zatrzymaj") : _groups.Count > 0 || _finder != null ? L.T("Szukaj ponownie") : L.T("Szukaj");
-        _start.IsEnabled = running || _folders.Count > 0;
-        _skipSmall.IsEnabled = !running;
-        _includeHidden.IsEnabled = !running;
-        _delete.IsEnabled = !running && _groups.Any(g => g.MarkedCount > 0);
+        Pieces.Enable(_start, running || _folders.Count > 0, L.T("Dodaj najpierw folder do przeszukania."));
+        var wait = L.T("Zmiana zadziała przy następnym szukaniu. Poczekaj, aż to się skończy, albo je zatrzymaj.");
+        Pieces.Enable(_skipSmall, !running, wait);
+        Pieces.Enable(_includeHidden, !running, wait);
+        var none = running ? L.T("Poczekaj, aż szukanie się skończy.") : L.T("Nie ma jeszcze znalezionych duplikatów.");
+        Pieces.Enable(_rule, !running && _groups.Count > 0, none);
+        bool marked = _groups.Any(g => g.MarkedCount > 0);
+        Pieces.Enable(_clear, !running && marked, _groups.Count > 0 && !running ? L.T("Nic nie jest zaznaczone.") : none);
+        Pieces.Enable(_delete, !running && marked, _groups.Count > 0 && !running ? L.T("Zaznacz najpierw pliki do usunięcia.") : none);
+        EnableRemove();
     }
 
     // =====================================================================
@@ -302,11 +307,11 @@ public sealed class DuplicatesDialog : DialogBase
         });
         Title = L.T($"Duplikaty: {string.Join(", ", _folders.Select(PathUtil.DisplayName))}");
         var task = _finder.RunAsync(_cts.Token);
-        _bar.Visibility = Visibility.Visible;
         _timer.Start();
         UpdateProgress();
         UpdateButtons();
         List<DuplicateGroup> groups;
+        string? error = null;
         try
         {
             groups = await task;
@@ -314,16 +319,18 @@ public sealed class DuplicatesDialog : DialogBase
         catch (Exception ex)
         {
             groups = new();
-            _progress.Text = L.T($"Błąd: {ex.Message}");
+            error = ex.Message;
         }
         if (_closed) return;
         _timer.Stop();
-        _bar.Visibility = Visibility.Collapsed;
         SetGroups(groups);
         ApplyRule(ask: false);
-        UpdateProgress();
+        if (error == null) UpdateProgress();
+        else SearchFailed(error);
         UpdateButtons();
     }
+
+    void SearchFailed(string why) => _work.Error(L.T($"Szukanie się nie udało: {SystemMessages.Explain(why)}"), (L.T("Spróbuj ponownie"), () => _ = RunAsync()));
 
     void UpdateProgress()
     {
@@ -331,25 +338,27 @@ public sealed class DuplicatesDialog : DialogBase
         var p = _finder.Progress;
         if (p.Running)
         {
-            _progress.Text = p.Stage switch
+            var stage = p.Stage switch
             {
                 DuplicateStage.Listing => L.T($"Szukam plików… {p.Files:N0} · {p.Elapsed:m\\:ss}"),
                 DuplicateStage.Prefix => L.T($"Porównuję początki plików o tym samym rozmiarze… {p.Hashed:N0} z {p.Candidates:N0} · {p.Elapsed:m\\:ss}"),
                 _ => L.T($"Liczę SHA-256 całych plików… {Fmt.Size(p.BytesHashed)} z {Fmt.Size(p.BytesToHash)} · {p.Elapsed:m\\:ss}"),
             };
-            _current.Text = p.CurrentPath;
-            _bar.IsIndeterminate = p.Fraction == null;
-            if (p.Fraction is double f) _bar.Value = f * 100;
+            _work.Progress(stage, p.CurrentPath, p.Fraction);
             return;
         }
         long wasted = _groups.Sum(g => g.Wasted);
-        string errors = p.Errors > 0 ? L.T($" · błędy odczytu: {p.Errors:N0}") : "";
-        _progress.Text = p.Cancelled
-            ? L.T("Zatrzymano - wyniki niepełne, kliknij „Szukaj ponownie”.")
-            : _groups.Count == 0
+        string errors = p.Errors > 0 ? L.T($" · nie dało się przeczytać {p.Errors:N0} (np. brak uprawnień), są pominięte") : "";
+        var again = (L.T("Szukaj ponownie"), (Action)(() => _ = RunAsync()));
+        if (p.Cancelled) _work.Warn(L.T("Zatrzymano - wyniki są niepełne."), again);
+        else
+        {
+            var text = _groups.Count == 0
                 ? L.T($"Brak duplikatów wśród {p.Files:N0} {L.Pl(p.Files, "pliku", "plików", "plików")} ({p.Elapsed.TotalSeconds:0.0} s){errors}")
                 : L.T($"{_groups.Count:N0} {L.Pl(_groups.Count, "grupa", "grupy", "grup")} duplikatów, do odzyskania {Fmt.Size(wasted)} · przejrzano {p.Files:N0} {L.Pl(p.Files, "plik", "pliki", "plików")} w {p.Elapsed.TotalSeconds:0.0} s{errors}");
-        _current.Text = _groups.Count > 0 ? L.T("Dwuklik pokazuje plik w panelu · spacja zaznacza i odznacza · prawy klik: więcej opcji") : "";
+            if (p.Errors > 0) _work.Warn(text, again);
+            else _work.Ok(text);
+        }
     }
 
     void SetGroups(List<DuplicateGroup> groups)
@@ -417,7 +426,9 @@ public sealed class DuplicatesDialog : DialogBase
                 }
                 _keepFolder = folder;
                 int touched = DuplicateFinder.Mark(_groups, DuplicateKeep.InFolder, folder);
-                App.Ops.Status(L.T($"Zaznaczono kopie poza folderem {PathUtil.DisplayName(folder)} w {touched:N0} {L.Pl(touched, "grupie", "grupach", "grupach")}; grupy bez kopii w nim zostały bez zaznaczeń"));
+                var said = L.T($"Zaznaczono kopie poza folderem {PathUtil.DisplayName(folder)} w {touched:N0} {L.Pl(touched, "grupie", "grupach", "grupach")}; grupy bez kopii w nim zostały bez zaznaczeń");
+                _work.Info(said);
+                App.Ops.Status(said);
                 break;
             default:
                 DuplicateFinder.Mark(_groups, DuplicateKeep.Oldest);
@@ -512,8 +523,9 @@ public sealed class DuplicatesDialog : DialogBase
             return;
         }
         long bytes = files.Sum(f => f.Size);
-        if (MessageBox.Show(this, L.T($"Przenieść do Kosza {files.Count:N0} {L.Pl(files.Count, "plik", "pliki", "plików")} ({Fmt.Size(bytes)})?") + extra,
-                L.T("Duplikaty"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!Pieces.Confirm(this, L.T("Duplikaty"),
+                L.T($"Przenieść do Kosza {files.Count:N0} {L.Pl(files.Count, "plik", "pliki", "plików")} ({Fmt.Size(bytes)})?") + extra,
+                L.T("Przenieś do Kosza"), L.T("Anuluj")))
             return;
 
         // Pytanie mogło stać długo, a zostawiana kopia w tym czasie zniknąć albo się zmienić: plan jeszcze raz,
@@ -525,7 +537,7 @@ public sealed class DuplicatesDialog : DialogBase
             MessageBox.Show(this, L.T("Nie ma nic do przeniesienia do Kosza."), L.T("Duplikaty"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        _delete.IsEnabled = false;
+        Pieces.Enable(_delete, false, L.T("Pliki są właśnie przenoszone do Kosza."));
         try
         {
             await App.Ops.DeleteAsync(paths, permanent: false);
@@ -537,10 +549,15 @@ public sealed class DuplicatesDialog : DialogBase
                 var removed = paths.Where(p => !File.Exists(p)).ToList();
                 SetGroups(DuplicateFinder.Forget(_groups, removed));
                 UpdateProgress();
+                if (paths.FirstOrDefault(File.Exists) is { } left) TrashFailed(paths.Count - removed.Count, left);
                 if (removed.Count > 0) App.Ops.Status(L.T($"Przeniesiono do Kosza {removed.Count:N0} {L.Pl(removed.Count, "duplikat", "duplikaty", "duplikatów")} (Ctrl+Z w oknie głównym cofa)"));
             }
         }
     }
+
+    void TrashFailed(int count, string first) => _work.Warn(
+        L.T($"Nie trafiło do Kosza i zostało na miejscu: {count:N0} (np. dysk bez Kosza albo brak uprawnień). Usuń je w panelu plików."),
+        (L.T("Pokaż w panelu"), () => MainWindow.Reveal(first)));
 
     // =====================================================================
     // Drobne

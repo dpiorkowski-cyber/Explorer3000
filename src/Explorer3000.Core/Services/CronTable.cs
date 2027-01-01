@@ -37,7 +37,7 @@ public static class CronTable
 
     public static List<string> Read(string program = "crontab") =>
         Lines(ProcessCapture.Run(program, ["-l"], TimeSpan.FromSeconds(10), new Dictionary<string, string> { ["LC_ALL"] = "C" })
-              ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab.")));
+              ?? throw new InvalidOperationException(L.T("Nie udało się odczytać ani zapisać terminów, bo nie uruchomił się program crontab. Sprawdź, czy pakiet cron jest zainstalowany.")));
 
     /// <summary>Wpisy zadania na nowo, jednym zapisem: dawne znikają, <paramref name="entries"/> trafiają na koniec.</summary>
     public static void SetJob(string jobId, IEnumerable<string> entries, string program = "crontab")
@@ -74,13 +74,13 @@ public static class CronTable
         {
             // Nic nie zostało - bez pustego crontaba. Liczy się kod wyjścia, nie tekst.
             var removed = ProcessCapture.Run(program, ["-r"], TimeSpan.FromSeconds(15))
-                          ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab."));
+                          ?? throw new InvalidOperationException(L.T("Nie udało się odczytać ani zapisać terminów, bo nie uruchomił się program crontab. Sprawdź, czy pakiet cron jest zainstalowany."));
             if (removed.ExitCode != 0) throw new InvalidOperationException("crontab: " + removed.Error.Trim());
             return;
         }
         var psi = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("-");
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić crontab."));
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Nie udało się odczytać ani zapisać terminów, bo nie uruchomił się program crontab. Sprawdź, czy pakiet cron jest zainstalowany."));
         bool whole = false;
         try
         {

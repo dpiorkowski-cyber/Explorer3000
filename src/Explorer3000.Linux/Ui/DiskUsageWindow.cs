@@ -33,7 +33,6 @@ public sealed class DiskUsageWindow : Window
     static readonly IValueConverter GroupStyle = new FuncValueConverter<bool, FontStyle>(g => g ? FontStyle.Italic : FontStyle.Normal);
     // UnsetValue z konwertera nie przywraca dziedziczonego koloru, tylko domyślny (czarny) - na ciemnym tle nazwy
     // były niewidoczne. Zwykły wiersz dostaje więc wprost kolor tekstu z bieżącego motywu.
-    static readonly IValueConverter DeniedBrush = new FuncValueConverter<bool, object?>(d => d ? Look.Alert : Look.TextColor);
 
     readonly DiskUsageScanner _scanner;
     readonly DiskUsageTree _tree;
@@ -43,17 +42,20 @@ public sealed class DiskUsageWindow : Window
     readonly GridSort _topSort;
     readonly GridSort _extSort;
     DataGridCollectionView? _topView, _extView;
-    readonly TextBlock _progress = Look.Text("", 13);
-    readonly TextBlock _current = Look.Text("", 12, muted: true);
-    readonly ProgressBar _busy = new() { IsIndeterminate = true, Height = 3, MinHeight = 3, Margin = new Thickness(0, 4, 0, 0) };
-    readonly WrapPanel _crumbs = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _stop;
+    readonly WorkState _work = new() { Margin = new Thickness(20, 0, 20, 8) };
+    readonly ItemsControl _crumbs = new() { ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal }) };
+    readonly TextBlock _here = Steady.Line(Look.Text("", 14, bold: true));
+    readonly DockPanel _path = new() { Height = 32, Margin = new Thickness(0, 0, 12, 0) };
+    readonly Button _stop = Steady.Captions(new Button(), L.T("Zatrzymaj"), L.T("Skanuj ponownie"));
     readonly Button _report;
-    readonly TextBlock _listsNote = Look.Text("", 12, muted: true);
+    readonly TextBlock _hint = Steady.Line(Look.Text(Hint, 12, muted: true));
+    readonly TextBlock _listsNote = Steady.Line(Look.Text("", 12, muted: true));
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     int _tick;
     bool _listsBusy, _closed, _started, _filling;
     DiskNode? _crumbsFor;
+
+    static string Hint => L.T("Dwuklik na folderze pokazuje tylko jego zawartość · → / ← rozwija i zwija · Backspace wraca wyżej · prawy klik: więcej opcji");
 
     /// <summary>Otwiera okno analizy folderu albo dysku i od razu zaczyna skanowanie.</summary>
     public static void ShowFor(string path)
@@ -71,15 +73,14 @@ public sealed class DiskUsageWindow : Window
         Title = L.T($"Zajętość: {PathUtil.DisplayName(path)}");
         Width = 1240;
         Height = 800;
-        MinWidth = 760;
-        MinHeight = 420;
+        MinWidth = 1000;
+        MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         _scanner = new DiskUsageScanner(path);
         _tree = new DiskUsageTree(_scanner.Root);
 
         // ---------------- góra: ścieżka (korzeń widoku) i stan skanowania
-        _stop = new Button { Content = L.T("Zatrzymaj"), MinWidth = 120, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center };
         _stop.Click += (_, _) =>
         {
             if (_scanner.IsRunning) _scanner.Cancel();
@@ -88,14 +89,15 @@ public sealed class DiskUsageWindow : Window
         var top = new DockPanel { Margin = new Thickness(20, 12, 20, 6) };
         DockPanel.SetDock(_stop, Dock.Right);
         top.Children.Add(_stop);
-        top.Children.Add(_crumbs);
-
-        _current.TextWrapping = TextWrapping.NoWrap;
-        _current.TextTrimming = TextTrimming.CharacterEllipsis;
-        var status = new StackPanel { Margin = new Thickness(20, 0, 20, 6) };
-        status.Children.Add(_progress);
-        status.Children.Add(_current);
-        status.Children.Add(_busy);
+        _crumbs.VerticalAlignment = _here.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(_crumbs, Dock.Left);
+        _path.Children.Add(_crumbs);
+        _path.Children.Add(_here);
+        _path.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) FitCrumbs();
+        };
+        top.Children.Add(_path);
 
         // ---------------- drzewo
         _grid = new DataGrid
@@ -114,15 +116,15 @@ public sealed class DiskUsageWindow : Window
         _grid.Columns.Add(new DataGridTemplateColumn
         {
             Header = L.T("Nazwa"),
-            Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+            Width = GridCells.Star(),
             MinWidth = 280,
             CellTemplate = new FuncDataTemplate<DiskRow>((_, _) => NameCell(), supportsRecycling: true),
         });
-        _grid.Columns.Add(RightCol(L.T("Rozmiar"), nameof(DiskRow.SizeText), 105));
-        _grid.Columns.Add(RightCol(_scanner.AllocatedIsEstimate ? L.T("Zajęte (≈ rozmiar)") : L.T("Zajęte na dysku"), nameof(DiskRow.AllocatedText), 150));
-        _grid.Columns.Add(RightCol(L.T("Pliki"), nameof(DiskRow.FilesText), 85));
-        _grid.Columns.Add(RightCol(L.T("Foldery"), nameof(DiskRow.FoldersText), 95));
-        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("Ostatnia modyfikacja"), Binding = new Binding(nameof(DiskRow.ModifiedText)) { Mode = BindingMode.OneWay }, Width = new DataGridLength(195) });
+        _grid.Columns.Add(GridCells.Text(L.T("Rozmiar"), nameof(DiskRow.SizeText), 105, right: true));
+        _grid.Columns.Add(GridCells.Text(_scanner.AllocatedIsEstimate ? L.T("Zajęte (≈ rozmiar)") : L.T("Zajęte na dysku"), nameof(DiskRow.AllocatedText), 150, right: true));
+        _grid.Columns.Add(GridCells.Text(L.T("Pliki"), nameof(DiskRow.FilesText), 95, right: true));
+        _grid.Columns.Add(GridCells.Text(L.T("Foldery"), nameof(DiskRow.FoldersText), 95, right: true));
+        _grid.Columns.Add(GridCells.Text(L.T("Zmodyfikowano"), nameof(DiskRow.ModifiedText), 150));
         _grid.ItemsSource = _tree.Rows;
 
         _grid.AddHandler(PointerPressedEvent, Grid_PointerPressed, RoutingStrategies.Tunnel);
@@ -136,12 +138,13 @@ public sealed class DiskUsageWindow : Window
         // ---------------- zakładki: największe pliki i typy
         _topGrid = ListGrid();
         _topSort = new GridSort(_topGrid, () => _topView);
-        AddCol(_topGrid, _topSort, L.T("Plik"), nameof(DiskFile.Name), nameof(DiskFile.Name), new DataGridLength(1, DataGridLengthUnitType.Star));
-        AddCol(_topGrid, _topSort, "Folder", nameof(DiskFile.FolderPath), nameof(DiskFile.FolderPath), new DataGridLength(2, DataGridLengthUnitType.Star));
+        AddCol(_topGrid, _topSort, L.T("Plik"), nameof(DiskFile.Name), nameof(DiskFile.Name), GridCells.Star(), path: true);
+        AddCol(_topGrid, _topSort, "Folder", nameof(DiskFile.FolderPath), nameof(DiskFile.FolderPath), GridCells.Star(2), path: true);
         var topSize = AddCol(_topGrid, _topSort, L.T("Rozmiar"), nameof(DiskFile.SizeText), nameof(DiskFile.Size), new DataGridLength(120), right: true);
         AddCol(_topGrid, _topSort, L.T("Zajęte"), nameof(DiskFile.AllocatedText), nameof(DiskFile.Allocated), new DataGridLength(110), right: true);
         AddCol(_topGrid, _topSort, L.T("Zmodyfikowano"), nameof(DiskFile.ModifiedText), nameof(DiskFile.Modified), new DataGridLength(170), desc: true);
         _topSort.Set(topSize, descending: true, markOnly: true);
+        GridCells.RowTips(_topGrid, r => r is DiskFile f ? PathUtil.Printable(f.FullPath) : null);
         _topGrid.SelectionChanged += (_, e) =>
         {
             if (!_filling && e.AddedItems.Count > 0 && e.AddedItems[0] is DiskFile f) RevealInTree(_tree.Reveal(f));
@@ -149,24 +152,29 @@ public sealed class DiskUsageWindow : Window
 
         _extGrid = ListGrid();
         _extSort = new GridSort(_extGrid, () => _extView);
-        AddCol(_extGrid, _extSort, L.T("Rozszerzenie"), nameof(DiskExtensionStat.Extension), nameof(DiskExtensionStat.Extension), new DataGridLength(1, DataGridLengthUnitType.Star));
-        var extSize = AddCol(_extGrid, _extSort, L.T("Rozmiar"), nameof(DiskExtensionStat.SizeText), nameof(DiskExtensionStat.Size), new DataGridLength(110), right: true);
+        AddCol(_extGrid, _extSort, L.T("Rozszerzenie"), nameof(DiskExtensionStat.Extension), nameof(DiskExtensionStat.Extension), GridCells.Star());
+        var extSize = AddCol(_extGrid, _extSort, L.T("Rozmiar"), nameof(DiskExtensionStat.SizeText), nameof(DiskExtensionStat.Size), new DataGridLength(120), right: true);
         AddCol(_extGrid, _extSort, L.T("Zajęte"), nameof(DiskExtensionStat.AllocatedText), nameof(DiskExtensionStat.Allocated), new DataGridLength(110), right: true);
-        AddCol(_extGrid, _extSort, L.T("Pliki"), nameof(DiskExtensionStat.CountText), nameof(DiskExtensionStat.Count), new DataGridLength(100), right: true);
-        AddCol(_extGrid, _extSort, L.T("Udział"), nameof(DiskExtensionStat.ShareText), nameof(DiskExtensionStat.Share), new DataGridLength(100), right: true);
+        AddCol(_extGrid, _extSort, L.T("Pliki"), nameof(DiskExtensionStat.CountText), nameof(DiskExtensionStat.Count), new DataGridLength(110), right: true);
+        AddCol(_extGrid, _extSort, L.T("Udział"), nameof(DiskExtensionStat.ShareText), nameof(DiskExtensionStat.Share), new DataGridLength(110), right: true);
         _extSort.Set(extSize, descending: true, markOnly: true);
 
-        var tabs = new TabControl { Margin = new Thickness(20, 0, 20, 0) };
+        var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = L.T("Największe pliki"), Content = _topGrid });
         tabs.Items.Add(new TabItem { Header = L.T("Typy plików"), Content = _extGrid });
+        // Czego dotyczą listy: w wolnym miejscu obok nazw kart, żeby nie zabierać listom wysokości.
+        _listsNote.VerticalAlignment = VerticalAlignment.Top;
+        _listsNote.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _listsNote.TextAlignment = TextAlignment.Right;
+        _listsNote.Margin = new Thickness(400, 16, 4, 0);
+        var lists = new Panel { Margin = new Thickness(20, 0, 20, 0) };
+        lists.Children.Add(tabs);
+        lists.Children.Add(_listsNote);
 
         // ---------------- stopka
-        _listsNote.TextWrapping = TextWrapping.NoWrap;
-        _listsNote.TextTrimming = TextTrimming.CharacterEllipsis;
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         close.Click += (_, _) => Close();
-        _report = new Button { Content = L.T("Eksportuj jako Markdown do analizy przez LLM…"), Margin = new Thickness(12, 0, 8, 0), IsEnabled = false };
-        ToolTip.SetTip(_report, L.T("Tekst z tej analizy do wklejenia w Claude albo inny model językowy: drzewo folderów, największe pliki, rozpoznane cache, kopie i pliki tymczasowe. Najpierw podgląd."));
+        _report = new Button { Content = L.T("Raport do czatu AI…"), Margin = new Thickness(12, 0, 8, 0), IsEnabled = false };
         ToolTip.SetShowOnDisabled(_report, true);
         _report.Click += (_, _) => ShowReport(_tree.ViewRoot);
         var footer = new DockPanel { Margin = new Thickness(20, 8, 20, 14) };
@@ -174,17 +182,18 @@ public sealed class DiskUsageWindow : Window
         DockPanel.SetDock(_report, Dock.Right);
         footer.Children.Add(close);
         footer.Children.Add(_report);
-        footer.Children.Add(_listsNote);
+        _hint.VerticalAlignment = VerticalAlignment.Center;
+        footer.Children.Add(_hint);
 
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,3*,6,1.3*,Auto") };
         body.RowDefinitions[2].MinHeight = 120;
         body.RowDefinitions[4].MinHeight = 90;
         var splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Rows, Background = Brushes.Transparent };
         Place(body, top, 0);
-        Place(body, status, 1);
+        Place(body, _work, 1);
         Place(body, _grid, 2);
         Place(body, splitter, 3);
-        Place(body, tabs, 4);
+        Place(body, lists, 4);
         Place(body, footer, 5);
         Content = body;
 
@@ -214,18 +223,6 @@ public sealed class DiskUsageWindow : Window
         grid.Children.Add(c);
     }
 
-    static DataGridTemplateColumn RightCol(string header, string binding, double width) => new()
-    {
-        Header = header,
-        Width = new DataGridLength(width),
-        CellTemplate = new FuncDataTemplate<object>((_, _) =>
-        {
-            var t = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 12, 0) };
-            t.Bind(TextBlock.TextProperty, new Binding(binding) { Mode = BindingMode.OneWay });
-            return t;
-        }, supportsRecycling: true),
-    };
-
     static DataGrid ListGrid() => new()
     {
         AutoGenerateColumns = false,
@@ -239,10 +236,9 @@ public sealed class DiskUsageWindow : Window
         RowHeight = 26,
     };
 
-    static DataGridColumn AddCol(DataGrid grid, GridSort sort, string header, string binding, string sortPath, DataGridLength width, bool right = false, bool desc = false)
+    static DataGridColumn AddCol(DataGrid grid, GridSort sort, string header, string binding, string sortPath, DataGridLength width, bool right = false, bool desc = false, bool path = false)
     {
-        DataGridColumn col = right ? RightCol(header, binding, 0) : new DataGridTextColumn { Binding = new Binding(binding) { Mode = BindingMode.OneWay } };
-        col.Width = width;
+        var col = GridCells.Text(binding, width, right, path);
         sort.Add(col, header, sortPath, desc || right);
         grid.Columns.Add(col);
         return col;
@@ -279,16 +275,15 @@ public sealed class DiskUsageWindow : Window
         DockPanel.SetDock(icon, Dock.Left);
         dock.Children.Add(icon);
 
-        var size = new TextBlock { Width = 66, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), FontSize = 11, Foreground = Look.Muted };
+        var size = new TextBlock { Width = 72, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), FontSize = 11, Foreground = Look.Muted };
         size.Bind(TextBlock.TextProperty, new Binding(nameof(DiskRow.SizeText)) { Mode = BindingMode.OneWay });
         DockPanel.SetDock(size, Dock.Right);
         dock.Children.Add(size);
 
         // Pasek udziału w folderze nadrzędnym z procentem na nim (2 w 1).
-        var fill = new Border { HorizontalAlignment = HorizontalAlignment.Left, Background = Look.Accent, Opacity = 0.75, CornerRadius = new CornerRadius(3) };
-        fill.Bind(WidthProperty, new Binding(nameof(DiskRow.BarWidth)) { Mode = BindingMode.OneWay });
+        var fill = new ShareBar();
+        fill.Bind(ShareBar.ShareProperty, new Binding(nameof(DiskRow.Share)) { Mode = BindingMode.OneWay });
         var bar = new Grid { Width = DiskRow.BarLength, Height = 17, Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-        bar.Children.Add(new Border { Background = Look.Stroke, CornerRadius = new CornerRadius(3) });
         bar.Children.Add(fill);
         var pct = new TextBlock { FontSize = 10.5, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         pct.Bind(TextBlock.TextProperty, new Binding(nameof(DiskRow.PercentText)) { Mode = BindingMode.OneWay });
@@ -301,7 +296,7 @@ public sealed class DiskUsageWindow : Window
         name.Bind(TextBlock.TextProperty, new Binding(nameof(DiskRow.Name)) { Mode = BindingMode.OneWay });
         name.Bind(OpacityProperty, new Binding(nameof(DiskRow.IsPending)) { Converter = PendingOpacity, Mode = BindingMode.OneWay });
         name.Bind(TextBlock.FontStyleProperty, new Binding(nameof(DiskRow.IsGroup)) { Converter = GroupStyle, Mode = BindingMode.OneWay });
-        name.Bind(TextBlock.ForegroundProperty, new Binding(nameof(DiskRow.IsDenied)) { Converter = DeniedBrush, Mode = BindingMode.OneWay });
+        GridCells.Colored(name, nameof(DiskRow.IsDenied), d => d is true ? Look.Alert : Look.TextColor);
         dock.Children.Add(name);
         return dock;
     }
@@ -332,8 +327,7 @@ public sealed class DiskUsageWindow : Window
             return;
         }
         _stop.Content = L.T("Zatrzymaj");
-        _report.IsEnabled = false;
-        _busy.IsVisible = true;
+        SetReport(false);
         _tick = 0;
         _timer.Start();
         OnTick();
@@ -353,8 +347,7 @@ public sealed class DiskUsageWindow : Window
         if (_closed || _scanner.IsRunning) return; // w międzyczasie ruszyło ponowne skanowanie
         _timer.Stop();
         _stop.Content = L.T("Skanuj ponownie");
-        _report.IsEnabled = true;
-        _busy.IsVisible = false;
+        SetReport(true);
         RefreshTree();
         UpdateStatus();
         RefreshLists();
@@ -372,23 +365,26 @@ public sealed class DiskUsageWindow : Window
         UpdateCrumbs();
     }
 
+    void SetReport(bool ready)
+    {
+        _report.IsEnabled = ready;
+        ToolTip.SetTip(_report, ready
+            ? L.T("Tekst do wklejenia w Claude albo innym czacie AI, który podpowie, co można usunąć: drzewo folderów, największe pliki, pliki podręczne programów, kopie i pliki tymczasowe. Najpierw zobaczysz podgląd.")
+            : L.T("Będzie dostępne, gdy program skończy"));
+    }
+
     void UpdateStatus()
     {
         var p = _scanner.Progress;
-        var root = _scanner.Root;
-        int denied = root.DeniedInside;
-        string extra = (denied > 0 ? L.T($" · brak dostępu: {denied:N0}") : "")
-                       + (p.Skipped > 0 ? L.T($" · pominięte dowiązania i inne systemy plików: {p.Skipped:N0}") : "");
         if (p.Running)
         {
-            _progress.Text = L.T($"Skanuję… {p.Files:N0} {DiskRow.Pl((int)Math.Min(p.Files, int.MaxValue), "plik", "pliki", "plików")} · {p.Folders:N0} {DiskRow.Pl((int)Math.Min(p.Folders, int.MaxValue), "folder", "foldery", "folderów")} · {Fmt.Size(p.Bytes)}{extra} · {p.Elapsed:m\\:ss}");
-            _current.Text = p.CurrentPath;
+            _work.Progress(DiskUsageText.Running(p), p.CurrentPath);
             return;
         }
-        string head = p.Cancelled ? L.T("Zatrzymano (wyniki niepełne):") : L.T($"Gotowe w {p.Elapsed.TotalSeconds:0.0} s:");
-        _progress.Text = L.T($"{head} {Fmt.Size(root.Size)} w {root.Files:N0} {DiskRow.Pl(root.Files, "pliku", "plikach", "plikach")} i {root.Folders:N0} {DiskRow.Pl(root.Folders, "folderze", "folderach", "folderach")}, na dysku {Fmt.Size(root.Allocated)}")
-                         + (_scanner.AllocatedIsEstimate ? L.T(" (≈ rozmiar)") : "") + extra;
-        _current.Text = L.T("Dwuklik na folderze pokazuje go jako korzeń · → / ← rozwija i zwija · Backspace wraca wyżej · prawy klik: więcej opcji");
+        var text = DiskUsageText.Result(_scanner);
+        if (_scanner.Root.AccessDenied) _work.Error(text, (L.T("Spróbuj ponownie"), () => StartScan(_scanner.Root)));
+        else if (DiskUsageText.IsPartial(_scanner)) _work.Warn(text);
+        else _work.Info(text);
     }
 
     static string? ParentOf(string path)
@@ -418,56 +414,96 @@ public sealed class DiskUsageWindow : Window
     {
         if (ReferenceEquals(_crumbsFor, _tree.ViewRoot)) return;
         _crumbsFor = _tree.ViewRoot;
-        _crumbs.Children.Clear();
-        // Foldery nad miejscem startu analizy: klik zaczyna nową analizę od tego folderu.
-        var above = new List<string>();
-        for (var p = ParentOf(_scanner.Root.FullPath); p != null; p = ParentOf(p)) above.Insert(0, p);
-        foreach (var p in above)
+        FitCrumbs();
+    }
+
+    /// <summary>
+    /// Ścieżka nad drzewem ma stałą wysokość: foldery, które się w niej nie mieszczą, są pod „…” na początku.
+    /// Foldery nad miejscem startu analizy też tu są, klik zaczyna od nich nową analizę.
+    /// </summary>
+    void FitCrumbs()
+    {
+        var links = new List<(string Name, string Tip, Action Go, bool Outside)>();
+        for (var p = ParentOf(_scanner.Root.FullPath); p != null; p = ParentOf(p))
         {
-            var up = new Button
-            {
-                Content = p == "/" ? "/" : Path.GetFileName(p),
-                Padding = new Thickness(2, 0),
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = Look.Accent,
-                Opacity = 0.75,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTip.SetTip(up, L.T($"Analizuj {p} (nowe skanowanie)"));
             string target = p;
-            up.Click += (_, _) => AnalyzeOther(target);
-            _crumbs.Children.Add(up);
-            _crumbs.Children.Add(Look.Text("  ›  ", 14, muted: true));
+            links.Insert(0, (p == "/" ? "/" : Path.GetFileName(p), L.T($"Analizuj {p} (nowe skanowanie)"), () => AnalyzeOther(target), true));
         }
+        bool outside = links.Count > 0;
         var chain = _tree.Breadcrumb;
-        for (int i = 0; i < chain.Count; i++)
+        string NameOf(int i) => i == 0 && outside ? Path.GetFileName(chain[i].FullPath) : chain[i].Name;
+        for (int i = 0; i < chain.Count - 1; i++)
         {
             var node = chain[i];
-            var name = i == 0 ? (above.Count > 0 ? node.Name : node.FullPath) : node.Name;
-            if (i > 0) _crumbs.Children.Add(Look.Text("  ›  ", 14, muted: true));
-            if (i == chain.Count - 1)
-            {
-                var last = Look.Text(name, 14, bold: true);
-                last.TextWrapping = TextWrapping.NoWrap;
-                _crumbs.Children.Add(last);
-                continue;
-            }
-            var link = new Button
-            {
-                Content = name,
-                Padding = new Thickness(2, 0),
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = Look.Accent,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ToolTip.SetTip(link, node.FullPath);
-            link.Click += (_, _) => SetViewRoot(node);
-            _crumbs.Children.Add(link);
+            links.Add((NameOf(i), node.FullPath, () => SetViewRoot(node), false));
         }
+        _here.Text = PathUtil.Printable(NameOf(chain.Count - 1));
+
+        // Od końca, bo najbliższe foldery są najważniejsze; bieżący ma dostać co najmniej jedną trzecią miejsca.
+        double room = _path.Bounds.Width * 2 / 3 - CrumbWidth("…");
+        int first = links.Count;
+        while (first > 0 && (room -= CrumbWidth(links[first - 1].Name)) >= 0) first--;
+        var shown = new List<Control>();
+        if (first > 0)
+        {
+            var hidden = links[..first];
+            var more = Crumb("…", L.T("Pokaż foldery wyżej"));
+            more.Click += (_, _) =>
+            {
+                var menu = new ContextMenu();
+                foreach (var h in hidden)
+                {
+                    var item = new MenuItem { Header = PathUtil.Printable(h.Name).Replace("_", "__") };
+                    ToolTip.SetTip(item, h.Tip);
+                    item.Click += (_, _) => h.Go();
+                    menu.Items.Add(item);
+                }
+                menu.Open(more);
+            };
+            Show(more);
+        }
+        foreach (var link in links[first..])
+        {
+            var b = Crumb(PathUtil.Printable(link.Name), link.Tip);
+            if (link.Outside) b.Opacity = 0.75;
+            b.Click += (_, _) => link.Go();
+            Show(b);
+        }
+        _crumbs.ItemsSource = shown;
+
+        void Show(Button b)
+        {
+            shown.Add(b);
+            var arrow = Look.Text("›", CrumbSize, muted: true);
+            arrow.VerticalAlignment = VerticalAlignment.Center;
+            arrow.Margin = new Thickness(CrumbGap, 0);
+            shown.Add(arrow);
+        }
+    }
+
+    const double CrumbSize = 14, CrumbGap = 7;
+
+    double CrumbWidth(string name)
+    {
+        using var layout = new Avalonia.Media.TextFormatting.TextLayout(name + "›", new Typeface(_here.FontFamily), CrumbSize, null);
+        return Math.Ceiling(layout.WidthIncludingTrailingWhitespace) + 2 * CrumbGap + 4;
+    }
+
+    static Button Crumb(string name, string tip)
+    {
+        var b = new Button
+        {
+            Content = new TextBlock { Text = name }, // nie napis: podkreślenie w nazwie folderu to nie klawisz skrótu
+            FontSize = CrumbSize,
+            Padding = new Thickness(2, 0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Look.AccentText,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(b, tip);
+        return b;
     }
 
     async void RefreshLists()
@@ -496,6 +532,7 @@ public sealed class DiskUsageWindow : Window
             _extView = new DataGridCollectionView(exts);
             _extGrid.ItemsSource = _extView;
             _extSort.Apply();
+            _extGrid.SelectedItem = null;
             _listsNote.Text = L.T($"Największe pliki i typy plików w: {root.FullPath}");
         }
         finally
@@ -515,6 +552,7 @@ public sealed class DiskUsageWindow : Window
     void Select(DiskRow row, bool scroll = true)
     {
         _grid.SelectedItem = row;
+        _hint.Text = Hint;
         if (scroll) _grid.ScrollIntoView(row, null);
     }
 
@@ -616,7 +654,8 @@ public sealed class DiskUsageWindow : Window
                     AnalyzeOther(parent); // ponad folder startu: nowa analiza folderu nadrzędnego
                 break;
             case Key.Delete:
-                if (CanDelete(row)) _ = DeleteAsync(row);
+                if (DiskUsageText.WhyNotDelete(row, _scanner) is { } why) _hint.Text = L.T($"Nie można usunąć: {why}");
+                else _ = DeleteAsync(row);
                 break;
             case Key.F5:
                 if (row.IsFolder || row.IsGroup) StartScan(row.Node);
@@ -656,30 +695,25 @@ public sealed class DiskUsageWindow : Window
             cm.Items.Add(mi);
         }
         var path = row.FullPath;
-        Add(L.T("Otwórz w panelu"), () => RevealInPanel(row));
+        bool busy = _scanner.IsRunning;
+        string wait = L.T("poczekaj, aż skończy się skanowanie");
+        void AddUnless(string? why, string header, Action action, string? gesture = null) => Add(why == null ? header : $"{header} ({why})", action, why == null, gesture);
+        Add(L.T("Pokaż w folderze"), () => RevealInPanel(row));
         if (row.IsFile) Add(L.T("Otwórz"), () => OpenFile(path), gesture: "Enter");
-        if (row.IsFolder && !ReferenceEquals(row.Node, _tree.ViewRoot)) Add(L.T("Pokaż jako korzeń"), () => SetViewRoot(row.Node), gesture: "Enter");
+        if (row.IsFolder && !ReferenceEquals(row.Node, _tree.ViewRoot)) Add(L.T("Pokaż tylko ten folder"), () => SetViewRoot(row.Node), gesture: "Enter");
         Add(L.T("Kopiuj ścieżkę"), () => _ = CopyPath(path), gesture: "Ctrl+C");
         cm.Items.Add(new Separator());
-        if (!row.IsGroup) Add(L.T("Przenieś do kosza"), () => _ = DeleteAsync(row), CanDelete(row), "Delete");
-        if (!row.IsFile) Add(L.T("Przeskanuj ponownie"), () => StartScan(row.Node), !_scanner.IsRunning, "F5");
-        if (row.IsFolder) Add(L.T("Eksportuj jako Markdown do analizy przez LLM…"), () => ShowReport(row.Node), !_scanner.IsRunning);
+        if (!row.IsGroup) AddUnless(DiskUsageText.WhyNotDelete(row, _scanner), L.T("Przenieś do kosza"), () => _ = DeleteAsync(row), "Delete");
+        if (!row.IsFile) AddUnless(busy ? wait : null, L.T("Skanuj ten folder ponownie"), () => StartScan(row.Node), "F5");
+        if (row.IsFolder) AddUnless(busy ? wait : null, L.T("Raport do czatu AI…"), () => ShowReport(row.Node));
         cm.Open(_grid);
     }
 
-    /// <summary>Raport dla LLM z folderu tej analizy (bez ponownego skanowania).</summary>
+    /// <summary>Raport do czatu AI z folderu tej analizy (bez ponownego skanowania).</summary>
     void ShowReport(DiskNode node)
     {
         if (!_scanner.IsRunning) new DiskReportWindow(_scanner, node).Show(this);
     }
-
-    /// <summary>Usuwać można plik albo w pełni przeskanowany folder (poza korzeniem skanowania).</summary>
-    bool CanDelete(DiskRow row) => row.Kind switch
-    {
-        DiskRowKind.File => true,
-        DiskRowKind.Folder => row.Node.Parent != null && row.Node.IsComplete && !ReferenceEquals(row.Node, _scanner.Root),
-        _ => false,
-    };
 
     async Task DeleteAsync(DiskRow row)
     {
@@ -731,6 +765,30 @@ public sealed class DiskUsageWindow : Window
         var clip = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clip == null) return;
         await clip.SetTextAsync(path);
-        App.Ops.Status(L.T("Skopiowano ścieżkę"));
+        _hint.Text = L.T("Skopiowano ścieżkę");
+    }
+}
+
+/// <summary>Pasek udziału: stały prostokąt, w którym zmienia się tylko wypełnienie.</summary>
+sealed class ShareBar : Control
+{
+    /// <summary>Udział 0-1.</summary>
+    public static readonly StyledProperty<double> ShareProperty = AvaloniaProperty.Register<ShareBar, double>(nameof(Share));
+
+    static ShareBar() => AffectsRender<ShareBar>(ShareProperty);
+
+    public double Share
+    {
+        get => GetValue(ShareProperty);
+        set => SetValue(ShareProperty, value);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        var all = new RoundedRect(new Rect(Bounds.Size), 3);
+        context.DrawRectangle(Look.Stroke, null, all);
+        using (context.PushClip(new Rect(0, 0, Math.Round(Bounds.Width * Share, 1), Bounds.Height)))
+        using (context.PushOpacity(0.75))
+            context.DrawRectangle(Look.Accent, null, all);
     }
 }

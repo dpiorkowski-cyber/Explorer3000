@@ -14,12 +14,19 @@ public sealed class HelpDialog : DialogBase
     readonly StackPanel _content = new() { Margin = new Thickness(20, 4, 20, 20) };
     readonly ScrollViewer _scroll;
 
-    public HelpDialog() : base(L.T("Pomoc - Explorer3000"), 860)
+    /// <param name="topic">Temat, na którym ma się otworzyć (jak w <see cref="HelpContent"/>); null = pierwszy.</param>
+    public HelpDialog(string? topic = null) : base(L.T("Pomoc - Explorer3000"), 860)
     {
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 60);
         var topics = HelpContent.Topics(windows: true);
 
-        var list = new ListBox { Margin = new Thickness(12, 4, 0, 16), MinWidth = 230, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        var list = new ListBox { Margin = new Thickness(12, 4, 0, 16), Width = 270, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        // Długi tytuł idzie do drugiej linii, zamiast wychodzić poza listę.
+        var caption = new FrameworkElementFactory(typeof(TextBlock));
+        caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+        caption.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        list.ItemTemplate = new DataTemplate { VisualTree = caption };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         foreach (var t in topics) list.Items.Add(t.Title);
         list.Items.Add(ShortcutsTitle);
         list.SelectionChanged += (_, _) =>
@@ -37,7 +44,7 @@ public sealed class HelpDialog : DialogBase
         Grid.SetColumn(_scroll, 1);
         grid.Children.Add(_scroll);
         SetBody(grid);
-        list.SelectedIndex = 0;
+        list.SelectedIndex = Math.Max(0, list.Items.IndexOf(topic)); // układ: wybór tematu przy otwarciu
     }
 
     TextBlock Heading(string text)
@@ -51,13 +58,14 @@ public sealed class HelpDialog : DialogBase
 
     void ShowTopic(HelpContent.Topic topic)
     {
+        // układ: treść tematu przewija się w swoim stałym polu, a zmienia ją tylko wybór innego
         _content.Children.Clear();
         _content.Children.Add(Heading(topic.Title));
         foreach (var p in topic.Points)
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             var dot = new TextBlock { Text = "•", Margin = new Thickness(0, 0, 10, 0), FontSize = 14 };
-            dot.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentBrush");
+            dot.SetResourceReference(TextBlock.ForegroundProperty, "E3AccentTextBrush");
             DockPanel.SetDock(dot, Dock.Left);
             row.Children.Add(dot);
             var text = Label(p);
@@ -71,12 +79,21 @@ public sealed class HelpDialog : DialogBase
 
     void ShowShortcuts()
     {
+        // układ: jak wyżej
         _content.Children.Clear();
         _content.Children.Add(Heading(ShortcutsTitle));
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rows = HelpContent.Shortcuts.Append((Keys: L.T("Shift+prawy klik"), Action: L.T("Menu z rozszerzonymi opcjami Windows"))).ToList();
+        // Skróty, które działają teraz: z wybranego zestawu i własne. Na początku to, co nie jest zwykłym skrótem.
+        var rows = new List<(string Keys, string Action)>
+        {
+            (L.T("dwuklik"), L.T("Otwórz")),
+            (L.T("zacznij pisać"), L.T("Szukaj (Esc zamyka)")),
+            (L.T("Ctrl+kółko"), L.T("Rozmiar miniatur")),
+            (L.T("Shift+prawy klik"), L.T("Menu z rozszerzonymi opcjami Windows")),
+        };
+        rows.AddRange(AppCommands.All.Where(c => Keys.Available(c.Id) && Keys.Map.KeysOf(c.Id).Count > 0).Select(c => (Keys.Map.Text(c.Id), c.Name)));
         for (int i = 0; i < rows.Count; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

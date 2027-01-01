@@ -30,6 +30,12 @@ public sealed class App : Application
         // Każde okno (raporty, „Co nowego”, okna dialogowe) z ikoną programu zamiast domyślnej - wcześniej miało ją tylko okno główne.
         Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => w.Icon ??= AppIcon);
         TipsUnderPointer.Register();
+        // Avalonia podpisuje Enter jako „Return”, a paleta, skróty klawiszowe i pomoc mówią „Enter”.
+        Avalonia.Controls.Primitives.TemplatedControl.TemplateAppliedEvent.AddClassHandler<MenuItem>((item, e) =>
+        {
+            if (item.InputGesture is { Key: Avalonia.Input.Key.Enter } && e.NameScope.Find("PART_InputGestureText") is TextBlock { Text: { } shown } label)
+                label.Text = shown.Replace("Return", "Enter");
+        });
         // Kolory kontrolek (przyciski, pola, menu, listy) z motywu programu; zmienia je ApplyColors.
         _fluent = FluentColors.Create(ThemeColors.Palette((ColorTheme?)null, dark: true), ThemeColors.Palette((ColorTheme?)null, dark: false));
         Styles.Add(_fluent);
@@ -52,6 +58,8 @@ public sealed class App : Application
 
         Resources["ControlCornerRadius"] = new CornerRadius(4);
         Resources["OverlayCornerRadius"] = new CornerRadius(8);
+        Resources["DataGridSortIconMinWidth"] = 0.0; // strzałkę sortowania rysuje GridSort; pusty zapas motywu ucinał nagłówki kolumn
+        Resources["FlyoutThemeMaxWidth"] = 640.0; // z domyślnym 456 menu ucinało dłuższe pozycje bez wielokropka
         // Nagłówki kolumn jak w wersji Windows: rozmiar tekstu listy, bez pogrubienia.
         Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridColumnHeader>())
         {
@@ -61,9 +69,26 @@ public sealed class App : Application
                 new Setter(Avalonia.Controls.Primitives.TemplatedControl.FontWeightProperty, FontWeight.Normal),
             },
         });
+        // Tekst dłuższy niż kolumna kończy się wielokropkiem (domyślnie urywał się w pół litery), a całość pokazuje dymek.
+        Styles.Add(new Style(x => x.OfType<Avalonia.Controls.DataGridCell>().Descendant().OfType<TextBlock>()) { Setters = { new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis) } });
+        Steady.ShowCutTexts();
         // Zaznaczenie w polach ma kolor główny, a tekst zostawał ciemny: w jasnym wyglądzie nie dało się go przeczytać.
         Styles.Add(new Style(x => x.OfType<TextBox>()) { Setters = { new Setter(TextBox.SelectionForegroundBrushProperty, Look.OnAccent) } });
         Styles.Add(new Style(x => x.OfType<SelectableTextBlock>()) { Setters = { new Setter(SelectableTextBlock.SelectionForegroundBrushProperty, Look.OnAccent) } });
+        // „Usuń trwale”: czerwony przycisk zostaje dla tego, czego nie da się cofnąć (klasa „danger”).
+        foreach (var (state, opacity) in new[] { ("", 1.0), (":pointerover", 0.88), (":pressed", 0.76) })
+        {
+            Styles.Add(new Style(x => (state.Length == 0 ? x.OfType<Button>().Class("danger") : x.OfType<Button>().Class("danger").Class(state)).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>())
+            {
+                Setters =
+                {
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Look.AdminBar),
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty, Look.AdminBar),
+                    new Setter(Avalonia.Controls.Presenters.ContentPresenter.ForegroundProperty, Look.OnAdminBar),
+                    new Setter(Visual.OpacityProperty, opacity),
+                },
+            });
+        }
         ActualThemeVariantChanged += (_, _) => Look.ApplyTheme(PaletteOf(_colors, IsDark));
         ApplyColors(null); // ustawień jeszcze nie ma
     }
@@ -237,6 +262,7 @@ public sealed class App : Application
                 return old.Count == 0 ? hosts : hosts.Concat(old.ToArray()).ToList();
             };
             var window = new MainWindow();
+            ScreenAreas.Watch(window);
             SetupRemote(desktop, window);
             ReportStorageProblems(window);
             window.Closed += (_, _) => desktop.Shutdown();
@@ -252,13 +278,20 @@ public sealed class App : Application
             bool sharedDone = false;
             window.Opened += (_, _) =>
             {
-                if (Program.StartupPath != null) window.OpenExternal(Program.StartupPath);
+                if (Program.StartupPath != null) Open(Program.StartupPath);
                 if (!sharedDone) SharedSettingsUi.OnStart(); // wspólne ustawienia drugiego komputera
                 sharedDone = true;
             };
             if (!AdminMode.Active)
                 SingleInstance.StartServer(message =>
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() => window.OpenExternal(message)));
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => Open(message)));
+
+            void Open(string message)
+            {
+                if (JobNotice.JobIdFromMessage(message) is not { } id) window.OpenExternal(message);
+                else if (Config.SyncJobs.FirstOrDefault(j => j.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } job) ReportWindow.ShowLog(job);
+                else window.OpenExternal("");
+            }
         }
         base.OnFrameworkInitializationCompleted();
     }

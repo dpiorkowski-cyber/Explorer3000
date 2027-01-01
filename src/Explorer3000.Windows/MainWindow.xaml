@@ -20,7 +20,7 @@
         <ui:TitleBar Grid.Row="0" Title="" />
         <TextBlock Grid.Row="0" Text="Explorer3000" HorizontalAlignment="Center" VerticalAlignment="Center"
                    FontWeight="Bold" FontSize="14" IsHitTestVisible="False"
-                   Foreground="{DynamicResource E3AccentBrush}" />
+                   Foreground="{DynamicResource E3AccentTextBrush}" />
 
         <!-- Pasek obszarów roboczych -->
         <DockPanel Grid.Row="1" Margin="8,0,8,6">
@@ -73,15 +73,16 @@
             <!-- Zakładki obszarów: bez paska przewijania (nachodził na zakładki); przy nadmiarze strzałki po bokach
                  i kółko myszy, „+” zawsze widoczny, odstęp od ikon po prawej. -->
             <!-- Blok wyrównany do lewej: przy kilku obszarach „+” zaraz za zakładkami, przy wielu blok dochodzi do ikon. -->
+            <Grid x:Name="TabsPlace">
             <DockPanel HorizontalAlignment="Left">
                 <Button DockPanel.Dock="Right" Padding="8,5" Margin="2,0,14,0" ToolTip="{l:T 'Nowy obszar roboczy'}" Click="AddWorkspace_Click">
                     <ui:SymbolIcon Symbol="Add24" />
                 </Button>
-                <Button x:Name="TabsRightButton" DockPanel.Dock="Right" Padding="3,5" Margin="2,0,12,0" Visibility="Collapsed"
+                <Button x:Name="TabsRightButton" ToolTipService.ShowOnDisabled="True" DockPanel.Dock="Right" Padding="3,5" Margin="2,0,12,0" Visibility="Collapsed"
                         ToolTip="{l:T 'Przewiń obszary w prawo'}" Click="TabsRight_Click">
                     <ui:SymbolIcon Symbol="ChevronRight24" FontSize="14" />
                 </Button>
-                <Button x:Name="TabsLeftButton" DockPanel.Dock="Left" Padding="3,5" Margin="0,0,2,0" Visibility="Collapsed"
+                <Button x:Name="TabsLeftButton" ToolTipService.ShowOnDisabled="True" DockPanel.Dock="Left" Padding="3,5" Margin="0,0,2,0" Visibility="Collapsed"
                         ToolTip="{l:T 'Przewiń obszary w lewo'}" Click="TabsLeft_Click">
                     <ui:SymbolIcon Symbol="ChevronLeft24" FontSize="14" />
                 </Button>
@@ -90,10 +91,11 @@
                     <StackPanel x:Name="TabsPanel" Orientation="Horizontal" />
                 </ScrollViewer>
             </DockPanel>
+            </Grid>
         </DockPanel>
 
         <!-- Pasek boczny | panele aktywnego obszaru + toast "Cofnij" -->
-        <Grid Grid.Row="2" Margin="5,0,5,0">
+        <Grid x:Name="CenterGrid" Grid.Row="2" Margin="5,0,5,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarColumn" Width="240" MaxWidth="600" />
                 <ColumnDefinition x:Name="SidebarSplitterColumn" Width="6" />
@@ -126,41 +128,21 @@
             <c:EdgeSplitter x:Name="FavoritesSplitter" Grid.Column="5" Width="6" Visibility="Collapsed" />
             <ContentControl x:Name="FavoritesHost" Grid.Column="6" Focusable="False" Visibility="Collapsed" />
 
-            <Border x:Name="Toast" Grid.Column="0" Grid.ColumnSpan="7" Visibility="Collapsed"
-                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                    Margin="0,0,0,18" Padding="16,8" CornerRadius="8" BorderThickness="1"
-                    Background="{DynamicResource ApplicationBackgroundBrush}"
-                    BorderBrush="{DynamicResource E3AccentBrush}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="ToastText" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <Button x:Name="ToastButton" Margin="14,0,0,0" Padding="12,4" Click="ToastButton_Click" />
-                </StackPanel>
-            </Border>
-
             <!-- Karty postępu długich operacji z serwerem (z przyciskiem „Przerwij”) -->
-            <StackPanel x:Name="ProgressHost" Grid.Column="0" Grid.ColumnSpan="7"
-                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,18" />
+            <c:CardStack x:Name="ProgressHost" Grid.Column="0" Grid.ColumnSpan="7" Margin="0,0,18,18" />
 
-            <!-- Pasek pytania (np. propozycja dodania pozycji do menu) -->
-            <Border x:Name="PromptBar" Grid.Column="0" Grid.ColumnSpan="7" Visibility="Collapsed"
-                    HorizontalAlignment="Center" VerticalAlignment="Top"
-                    Margin="0,8,0,0" Padding="16,8" CornerRadius="8" BorderThickness="1"
-                    Background="{DynamicResource ApplicationBackgroundBrush}"
-                    BorderBrush="{DynamicResource E3AccentBrush}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="PromptText" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <StackPanel x:Name="PromptButtons" Orientation="Horizontal" Margin="12,0,0,0" />
-                </StackPanel>
-            </Border>
+            <!-- Pasek pytania (np. dostępna aktualizacja) -->
+            <Grid x:Name="PromptHost" Grid.Column="0" Grid.ColumnSpan="7" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,8,0,0" />
         </Grid>
 
-        <!-- Pasek stanu -->
-        <DockPanel Grid.Row="3" Margin="12,3,12,7">
-            <TextBlock x:Name="InfoText" DockPanel.Dock="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <TextBlock x:Name="StatusText" Text="{l:T 'Gotowe'}" TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        </DockPanel>
+        <!-- Pasek stanu: stałe proporcje, długi tekst kończy się wielokropkiem -->
+        <Grid Grid.Row="3" Margin="12,3,12,7">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="2*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Text="{l:T 'Gotowe'}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="InfoText" Grid.Column="1" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Grid>
     </Grid>
 </ui:FluentWindow>

@@ -5,7 +5,7 @@ using Explorer3000.Services;
 namespace Explorer3000.Controls;
 
 /// <summary>
-/// Git w panelu: nazwa gałęzi przy ścieżce i znaczniki stanu przy nazwach na liście. Stan liczy w tle
+/// Git w panelu: nazwa gałęzi w wierszu pod listą i znaczniki stanu przy nazwach na liście. Stan liczy w tle
 /// <see cref="GitStatus"/> (bez uruchamiania czegokolwiek z cudzego repozytorium); tylko foldery na dysku.
 /// </summary>
 public partial class FilePane
@@ -18,10 +18,8 @@ public partial class FilePane
 
     void ShowGit(string? branch, bool detached = false, int ahead = 0, int behind = 0)
     {
-        GitChip.Visibility = branch == null ? Visibility.Collapsed : Visibility.Visible;
-        if (branch == null) return;
-        GitText.Text = "git " + branch + (ahead > 0 ? $" ↑{ahead}" : "") + (behind > 0 ? $" ↓{behind}" : "");
-        GitChip.ToolTip = (detached ? L.T($"Bez gałęzi (odłączony HEAD): {branch}") : L.T($"Gałąź git: {branch}"))
+        _gitText.Text = branch == null ? "" : "git " + branch + (ahead > 0 ? $" ↑{ahead}" : "") + (behind > 0 ? $" ↓{behind}" : "");
+        _gitText.ToolTip = branch == null ? null : (detached ? L.T($"Bez gałęzi (odłączony HEAD): {branch}") : L.T($"Gałąź git: {branch}"))
             + (ahead > 0 || behind > 0 ? "\n" + L.T($"Przed serwerem: {ahead}, za serwerem: {behind}") : "");
     }
 

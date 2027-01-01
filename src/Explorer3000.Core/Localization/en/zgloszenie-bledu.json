@@ -31,12 +31,14 @@
   "Otwórz zgłoszenie": "Open report",
   "Skopiowano zgłoszenie do schowka": "Report copied to the clipboard",
   "Dziennik błędów jest pusty": "The error log is empty",
-  "Nie udało się skopiować zgłoszenia:\n{0}": "Could not copy the report:\n{0}",
   "Zapisz zgłoszenie": "Save report",
   "Otworzyć okno zgłoszenia błędu?": "Open the bug report window?",
   "wersja przenośna": "portable version",
   "Zgłaszanie błędów": "Reporting bugs",
   "⚙ → „Zgłoś błąd…”: opisz, co się stało, i sprawdź podgląd. „Otwórz zgłoszenie” otwiera w przeglądarce stronę programu na GitHubie z wypełnionym zgłoszeniem, a wysyłasz je tam Ty (potrzebne jest konto GitHub). Program sam niczego nie wysyła.": "⚙ → “Report a bug…”: describe what happened and check the preview. “Open report” opens the program's page on GitHub in your browser with the report filled in, and you submit it there (you need a GitHub account). The program does not send anything itself.",
   "Zgłoszenie jest publiczne, dlatego nazwy plików, folderów, użytkownika, komputera i serwerów oraz adresy są zamienione na numery. Opis piszesz własnymi słowami, więc sprawdź w podglądzie, czy nie ma w nim niczego prywatnego.": "The report is public, so the names of files, folders, the user, the computer and servers, and addresses, are replaced with numbers. The description is in your own words, so check in the preview that it contains nothing private.",
-  "Błędy zapisuje plik bledy.log w folderze ustawień programu, najwyżej 1 MB i jedna starsza kopia. Haseł i tokenów tam nie ma.": "Errors are saved in the file bledy.log in the program's settings folder, at most 1 MB plus one older copy. It contains no passwords or tokens."
+  "Błędy zapisuje plik bledy.log w folderze ustawień programu, najwyżej 1 MB i jedna starsza kopia. Haseł i tokenów tam nie ma.": "Errors are saved in the file bledy.log in the program's settings folder, at most 1 MB plus one older copy. It contains no passwords or tokens.",
+  "Nie udało się skopiować zgłoszenia. Zapisz je do pliku. {0}": "Could not copy the report. Save it to a file. {0}",
+  "Zgłoszenie się jeszcze przygotowuje.": "The report is still being prepared.",
+  "Nie udało się skopiować zgłoszenia: schowek jest zajęty przez inny program. Zapisz je do pliku.": "Could not copy the report: another program is using the clipboard. Save it to a file."
 }

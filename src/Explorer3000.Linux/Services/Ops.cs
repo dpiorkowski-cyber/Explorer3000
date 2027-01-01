@@ -93,8 +93,7 @@ public sealed partial class Ops
     async Task DeleteRemoteAsync(IReadOnlyList<string> paths)
     {
         string what = paths.Count == 1 ? L.T($"„{RemotePath.Name(paths[0])}”") : Fmt.Count(paths.Count);
-        if (!await Dialogs.Confirm(_w, L.T("Usuwanie"), L.T($"Usunąć {what} z serwera?\n\nNa serwerze nie ma kosza - tego nie da się cofnąć."), L.T("Usuń"), L.T("Anuluj")))
-            return;
+        if (await DeleteDialog.AskAsync(_w, L.T("Usuwanie z serwera"), DeletePreview.OfRemote(paths), L.T("Na serwerze nie ma kosza, więc nie da się tego odzyskać.")) != DeleteAnswer.Forever) return;
         Status(L.T("Usuwanie..."));
         var errors = new List<string>();
         int deleted = 0;
@@ -338,8 +337,13 @@ public sealed partial class Ops
 
         if (permanent)
         {
-            if (!await Dialogs.Confirm(_w, L.T("Usuwanie"), L.T($"Trwale usunąć {what}?\n\nTej operacji nie da się cofnąć."), L.T("Usuń trwale"), L.T("Anuluj")))
-                return;
+            switch (await DeleteDialog.AskAsync(_w, L.T("Usuwanie"), DeletePreview.Of(paths), L.T("Nie trafi do kosza i nie da się tego odzyskać."), canTrash: true))
+            {
+                case DeleteAnswer.Cancel: return;
+                case DeleteAnswer.Trash:
+                    await DeleteAsync(paths, permanent: false);
+                    return;
+            }
             Status(L.T("Usuwanie..."));
             List<string> errors;
             using (Busy()) errors = await Task.Run(() => DeletePermanently(paths));
@@ -369,7 +373,7 @@ public sealed partial class Ops
                 catch (Exception ex)
                 {
                     failed.Add(p);
-                    messages.Add($"{Path.GetFileName(p)}: {ex.Message}");
+                    messages.Add(ex.Message);
                 }
             }
         });
@@ -387,15 +391,14 @@ public sealed partial class Ops
         if (mounted.Count > 0) ShowErrors(L.T("Nie przeniesiono do kosza (usunięcie skasowałoby pliki na podłączonym dysku):"), mounted);
         if (failed.Count > 0 && trashOnly)
         {
-            ShowErrors(L.T("Nie udało się przenieść do kosza:"), messages);
+            ShowErrors(L.T("Nie udało się przenieść do kosza:"), failed.Zip(messages, (p, m) => $"{PathUtil.Printable(Path.GetFileName(p))}: {m}").ToList());
             return;
         }
         if (failed.Count > 0)
         {
             // Np. dysk bez możliwości utworzenia kosza: zaproponuj usunięcie trwałe.
-            if (await Dialogs.Confirm(_w, L.T("Nie można przenieść do kosza"),
-                    L.T($"Nie udało się przenieść do kosza:\n\n{string.Join("\n", messages.Take(10))}\n\nUsunąć te elementy trwale?"),
-                    L.T("Usuń trwale"), L.T("Zostaw")))
+            if (await DeleteDialog.AskAsync(_w, L.T("Nie można przenieść do kosza"), DeletePreview.Of(failed, messages),
+                    L.T("Kosz tego nie przyjął, powód jest pod nazwą. Po trwałym usunięciu nie da się tego odzyskać."), cancel: L.T("Zostaw")) == DeleteAnswer.Forever)
             {
                 var errors = await Task.Run(() => DeletePermanently(failed));
                 _w.RefreshVisiblePanes();
@@ -448,8 +451,7 @@ public sealed partial class Ops
     {
         if (items.Count == 0) return;
         string what = items.Count == 1 ? L.T($"„{PathUtil.Printable(items[0].Name)}”") : Fmt.Count(items.Count);
-        if (!await Dialogs.Confirm(_w, L.T("Kosz"), L.T($"Usunąć z kosza na zawsze {what}?\n\nTej operacji nie da się cofnąć."), L.T("Usuń trwale"), L.T("Anuluj")))
-            return;
+        if (await DeleteDialog.AskAsync(_w, L.T("Kosz"), DeletePreview.OfTrash(items.Select(t => (t.TrashedPath, t.Name))), L.T("Zniknie z kosza i nie da się tego odzyskać.")) != DeleteAnswer.Forever) return;
         Status(L.T("Usuwanie..."));
         var errors = new List<string>();
         await Task.Run(() =>
@@ -468,15 +470,17 @@ public sealed partial class Ops
     /// <summary>Opróżnia wszystkie kosze (domowy i na dyskach) po potwierdzeniu - ten sam kosz co w Dolphinie.</summary>
     public async Task EmptyTrashAsync()
     {
-        var count = await Task.Run(() => Trash.List().Count);
-        if (count == 0 && await Task.Run(Trash.IsEmpty))
+        var items = await Task.Run(() => Trash.List());
+        if (items.Count == 0 && await Task.Run(Trash.IsEmpty))
         {
             Status(L.T("Kosz jest pusty"));
             return;
         }
-        var what = count > 0 ? Fmt.Count(count) : L.T("pozostałe pliki");
-        if (!await Dialogs.Confirm(_w, L.T("Opróżnij kosz"), L.T($"Usunąć na zawsze wszystko z kosza ({what})?\n\nTej operacji nie da się cofnąć."), L.T("Opróżnij kosz"), L.T("Anuluj")))
-            return;
+        // Bez elementów na liście w koszu bywają jeszcze resztki po innych programach: nie mają nazw do pokazania.
+        bool agreed = items.Count > 0
+            ? await DeleteDialog.AskAsync(_w, L.T("Opróżnij kosz"), DeletePreview.OfTrash(items.Select(t => (t.TrashedPath, t.Name)), whole: true), L.T("Tego nie da się odzyskać."), delete: L.T("Opróżnij kosz")) == DeleteAnswer.Forever
+            : await Dialogs.Confirm(_w, L.T("Opróżnij kosz"), L.T("W koszu są resztki po usuniętych plikach, bez nazw. Usunąć je na zawsze?"), L.T("Opróżnij kosz"), L.T("Anuluj"), danger: true);
+        if (!agreed) return;
         Status(L.T("Opróżnianie kosza..."));
         var errors = await Task.Run(Trash.Empty);
         Status(errors.Count == 0 ? L.T("Kosz opróżniony") : L.T($"Opróżnianie zakończone, błędy: {errors.Count}"));
@@ -813,8 +817,9 @@ public sealed partial class Ops
             {
                 Status(t.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
                 using var busy = Busy();
-                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
-                bool canRedo = result.Completed.Count > 0 && t.Trashed.Count == 0;
+                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps, Trash.ForReplaced()));
+                // Ponowienie niczego nie zastępuje, więc po powrocie starych wersji zrobiłoby tylko część tamtej operacji.
+                bool canRedo = result.Completed.Count > 0 && t.Trashed.Count == 0 && t.Steps.All(s => s.Replaced == null);
                 if (canRedo) PushRedo(new TransferRedo(t.IsMove, result.Completed, t.TargetName));
                 var text = t.Trashed.Count == 0 ? UndoneText(t.IsMove, result, t.TargetName) : await PutBackAsync(t.Trashed, result.Errors);
                 _w.ShowToast(text, canRedo ? L.T("Ponów") : null, canRedo ? Redo : null);
@@ -873,7 +878,7 @@ public sealed partial class Ops
 
     public void ShowHashes(string path)
     {
-        var w = new InfoWindow(L.T("Hash pliku"), PathUtil.Printable(Path.GetFileName(path)));
+        var w = new InfoWindow(L.T("Suma kontrolna pliku"), PathUtil.Printable(Path.GetFileName(path)));
         var sha256 = w.AddRow("SHA-256", L.T("liczę…"));
         var sha1 = w.AddRow("SHA-1", L.T("liczę…"));
         var md5 = w.AddRow("MD5", L.T("liczę…"));
@@ -910,10 +915,10 @@ public sealed partial class Ops
         }
         if (sha == null)
         {
-            Warn(L.T("Nie udało się policzyć hasha pliku."));
+            Warn(L.T("Nie udało się policzyć sumy kontrolnej pliku."));
             return;
         }
-        Status(L.T("Otwieram VirusTotal (wysłany tylko hash)"));
+        Status(L.T("Otwieram VirusTotal (wysłana tylko suma kontrolna)"));
         Desktop.OpenUrl("https://www.virustotal.com/gui/file/" + sha);
     }
 
@@ -925,7 +930,7 @@ public sealed partial class Ops
         var referrer = XAttr.Get(path, "user.xdg.referrer.url");
         if (origin == null && referrer == null)
         {
-            w.AddRow(L.T("Stan"), L.T("Brak informacji o pochodzeniu (plik nie ma atrybutów user.xdg.origin.url)."), copyable: false);
+            w.AddRow(L.T("Stan"), L.T("Nie wiadomo, skąd jest ten plik: nie ma przy nim zapisanego adresu pobrania."), copyable: false);
         }
         else
         {
@@ -933,7 +938,7 @@ public sealed partial class Ops
             w.AddRow(L.T("Strona źródłowa"), referrer ?? "");
             w.AddAction(L.T("Usuń informację o pochodzeniu"), async () =>
             {
-                if (!await Dialogs.Confirm(w, L.T("Pochodzenie pliku"), L.T("Usunąć atrybuty user.xdg.origin.url i user.xdg.referrer.url?"), L.T("Usuń"), L.T("Anuluj")))
+                if (!await Dialogs.Confirm(w, L.T("Pochodzenie pliku"), L.T("Usunąć zapisany przy pliku adres, z którego go pobrano? Treść pliku się nie zmieni."), L.T("Usuń"), L.T("Anuluj")))
                     return;
                 XAttr.Remove(path, "user.xdg.origin.url");
                 XAttr.Remove(path, "user.xdg.referrer.url");
@@ -941,7 +946,7 @@ public sealed partial class Ops
                 _w.RefreshVisiblePanes();
             });
         }
-        w.AddNote(L.T("Chrome, Chromium i Firefox zapisują adres pobrania w rozszerzonych atrybutach pliku (xattr). Kopiowanie na pendrive z FAT32 je usuwa."));
+        w.AddNote(L.T("Chrome, Chromium i Firefox zapisują przy pliku adres, z którego go pobrano. Kopiowanie na pendrive z FAT32 ten adres usuwa."));
         w.Show(_w);
     }
 
@@ -984,7 +989,7 @@ public sealed partial class Ops
         else if (a.Confirm)
         {
             var what = targets.Count == 1 ? PathUtil.Printable(Path.GetFileName(targets[0].TrimEnd('/'))) : Fmt.Count(targets.Count);
-            if (!await Dialogs.Confirm(_w, L.T("Własna akcja"), L.T($"Uruchomić „{PathUtil.Printable(a.Name)}” dla: {what}?"))) return;
+            if (!await Dialogs.Confirm(_w, L.T("Własna akcja"), L.T($"Uruchomić „{PathUtil.Printable(a.Name)}” dla: {what}?"), L.T("Uruchom"), L.T("Anuluj"))) return;
         }
         foreach (var batch in batches)
         {

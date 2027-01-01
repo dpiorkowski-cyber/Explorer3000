@@ -72,7 +72,8 @@ public static class RecycleBin
     }
 
     /// <summary>Wpisy Kosza bieżącego użytkownika na dysku o podanym katalogu głównym (np. „C:\”).</summary>
-    public static IEnumerable<Entry> Entries(string root)
+    /// <param name="sinceUtc">Tylko nowsze: pozostałych nie trzeba otwierać, a pełny Kosz ma ich tysiące.</param>
+    public static IEnumerable<Entry> Entries(string root, DateTime sinceUtc = default)
     {
         var sid = WindowsIdentity.GetCurrent().User?.Value;
         if (sid == null || root.Length == 0) yield break;
@@ -80,8 +81,10 @@ public static class RecycleBin
         if (!Directory.Exists(dir)) yield break;
         // Pliki Kosza są ukryte i systemowe - domyślne wyliczanie by je pominęło.
         var opts = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true };
-        foreach (var info in Directory.EnumerateFiles(dir, "$I*", opts))
+        foreach (var file in new DirectoryInfo(dir).EnumerateFiles("$I*", opts))
         {
+            if (file.LastWriteTimeUtc < sinceUtc) continue;
+            var info = file.FullName;
             var data = Path.Combine(dir, "$R" + Path.GetFileName(info)[2..]);
             if (!PathUtil.Exists(data)) continue;
             Entry? e = null;

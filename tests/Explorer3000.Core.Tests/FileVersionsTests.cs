@@ -41,6 +41,21 @@ public sealed class FileVersionsTests : IDisposable
     static IReadOnlyList<FileVersion> All(string path, params SyncJob[] jobs) =>
         FileVersions.Merge(FileVersions.Sources(path, jobs).Where(s => s.Find != null).SelectMany(s => s.Find!(CancellationToken.None)), path);
 
+    /// <summary>Lista mówi, czym wersja różni się od pliku, który leży tu teraz.</summary>
+    [Fact]
+    public void Version_says_how_it_differs_from_the_current_file()
+    {
+        var now = new FileInfo(Write(Path.Combine(_home, "jan", "umowa.txt"), new string('x', 3000), Friday));
+        string Against(DateTime modified, long size) => new FileVersion("kopia", Today, modified, size, IsDirectory: false).Against(now);
+
+        Assert.Equal($"starsza, mniejsza o {Fmt.Size(1000)}", Against(Monday, 2000));
+        Assert.Equal($"nowsza, większa o {Fmt.Size(500)}", Against(Friday.AddHours(1), 3500));
+        Assert.Equal("ta sama data, ten sam rozmiar", Against(Friday.AddSeconds(1), 3000));
+        Assert.Equal("taka sama jak teraz", (new FileVersion("kopia", Today, Friday, 3000, false) { IsCurrent = true }).Against(now));
+        Assert.Equal("", new FileVersion("kopia", Today, Monday, 2000, false).Against(new FileInfo(Path.Combine(_home, "nie-ma"))));
+        Assert.Equal("", new FileVersion("kopia", Today, Monday, 0, IsDirectory: true).Against(now));
+    }
+
     [Fact]
     public void Snapshots_repeating_the_same_file_are_one_version()
     {
@@ -229,5 +244,18 @@ public sealed class FileVersionsTests : IDisposable
             """, "/home/jan/a.txt");
         Assert.Equal(("abc", 7), (Assert.Single(found).Snapshot, found[0].Size));
         Assert.Empty(ResticVersions.Parse("", "/x"));
+    }
+
+    [Theory]
+    [InlineData(10, "Fatal: repository does not exist: unable to open config file", "nie ma jeszcze żadnej kopii")]
+    [InlineData(1, "Fatal: unable to open config file: stat /mnt/dysk/kopia/config\nIs there a repository at the following location?", "nie ma jeszcze żadnej kopii")]
+    [InlineData(12, "Fatal: wrong password or no key found", "Złe hasło kopii.")]
+    [InlineData(1, "Fatal: wrong password or no key found", "Złe hasło kopii.")]
+    [InlineData(11, "unable to create lock", "(kod 11): unable to create lock")]
+    public void Restic_problem_is_told_in_own_words(int code, string stderr, string expected)
+    {
+        var text = ResticBackup.Explain(new SyncJob { Backup = new SyncBackupSettings { Target = "/mnt/dysk/kopia" } }, code, stderr);
+        Assert.Contains(expected, text);
+        Assert.Equal(code == 11, text.Contains("restic"));
     }
 }

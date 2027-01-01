@@ -126,14 +126,14 @@ public sealed partial class FilePane
                 chip.FontSize = 12;
                 chips.Children.Add(chip);
             }
-            w.Body.Children.Add(chips);
+            w.Body.Children.Add(new ScrollViewer { Content = chips, MaxHeight = 96 });
         }
 
         TextBox? comment = null;
         if (one)
         {
             w.Body.Children.Add(Look.Text(L.T("Komentarz"), 13));
-            comment = new TextBox { Text = before[0].Comment, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, MaxHeight = 200 };
+            comment = new TextBox { Text = before[0].Comment, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 110 };
             Avalonia.Automation.AutomationProperties.SetName(comment, L.T("Komentarz"));
             w.Body.Children.Add(comment);
         }

@@ -57,7 +57,7 @@ public static class Launcher
         a.AddRange(args);
         var (code, output) = await RunAsync("systemd-run", a, 10000).ConfigureAwait(false);
         if (code != 0)
-            return new LaunchResult(false, output.Trim().Length > 0 ? output.Trim() : L.T($"systemd-run zakończył się kodem {code}."), null);
+            return new LaunchResult(false, output.Trim().Length > 0 ? output.Trim() : L.T($"Program systemd-run zgłosił błąd i nie podał przyczyny (kod {code}). Spróbuj jeszcze raz."), null);
 
         // Program wystartował; sprawdzamy, czy nie padł od razu (np. AppImage bez libfuse2).
         await Task.Delay(2500).ConfigureAwait(false);

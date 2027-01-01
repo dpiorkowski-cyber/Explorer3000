@@ -256,8 +256,8 @@ public static class BlockDevices
             var f = line.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
             if (f.Length < 2) continue;
             if (d.Uuid != null && (f[0] == "UUID=" + d.Uuid || f[0] == "/dev/disk/by-uuid/" + d.Uuid) || f[0] == d.Path)
-                return L.T($"Ten dysk jest już w /etc/fstab (punkt {f[1]}).");
-            if (f[1] == escaped || f[1] == mountPoint) return L.T($"Punkt montowania {mountPoint} jest już w /etc/fstab.");
+                return L.T($"Ten dysk jest już podłączany przy starcie systemu, w folderze {f[1]} (wpis w /etc/fstab).");
+            if (f[1] == escaped || f[1] == mountPoint) return L.T($"W folderze {mountPoint} system podłącza już inny dysk (wpis w /etc/fstab). Wybierz inny folder.");
         }
         return null;
     }

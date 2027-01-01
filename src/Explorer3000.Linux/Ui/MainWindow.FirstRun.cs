@@ -23,6 +23,7 @@ public sealed partial class MainWindow
             catch (Exception ex) { App.Ops.Warn(L.T($"Okno powitalne:\n{ex.Message}")); }
         }
         CheckForUpdatesOnStartup();
+        WatchForReplacedProgram();
         ShowWhatsNewOnStartup();
     }
 

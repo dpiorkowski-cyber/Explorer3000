@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Explorer3000.Controls;
 using Explorer3000.Dialogs;
 using Explorer3000.Services;
 using Microsoft.Win32;
@@ -12,8 +13,8 @@ namespace Explorer3000;
 
 /// <summary>
 /// ⚙ → „Ustawienia programu…”: motyw kolorów, język, integracja z Windows (domyślny eksplorator, praca w tle, pasek folderów)
-/// i okna ustawień postępu kopiowania oraz menu kontekstowego - w jednym oknie zamiast długiego menu. Zmiany działają
-/// od razu (jak wcześniej w menu), „Zamknij” tylko zamyka okno.
+/// i okna ustawień postępu kopiowania oraz menu kontekstowego - w jednym oknie zamiast długiego menu. Kategorie są po lewej
+/// jak w Pomocy. Zmiany działają od razu, „Zamknij” tylko zamyka okno.
 /// </summary>
 public partial class MainWindow
 {
@@ -37,7 +38,7 @@ public partial class MainWindow
         if (!DefaultExplorer.IsEnabled)
         {
             var msg = L.T("Foldery otwierane z pulpitu i innych programów oraz Win+E będą otwierać się w Explorer3000.\n\nOkna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe.\n\nWyłączysz to tutaj albo skrótem „Przywróć Eksplorator Windows” w menu Start (działa nawet, gdy Explorer3000 się nie uruchamia).\n\nWłączyć?");
-            if (MessageBox.Show(owner, msg, L.T("Domyślny eksplorator"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            if (!Pieces.Confirm(owner, L.T("Domyślny eksplorator"), msg, L.T("Włącz"), L.T("Anuluj")))
                 return false;
         }
         SetDefaultExplorer(!DefaultExplorer.IsEnabled);
@@ -48,16 +49,22 @@ public partial class MainWindow
     {
         readonly MainWindow _main;
 
-        public ProgramSettingsDialog(MainWindow main) : base(L.T("Ustawienia programu"), 600)
+        public ProgramSettingsDialog(MainWindow main) : base(L.T("Ustawienia programu"), 860)
         {
             _main = main;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
-            var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+            var pages = new List<(string Title, StackPanel Body)>();
+            StackPanel Page(string title)
+            {
+                var page = new StackPanel { Margin = new Thickness(20, 0, 0, 0) };
+                pages.Add((title, page));
+                return page;
+            }
 
             // --- Wygląd ---
-            body.Children.Add(Section(L.T("Wygląd"), first: true));
-            var theme = new ComboBox { MinWidth = 220 };
+            var body = Page(L.T("Wygląd"));
+            var theme = Steady.Choice(new ComboBox { MinWidth = 220 });
             var themes = new[] { ("System", L.T("Jak w systemie")), ("Light", L.T("Jasny")), ("Dark", L.T("Ciemny")) };
             foreach (var (_, label) in themes) theme.Items.Add(label);
             theme.SelectedIndex = Math.Max(0, Array.FindIndex(themes, t => t.Item1 == Cfg.ThemeMode));
@@ -72,7 +79,7 @@ public partial class MainWindow
             };
             body.Children.Add(Row(L.T("Tryb"), theme));
 
-            var colors = new ComboBox { MinWidth = 220 };
+            var colors = new ComboBox { Width = 220, ItemTemplate = Pieces.ShortText() };
             var export = Action(L.T("Eksportuj…"), L.T("Zapisuje motyw do pliku, żeby przenieść go na inny komputer albo komuś wysłać"),
                 () => ColorThemeDialog.Export(this, ThemeColors.Find(Cfg, Cfg.ColorTheme) ?? BuiltInThemes.All[0], ThemeService.Background));
             bool filling = false;
@@ -86,7 +93,8 @@ public partial class MainWindow
             }
             FillColors();
             // Domyślny nie ma własnych kolorów: bez obrazka w tle plik byłby pusty.
-            void UpdateExport() => export.IsEnabled = Cfg.ColorTheme.Length > 0 || ThemeService.Background.IsOwn;
+            void UpdateExport() => Pieces.Enable(export, Cfg.ColorTheme.Length > 0 || ThemeService.Background.IsOwn,
+                L.T("Motyw domyślny nie ma własnych kolorów. Wybierz inny motyw albo ustaw obrazek w tle."));
             UpdateExport();
             Look.Changed += UpdateExport;
             Closed += (_, _) => Look.Changed -= UpdateExport;
@@ -121,14 +129,14 @@ public partial class MainWindow
                 ThemeService.Apply(Cfg);
                 _main.ScheduleSave();
             });
-            import.Margin = new Thickness(0, 0, 8, 0);
+            import.Margin = export.Margin = new Thickness(0, 0, 8, 0);
             var fileRow = new StackPanel { Orientation = Orientation.Horizontal };
             fileRow.Children.Add(import);
             fileRow.Children.Add(export);
             body.Children.Add(Row(L.T("Motyw w pliku"), fileRow));
             AddBackground(body);
 
-            var language = new ComboBox { MinWidth = 220 };
+            var language = Steady.Choice(new ComboBox { MinWidth = 220 });
             var languages = LanguageChoices();
             foreach (var (_, label) in languages) language.Items.Add(label);
             language.SelectedIndex = Math.Max(0, Array.FindIndex(languages, l => l.Setting == Cfg.Language));
@@ -140,7 +148,7 @@ public partial class MainWindow
             body.Children.Add(Row("Język / Language", language)); // i18n: bez tłumaczenia
 
             // --- Integracja z Windows ---
-            body.Children.Add(Section(L.T("Integracja z Windows")));
+            body = Page(L.T("Integracja z Windows"));
             var asDefault = Option(L.T("Ustaw jako domyślny eksplorator"), DefaultExplorer.IsEnabled,
                 L.T("Foldery z pulpitu, innych programów i Win+E otwierają się w Explorer3000. Okna „Otwórz / Zapisz jako”, pulpit i pasek zadań zostają windowsowe."), body);
             asDefault.Click += (_, _) => asDefault.IsChecked = _main.AskToggleDefaultExplorer(this);
@@ -156,7 +164,7 @@ public partial class MainWindow
             bar.Click += (_, _) => _main.SetFileDialogBar(bar.IsChecked == true);
 
             // --- Klawiatura ---
-            body.Children.Add(Section(L.T("Klawiatura")));
+            body = Page(L.T("Klawiatura"));
             var tc = Option(L.T("Skróty w stylu Total Commandera"), Cfg.TotalCommanderKeys,
                 L.T("F3 podgląd, F4 edycja, F5 kopiuj i F6 przenieś do drugiego panelu (ostatnio aktywnego), Shift+F6 zmiana nazwy, F7 nowy folder, F8 usuń. Odświeżanie wtedy Ctrl+R."), body);
             tc.Click += (_, _) =>
@@ -165,32 +173,76 @@ public partial class MainWindow
                 _main.ScheduleSave();
                 Keys.Reload();
             };
+            // To samo da się przełączyć w oknie skrótów.
+            void SyncCommander() => tc.IsChecked = Cfg.TotalCommanderKeys;
+            Keys.Changed += SyncCommander;
+            Closed += (_, _) => Keys.Changed -= SyncCommander;
+            var shortcuts = Action(L.T("Skróty klawiszowe…"), null, () => ShortcutsDialog.ShowFor(this, _main.ScheduleSave));
+            body.Children.Add(Row(L.T("Własne skróty"), shortcuts));
 
-            // --- Kopiowanie i menu ---
-            body.Children.Add(Section(L.T("Kopiowanie i menu kontekstowe")));
-            var more = new WrapPanel();
-            more.Children.Add(Action(L.T("Okno postępu kopiowania…"),
-                L.T("Kiedy pokazywać okno postępu (rozmiar, liczba plików, zawsze, nigdy) i czy zamykać je samo"), () =>
-                {
-                    if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) _main.ScheduleSave();
-                }));
-            more.Children.Add(Action(L.T("Edytuj menu kontekstowe…"), null, () => MenuActions.OpenMenuEditor(this)));
-            body.Children.Add(more);
+            // --- Pliki ---
+            body = Page(L.T("Pliki"));
+            var replaced = Steady.Choice(new ComboBox { MinWidth = 220 });
+            replaced.Items.Add(L.T("Do kosza, da się je odzyskać"));
+            replaced.Items.Add(L.T("Usuwaj od razu, oszczędza miejsce"));
+            replaced.SelectedIndex = Cfg.KeepReplaced ? 0 : 1;
+            replaced.SelectionChanged += (_, _) =>
+            {
+                Cfg.KeepReplaced = replaced.SelectedIndex != 1;
+                _main.ScheduleSave();
+            };
+            body.Children.Add(Row(L.T("Zastąpione pliki"), replaced));
+            body.Children.Add(Label(L.T("Dotyczy pliku, w którego miejsce wchodzi inny o tej samej nazwie. Przy każdym pytaniu „Pliki już istnieją” możesz wybrać inaczej. Gdy na dysku jest mało miejsca, okno samo zaproponuje usuwanie od razu."), secondary: true, size: 12));
 
+            // --- Okna i menu ---
+            body = Page(L.T("Okna i menu"));
+            void Opens(string text, string help, System.Action click)
+            {
+                var b = Action(text, null, click);
+                b.HorizontalAlignment = HorizontalAlignment.Left;
+                body.Children.Add(b);
+                var note = Label(help, secondary: true, size: 12);
+                note.Margin = new Thickness(0, 0, 0, 14);
+                body.Children.Add(note);
+            }
+            Opens(L.T("Okno postępu kopiowania…"), L.T("Kiedy się pokazuje i czy zamyka się samo."), () =>
+            {
+                if (new TransferProgressSettingsDialog(Cfg) { Owner = this }.ShowDialog() == true) _main.ScheduleSave();
+            });
+            Opens(L.T("Edytuj menu kontekstowe…"), L.T("Które polecenia są w menu prawego przycisku i w jakiej kolejności, także Twoje własne."), () => MenuActions.OpenMenuEditor(this));
+
+            // --- Kilka komputerów ---
+            body = Page(L.T("Kilka komputerów"));
+            Opens(L.T("Wspólne ustawienia…"), L.T("Hosty, ulubione, motywy, skróty i wyszukiwania takie same na kilku komputerach: przez zaszyfrowany plik w folderze, który sam wybierzesz."),
+                () => new SharedSettingsDialog { Owner = this }.ShowDialog());
+
+            // Wszystkie kategorie stoją w jednym miejscu tak wysokim, jak najdłuższa z nich: okno się nie zmienia.
+            var shown = new Variants([.. pages.Select(p => p.Body)]);
+            var list = new ListBox { ItemsSource = pages.Select(p => p.Title).ToList(), ItemTemplate = Pieces.ShortText(), Width = 220, Height = 300, VerticalAlignment = VerticalAlignment.Top, Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0) };
+            System.Windows.Automation.AutomationProperties.SetName(list, L.T("Kategorie"));
+            list.SelectionChanged += (_, _) => shown.Show(pages[Math.Max(0, list.SelectedIndex)].Body);
+            list.SelectedIndex = 0;
+            var side = new Border { Child = list, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(0, 0, 12, 0) };
+            side.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+            var columns = new Grid();
+            columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            columns.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(shown, 1);
+            columns.Children.Add(side);
+            columns.Children.Add(shown);
             var close = new Button { Content = L.T("Zamknij"), MinWidth = 100, IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
             close.Click += (_, _) => Close();
-            body.Children.Add(close);
             // Niski ekran (np. 768 punktów przy 150%): bez przewijania dół okna wychodził poza pulpit.
-            SetBody(new ScrollViewer { Content = body, MaxHeight = SystemParameters.WorkArea.Height - 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            SetBody(new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20, 8, 20, 20), Children = { columns, close } }, MaxHeight = SystemParameters.WorkArea.Height - 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         }
 
         /// <summary>Tło okna: z motywu, własny obrazek albo żadne, do tego układ i przyciemnienie. Działa od razu, jak reszta tego okna.</summary>
         void AddBackground(Panel body)
         {
             var layer = _main.BackgroundPictureLayer;
-            var source = new ComboBox { MinWidth = 220, MaxWidth = 260 };
+            var source = new ComboBox { Width = 260, ItemTemplate = Pieces.ShortText() };
             var sources = new List<string>();
-            var percent = Label("", size: 13);
+            var percent = Steady.Room(Label("", size: 13), "100%");
             percent.VerticalAlignment = VerticalAlignment.Center;
             percent.Margin = new Thickness(8, 0, 0, 0);
             var dim = new Slider { Minimum = 0, Maximum = BackgroundPicture.MaxDim, Width = 220, VerticalAlignment = VerticalAlignment.Center };
@@ -199,7 +251,7 @@ public partial class MainWindow
             dimRow.Children.Add(dim);
             dimRow.Children.Add(percent);
             var dimLine = Row(L.T("Przyciemnienie"), dimRow);
-            var layout = new ComboBox { MinWidth = 220 };
+            var layout = Steady.Choice(new ComboBox { MinWidth = 220 });
             layout.Items.Add(new ComboBoxItem { Content = L.T("Jeden na całe okno") });
             layout.Items.Add(new ComboBoxItem { Content = L.T("Powtarzany w kafelkach") });
             layout.SelectedIndex = Cfg.BackgroundTiled ? 1 : 0;
@@ -228,10 +280,10 @@ public partial class MainWindow
                 source.ItemsSource = labels;
                 source.SelectedIndex = sources.IndexOf(own ? "" : themed && Cfg.BackgroundSource != WindowBackground.Off ? WindowBackground.FromTheme : WindowBackground.Off);
                 source.ToolTip = own ? Cfg.BackgroundPicture : null;
-                layoutLine.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
-                dimLine.Visibility = own || ThemeService.Background.HasPicture ? Visibility.Visible : Visibility.Collapsed;
+                Pieces.Enable(layoutLine, own, L.T("Układ można wybrać tylko dla własnego obrazka."));
+                Pieces.Enable(dimLine, own || ThemeService.Background.HasPicture, L.T("Bez obrazka w tle nie ma czego przyciemniać."));
                 dim.Value = own ? Cfg.BackgroundDim : ThemeService.Background.Dim;
-                percent.Text = $"{(int)dim.Value}%";
+                percent.Text = $"{(int)dim.Value}%"; // układ: miejsce na 100%
                 filling = false;
             }
             source.SelectionChanged += (_, _) =>
@@ -256,7 +308,7 @@ public partial class MainWindow
                 else Cfg.ThemeBackgroundDim = value;
                 ThemeService.UpdateBackground(Cfg);
                 layer.Refresh();
-                percent.Text = $"{value}%";
+                percent.Text = $"{value}%"; // układ: miejsce na 100%
                 _main.ScheduleSave();
             };
             var choose = Action(L.T("Wybierz obrazek…"), null, () =>
@@ -283,14 +335,6 @@ public partial class MainWindow
             Look.Changed += Refresh; // inny motyw może mieć własne tło, a pliku może nie dać się wczytać
             Closed += (_, _) => Look.Changed -= Refresh;
             Refresh();
-        }
-
-        static TextBlock Section(string text, bool first = false)
-        {
-            var t = Label(text, size: 14);
-            t.FontWeight = FontWeights.SemiBold;
-            t.Margin = new Thickness(0, first ? 6 : 18, 0, 6);
-            return t;
         }
 
         static FrameworkElement Row(string label, FrameworkElement control)

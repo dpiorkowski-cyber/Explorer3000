@@ -205,13 +205,17 @@ public static partial class Checksums
     public static string Summary(IReadOnlyCollection<ChecksumRow> rows)
     {
         int Count(ChecksumState s) => rows.Count(r => r.State == s);
-        int ok = Count(ChecksumState.Ok), different = Count(ChecksumState.Different), missing = Count(ChecksumState.Missing), errors = Count(ChecksumState.Error);
-        if (different + missing + errors == 0) return L.T($"Wszystko się zgadza: {ok:N0} {L.Pl(ok, "plik", "pliki", "plików")}.");
-        var parts = new List<string> { L.T($"zgodne: {ok:N0}") };
-        if (different > 0) parts.Add(L.T($"zmienione: {different:N0}"));
-        if (missing > 0) parts.Add(L.T($"brakujące: {missing:N0}"));
-        if (errors > 0) parts.Add(L.T($"nie do odczytania: {errors:N0}"));
-        return L.T($"Sprawdzono: {string.Join(", ", parts)}.");
+        int ok = Count(ChecksumState.Ok);
+        if (Count(ChecksumState.Different) + Count(ChecksumState.Missing) + Count(ChecksumState.Error) == 0) return L.T($"Wszystko się zgadza: {ok:N0} {L.Pl(ok, "plik", "pliki", "plików")}.");
+        return L.T("Nie wszystko się zgadza."); // ile czego, mówią przyciski nad listą
+    }
+
+    /// <summary>Co zrobić z kłopotami z listy; null, gdy wszystko się zgadza.</summary>
+    public static string? Advice(IReadOnlyCollection<ChecksumRow> rows)
+    {
+        if (rows.Any(r => r.State == ChecksumState.Different)) return L.T("Zmieniony plik ma inną treść niż przy tworzeniu listy: może być uszkodzony. Pobierz go albo skopiuj jeszcze raz.");
+        if (rows.Any(r => r.State == ChecksumState.Error)) return L.T("Dlaczego pliku nie da się odczytać, mówi dymek przy nim.");
+        return rows.Any(r => r.State == ChecksumState.Missing) ? L.T("Brakujących plików nie ma tam, gdzie wskazuje lista: sprawdź, czy lista leży w tym samym folderze co one.") : null;
     }
 
     // ------------------------------------------------------------------ tworzenie

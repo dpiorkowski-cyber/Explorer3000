@@ -115,7 +115,7 @@ public static class RootHelper
             .Select(l => l.StartsWith(ErrorPrefix, StringComparison.Ordinal) ? l[ErrorPrefix.Length..] : l).LastOrDefault();
         if (code is 126 or 127)
             msg = L.T("Brak zgody na operację roota (anulowane okno hasła albo pomocnik niezainstalowany).") + (msg != null ? " " + msg : "");
-        return new RootHelperException(msg ?? L.T($"Pomocnik roota zakończył się kodem {code}"), code);
+        return new RootHelperException(msg ?? L.T($"Pomocnik roota zgłosił błąd i nie podał przyczyny (kod {code})"), code);
     }
 
     /// <summary>Nowa migawka tylko do odczytu podwolumenu <paramref name="source"/>; wynik: jej ścieżka.</summary>

@@ -13,7 +13,7 @@ public sealed record SyncHookRun(bool Ok, int ExitCode, bool TimedOut, bool Canc
         : TimedOut ? L.T("przekroczony limit czasu - zatrzymane")
         : Cancelled ? L.T("przerwane")
         : Ok ? L.T("zakończone poprawnie")
-        : L.T($"zakończone kodem {ExitCode}");
+        : L.T($"zgłosiło błąd (kod {ExitCode})");
 }
 
 /// <summary>
@@ -78,7 +78,7 @@ public static class SyncHooks
             psi.Environment[EnvJobId] = job.Id;
             psi.Environment[EnvPhase] = before ? "before" : "after"; // i18n: bez tłumaczenia
             if (resultCode != null) psi.Environment[EnvResult] = resultCode;
-            p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Process.Start nie zwrócił procesu."));
+            p = Process.Start(psi) ?? throw new InvalidOperationException(L.T("Program się nie uruchomił. Sprawdź jego ścieżkę w zadaniu."));
         }
         catch (Exception ex)
         {

@@ -47,15 +47,29 @@ public sealed class SystemTimer
         }
     }
 
-    /// <summary>Wynik ostatniego przebiegu w kilku słowach.</summary>
+    /// <summary>Nazwa dla człowieka: opis nadany w systemie, a gdy go nie ma, nazwa harmonogramu.</summary>
+    public string Title => Description.Length > 0 && Description != Service && Description != Unit ? Description : Name;
+
+    /// <summary>Kiedy ruszyła ostatnio, także uruchomiona ręcznie, bez harmonogramu.</summary>
+    public DateTime? LastAt => LastRun is { } l && ExitTime is { } x ? (l > x ? l : x) : LastRun ?? ExitTime;
+
+    /// <summary>Wynik ostatniego przebiegu jednym słowem.</summary>
     public string StatusText => StatusKey switch
     {
-        "RUN" => L.T("trwa"),
-        "OK" => L.T("bez błędów"),
-        "ERR" => ExitStatus is { } s and not 0
-            ? L.T($"błąd (kod {s})")
-            : Result.Length > 0 && Result != "success" ? L.T($"błąd ({Result})") : L.T("błąd"),
-        _ => ExitTime == null && LastRun == null ? L.T("jeszcze nie działała") : L.T("nieznany"),
+        "RUN" => L.T("trwa teraz"),
+        "OK" => L.T("udana"),
+        "ERR" => L.T("nieudana"),
+        _ => LastAt == null ? L.T("jeszcze nie ruszyła") : L.T("wynik nieznany"),
+    };
+
+    /// <summary>Co z tego wyniku wynika: gdzie szukać przyczyny albo na co poczekać.</summary>
+    public string StatusHelp => StatusKey switch
+    {
+        "RUN" => L.T("Wynik pojawi się tutaj, gdy kopia się skończy."),
+        "OK" => ExitTime is { } x ? L.T($"Skończyła się o {x:HH:mm:ss}.") : "",
+        "ERR" => (ExitStatus is { } s and not 0 ? L.T($"Program od kopii zgłosił błąd numer {s}.") : Result.Length > 0 && Result != "success" ? L.T($"System podał powód: {Result}.") : L.T("System nie podał powodu."))
+            + " " + L.T("Przyczynę zwykle widać w ostatnich wierszach dziennika."),
+        _ => LastAt == null ? L.T("Ruszy sama o wyznaczonej porze.") : L.T("System nie podał, jak się skończyła. Sprawdź ostatnie wiersze dziennika."),
     };
 }
 
@@ -243,4 +257,22 @@ public static class SystemTimers
     public static string[] JournalArgs(SystemTimer t) => t.User
         ? new[] { "--user", "-u", t.Service, "-n", "200", "-o", "short-iso", "--no-pager" }
         : new[] { "-u", t.Service, "-n", "200", "-o", "short-iso", "--no-pager" };
+
+    /// <summary>
+    /// Dziennik do pokazania. Gdy brakuje uprawnień do dziennika systemowego, zamiast angielskiej uwagi journalctl
+    /// („Hint: You are currently not seeing messages…”) jest wyjaśnienie z gotowym poleceniem.
+    /// </summary>
+    public static string JournalText(SystemTimer t, int code, string output, string error)
+    {
+        bool hint = error.Contains("not seeing messages", StringComparison.OrdinalIgnoreCase);
+        bool denied = !t.User && (hint || error.Contains("permission", StringComparison.OrdinalIgnoreCase));
+        var parts = new List<string>();
+        if (output.Trim().Length > 0) parts.Add(output.TrimEnd());
+        if (denied)
+            parts.Add(L.T("Dziennik systemowy czytają tylko konta z grupy systemd-journal albo adm, a Twoje do nich nie należy. Możesz go zobaczyć jako administrator, wpisując w terminalu:") + "\n" +
+                      "sudo journalctl " + string.Join(" ", JournalArgs(t)));
+        else if (!hint && error.Trim().Length > 0) parts.Add(SystemMessages.Explain(error.Trim()));
+        if (parts.Count > 0) return string.Join("\n\n", parts);
+        return code != 0 ? L.T($"Nie udało się odczytać dziennika (journalctl, kod {code}). Kliknij „Odśwież”.") : L.T("Brak wpisów w dzienniku.");
+    }
 }

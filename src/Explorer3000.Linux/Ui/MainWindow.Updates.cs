@@ -48,8 +48,24 @@ public sealed partial class MainWindow
         var notes = await WhatsNew.FetchAsync(label, L.IsEnglish, Cfg);
         SetStatus(L.T("Gotowe"));
         if (notes != null) ShowWhatsNew(label, notes);
-        else ShowToast(L.T($"Nie udało się pobrać opisu wersji {label}."), L.T("Otwórz Releases"), () => Desktop.OpenUrl(UpdateAccess.ReleasesPage(Cfg)));
+        else ShowProblem(L.T($"Nie udało się pobrać opisu wersji {label}. Sprawdź internet albo przeczytaj go na stronie wydań."),
+            (L.T("Spróbuj ponownie"), () => _ = ShowWhatsNewManualAsync()), (L.T("Strona wydań"), () => Desktop.OpenUrl(UpdateAccess.ReleasesPage(Cfg))));
     }
+
+    /// <summary>Pobranie z kartą postępu i „Przerwij”. Null: przerwane.</summary>
+    async Task<string?> DownloadUpdateAsync(UpdateInfo info, ProgressCard card)
+    {
+        card.Report(L.T("Łączenie z GitHubem…"), null);
+        try { return await Updates.DownloadAsync(info, new Progress<double>(p => card.Report(L.T($"Pobrano {p:P0}"), p)), card.Token); }
+        catch (OperationCanceledException) when (card.Token.IsCancellationRequested)
+        {
+            ShowToast(L.T($"Przerwano pobieranie wersji {info.Label}. Nic nie zostało zmienione."), null, null);
+            return null;
+        }
+    }
+
+    void ShowUpdateProblem(string text, UpdateInfo info, Action retry) =>
+        ShowProblem(text, (L.T("Spróbuj ponownie"), retry), (L.T("Strona wydań"), () => Desktop.OpenUrl(info.PageUrl)));
 
     /// <summary>„Przy zamknięciu”: pobranie teraz (z kontrolą SHA-256), instalacja dopiero przy zamknięciu programu.</summary>
     async void PrepareInstallOnClose(UpdateInfo info)
@@ -58,10 +74,9 @@ public sealed partial class MainWindow
         _updateBusy = true;
         try
         {
-            var progress = new Progress<double>(p => SetStatus(L.T($"Pobieranie aktualizacji {info.Label}… {p:P0}")));
-            var file = await Updates.DownloadAsync(info, progress);
+            using var card = new ProgressCard(_progressHost, L.T($"Pobieranie wersji {info.Label}"), 0);
+            if (await DownloadUpdateAsync(info, card) is not { } file) return;
             _pendingUpdate = (info, file);
-            SetStatus(L.T("Gotowe"));
             ShowToast(Cfg.RunInBackground
                     ? L.T($"Wersja {info.Label} zainstaluje się, gdy zakończysz program („Zakończ” w menu ikony w zasobniku).")
                     : L.T($"Wersja {info.Label} zainstaluje się po zamknięciu programu."),
@@ -69,8 +84,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            SetStatus(L.T("Gotowe"));
-            ShowToast(L.T($"Nie udało się pobrać aktualizacji: {ex.Message}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(info.PageUrl));
+            ShowUpdateProblem(L.T($"Nie udało się pobrać wersji {info.Label}. {Updates.Explain(ex)}"), info, () => PrepareInstallOnClose(info));
         }
         finally
         {
@@ -102,7 +116,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            error = ex.Message;
+            error = Updates.Explain(ex);
         }
         if (error == null)
         {
@@ -111,7 +125,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            await Task.Run(() => DesktopNotify.Send("Explorer3000", L.T($"Aktualizacja do wersji {info.Label} nie powiodła się: {error}")));
+            await Task.Run(() => DesktopNotify.Send("Explorer3000", L.T($"Aktualizacja do wersji {info.Label} nie powiodła się: {error}\nUruchom program i wybierz ⚙ → Aktualizacje → Sprawdź teraz, żeby spróbować jeszcze raz.")));
         }
         _exiting = true;
         Close();
@@ -124,6 +138,27 @@ public sealed partial class MainWindow
         await Task.Delay(TimeSpan.FromSeconds(5)); // nie przeszkadzaj przy starcie
         await CheckForUpdatesAsync(manual: false);
     }
+
+    /// <summary>
+    /// Aktualizacja systemu w terminalu podmienia pliki działającego programu. Pytanie pojawia się, zanim któraś funkcja
+    /// zawiedzie, i wraca po kilku godzinach, gdy ktoś wybierze „Później”.
+    /// </summary>
+    void WatchForReplacedProgram()
+    {
+        var again = DateTime.MinValue;
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        timer.Tick += (_, _) =>
+        {
+            // Zainstalowane przyciskiem w programie: _updateBusy, a potem program sam uruchamia się od nowa.
+            if (_updateBusy || _restartPending || _promptHost.Children.Count > 0 || DateTime.UtcNow < again || !LinuxUpdates.ReplacedWhileRunning) return;
+            ShowReplacedPrompt(() => again = DateTime.UtcNow.AddHours(4));
+        };
+        timer.Start();
+    }
+
+    void ShowReplacedPrompt(Action later) => ShowPrompt(
+        L.T("Program został zaktualizowany, ale to okno działa jeszcze w starej wersji i część funkcji może zawieść. Uruchom program ponownie."),
+        [(L.T("Uruchom ponownie"), RestartApplication), (L.T("Później"), later)]);
 
     async Task CheckForUpdatesAsync(bool manual)
     {
@@ -159,14 +194,15 @@ public sealed partial class MainWindow
             Cfg.LastUpdateCheck = DateTime.UtcNow;
             ScheduleSave();
             if (manual) SetStatus(L.T("Gotowe"));
-            ShowToast(ex.Message, L.T("Ustaw dostęp…"), SetUpdateAccess);
+            ShowProblem(ex.Message, (L.T("Ustaw dostęp…"), SetUpdateAccess));
         }
         catch (Exception ex)
         {
             if (manual)
             {
                 SetStatus(L.T("Gotowe"));
-                ShowToast(L.T($"Nie udało się sprawdzić aktualizacji: {ex.Message}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(UpdateAccess.ReleasesPage(Cfg)));
+                ShowProblem(L.T($"Nie udało się sprawdzić aktualizacji. {Updates.Explain(ex)}"),
+                    (L.T("Spróbuj ponownie"), () => _ = CheckForUpdatesAsync(manual: true)), (L.T("Strona wydań"), () => Desktop.OpenUrl(UpdateAccess.ReleasesPage(Cfg))));
             }
         }
         finally
@@ -210,7 +246,7 @@ public sealed partial class MainWindow
             }));
 
         buttons.Add((L.T("Później"), () => { }));
-        ShowPrompt(text, buttons.ToArray(), emphasis: true);
+        ShowPrompt(text, buttons.ToArray());
     }
 
     async void InstallUpdate(UpdateInfo info)
@@ -221,19 +257,22 @@ public sealed partial class MainWindow
         {
             var ver = info.Label;
             if (info.IsDowngrade && !await ConfirmDowngradeAsync(info)) return;
-            var progress = new Progress<double>(p => SetStatus(L.T($"Pobieranie aktualizacji {ver}… {p:P0}")));
+            // Karta bez App.Ops.Busy: samo pobieranie nie ma zatrzymywać zamykania programu pytaniem o operacje na plikach.
+            using var card = new ProgressCard(_progressHost, L.T($"Aktualizacja do wersji {ver}"), 0);
             // Pobrana już „Przy zamknięciu” - bez ponownego pobierania.
             var file = _pendingUpdate is { } pending && pending.Info.Label == ver && File.Exists(pending.File)
                 ? pending.File
-                : await Updates.DownloadAsync(info, progress);
+                : await DownloadUpdateAsync(info, card);
+            if (file == null) return;
             _pendingUpdate = null;
 
-            SetStatus(LinuxUpdates.AsksPassword ? L.T($"Instalowanie wersji {ver}… (podaj hasło w oknie systemowym)") : L.T($"Instalowanie wersji {ver}…"));
-            var error = await LinuxUpdates.InstallAsync(info, file, new Progress<string>(SetStatus));
+            card.DisableCancel(L.T("Instalacji nie da się przerwać w połowie, program zostałby uszkodzony."));
+            card.Report(LinuxUpdates.AsksPassword ? L.T("Instalowanie… Podaj hasło w oknie systemowym") : L.T("Instalowanie…"), null);
+            var error = await LinuxUpdates.InstallAsync(info, file, new Progress<string>(t => card.Report(t, null)));
+            card.Dispose();
             if (error != null)
             {
-                SetStatus(L.T("Gotowe"));
-                ShowToast(L.T($"Aktualizacja nie powiodła się: {error}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(info.PageUrl));
+                ShowUpdateProblem(L.T($"Aktualizacja nie powiodła się. {error}"), info, () => InstallUpdate(info));
                 return;
             }
             try { File.Delete(file); } catch { }
@@ -242,8 +281,7 @@ public sealed partial class MainWindow
             // Przy trwającej kopii albo synchronizacji bez ponownego uruchamiania - zamknięcie ucięłoby ją w połowie.
             if (App.Ops.IsBusy || !TryStartReplacement(LinuxUpdates.InstalledProgram))
             {
-                SetStatus(L.T($"Zainstalowano wersję {ver}"));
-                ShowToast(L.T($"Zainstalowano wersję {ver}. Uruchom program ponownie, aby jej używać."), null, null);
+                ShowToast(L.T($"Zainstalowano wersję {ver}. Zacznie działać po ponownym uruchomieniu programu."), L.T("Uruchom ponownie"), RestartApplication);
                 return;
             }
             if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -253,8 +291,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            SetStatus(L.T("Gotowe"));
-            ShowToast(L.T($"Aktualizacja nie powiodła się: {ex.Message}"), L.T("Otwórz Releases"), () => Desktop.OpenUrl(info.PageUrl));
+            ShowUpdateProblem(L.T($"Aktualizacja nie powiodła się. {Updates.Explain(ex)}"), info, () => InstallUpdate(info));
         }
         finally
         {
@@ -278,7 +315,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            return await Dialogs.Confirm(this, title, L.T($"Nie udało się skopiować konfiguracji:\n{ex.Message}\n\nInstalować mimo to?"), L.T("Instaluj"), L.T("Anuluj"));
+            return await Dialogs.Confirm(this, title, L.T($"Nie udało się skopiować konfiguracji:\n{ex.Message}\n\nBez kopii nie wrócisz do ustawień wersji testowej. Instalować mimo to?"), L.T("Instaluj"), L.T("Anuluj"));
         }
     }
 
@@ -301,8 +338,9 @@ public sealed partial class MainWindow
     {
         var root = new MenuItem { Header = L.T("Aktualizacje") };
         root.Items.Add(new MenuItem { Header = L.T($"Wersja {Updates.CurrentLabel} ({LinuxUpdates.InstallKind})"), IsEnabled = false });
+        var busy = _updateBusy ? L.T("trwa sprawdzanie albo pobieranie") : null;
 
-        var check = new MenuItem { Header = L.T("Sprawdź teraz…"), IsEnabled = !_updateBusy };
+        var check = new MenuItem { Header = L.T("Sprawdź teraz…") }.Off(busy);
         check.Click += async (_, _) => await CheckForUpdatesAsync(manual: true);
         root.Items.Add(check);
 
@@ -312,7 +350,7 @@ public sealed partial class MainWindow
 
         if (_pendingUpdate is { } pending)
         {
-            var now = new MenuItem { Header = L.T($"Zainstaluj teraz {pending.Info.Label}"), IsEnabled = !_updateBusy };
+            var now = new MenuItem { Header = L.T($"Zainstaluj teraz {pending.Info.Label}") }.Off(busy);
             ToolTip.SetTip(now, L.T("Aktualizacja jest pobrana i czeka na zamknięcie programu"));
             now.Click += (_, _) => InstallUpdate(pending.Info);
             root.Items.Add(now);
@@ -329,8 +367,8 @@ public sealed partial class MainWindow
         root.Items.Add(new Separator());
         if (!Updates.UseExperimental(Cfg))
         {
-            var exp = new MenuItem { Header = L.T("Pobierz wersję testową…"), IsEnabled = !_updateBusy };
-            ToolTip.SetTip(exp, L.T("Wydania „experimental”: nowe funkcje przed wydaniem pełnym"));
+            var exp = new MenuItem { Header = L.T("Pobierz wersję testową…") }.Off(busy);
+            ToolTip.SetTip(exp, L.T("Nowe funkcje przed wydaniem pełnym, mogą mieć błędy. Najpierw zapyta o zgodę."));
             exp.Click += async (_, _) =>
             {
                 if (!await Dialogs.Confirm(this, L.T("Wersja testowa"),
@@ -345,7 +383,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            var back = new MenuItem { Header = L.T("Wróć na oficjalne wydanie…"), IsEnabled = !_updateBusy };
+            var back = new MenuItem { Header = L.T("Wróć na oficjalne wydanie…") }.Off(busy);
             ToolTip.SetTip(back, L.T("Wyłącza wersje testowe; w wersji testowej proponuje instalację wydania pełnego"));
             back.Click += async (_, _) =>
             {
@@ -364,12 +402,13 @@ public sealed partial class MainWindow
 
         if (Updates.UseExperimental(Cfg) || UpdateAccess.ConfiguredRepo(Cfg) != null)
         {
-            var access = new MenuItem { Header = L.T("Dostęp do wersji testowych…"), IsEnabled = !_updateBusy };
+            var access = new MenuItem { Header = L.T("Dostęp do wersji testowych…") }.Off(busy);
             access.Click += (_, _) => SetUpdateAccess();
             root.Items.Add(access);
         }
 
         var page = new MenuItem { Header = L.T("Strona wydań na GitHubie") };
+        ToolTip.SetTip(page, L.T("Otwiera przeglądarkę: wszystkie wersje do pobrania i ich opisy"));
         page.Click += (_, _) => Desktop.OpenUrl(UpdateAccess.ReleasesPage(Cfg));
         root.Items.Add(page);
         return root;

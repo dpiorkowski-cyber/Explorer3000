@@ -18,11 +18,12 @@ public sealed class SyncSettingsDialog : DialogBase
     public List<string> Targets { get; private set; } = new();
 
     readonly TextBox[] _boxes;
-    readonly TextBlock _error;
 
     public SyncSettingsDialog(IReadOnlyList<string> targets) : base(L.T("Ustawienia synchronizacji"), 620)
     {
+        StatusLines = 3;
         SizeToContent = SizeToContent.Height;
+        Status.Clear();
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
 
         var title = Label(L.T("Domyślne katalogi kopii"));
@@ -58,10 +59,6 @@ public sealed class SyncSettingsDialog : DialogBase
             _boxes[i] = box;
         }
 
-        _error = Label("", size: 13);
-        _error.Foreground = Look.Error;
-        body.Children.Add(_error);
-
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         var save = new Button { Content = L.T("Zapisz"), MinWidth = 100, IsDefault = true };
         save.SetResourceReference(BackgroundProperty, "E3AccentBrush");
@@ -76,10 +73,19 @@ public sealed class SyncSettingsDialog : DialogBase
 
     void Save()
     {
+        Status.Clear();
         var list = _boxes.Select(b => b.Text.Trim().Trim('"')).Where(t => t.Length > 0).ToList();
         if (list.FirstOrDefault(t => !Path.IsPathFullyQualified(t)) is { } bad)
         {
-            _error.Text = L.T("Podaj pełną ścieżkę: ") + bad;
+            var box = _boxes.First(b => b.Text.Trim().Trim('"') == bad);
+            Status.Error(L.F("To nie jest pełna ścieżka: {0}. Zacznij od litery dysku, np. „D:\\”, albo wybierz folder.", bad),
+                (L.T("Wybierz folder…"), () =>
+                {
+                    if (FolderPickerDialog.Pick(this, L.T("Domyślny katalog kopii"), box.Text) is not { } path) return;
+                    box.Text = path;
+                    Status.Clear();
+                }));
+            box.Focus();
             return;
         }
         Targets = list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

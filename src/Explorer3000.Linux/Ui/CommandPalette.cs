@@ -19,9 +19,11 @@ namespace Explorer3000.Linux.Ui;
 /// </summary>
 sealed class CommandPalette : Panel
 {
+    const double Above = 70, FullHeight = 486;
+
     readonly TextBox _query = new() { FontSize = 16, MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center };
-    readonly ListBox _list = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), MaxHeight = 420, SelectionMode = SelectionMode.Single };
-    readonly TextBlock _nothing = Look.Text(L.T("Nic nie pasuje"), muted: true);
+    readonly ListBox _list = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), SelectionMode = SelectionMode.Single };
+    readonly TextBlock _nothing = Look.Text(L.T("Nic nie pasuje. Wpisz część nazwy funkcji, folderu, hosta albo ulubionego pliku."), muted: true);
     List<PaletteSearch.Entry> _entries = new();
     IReadOnlyList<string> _recent = Array.Empty<string>();
     Action<PaletteItem>? _chosen;
@@ -38,13 +40,17 @@ sealed class CommandPalette : Panel
         _nothing.Margin = new Thickness(12, 10);
         _nothing.IsVisible = false;
         _list.ItemTemplate = new FuncDataTemplate<PaletteItem>((item, _) => item == null ? null : Row(item));
-        var body = new StackPanel { Spacing = 6, Children = { _query, _nothing, _list } };
+        var results = new Panel { Margin = new Thickness(0, 6, 0, 0), Children = { _list, _nothing } }; // napis w miejscu listy, nie nad nią
+        DockPanel.SetDock(_query, Dock.Top);
+        var body = new DockPanel { Children = { _query, results } };
         var frame = Look.Framed(body, new Thickness(10));
         frame.Background = Look.MenuBack;
         frame.Width = 640;
         frame.HorizontalAlignment = HorizontalAlignment.Center;
         frame.VerticalAlignment = VerticalAlignment.Top;
-        frame.Margin = new Thickness(12, 70, 12, 12);
+        frame.Margin = new Thickness(12, Above, 12, 12);
+        // Wysokość zależy tylko od okna, nigdy od liczby wyników.
+        SizeChanged += (_, e) => frame.Height = Math.Clamp(e.NewSize.Height - Above - 12, 120, FullHeight); // układ: ta sama wysokość dla każdej treści
         Children.Add(frame);
 
         _query.TextChanged += (_, _) => Search();
@@ -89,6 +95,7 @@ sealed class CommandPalette : Panel
 
     void Choose(PaletteItem item)
     {
+        if (item.Blocked.Length > 0) return; // powód stoi w wierszu, a paleta czeka na inny wybór
         Close(focusBack: true);
         _chosen?.Invoke(item);
     }
@@ -152,19 +159,23 @@ sealed class CommandPalette : Panel
     void Show(List<PaletteItem> items)
     {
         _list.ItemsSource = items;
-        _nothing.IsVisible = items.Count == 0;
+        _nothing.IsVisible = items.Count == 0; // układ: napis leży w miejscu listy, w tym samym Panel
         if (items.Count > 0) Move(0);
     }
 
     static Control Row(PaletteItem item)
     {
-        var icon = Look.Symbol(Symbol(item), 16, item.Kind == PaletteKind.Command ? Look.Muted : Look.Accent);
+        var icon = Look.Symbol(Symbol(item), 16, item.Kind == PaletteKind.Command || item.Blocked.Length > 0 ? Look.Muted : Look.AccentText);
         icon.Width = 24;
         icon.VerticalAlignment = VerticalAlignment.Center;
-        var title = Look.Text(item.Title);
+        bool blocked = item.Blocked.Length > 0;
+        var title = Look.Text(item.Title, muted: blocked);
         title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var detail = Look.Text(item.Detail, 12, muted: true);
-        detail.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.TextWrapping = TextWrapping.NoWrap;
+        title.MaxWidth = 340; // długa nazwa zostawia miejsce na ścieżkę albo powód
+        var detail = Look.Text(blocked ? item.Blocked : item.Detail, 12, muted: true);
+        detail.TextTrimming = blocked || item.Kind == PaletteKind.Command ? TextTrimming.CharacterEllipsis : TextTrimming.PathSegmentEllipsis;
+        detail.TextWrapping = TextWrapping.NoWrap;
         detail.VerticalAlignment = VerticalAlignment.Center;
         detail.Margin = new Thickness(10, 0, 0, 0);
         var row = new DockPanel { LastChildFill = true };
@@ -181,7 +192,7 @@ sealed class CommandPalette : Panel
         }
         row.Children.Add(title);
         row.Children.Add(detail);
-        AutomationProperties.SetName(row, item.Title);
+        AutomationProperties.SetName(row, blocked ? L.T($"{item.Title} (niedostępne: {item.Blocked})") : item.Title);
         return row;
     }
 

@@ -46,5 +46,9 @@
   "Zaznacz listę sum, np. SHA256SUMS albo plik .sha256": "Select a checksum list, e.g. SHA256SUMS or a .sha256 file",
   "Zaznacz pliki, dla których chcesz zapisać sumy": "Select the files to save checksums for",
   "Wypakowano {0}": "Extracted {0}",
-  "wypakowanie do „{0}” ({1})": "extracting to “{0}” ({1})"
+  "wypakowanie do „{0}” ({1})": "extracting to “{0}” ({1})",
+  "Dotyczy tylko tego, co teraz trwa. Przy błędach okno zostaje.": "Applies only to what is running now. The window stays open if there are errors.",
+  "Okno zamknie się samo po zakończeniu. Przy błędach zostanie.": "The window will close by itself when finished. It stays open if there are errors.",
+  "Ustawienia tego okna…": "Settings for this window…",
+  "Kiedy ma się pokazywać i czy ma się samo zamykać": "When it appears and whether it closes by itself"
 }

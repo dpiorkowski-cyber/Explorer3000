@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -152,9 +153,9 @@ public partial class MainWindow
             }
             else
             {
-                close = MessageBox.Show(this,
+                close = Pieces.Confirm(this, title,
                     L.T("Kopiowanie, przenoszenie, usuwanie, pakowanie albo synchronizacja jeszcze trwa. Zamknięcie programu przerwie je w połowie.\n\nZamknąć mimo to?"),
-                    title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+                    L.T("Przerwij i zamknij"), L.T("Nie zamykaj"));
             }
             if (!close)
             {

@@ -58,6 +58,30 @@ public sealed class RemoteMoveSafetyTests : IDisposable
     Task<RemotePlan> Plan(bool move, params string[] sources) =>
         RemoteTransfer.PlanAsync(sources, Uri("/cel"), move, CancellationToken.None);
 
+    /// <summary>Podłączony dysk w przenoszonym folderze szedł cały na serwer, choć ze źródła i tak nie znikał. Uruchamia: tools/test-fs.sh.</summary>
+    [Fact]
+    public async Task Move_to_a_server_leaves_a_mounted_disk_alone()
+    {
+        if (Environment.GetEnvironmentVariable("E3K_MOUNTED_DIR") is not { } tree) return;
+        var src = Path.Combine(tree, "Serwery");
+        File.WriteAllText(Path.Combine(src, "lista.txt"), "moje");
+        var onDisk = Path.Combine(src, "nas", "film.mkv");
+        File.WriteAllText(onDisk, "duży");
+
+        var r = await Run(await Plan(true, src));
+
+        Assert.Contains("nas", Assert.Single(r.Errors));
+        Assert.Empty(_trashed);
+        Assert.Equal("moje", _dav.Text("/cel/Serwery/lista.txt"));
+        Assert.DoesNotContain(_dav.Nodes.Keys, k => k.Contains("nas"));
+        Assert.True(File.Exists(onDisk));
+
+        // Kopiowanie bierze wszystko, także z podłączonego dysku.
+        Assert.Contains((await Plan(false, src)).Steps, s => s.Source == onDisk);
+        File.Delete(onDisk);
+        File.Delete(Path.Combine(src, "lista.txt"));
+    }
+
     [Fact]
     public async Task Move_of_complete_folder_removes_the_source()
     {

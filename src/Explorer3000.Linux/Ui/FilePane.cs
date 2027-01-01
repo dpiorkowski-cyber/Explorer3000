@@ -28,6 +28,9 @@ public sealed partial class FilePane : UserControl
     /// <summary>Ścieżki przeciągane wewnątrz aplikacji (inne programy dostają pliki jako <c>DataFormat.File</c>).</summary>
     public static readonly DataFormat<string[]> DragFormat = DataFormat.CreateInProcessFormat<string[]>("explorer3000-paths");
 
+    /// <summary>Które z przeciąganych pozycji serwera są folderami: adres tego nie mówi, a serwera przy ruchu myszy nie pytamy.</summary>
+    static readonly DataFormat<string[]> RemoteFoldersFormat = DataFormat.CreateInProcessFormat<string[]>("explorer3000-remote-folders");
+
     public static event Action? AnyDragFinished;
 
     public PaneState State { get; }
@@ -40,23 +43,19 @@ public sealed partial class FilePane : UserControl
     readonly DataGrid _grid;
     readonly TextBox _pathBox;
     readonly Grid _searchBar;
-    readonly Border _saveHostBar;
-    readonly TextBlock _saveHostText;
-    readonly Button _saveHostButton;
-    string? _barKey;
-    Action? _barAction;
+    /// <summary>Ścieżka albo pole szukania w tym samym wierszu, jak w Nautilusie: otwarcie szukania nie spycha listy.</summary>
+    readonly Variants _pathRow;
     readonly TextBox _searchBox;
     readonly ComboBox _searchScope;
-    readonly TextBlock _searchStatus;
-    readonly TextBlock _error;
-    readonly StackPanel _errorBox;
-    /// <summary>Przycisk pod komunikatem: okno administratora (brak uprawnień) albo zmiana protokołu połączenia.</summary>
-    readonly Button _errorAdmin = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
     readonly Canvas _overlay;
-    readonly Border _dragLabel;
+    readonly Panel _center;
+    readonly Slot _listSlot, _thumbSlot;
+    readonly Slot _dragLabel;
     readonly TextBlock _dragText;
-    readonly Button _analystButton;
+    readonly Button _analystButton, _backButton, _forwardButton, _upButton, _searchButton, _columnsButton;
     readonly Dictionary<DataGridColumn, string> _keys = new();
+    /// <summary>Szerokości początkowe. To, co użytkownik poszerzy myszą, nie chowa mu innych kolumn.</summary>
+    readonly Dictionary<string, double> _widths = new();
     readonly Dictionary<DataGridColumn, string> _headers = new();
 
     static AppConfig Cfg => App.Config;
@@ -78,7 +77,6 @@ public sealed partial class FilePane : UserControl
     List<FileItem> _folderItems = new();
     /// <summary>Elementy tego folderu z nieczytelną nazwą (<see cref="UnreadableNames"/>): nie ma ich na liście.</summary>
     int _unreadable;
-    readonly TextBlock _unreadableText;
     List<FileItem> _shown = new();
     HashSet<FileItem> _shownSet = new();
     bool _resultsMode;
@@ -181,24 +179,21 @@ public sealed partial class FilePane : UserControl
 
         // Dwa wiersze: ścieżka na całą szerokość, pod nią przyciski.
         var header = new DockPanel { LastChildFill = false };
-        var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { BuildPathRow(), header } };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0) };
-        left.Children.Add(IconButton(Look.Sym.ArrowLeft, L.T("Wstecz"), GoBack, Cmd.Back));
-        left.Children.Add(IconButton(Look.Sym.ArrowRight, L.T("Dalej"), GoForward, Cmd.Forward));
-        left.Children.Add(IconButton(Look.Sym.ArrowUp, L.T("W górę"), GoUp, Cmd.Up));
-        var homeButton = IconButton(Look.Sym.Home, L.T("Folder domowy panelu"), GoHome, Cmd.Home);
+        left.Children.Add(_backButton = IconButton(Look.Sym.ArrowLeft, L.T("Wstecz"), GoBack, Cmd.Back));
+        left.Children.Add(_forwardButton = IconButton(Look.Sym.ArrowRight, L.T("Naprzód"), GoForward, Cmd.Forward));
+        left.Children.Add(_upButton = IconButton(Look.Sym.ArrowUp, L.T("Folder wyżej"), GoUp, Cmd.Up));
+        var homeButton = IconButton(Look.Sym.Home, L.T("Folder startowy panelu"), GoHome, Cmd.Home);
         left.Children.Add(homeButton);
         DockPanel.SetDock(left, Dock.Left);
         header.Children.Add(left);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
-        var searchButton = IconButton(Look.Sym.Search, "", ToggleSearch);
-        Keys.SetTip(searchButton, () => Keys.Map.First(Cmd.Search) is { } key ? L.T($"Szukaj ({key.Label} albo zacznij pisać)") : L.T("Szukaj (zacznij pisać na liście)"));
-        right.Children.Add(searchButton);
-        BuildThumbControls(right);
-        Button? columnsButton = null;
-        columnsButton = IconButton(Look.Sym.Columns, L.T("Kolumny w tym panelu (też prawy klik na nagłówku listy)"), () => ShowColumnMenu(columnsButton));
-        right.Children.Add(columnsButton);
+        _searchButton = IconButton(Look.Sym.Search, "", ToggleSearch);
+        right.Children.Add(_searchButton);
+        BuildThumbControls(right, IconButton(Look.Sym.Grid, "", ToggleThumbs));
+        _columnsButton = IconButton(Look.Sym.Columns, "", () => ShowColumnMenu(_columnsButton));
+        right.Children.Add(_columnsButton);
         _analystButton = IconButton(Look.Sym.Shield, L.T("Widok analityka"), ToggleAnalystView, Cmd.Analyst);
         right.Children.Add(_analystButton);
         var refreshButton = IconButton(Look.Sym.Refresh, L.T("Odśwież"), HardRefresh, Cmd.Refresh);
@@ -212,8 +207,8 @@ public sealed partial class FilePane : UserControl
         // (chowane w tej kolejności: najpierw te, które mają też skrót).
         var overflow = new (Control Button, Action Run)[]
         {
-            (refreshButton, HardRefresh), (homeButton, GoHome), (searchButton, ToggleSearch),
-            (columnsButton, () => ShowColumnMenu(_moreButton)), (_analystButton, ToggleAnalystView), (_viewButton, ToggleThumbs),
+            (refreshButton, HardRefresh), (homeButton, GoHome), (_searchButton, ToggleSearch),
+            (_columnsButton, () => ShowColumnMenu(_moreButton)), (_analystButton, ToggleAnalystView), (_viewButton, ToggleThumbs),
         };
         _moreButton = IconButton(Look.Sym.Navigation, L.T("Więcej"), () =>
         {
@@ -221,7 +216,7 @@ public sealed partial class FilePane : UserControl
             foreach (var (button, run) in overflow.Reverse())
             {
                 if (!_overflow.Contains(button)) continue;
-                var mi = new MenuItem { Header = ToolTip.GetTip(button) };
+                var mi = new MenuItem { Header = ToolTip.GetTip(button), IsEnabled = button.IsEnabled }; // dymek szarego mówi, dlaczego
                 mi.Click += (_, _) => Dispatcher.UIThread.Post(run); // po zamknięciu tego menu („Kolumny” otwierają następne)
                 cm.Items.Add(mi);
             }
@@ -239,7 +234,10 @@ public sealed partial class FilePane : UserControl
         };
 
         // ---------------- wyszukiwanie
-        _searchBox = new TextBox { PlaceholderText = L.T("Szukaj… (działają * i ?)") };
+        var lens = Look.Symbol(Look.Sym.Search, 16, Look.AccentText);
+        lens.Margin = new Thickness(8, 0, 0, 0);
+        _searchBox = new TextBox { Height = 32, VerticalContentAlignment = VerticalAlignment.Center, InnerLeftContent = lens };
+        MarkSearchBox(_searchBox);
         _searchBox.TextChanged += (_, _) =>
         {
             if (_suppressSearch) return;
@@ -251,39 +249,35 @@ public sealed partial class FilePane : UserControl
         _searchBox.KeyDown += SearchBox_KeyDown;
         _searchScope = new ComboBox
         {
-            ItemsSource = new[] { L.T("Ten folder"), L.T("Z podfolderami"), L.T("Cały komputer (plocate)"), L.T("W treści plików") },
+            ItemsSource = new[] { L.T("Ten folder"), L.T("Z podfolderami"), L.T("Cały komputer"), L.T("W treści plików") },
             SelectedIndex = 0,
-            MaxWidth = 210,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Width = 210,
+            Height = 32,
+            ItemTemplate = Pieces.ShortText,
             Margin = new Thickness(6, 0, 0, 0),
         };
         _searchScope.SelectionChanged += (_, _) =>
         {
-            if (_searchBar != null && _searchBar.IsVisible) RunSearch();
+            if (Searching) RunSearch();
         };
-        _searchStatus = Look.Text("", 12, muted: true);
-        _searchStatus.Margin = new Thickness(2, 2, 0, 0);
-        _searchStatus.IsVisible = false;
-        _searchStatus.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == TextBlock.TextProperty) _searchStatus.IsVisible = !string.IsNullOrEmpty(_searchStatus.Text);
-        };
+        ToolTip.SetTip(_searchScope, L.T("Gdzie szukać"));
         var filters = FilterButton();
-        var closeSearch = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0) };
+        var closeSearch = new Button { Content = "✕", Width = 32, Height = 32, Padding = new Thickness(0), Margin = new Thickness(6, 0, 0, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(closeSearch, L.T("Zakończ szukanie i pokaż ścieżkę (Esc)"));
         closeSearch.Click += (_, _) => CloseSearch(reload: true);
         // W wąskim panelu pole i zakres dzielą się miejscem (stała szerokość zakresu zostawiała na wpisywanie kilka pikseli).
-        _searchBar = new Grid { Margin = new Thickness(6, 0, 6, 4), IsVisible = false, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
-        _searchBar.ColumnDefinitions[1].MaxWidth = 216;
+        _searchBar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto") };
+        // układ: szerokość zakresu zależy tylko od szerokości panelu, nie od treści
+        _searchBar.SizeChanged += (_, e) => _searchScope.Width = Math.Clamp(Math.Floor((e.NewSize.Width - 110) / 2), 60, 210); // 110: „Filtry” i „✕”
         Grid.SetColumn(_searchScope, 1);
         Grid.SetColumn(filters, 2);
         Grid.SetColumn(closeSearch, 3);
-        Grid.SetRow(_searchStatus, 1);
-        Grid.SetColumnSpan(_searchStatus, 4);
         _searchBar.Children.Add(_searchBox);
-        _searchBar.Children.Add(_searchStatus);
         _searchBar.Children.Add(_searchScope);
         _searchBar.Children.Add(filters);
         _searchBar.Children.Add(closeSearch);
+        _pathRow = new Variants(_pathBox, _searchBar) { Height = 32, Margin = new Thickness(0, 0, 0, 6) };
+        var headerWrap = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Children = { _pathRow, header } };
 
         // ---------------- lista
         _grid = new DataGrid
@@ -305,8 +299,8 @@ public sealed partial class FilePane : UserControl
         var gridHost = new Border
         {
             Background = Brushes.Transparent,
-            Margin = new Thickness(4, 0, 4, 4),
-            Padding = new Thickness(8, 2, 8, 16),
+            Margin = new Thickness(4, 0, 4, 0),
+            Padding = new Thickness(8, 2, 8, 4),
             Child = _grid,
         };
         BuildColumns();
@@ -340,102 +334,31 @@ public sealed partial class FilePane : UserControl
         _grid.AddHandler(KeyDownEvent, Grid_KeyDown, RoutingStrategies.Tunnel);
         _grid.AddHandler(TextInputEvent, Grid_TextInput, RoutingStrategies.Tunnel);
 
-        _error = new TextBlock
-        {
-            IsVisible = false,
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(24),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Look.Muted,
-        };
-        _errorAdmin.Click += (_, _) => _errorActionHandler?.Invoke();
-        _errorBox = new StackPanel
-        {
-            IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _error, _errorAdmin },
-        };
-        _error.IsVisible = true;
-
         // ---------------- etykieta przeciągania
-        _dragText = new TextBlock { Foreground = Look.OnAccent, FontWeight = FontWeight.SemiBold };
-        _dragLabel = new Border { Background = Look.Accent, CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4), Child = _dragText, IsVisible = false };
+        _dragText = new TextBlock { Foreground = Look.OnAccent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.PathSegmentEllipsis, MaxWidth = 420 };
+        _dragLabel = new Slot(new Border { Background = Look.Accent, CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4), Child = _dragText });
         _overlay = new Canvas { IsHitTestVisible = false };
         _overlay.Children.Add(_dragLabel);
 
-        // ---------------- baner „Zapisz połączenie w Hostach” (udział SMB spoza Hostów)
-        _saveHostText = Look.Text("", 12.5);
-        _saveHostText.TextWrapping = TextWrapping.Wrap;
-        _saveHostText.VerticalAlignment = VerticalAlignment.Center;
-        var saveHost = new Button { Background = Look.Accent, Foreground = Look.OnAccent, Padding = new Thickness(12, 5), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        _saveHostButton = saveHost;
-        saveHost.Click += (_, _) => _barAction?.Invoke();
-        var closeSaveHost = new Button { Content = "✕", Padding = new Thickness(9, 4), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(closeSaveHost, L.T("Nie teraz (do ponownego uruchomienia programu)"));
-        closeSaveHost.Click += (_, _) =>
-        {
-            if (_barKey != null) SaveHostDismissed.Add(_barKey);
-            UpdateSaveHostBar();
-        };
-        // Szeroki panel: tekst, przycisk i ✕ w jednym wierszu; wąski: przycisk pod tekstem (inaczej tekst dostaje
-        // kilka pikseli i łamie się po jednej literze).
-        var saveHostRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
-        Grid.SetColumn(saveHost, 1);
-        Grid.SetColumn(closeSaveHost, 2);
-        saveHostRow.Children.Add(_saveHostText);
-        saveHostRow.Children.Add(saveHost);
-        saveHostRow.Children.Add(closeSaveHost);
-        saveHostRow.SizeChanged += (_, e) =>
-        {
-            bool narrow = e.NewSize.Width < 520;
-            Grid.SetRow(saveHost, narrow ? 1 : 0);
-            Grid.SetColumn(saveHost, narrow ? 0 : 1);
-            saveHost.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-            saveHost.Margin = narrow ? new Thickness(0, 6, 0, 0) : new Thickness(10, 0, 0, 0);
-        };
-        _saveHostBar = new Border
-        {
-            BorderBrush = Look.Accent,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 6),
-            Margin = new Thickness(6, 0, 6, 4),
-            Child = saveHostRow,
-            IsVisible = false,
-        };
-
-        _unreadableText = Look.Text("", 12, muted: true);
-        _unreadableText.Margin = new Thickness(12, 0, 12, 6);
-        _unreadableText.TextWrapping = TextWrapping.Wrap;
-        _unreadableText.HorizontalAlignment = HorizontalAlignment.Left;
-        _unreadableText.Background = Brushes.Transparent; // dymek także między literami
-        _unreadableText.IsVisible = false;
-        ToolTip.SetTip(_unreadableText, UnreadableNames.Explanation);
-
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto") };
-        Grid.SetRow(_unreadableText, 4);
-        Grid.SetRow(_saveHostBar, 1);
-        Grid.SetRow(_searchBar, 2);
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var thumbs = BuildThumbList(gridHost);
-        Grid.SetRow(gridHost, 3);
-        Grid.SetRow(thumbs, 3);
-        Grid.SetRow(_errorBox, 3);
-        Grid.SetRowSpan(_overlay, 5);
-        Grid.SetRowSpan(_renameCanvas, 5);
+        // Lista, miniatury, kolumny boczne i komunikat stoją w tym samym miejscu, więc żadne nie przesuwa pozostałych.
+        _listSlot = new Slot(gridHost, shown: true);
+        _thumbSlot = new Slot(thumbs);
+        BuildColumnView();
+        _center = new Panel { Children = { _parentColumns, _childColumn, _listSlot, _thumbSlot, _message } };
+        InitMessage();
+        var strip = BuildStrip();
+        Grid.SetRow(_center, 1);
+        Grid.SetRow(strip, 2);
+        Grid.SetRowSpan(_overlay, 3);
+        Grid.SetRowSpan(_renameCanvas, 3);
         body.Children.Add(headerWrap);
-        body.Children.Add(_saveHostBar);
-        body.Children.Add(_searchBar);
-        body.Children.Add(gridHost);
-        body.Children.Add(thumbs);
-        body.Children.Add(_errorBox);
-        body.Children.Add(_unreadableText);
+        body.Children.Add(_center);
+        body.Children.Add(strip);
         body.Children.Add(_renameCanvas);
         body.Children.Add(_overlay);
         InitInlineRename();
-        BuildColumnView(body);
 
         _frame = new Border
         {
@@ -522,7 +445,7 @@ public sealed partial class FilePane : UserControl
             // Szerokość w pikselach, dopasowywana do panelu w FitNameColumn. Kolumna „*” w Avalonia DataGrid przy
             // przeciąganiu ściskała kolumny po prawej do zera, a przy zwężaniu rozjeżdżała nagłówki z treścią.
             Width = new DataGridLength(300),
-            MinWidth = 140,
+            MinWidth = 160, // z miejscem na znacznik gita, które jest zawsze
             CanUserSort = true,
             SortMemberPath = "Name",
             CellTemplate = new FuncDataTemplate<FileItem>((_, _) =>
@@ -540,12 +463,10 @@ public sealed partial class FilePane : UserControl
                 var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 texts.Children.Add(text);
                 texts.Children.Add(bar);
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                sp.Children.Add(icon);
-                sp.Children.Add(texts);
-                sp.Children.Add(GitMark());
-                sp.Children.Add(LabelMark());
-                return sp;
+                // Znacznik gita ma stałe miejsce przy prawym brzegu kolumny, jak w Windows: przychodzi po chwili i nie może skrócić nazwy.
+                var git = GitMark();
+                DockPanel.SetDock(git, Dock.Right);
+                return new DockPanel { VerticalAlignment = VerticalAlignment.Center, Children = { git, new ShrinkRow(texts, icon, texts, LabelMark()) } };
             }, supportsRecycling: true),
         };
         Add(name, "Name", L.T("Nazwa"));
@@ -568,7 +489,8 @@ public sealed partial class FilePane : UserControl
 
         Text("Folder", L.T("Folder"), nameof(FileItem.ParentFolderText), 220);
         Text("Match", L.T("Trafienie"), nameof(FileItem.Match), 320);
-        Text("Modified", L.T("Data modyfikacji"), nameof(FileItem.ModifiedText), 160);
+        _dateColumn = new DateColumn { Width = new DataGridLength(DateColumn.WideWidth), CanUserSort = true, SortMemberPath = "Modified", IsVisible = false };
+        Add(_dateColumn, "Modified", L.T("Data modyfikacji"));
         Text("Created", L.T("Data utworzenia"), nameof(FileItem.CreatedText), 135);
         Text("Type", L.T("Typ"), nameof(FileItem.TypeName), 110);
         Text("Size", L.T("Rozmiar"), nameof(FileItem.SizeText), 105);
@@ -576,7 +498,7 @@ public sealed partial class FilePane : UserControl
         var perms = new DataGridTemplateColumn
         {
             Header = L.T("Uprawnienia"),
-            Width = new DataGridLength(105),
+            Width = new DataGridLength(115),
             CanUserSort = false,
             SortMemberPath = "Attributes",
             IsVisible = false,
@@ -608,49 +530,116 @@ public sealed partial class FilePane : UserControl
         Text("Sha1", "SHA-1", "A?.Sha1Text", 300, mono: true);
         Text("Md5", "MD5", "A?.Md5Text", 250, mono: true);
         Text("Motw", L.T("Pochodzenie"), "A?.MotwText", 200);
-        Text("Ads", "xattr", "A?.AdsText", 60);
+        Text("Ads", L.T("Dodatkowe dane"), "A?.AdsText", 130);
         Text("Entropy", L.T("Entropia"), "A?.EntropyText", 80);
 
         void Add(DataGridColumn c, string key, string header)
         {
             _keys[c] = key;
+            _widths[key] = c.Width.Value;
             _headers[c] = header;
             _grid.Columns.Add(c);
         }
     }
 
-    readonly Dictionary<Control, double> _buttonWidths = new();
     readonly HashSet<Control> _overflow = new(); // przyciski nagłówka schowane do „⋯”
     Button _moreButton = null!;
     Action? _fitHeader;
 
+    /// <summary>
+    /// Które przyciski mieszczą się w nagłówku. Zależy tylko od szerokości panelu: folder, widok i treść listy niczego
+    /// tu nie zmieniają (suwak miniatur ma swoje miejsce także na liście).
+    /// </summary>
     void FitHeader(DockPanel header, Panel left, Panel right, Control[] optional)
     {
-        double FullWidth(Control c)
-        {
-            if (c.IsVisible && c.Bounds.Width > 0) _buttonWidths[c] = c.Bounds.Width + c.Margin.Left + c.Margin.Right;
-            return _buttonWidths.TryGetValue(c, out var w) ? w : 36;
-        }
-        bool Wanted(Control c) => c != _viewButton || !IsPlace;
-        // Szerokość przycisków, które powinny być widoczne (także schowanych z braku miejsca), i marginesów obu grup.
-        double all = left.Children.Concat(right.Children)
-            .Where(c => c != _moreButton && Wanted(c) && (c != _thumbSlider || c.IsVisible))
-            .Sum(FullWidth) + left.Margin.Left + left.Margin.Right + right.Margin.Left + right.Margin.Right;
-        double free = header.Bounds.Width - all;
-        if (free < 0) free -= FullWidth(_moreButton);
+        const double button = 38, slider = 96;
+        bool roomForSlider = Bounds.Width > 430;
+        double free = header.Bounds.Width - left.Margin.Right - right.Margin.Left
+                      - button * (left.Children.Count + right.Children.Count - 2) - (roomForSlider ? slider : 0);
+        if (free < 0) free -= button;
         _overflow.Clear();
-        foreach (var c in optional.Where(Wanted))
+        foreach (var c in optional)
         {
             bool hide = free < 0;
             if (hide)
             {
-                free += FullWidth(c);
+                free += button;
                 _overflow.Add(c);
             }
-            c.IsVisible = !hide;
+            c.IsVisible = !hide; // układ: zależy tylko od szerokości panelu
         }
-        _moreButton.IsVisible = _overflow.Count > 0;
+        _thumbSliderSlot.IsVisible = roomForSlider; // układ: zależy tylko od szerokości panelu
+        _moreButton.IsVisible = _overflow.Count > 0; // układ: zależy tylko od szerokości panelu
     }
+
+    /// <summary>Przyciski nagłówka, które teraz nic by nie zrobiły, są szare i mówią dlaczego.</summary>
+    void UpdateHeaderButtons()
+    {
+        var here = IsTrash ? L.T("w Koszu") : L.T("w widoku „Ten komputer”");
+        Set(_backButton, _back.Count > 0, () => Keys.Map.Tip(L.T("Wstecz"), Cmd.Back), L.T("Wstecz: nie ma wcześniejszego folderu"));
+        Set(_forwardButton, _forward.Count > 0, () => Keys.Map.Tip(L.T("Naprzód"), Cmd.Forward), L.T("Naprzód: nie ma następnego folderu, działa po „Wstecz”"));
+        Set(_upButton, UpFolder() != null, () => Keys.Map.Tip(L.T("Folder wyżej"), Cmd.Up), L.T("Folder wyżej: tu go nie ma, to początek"));
+        Set(_searchButton, !IsThisPc, () => Keys.Map.First(Cmd.Search) is { } key ? L.T($"Szukaj ({key.Label} albo zacznij pisać)") : L.T("Szukaj (zacznij pisać na liście)"), L.F("Szukanie nie działa {0}. Wejdź do folderu.", here));
+        Set(_columnsButton, !IsPlace, () => L.T("Kolumny w tym panelu (też prawy klik na nagłówku listy)"), L.F("Kolumny są {0} stałe.", here));
+        Set(_analystButton, !IsPlace, () => Keys.Map.Tip(L.T("Widok analityka"), Cmd.Analyst), L.F("Widok analityka nie działa {0}. Wejdź do folderu.", here));
+        Set(_viewButton, !IsPlace, () => _thumbMode ? L.T("Lista szczegółów (zapamiętane dla tego folderu)") : L.T("Miniatury (zapamiętane dla tego folderu)"), L.F("Miniatur nie ma {0}. Wejdź do folderu.", here));
+
+        void Set(Button button, bool works, Func<string> tip, string why)
+        {
+            // Szary przycisk traci klawiaturę, a po niej milkną strzałki i Backspace: przechodzi na listę.
+            bool refocus = !works && button.IsKeyboardFocusWithin;
+            button.IsEnabled = works;
+            Keys.SetTip(button, () => works ? tip() : why);
+            if (refocus) FocusList();
+        }
+    }
+
+    /// <summary>Jak w Windows: włączony widok i otwarte szukanie = ramka w kolorze akcentu, 2 px.</summary>
+    static void MarkButton(Button button, bool on)
+    {
+        if (on)
+        {
+            button.BorderBrush = Look.AccentText;
+            button.BorderThickness = new Thickness(2); // układ: przycisk ma stałą szerokość i wysokość
+        }
+        else
+        {
+            button.ClearValue(BorderBrushProperty);
+            button.ClearValue(BorderThicknessProperty);
+        }
+    }
+
+    /// <summary>W wąskim panelu sam dzień i krótszy nagłówek: miejsce jest potrzebne nazwie, a cała data stoi w dymku.</summary>
+    sealed class DateColumn : DataGridTextColumn
+    {
+        public const double WideWidth = 160, NarrowWidth = 114;
+        bool _narrow;
+
+        public DateColumn() => Binding = new Binding(nameof(FileItem.ModifiedText));
+
+        public bool Narrow
+        {
+            get => _narrow;
+            set
+            {
+                if (_narrow == value) return;
+                _narrow = value;
+                Width = new DataGridLength(value ? NarrowWidth : WideWidth);
+                Binding = new Binding(value ? nameof(FileItem.ModifiedDay) : nameof(FileItem.ModifiedText)); // buduje komórki od nowa
+            }
+        }
+
+        protected override Control GenerateElement(DataGridCell cell, object dataItem)
+        {
+            var text = base.GenerateElement(cell, dataItem);
+            if (_narrow) text.Bind(ToolTip.TipProperty, new Binding(nameof(FileItem.ModifiedText)));
+            return text;
+        }
+    }
+
+    DateColumn _dateColumn = null!;
+
+    const double SizeWidth = 105, NarrowSizeWidth = 96;
 
     void UpdateColumns()
     {
@@ -660,58 +649,42 @@ public sealed partial class FilePane : UserControl
         double w = Bounds.Width;
         bool changed = w != _columnsWidth;
         _columnsWidth = w;
+        bool narrow = !State.AnalystView && w > 0 && w < ColumnFit.Wide;
+        _dateColumn.Narrow = narrow;
+        double sizeWidth = narrow ? NarrowSizeWidth : SizeWidth;
+        double WidthOf(string key) => key switch
+        {
+            "Size" => sizeWidth,
+            "Modified" when narrow => DateColumn.NarrowWidth,
+            _ => _widths[key],
+        };
+        bool content = _searchScope.SelectedIndex == ContentScope;
+        // Folder i trafienie to treść wyników szukania: są zawsze, a miejsce oddają im pozostałe kolumny.
+        var hidden = pc || trash || State.AnalystView || w <= 0 ? []
+            : ColumnFit.Hidden(w - PaneEdge - ListEdge, visible, WidthOf, _resultsMode ? WidthOf("Folder") + (content ? WidthOf("Match") : 0) : 0);
         foreach (var (col, key) in _keys)
         {
             bool show = key switch
             {
                 "Name" => true,
                 "Folder" => _resultsMode || trash,
-                "Match" => _resultsMode && _searchScope.SelectedIndex == ContentScope,
-                _ => visible.Contains(key),
+                "Match" => _resultsMode && content,
+                _ => visible.Contains(key) && !hidden.Contains(key),
             };
             if (ColumnViewActive) show = key == "Name";
             else if (pc) show = key is "Name" or "Type" or "Size";
             else if (trash) show = key is "Name" or "Folder" or "Modified" or "Size" || key == "Type" && (w <= 0 || w >= 700);
-            else if (!State.AnalystView && w > 0)
-            {
-                if (key == "Modified" && w < 430) show = false;
-                if (key == "Type" && w < 560) show = false;
-            }
             if (col.IsVisible != show) changed = true;
             col.IsVisible = show;
-            if (key == "Size") col.Width = new DataGridLength(pc ? 190 : 105);
+            if (key == "Size") col.Width = new DataGridLength(pc ? 190 : sizeWidth);
             var header = key == "Size" && pc ? L.T("Wolne miejsce")
                 : trash && key == "Folder" ? L.T("Oryginalne miejsce")
-                : trash && key == "Modified" ? L.T("Data usunięcia")
+                : trash && key == "Modified" ? narrow ? L.T("Usunięto") : L.T("Data usunięcia")
+                : narrow && key == "Modified" ? L.T("Data")
                 : _headers[col];
-            if (!pc && key == State.SortBy)
-            {
-                // Kolumna, po której sortujemy: kolor akcentu, pogrubienie i strzałka.
-                // Strzałka osobno, żeby przy wąskiej kolumnie obcinała się nazwa, a nie strzałka.
-                var arrow = new TextBlock { Text = State.SortDescending ? "▼" : "▲", FontSize = 9, Foreground = Look.Accent, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                DockPanel.SetDock(arrow, Dock.Right);
-                col.Header = new DockPanel
-                {
-                    Children =
-                    {
-                        arrow,
-                        new TextBlock { Text = header, Foreground = Look.Accent, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
-                    },
-                };
-            }
-            else col.Header = header;
+            col.Header = !pc && key == State.SortBy ? GridSort.Marked(header, State.SortDescending) : header;
         }
-        // Jak w Windows: włączony widok = ramka w kolorze akcentu, 2 px.
-        if (State.AnalystView)
-        {
-            _analystButton.BorderBrush = Look.Accent;
-            _analystButton.BorderThickness = new Thickness(2);
-        }
-        else
-        {
-            _analystButton.ClearValue(BorderBrushProperty);
-            _analystButton.ClearValue(BorderThicknessProperty);
-        }
+        MarkButton(_analystButton, State.AnalystView);
 
         if (changed && !_refitPending)
         {
@@ -735,10 +708,15 @@ public sealed partial class FilePane : UserControl
         double avail = _grid.Bounds.Width;
         if (avail <= 0) return;
         double others = _grid.Columns.Where(c => c != name && c.IsVisible).Sum(c => c.Width.IsAbsolute ? c.Width.Value : c.ActualWidth);
-        double w = Math.Max(name.MinWidth, Math.Floor(avail - others - 14)); // 14: pasek przewijania nad listą
+        double w = Math.Max(name.MinWidth, Math.Floor(avail - others - ListEdge));
         _nameAutoWidth = w;
         name.Width = new DataGridLength(w);
     }
+
+    /// <summary>Ramka i marginesy panelu wokół listy.</summary>
+    const double PaneEdge = 28;
+    /// <summary>Pasek przewijania nad listą.</summary>
+    const double ListEdge = 14;
 
     /// <summary>Szerokość Nazwy ustawiona ostatnio przez program; null - jeszcze nie dopasowana.</summary>
     double? _nameAutoWidth;
@@ -757,7 +735,7 @@ public sealed partial class FilePane : UserControl
         set
         {
             _isActive = value;
-            _frame.BorderBrush = value ? Look.Accent : Look.Stroke;
+            _frame.BorderBrush = value ? Look.AccentText : Look.Stroke;
         }
     }
 
@@ -835,7 +813,7 @@ public sealed partial class FilePane : UserControl
                 text = size > 0 ? L.T($"{text} · zaznaczono {sel} ({Fmt.Size(size)})") : L.T($"{text} · zaznaczono {sel}");
             }
             // Komunikat zamiast listy (np. anulowane połączenie) - wtedy nikt nie jest zalogowany.
-            return !_errorBox.IsVisible && RemotePath.LoginInfo(State.CurrentPath) is { } login ? $"{login} · {text}" : text;
+            return !_failed && RemotePath.LoginInfo(State.CurrentPath) is { } login ? $"{login} · {text}" : text;
         }
     }
 
@@ -866,8 +844,8 @@ public sealed partial class FilePane : UserControl
         _ = LoadAsync();
     }
 
-    /// <summary>Komunikat zamiast listy (błąd, brak połączenia) - lista jest ukryta i nie dostaje klawiszy.</summary>
-    public bool ShowsError => _errorBox.IsVisible;
+    /// <summary>Komunikat zamiast listy (błąd, brak połączenia).</summary>
+    public bool ShowsError => _failed;
 
     /// <summary>F5 przy komunikacie: obsługuje okno, bo ukryta lista go nie dostanie.</summary>
     public void Retry() => HardRefresh();
@@ -971,6 +949,7 @@ public sealed partial class FilePane : UserControl
 
         if (_inlineItem != null) EndInlineRename(commit: true, refocus: false); // zmiana nazwy należy do starego folderu
         CloseSearch(reload: false);
+        _offer = null; // propozycja dotyczyła starego miejsca
         _deepCts?.Cancel();
         State.CurrentPath = full;
         (State.SortBy, State.SortDescending) = SortPrefs.For(Cfg, full);
@@ -990,6 +969,8 @@ public sealed partial class FilePane : UserControl
             SetupWatcher(full);
         }
         UpdateColumns();
+        UpdateHeaderButtons();
+        UpdateStrip();
         _ = LoadAsync(navigation: true, selectName: selectName);
         StateChanged?.Invoke();
         return true;
@@ -1007,27 +988,33 @@ public sealed partial class FilePane : UserControl
             if (NavigateTo(from.Pop(), addHistory: false))
             {
                 if (!string.IsNullOrEmpty(current)) to.Push(current);
-                return;
+                break;
             }
+        UpdateHeaderButtons();
+    }
+
+    /// <summary>Folder wyżej: na serwerze i w archiwum też, nad „/” jest „Ten komputer”. Null: wyżej nic nie ma.</summary>
+    string? UpFolder()
+    {
+        if (IsPlace) return null;
+        if (IsRemote) return RemotePath.Parent(State.CurrentPath);
+        return Directory.GetParent(State.CurrentPath)?.FullName ?? KnownPaths.ThisPc;
     }
 
     public void GoUp()
     {
-        if (IsPlace) return;
-        if (IsRemote)
-        {
-            if (RemotePath.Parent(State.CurrentPath) is { } up)
-                NavigateTo(up, selectName: RemotePath.Name(State.CurrentPath));
-            return;
-        }
-        var parent = Directory.GetParent(State.CurrentPath)?.FullName;
-        if (parent != null) NavigateTo(parent, selectName: Path.GetFileName(State.CurrentPath));
-        else NavigateTo(KnownPaths.ThisPc, selectName: State.CurrentPath);
+        if (UpFolder() is not { } up) return;
+        var name = IsRemote ? RemotePath.Name(State.CurrentPath) : KnownPaths.IsThisPc(up) ? State.CurrentPath : Path.GetFileName(State.CurrentPath);
+        if (NavigateTo(up, selectName: name) || IsRemote) return;
+        // Folder wyżej też zniknął (odłączony dysk, usunięte drzewo): pierwszy, który jeszcze jest.
+        var parent = Directory.GetParent(up);
+        while (parent != null && !parent.Exists) parent = parent.Parent;
+        NavigateTo(parent?.FullName ?? KnownPaths.ThisPc);
     }
 
     public void GoHome()
     {
-        if (!NavigateTo(State.HomePath)) App.Ops.Warn(L.T($"Folder domowy panelu nie istnieje:\n{State.HomePath}"));
+        if (!NavigateTo(State.HomePath)) App.Ops.Warn(L.T($"Folder startowy panelu nie istnieje:\n{State.HomePath}\n\nWejdź do innego folderu i wybierz w menu prawego przycisku „Ustaw jako folder startowy panelu”."));
     }
 
     /// <summary>Podłączenie udziału SMB wpisanego w pasek (ustawia okno główne): adres udziału → katalog gvfs albo null.</summary>
@@ -1106,11 +1093,11 @@ public sealed partial class FilePane : UserControl
     async void SaveShareToHosts()
     {
         if (UnsavedShare() is { } h && TopLevel.GetTopLevel(this) is Window owner) await HostActions.SaveFoundAsync(owner, h);
-        UpdateSaveHostBar();
+        UpdateOffer();
     }
 
-    /// <summary>Udziały, przy których zamknięto baner „Zapisz połączenie” (do ponownego uruchomienia programu).</summary>
-    static readonly HashSet<string> SaveHostDismissed = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Propozycje pod listą zamknięte krzyżykiem (do ponownego uruchomienia programu).</summary>
+    static readonly HashSet<string> OffersDismissed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>„serwer/udział” bieżącego folderu SMB; null poza udziałem.</summary>
     string? ShareKey() =>
@@ -1118,36 +1105,28 @@ public sealed partial class FilePane : UserControl
             ? $"{h.Address}/{share}" : null;
 
     /// <summary>
-    /// Baner nad listą (jeden naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
-    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”. Zamknięty krzyżykiem nie wraca.
+    /// Propozycja pod listą (jedna naraz): FTP bez szyfrowania, choć serwer umie FTPS → „Przełącz na FTPS”;
+    /// udział SMB, którego nie ma w „Hosty” → „Zapisz połączenie w Hostach…”.
     /// </summary>
-    void UpdateSaveHostBar()
+    void UpdateOffer()
     {
         var path = State.CurrentPath;
-        (string Key, string Text, string Button, Action Act)? bar = null;
+        StripOffer? offer = null;
         if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) is { } c && RemoteProbe.OffersTls(c))
-            bar = ($"ftp:{c.Host}:{c.Port}",
+            offer = new($"ftp:{c.Host}:{c.Port}", L.T("Połączenie nie jest szyfrowane"),
                 L.T($"Połączenie z {c.Host} idzie zwykłym FTP - hasło i pliki są przesyłane jawnym tekstem. Ten serwer obsługuje szyfrowanie (FTPS)."),
                 L.T("Przełącz na FTPS"),
                 () => { NavigateTo(RemoteProbe.Apply(c, RemoteProbe.FtpsSuggestion, State.CurrentPath)); });
         else if (!AdminMode.Active && ShareKey() is { } key && UnsavedShare() is { } unsaved)
-            bar = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
-                ? (key, L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
+            offer = App.Hosts.IsLocked || HostEdit.SaveTarget(App.Hosts.Database, unsaved) is not { } host
+                ? new(key, L.T("Tego udziału nie ma w Hostach"),
+                    L.T($"smb://{key} nie jest zapisany w Hostach - po zapisie otworzysz go jednym kliknięciem z paska bocznego."),
                     L.T("Zapisz połączenie w Hostach…"), SaveShareToHosts)
-                : (key, L.T($"smb://{key} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
+                : new(key, L.F("Tego udziału nie ma w hoście {0}", host.DisplayName),
+                    L.T($"smb://{key} nie jest zapisany w hoście {host.DisplayName} - po dodaniu otworzysz go jednym kliknięciem z paska bocznego."),
                     L.T($"Dodaj do hosta {host.DisplayName}…"), SaveShareToHosts);
-        if (bar is not { } b || SaveHostDismissed.Contains(b.Key))
-        {
-            _saveHostBar.IsVisible = false;
-            _barKey = null;
-            _barAction = null;
-            return;
-        }
-        _barKey = b.Key;
-        _barAction = b.Act;
-        _saveHostText.Text = b.Text;
-        _saveHostButton.Content = b.Button;
-        _saveHostBar.IsVisible = true;
+        _offer = offer == null || OffersDismissed.Contains(offer.Key) ? null : offer;
+        UpdateStrip();
     }
 
     async Task OpenSmbAsync(string share, string sub)
@@ -1186,6 +1165,25 @@ public sealed partial class FilePane : UserControl
         _loadCts?.Cancel();
         var cts = new CancellationTokenSource();
         _loadCts = cts;
+        using var done = new CancellationTokenSource();
+        _ = ShowLoadingAsync(navigation, done.Token);
+        try
+        {
+            await ReadFolderAsync(cts, navigation, selectName);
+        }
+        finally
+        {
+            done.Cancel();
+            if (ReferenceEquals(_loadCts, cts) && _reloading)
+            {
+                _reloading = false;
+                UpdateStrip();
+            }
+        }
+    }
+
+    async Task ReadFolderAsync(CancellationTokenSource cts, bool navigation, string? selectName)
+    {
         var path = State.CurrentPath;
         bool first = _firstLoad;
         _firstLoad = false;
@@ -1193,11 +1191,11 @@ public sealed partial class FilePane : UserControl
             && Remote.ConnectionFor(path) is { } waiting && Remote.WouldAskSecret(waiting))
         {
             _awaitingConnect = true;
-            ShowError(L.T($"Połączenie z {waiting.User}@{waiting.Host} wymaga hasła.\n{path}"), L.T("Połącz"), () =>
+            ShowError(L.T("Połączenie wymaga hasła"), $"{waiting.User}@{waiting.Host}\n{path}", (L.T("Połącz"), () =>
             {
                 _awaitingConnect = false;
                 _ = LoadAsync(navigation: true);
-            });
+            }));
             return;
         }
         _awaitingConnect = false;
@@ -1207,24 +1205,34 @@ public sealed partial class FilePane : UserControl
         if (RemotePath.IsRemote(path) && App.Hosts.IsLocked && Remote.ConnectionFor(path) == null)
         {
             _lockedShown = true;
-            ShowError(L.T($"Baza hostów jest zablokowana.\n{path}"), L.T("Odblokuj…"), async () =>
+            ShowError(L.T("Baza hostów jest zablokowana"), L.F("Dane do połączenia są w zaszyfrowanej bazie.\n{0}", path), (L.T("Odblokuj…"), async () =>
             {
                 if (await HostsVaultUi.EnsureUnlockedAsync(TopLevel.GetTopLevel(this) as Window)) _ = LoadAsync(navigation: true);
-            });
+            }));
+            return;
+        }
+
+        // Folder z „Przypiętych” albo z poprzedniej sesji, a serwera nie ma już w Hostach: mówimy to od razu, z przyciskiem.
+        if (RemotePath.IsRemote(path) && Remote.ConnectionFor(path) == null
+            && TypedAddress.UnsavedServer(path, Remote.Connections?.Invoke() ?? Array.Empty<RemoteConnection>()) is { } unsavedHost)
+        {
+            ShowError(L.T("Tego serwera nie ma w Hostach"), L.F("Zapisz połączenie, a folder się otworzy.\n{0}", path),
+                (L.T("Zapisz połączenie w Hostach…"), () => _ = SaveServerAndOpenAsync(unsavedHost, path)));
             return;
         }
 
         List<FileItem> items;
         // Liczy tylko zwykłe wczytanie folderu (nie kosz, dyski, archiwum ani serwer).
         var unreadable = new UnreadableNames(path);
+        var hidden = new Skipped();
         try
         {
             items = RemotePath.IsRemote(path)
-                ? await EnumerateRemote(path, cts.Token)
+                ? await EnumerateRemote(path, cts.Token, hidden)
                 : await Task.Run(() => KnownPaths.IsThisPc(path) ? EnumerateDrives()
                     : KnownPaths.IsTrash(path) ? EnumerateTrash()
                     : Archives.IsInside(path) ? Archives.ListItems(path, App.Config?.ShowHidden == true)
-                    : Enumerate(path, unreadable, cts.Token), cts.Token);
+                    : Enumerate(path, unreadable, cts.Token, hidden), cts.Token);
         }
         catch (ArchivePasswordException)
         {
@@ -1232,13 +1240,13 @@ public sealed partial class FilePane : UserControl
             if (cts.IsCancellationRequested || !PathUtil.SamePath(path, State.CurrentPath)) return;
             if (await ArchiveUi.WithPasswordAsync(() => Task.Run(() => Archives.ListItems(path, true))))
                 await LoadAsync(navigation, selectName);
-            else ShowError(L.T($"Archiwum jest zaszyfrowane.\n{path}"), L.T("Podaj hasło"), () => _ = LoadAsync(navigation: true));
+            else ShowError(L.T("Archiwum jest zaszyfrowane"), path, (L.T("Podaj hasło"), () => _ = LoadAsync(navigation: true)));
             return;
         }
         catch (RemoteCancelledException)
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
-                ShowError(L.T($"Nie połączono z serwerem.\n{path}\n\nOdśwież (F5), żeby spróbować jeszcze raz."));
+                ShowError(L.T("Nie połączono z serwerem"), path);
             return;
         }
         catch (OperationCanceledException)
@@ -1250,8 +1258,8 @@ public sealed partial class FilePane : UserControl
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
             {
                 if (m.Suggestion is { } s)
-                    ShowError(m.Message, L.T($"Zmień na {s.Name} i połącz"), () => NavigateTo(RemoteProbe.Apply(m.Connection, s, path)));
-                else ShowError(m.Message);
+                    ShowError(L.T("Nie połączono z serwerem"), m.Message, (L.T($"Zmień na {s.Name} i połącz"), () => NavigateTo(RemoteProbe.Apply(m.Connection, s, path))));
+                else ShowError(L.T("Nie połączono z serwerem"), m.Message);
             }
             return;
         }
@@ -1259,18 +1267,23 @@ public sealed partial class FilePane : UserControl
         {
             if (!cts.IsCancellationRequested && PathUtil.SamePath(path, State.CurrentPath))
             {
+                // Udział z „Przypiętych” po ponownym zalogowaniu: nie zginął, tylko nikt go jeszcze nie podłączył.
+                if (ex is DirectoryNotFoundException && Gvfs.ShareOf(path) is { } gone && !await Task.Run(() => Gvfs.PathFor(gone.Share) != null))
+                {
+                    if (PathUtil.SamePath(path, State.CurrentPath))
+                        ShowError(L.T("Udział sieciowy nie jest połączony"), gone.Share + (gone.Sub.Length > 0 ? "/" + gone.Sub : ""), (L.T("Połącz"), () => _ = OpenSmbAsync(gone.Share, gone.Sub)));
+                    return;
+                }
                 bool denied = ex is UnauthorizedAccessException;
                 var stale = Gvfs.Contains(path) ? await Gvfs.ExplainStaleShareAsync(ex.Message, path) : null;
                 if (stale != null)
                 {
-                    if (PathUtil.SamePath(path, State.CurrentPath)) ShowError(stale);
+                    if (PathUtil.SamePath(path, State.CurrentPath)) ShowError(L.T("Nie można otworzyć folderu"), stale);
                     return;
                 }
-                ShowError(denied
-                    ? L.T($"Brak uprawnień do tego folderu.\n{path}")
-                    : L.T($"Nie można otworzyć folderu.\n{ex.Message}"),
-                    denied && AdminMode.Available ? L.T("Otwórz jako administrator") : null,
-                    denied && AdminMode.Available ? () => OpenAsAdmin(path) : null);
+                if (!denied) ShowError(L.T("Nie można otworzyć folderu"), WhyNotOpened(ex, path));
+                else if (AdminMode.Available) ShowError(L.T("Brak uprawnień do tego folderu"), path, (L.T("Otwórz jako administrator"), () => OpenAsAdmin(path)));
+                else ShowError(L.T("Brak uprawnień do tego folderu"), path);
             }
             return;
         }
@@ -1278,7 +1291,8 @@ public sealed partial class FilePane : UserControl
 
         // Przed porównaniem z listą: nowy plik z nieczytelną nazwą zmienia tylko ten licznik.
         _unreadable = unreadable.Count;
-        ShowUnreadable();
+        _hidden = hidden.Count;
+        UpdateStrip();
 
         // Odświeżenie bez zmian na dysku: nic nie przebudowuj. Przy wynikach wyszukiwania nie: usunięty plik z
         // podfolderu nie zmienia listy tego folderu, a ma zniknąć z wyników.
@@ -1286,7 +1300,11 @@ public sealed partial class FilePane : UserControl
         if (!navigation && State.ColumnsView) UpdateColumnView();
         if (!navigation) RefreshGit(); // po commicie lista się nie zmienia, a stan tak
         if (!navigation) RefreshLabels(_folderItems); // etykiety zmienione w innym programie nie zmieniają listy
-        if (!navigation && !ListIsStale && selectName == null && !_resultsMode && _grid.IsVisible && SameListing(_folderItems, items)) return;
+        if (!navigation && !ListIsStale && selectName == null && !_resultsMode && !_failed && !_loadingShown && SameListing(_folderItems, items))
+        {
+            UpdateEmptyMessage();
+            return;
+        }
 
         foreach (var item in items)
         {
@@ -1297,14 +1315,9 @@ public sealed partial class FilePane : UserControl
         if (App.Ops.HasCut)
             foreach (var item in items) item.IsCut = App.Ops.IsCut(item.FullPath);
 
-        bool wasHidden = !_grid.IsVisible;
-        _errorBox.IsVisible = false;
-        _grid.IsVisible = true;
-        // Lista ukryta od startu (komunikat) nie miała szerokości - kolumnę Nazwa trzeba dopasować teraz,
-        // inaczej wypycha Rozmiar i resztę poza panel.
-        if (wasHidden) Dispatcher.UIThread.Post(FitNameColumn, DispatcherPriority.Background);
+        ShowList();
         UpdateViewHosts();
-        if (navigation) UpdateSaveHostBar();
+        if (navigation) UpdateOffer();
         // Zaznaczenie z tej chwili (nie sprzed wczytywania): kliknięte w międzyczasie nie wraca do starego.
         var keep = navigation ? new HashSet<string>(PathUtil.Comparer) : SelectedPaths.ToHashSet(PathUtil.Comparer);
         _folderItems = items;
@@ -1339,26 +1352,32 @@ public sealed partial class FilePane : UserControl
         var keep = SelectedPaths.ToHashSet(PathUtil.Comparer);
         _items = present;
         ApplySort(keep);
-        _searchStatus.Text = L.T($"wyniki: {present.Count}");
+        SearchNote(L.T($"wyniki: {present.Count}"));
     }
 
-    void ShowUnreadable()
+    /// <summary>Ile elementów pominięto, bo są ukryte.</summary>
+    sealed class Skipped
     {
-        bool show = _unreadable > 0 && !_resultsMode && !_errorBox.IsVisible;
-        if (show) _unreadableText.Text = UnreadableNames.Text(_unreadable);
-        _unreadableText.IsVisible = show;
+        public int Count;
     }
 
-    static List<FileItem> Enumerate(string path, UnreadableNames unreadable, CancellationToken ct)
+    static List<FileItem> Enumerate(string path, UnreadableNames unreadable, CancellationToken ct, Skipped? hidden = null)
     {
         var list = new List<FileItem>();
+        bool showHidden = App.Config?.ShowHidden == true;
         // Na Linuksie .NET oznacza pliki od kropki jako Hidden - jedno ustawienie dla obu systemów.
         // IgnoreInaccessible = false: bez rekurencji dotyczy tylko samego folderu, a przy true folder bez
         // uprawnień wyglądał jak pusty (zamiast komunikatu o braku dostępu).
-        var opts = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = App.Config?.ShowHidden == true ? 0 : FileAttributes.Hidden | FileAttributes.System };
+        var opts = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
         foreach (var fsi in new DirectoryInfo(path).EnumerateFileSystemInfos("*", opts))
         {
             ct.ThrowIfCancellationRequested();
+            // Liczone tu, a nie pominięte przez .NET: pusta lista mówi, że w folderze są tylko ukryte pliki.
+            if (!showHidden && fsi.Name.StartsWith('.'))
+            {
+                if (hidden != null) hidden.Count++;
+                continue;
+            }
             if (unreadable.Check(fsi.Name, fsi.FullName)) continue;
             var item = ToItem(fsi);
             if (item != null) list.Add(item);
@@ -1367,7 +1386,7 @@ public sealed partial class FilePane : UserControl
     }
 
     /// <summary>Folder na serwerze SFTP. Pliki z kropką na początku są ukryte, jak lokalnie.</summary>
-    static async Task<List<FileItem>> EnumerateRemote(string uri, CancellationToken ct)
+    static async Task<List<FileItem>> EnumerateRemote(string uri, CancellationToken ct, Skipped? skipped = null)
     {
         var entries = await Remote.ListAsync(uri, ct);
         bool showHidden = App.Config?.ShowHidden == true;
@@ -1375,7 +1394,11 @@ public sealed partial class FilePane : UserControl
         foreach (var e in entries)
         {
             bool hidden = e.Name.StartsWith('.');
-            if (hidden && !showHidden) continue;
+            if (hidden && !showHidden)
+            {
+                if (skipped != null) skipped.Count++;
+                continue;
+            }
             var attrs = e.IsDirectory ? FileAttributes.Directory : FileAttributes.Normal;
             if (hidden) attrs |= FileAttributes.Hidden;
             list.Add(new FileItem
@@ -1495,7 +1518,7 @@ public sealed partial class FilePane : UserControl
 
     void ApplySort(HashSet<string>? select = null, bool scrollToSelection = false)
     {
-        ShowUnreadable(); // znika przy wynikach wyszukiwania, wraca z listą folderu
+        UpdateStrip(); // uwaga o nieczytelnych nazwach znika przy wynikach wyszukiwania, wraca z listą folderu
         string key = State.SortBy;
         bool desc = State.SortDescending;
         var source = _items;
@@ -1532,6 +1555,7 @@ public sealed partial class FilePane : UserControl
             _grid.ScrollIntoView(first, null);
             if (_thumbMode) _thumbs.ScrollIntoView(first);
         }
+        UpdateEmptyMessage();
         InfoChanged?.Invoke(this);
     }
 
@@ -1588,30 +1612,6 @@ public sealed partial class FilePane : UserControl
         foreach (var item in _folderItems) item.IsCut = App.Ops.IsCut(item.FullPath);
         if (!ReferenceEquals(_items, _folderItems))
             foreach (var item in _items) item.IsCut = App.Ops.IsCut(item.FullPath);
-    }
-
-    /// <summary>Akcja przycisku pod komunikatem (null = bez przycisku).</summary>
-    Action? _errorActionHandler;
-
-    void ShowError(string text, string? actionLabel = null, Action? action = null)
-    {
-        _items = new List<FileItem>();
-        _folderItems = _items;
-        _shown = _items;
-        _shownSet = new HashSet<FileItem>();
-        _grid.ItemsSource = null;
-        _grid.IsVisible = false;
-        _thumbs.ItemsSource = null;
-        UpdateViewHosts();
-        _error.Text = text;
-        _saveHostBar.IsVisible = false;
-        _errorActionHandler = action;
-        _errorAdmin.Content = actionLabel;
-        _errorAdmin.IsVisible = action != null;
-        _errorBox.IsVisible = true;
-        _unreadable = 0;
-        ShowUnreadable();
-        InfoChanged?.Invoke(this);
     }
 
     /// <summary>Nowe okno Explorer3000 jako root w tym folderze; pkexec pyta o hasło w oknie systemowym.</summary>
@@ -1700,7 +1700,7 @@ public sealed partial class FilePane : UserControl
     // Analiza
     // =====================================================================
 
-    bool NeedsAnalysis => IsShown && !IsThisPc && !IsVirtual && !_thumbMode && _grid.IsVisible && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
+    bool NeedsAnalysis => IsShown && !IsThisPc && !IsVirtual && !_thumbMode && !_failed && State.GetActiveColumns().Any(FileItem.AnalystKeys.Contains);
 
     void RequestFullAnalysis()
     {
@@ -1755,8 +1755,8 @@ public sealed partial class FilePane : UserControl
         foreach (var (col, key) in _keys)
         {
             if (key is "Name" or "Folder" || !LinuxColumns.Contains(key)) continue;
-            // Zaznaczona, ale schowana, bo panel jest za wąski (Data modyfikacji, Typ w zwykłym widoku).
-            string Label() => cols.Contains(key) && !col.IsVisible && !_resultsMode ? _headers[col] + " " + L.T("(ukryta - panel za wąski)") : _headers[col];
+            // Zaznaczona, ale schowana, bo panel jest za wąski (ColumnFit).
+            string Label() => cols.Contains(key) && !col.IsVisible ? _headers[col] + " " + L.T("(ukryta - panel za wąski)") : _headers[col];
             var mi = new MenuItem { Header = Label(), ToggleType = MenuItemToggleType.CheckBox, IsChecked = cols.Contains(key), StaysOpenOnClick = true };
             mi.Click += (_, _) =>
             {
@@ -1891,7 +1891,7 @@ public sealed partial class FilePane : UserControl
     {
         var paths = SelectedPaths;
         if (paths.Count == 0 || IsThisPc) return;
-        var data = DragData(paths);
+        var data = DragData(SelectedFileItems);
         try
         {
             // Z kosza tylko kopia (przeniesienie zostawiłoby opis bez pliku; do tego jest „Przywróć”).
@@ -1911,11 +1911,13 @@ public sealed partial class FilePane : UserControl
     /// Dane przeciągania: ścieżki dla paneli tej aplikacji i pliki (<c>text/uri-list</c> przez XDND) dla innych programów -
     /// menedżerów plików, przeglądarek (załącznik), edytorów.
     /// </summary>
-    DataTransfer DragData(IReadOnlyList<string> paths)
+    DataTransfer DragData(IReadOnlyList<FileItem> items)
     {
+        var paths = items.Select(i => i.FullPath).ToArray();
         var data = new DataTransfer();
         var own = new DataTransferItem();
-        own.Set(DragFormat, paths.ToArray());
+        own.Set(DragFormat, paths);
+        if (paths.Any(RemotePath.IsRemote)) own.Set(RemoteFoldersFormat, items.Where(i => i.IsDirectory).Select(i => i.FullPath).ToArray());
         data.Add(own);
         // Pliki z serwera: tylko dla paneli aplikacji (inne programy nie znają sftp:// tej aplikacji).
         if (!IsVirtual)
@@ -1953,10 +1955,10 @@ public sealed partial class FilePane : UserControl
 
     void Grid_TextInput(object? sender, TextInputEventArgs e)
     {
-        if (IsPlace || string.IsNullOrEmpty(e.Text)) return;
+        if (IsThisPc || string.IsNullOrEmpty(e.Text)) return;
         char c = e.Text[0];
         if (char.IsControl(c) || char.IsWhiteSpace(c)) return;
-        ShowSearch(_searchBar.IsVisible ? (_searchBox.Text ?? "") + e.Text : e.Text);
+        ShowSearch(Searching ? (_searchBox.Text ?? "") + e.Text : e.Text);
         e.Handled = true;
     }
 
@@ -1975,6 +1977,13 @@ public sealed partial class FilePane : UserControl
         }
         catch { }
         return Array.Empty<string>();
+    }
+
+    /// <summary>Same foldery z przeciąganych pozycji: z dysku i z serwera (do przypinania).</summary>
+    public static string[] FoldersFrom(IDataTransfer data)
+    {
+        var paths = PathsFrom(data);
+        return paths.Any(RemotePath.IsRemote) ? data.TryGetValue(RemoteFoldersFormat) ?? [] : paths.Where(Directory.Exists).ToArray();
     }
 
     (string Target, string Name) ResolveDropTarget(DragEventArgs e, string[] paths)
@@ -2054,11 +2063,7 @@ public sealed partial class FilePane : UserControl
                 HideDragLabel();
                 return;
             }
-            _dragText.Text = L.T("Przenieś do kosza");
-            var at = e.GetPosition(_overlay);
-            Canvas.SetLeft(_dragLabel, at.X + 16);
-            Canvas.SetTop(_dragLabel, at.Y + 22);
-            _dragLabel.IsVisible = true;
+            ShowDragLabel(L.T("Przenieś do kosza"), e);
             return;
         }
         var (target, name) = ResolveDropTarget(e, paths);
@@ -2072,11 +2077,16 @@ public sealed partial class FilePane : UserControl
         }
         // Podświetl folder z listy, do którego trafią pliki (przy upuszczaniu w puste miejsce - żaden).
         SetDropTarget(_shown.FirstOrDefault(i => i.IsDirectory && PathUtil.SamePath(i.FullPath, target)));
-        _dragText.Text = DropText(effect, name);
-        var p = e.GetPosition(_overlay);
-        Canvas.SetLeft(_dragLabel, p.X + 16);
-        Canvas.SetTop(_dragLabel, p.Y + 22);
-        _dragLabel.IsVisible = true;
+        ShowDragLabel(DropText(effect, name), e);
+    }
+
+    void ShowDragLabel(string text, DragEventArgs e)
+    {
+        _dragText.Text = text; // układ: etykieta idzie za kursorem na osobnej warstwie, nic obok niej nie stoi
+        var at = e.GetPosition(_overlay);
+        Canvas.SetLeft(_dragLabel, at.X + 16);
+        Canvas.SetTop(_dragLabel, at.Y + 22);
+        _dragLabel.Shown = true;
     }
 
     void Pane_Drop(object? sender, DragEventArgs e)
@@ -2116,7 +2126,7 @@ public sealed partial class FilePane : UserControl
 
     void HideDragLabel()
     {
-        _dragLabel.IsVisible = false;
+        _dragLabel.Shown = false;
         SetDropTarget(null);
     }
 
@@ -2164,11 +2174,16 @@ public sealed partial class FilePane : UserControl
         {
             Add(L.T("Zmień nazwę"), () => _ = RenameSelected(), Cmd.Rename, selected.Count == 1);
             if (sftp) Add(L.T("Utwórz skrót"), () => _ = CreateShortcut(), Cmd.CreateShortcut);
+            Add(L.T("Spakuj…"), () => _ = App.Ops.ZipAsync(SelectedPaths, State.CurrentPath), Cmd.Pack);
             Add(L.T("Usuń z serwera…"), () => _ = App.Ops.DeleteAsync(SelectedPaths, permanent: true), Cmd.Delete);
             cm.Items.Add(new Separator());
         }
         Add(L.T("Nowy folder"), () => _ = NewFolder(), Cmd.NewFolder);
         Add(selected.Count > 1 ? L.T("Kopiuj ścieżki") : L.T("Kopiuj ścieżkę"), CopyPathsAsText, Cmd.CopyPath);
+        // Zaznaczony folder albo ten, w którym jesteśmy. Zapisuje się sam adres, bez hasła.
+        var pinFolder = selected.Count == 1 && selected[0].IsDirectory ? selected[0].FullPath : any ? null : State.CurrentPath;
+        if (pinFolder != null && App.Ops.IsPinned(pinFolder)) Add(L.T("Odepnij z paska bocznego"), () => App.Ops.Unpin(pinFolder));
+        else if (pinFolder != null) Add(any ? L.T("Przypnij do paska bocznego") : L.T("Przypnij ten folder do paska bocznego"), () => App.Ops.Pin(pinFolder));
         // Tylko SFTP: ssh w terminalu od razu w tym folderze serwera.
         if (sftp)
         {
@@ -2351,8 +2366,8 @@ public sealed partial class FilePane : UserControl
         {
             Sep();
             var target = folderTarget;
-            if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska"), () => App.Ops.Unpin(target));
-            else Add(cm, background ? L.T("Przypnij ten folder do paska") : L.T("Przypnij do paska"), () => App.Ops.Pin(target));
+            if (App.Ops.IsPinned(target)) Add(cm, L.T("Odepnij z paska bocznego"), () => App.Ops.Unpin(target));
+            else Add(cm, background ? L.T("Przypnij ten folder do paska bocznego") : L.T("Przypnij do paska bocznego"), () => App.Ops.Pin(target));
             Add(cm, L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, target), Cmd.Terminal);
             if (AdminMode.Available && Directory.Exists(target)) Add(cm, L.T("Otwórz jako administrator"), () => OpenAsAdmin(target));
             if (SyncRunner.CanShowFolder(target)) Add(cm, L.T("Dodaj do synchronizacji…"), () => App.Ops.AddToSync(target));
@@ -2392,7 +2407,7 @@ public sealed partial class FilePane : UserControl
             Sep();
             var analyst = new MenuItem { Header = L.T("Akcje analityka") };
             var path = single!.FullPath;
-            Add(analyst, L.T("Oblicz hash"), () => App.Ops.ShowHashes(path), Cmd.Hash);
+            Add(analyst, L.T("Policz sumę kontrolną"), () => App.Ops.ShowHashes(path), Cmd.Hash);
             Add(analyst, L.T("Sprawdź w VirusTotal"), () => _ = App.Ops.OpenVirusTotalAsync(single));
             Add(analyst, L.T("Pochodzenie pliku"), () => App.Ops.ShowOrigin(path));
             Add(analyst, L.T("Rozszerzone atrybuty (xattr)"), () => App.Ops.ShowXattrs(path));
@@ -2416,7 +2431,7 @@ public sealed partial class FilePane : UserControl
             {
                 Add(cm, L.T("Nowy folder"), () => _ = NewFolder(), Cmd.NewFolder);
                 Add(cm, L.T("Nowy dokument tekstowy"), () => _ = NewTextFile(), Cmd.NewTextFile);
-                Add(cm, L.T("Ustaw ten folder jako domowy panelu"), SetCurrentAsHome, Cmd.SetHome);
+                Add(cm, L.T("Ustaw jako folder startowy panelu"), SetCurrentAsHome, Cmd.SetHome);
             }
         }
 
@@ -2432,7 +2447,7 @@ public sealed partial class FilePane : UserControl
             Add(cm, L.T("Właściwości"), () => PropertiesWindow.ShowFor(owner, background ? Array.Empty<FileItem>() : selected, State.CurrentPath), Cmd.Properties);
         Add(cm, L.T("Pokaż w systemowym menedżerze plików"), ShowInSystemFileManager, Cmd.SystemManager);
         Add(cm, L.T("Odśwież"), HardRefresh, Cmd.Refresh);
-        Add(cm, L.T("Własne akcje…"), () => App.Ops.EditCustomActions());
+        Add(cm, L.T("Własne akcje menu…"), () => App.Ops.EditCustomActions());
 
         // Usuń separatory na początku, końcu i podwójne.
         for (int i = cm.Items.Count - 1; i >= 0; i--)
@@ -2821,7 +2836,7 @@ public sealed partial class FilePane : UserControl
     // =====================================================================
 
     readonly Canvas _renameCanvas = new();
-    readonly TextBox _renameBox = new() { IsVisible = false, Padding = new Thickness(3, 0), MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center, BorderBrush = Look.Accent, BorderThickness = new Thickness(1) };
+    readonly TextBox _renameBox = new() { IsVisible = false, Padding = new Thickness(3, 0), MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center, BorderBrush = Look.AccentText, BorderThickness = new Thickness(1) };
     FileItem? _inlineItem;
 
     /// <summary>Pole edycji nad nazwą elementu. Enter zatwierdza, Esc zostawia starą nazwę, kliknięcie obok zatwierdza.</summary>
@@ -2841,15 +2856,16 @@ public sealed partial class FilePane : UserControl
         var row = _grid.GetVisualDescendants().OfType<DataGridRow>().FirstOrDefault(r => ReferenceEquals(r.DataContext, item) && r.IsVisible);
         if (row?.TranslatePoint(new Point(0, 0), _renameCanvas) is not Point origin) return;
         const double textLeft = 28; // ikona 16 z marginesami 4 i 8
-        _renameBox.FontSize = _grid.FontSize;
-        _renameBox.Height = row.Bounds.Height;
+        _renameBox.FontSize = _grid.FontSize; // układ: pole nazwy na osobnej warstwie, dokładnie nad nazwą w wierszu
+        _renameBox.Height = row.Bounds.Height; // układ: pole nazwy na osobnej warstwie, dokładnie nad nazwą w wierszu
+        // układ: pole nazwy na osobnej warstwie, dokładnie nad nazwą w wierszu
         _renameBox.Width = Math.Max(120, _grid.Columns[0].ActualWidth - textLeft);
         Canvas.SetLeft(_renameBox, origin.X + textLeft - 4);
         Canvas.SetTop(_renameBox, origin.Y);
         _renameBox.Text = item.Name;
         _inlineItem = item;
         item.IsRenaming = true;
-        _renameBox.IsVisible = true;
+        _renameBox.IsVisible = true; // układ: pole nazwy na osobnej warstwie, dokładnie nad nazwą w wierszu
         _renameBox.Focus();
         int len = item.IsDirectory ? item.Name.Length : Path.GetFileNameWithoutExtension(item.Name).Length;
         _renameBox.SelectionStart = 0;
@@ -2891,7 +2907,7 @@ public sealed partial class FilePane : UserControl
         if (_inlineItem is not { } item) return;
         _inlineItem = null;
         item.IsRenaming = false;
-        _renameBox.IsVisible = false;
+        _renameBox.IsVisible = false; // układ: pole nazwy na osobnej warstwie, dokładnie nad nazwą w wierszu
         var newName = Renamer.TypedName(item.Name, _renameBox.Text ?? "");
         if (refocus) _grid.Focus();
         if (!commit || newName.Length == 0 || newName == item.Name) return;
@@ -2982,7 +2998,7 @@ public sealed partial class FilePane : UserControl
     {
         State.HomePath = State.CurrentPath;
         StateChanged?.Invoke();
-        App.Ops.Status(L.T($"Folder domowy panelu: {State.CurrentPath}"));
+        App.Ops.Status(L.T($"Folder startowy panelu: {State.CurrentPath}"));
     }
 
     void ShowInSystemFileManager()
@@ -2999,6 +3015,9 @@ public sealed partial class FilePane : UserControl
     const int MaxResults = 5000;
     bool _suppressSearch;
 
+    /// <summary>W wierszu ścieżki jest pole szukania.</summary>
+    bool Searching => ReferenceEquals(_pathRow.Current, _searchBar);
+
     static Func<string, bool> SearchMatcher(string text)
     {
         if (text.Contains('*') || text.Contains('?'))
@@ -3011,14 +3030,43 @@ public sealed partial class FilePane : UserControl
 
     void ToggleSearch()
     {
-        if (_searchBar.IsVisible) CloseSearch(reload: true);
+        if (Searching) CloseSearch(reload: true);
         else ShowSearch("");
+    }
+
+    /// <summary>
+    /// Pole szukania stoi w miejscu ścieżki, więc musi się od niej wyraźnie różnić: lupa, ramka w kolorze głównym i lekko
+    /// zabarwione tło, takie same niezależnie od tego, gdzie jest klawiatura i mysz.
+    /// </summary>
+    static void MarkSearchBox(TextBox box)
+    {
+        foreach (var state in new[] { "", "PointerOver", "Focused" })
+        {
+            box.Resources["TextControlBorderBrush" + state] = Look.AccentText;
+            box.Resources["TextControlBackground" + state] = Look.AccentSoft;
+            box.Resources["TextControlPlaceholderForeground" + state] = Look.TextColor;
+        }
+        box.Resources["TextControlBorderThemeThickness"] = box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(2);
     }
 
     void ShowSearch(string initial)
     {
-        if (IsPlace) return;
-        _searchBar.IsVisible = true;
+        if (IsThisPc)
+        {
+            App.Ops.Status(L.T("Tu nie ma czego szukać. Najpierw otwórz dysk albo folder."));
+            return;
+        }
+        if (_failed)
+        {
+            App.Ops.Status(L.T("Tego folderu nie udało się wczytać, więc nie ma w czym szukać."));
+            return;
+        }
+        // Kosz to jedna lista bez podfolderów na dysku: szuka się tylko po nazwach na niej.
+        if (IsTrash) _searchScope.SelectedIndex = 0;
+        Pieces.Enable(_searchScope, !IsTrash, L.T("Szuka w całym koszu. Podfolderów i treści plików w koszu nie da się przeszukać."));
+        _searchBox.PlaceholderText = IsTrash ? L.T("Szukaj w koszu… (działają * i ?)") : L.T("Szukaj… (działają * i ?)");
+        _pathRow.Show(_searchBar);
+        MarkButton(_searchButton, true);
         _searchBox.Focus();
         if (initial.Length > 0)
         {
@@ -3044,15 +3092,17 @@ public sealed partial class FilePane : UserControl
             _searchBox.Text = "";
             _suppressSearch = false;
         }
-        _searchStatus.Text = "";
-        _searchBar.IsVisible = false;
+        _pathRow.Show(_pathBox);
+        MarkButton(_searchButton, false);
+        SearchNote("");
         if (!reload) return;
         if (active)
         {
             _items = _folderItems;
             ApplySort();
         }
-        _grid.Focus();
+        else UpdateEmptyMessage();
+        FocusList();
     }
 
     void SearchBox_KeyDown(object? sender, KeyEventArgs e)
@@ -3066,12 +3116,12 @@ public sealed partial class FilePane : UserControl
         {
             _searchTimer.Stop();
             RunSearch(immediate: true);
-            _grid.Focus();
+            FocusList();
             e.Handled = true;
         }
         else if (e.Key == Key.Down)
         {
-            _grid.Focus();
+            FocusList();
             e.Handled = true;
         }
     }
@@ -3084,18 +3134,16 @@ public sealed partial class FilePane : UserControl
         _searchCts = cts;
         var text = (_searchBox.Text ?? "").Trim();
         int scope = Math.Max(0, _searchScope.SelectedIndex);
-        ToolTip.SetTip(_searchStatus, null);
 
         if (text.Length == 0)
         {
-            if (_resultsMode || _filter.Length > 0)
-            {
-                _filter = "";
-                _resultsMode = false;
-                _items = _folderItems;
-                ApplySort();
-            }
-            _searchStatus.Text = "";
+            bool active = _resultsMode || _filter.Length > 0;
+            _filter = "";
+            _resultsMode = false;
+            _items = _folderItems;
+            SearchNote("");
+            if (active) ApplySort();
+            else UpdateEmptyMessage();
             return;
         }
 
@@ -3107,104 +3155,146 @@ public sealed partial class FilePane : UserControl
             _filter = text;
             _items = _folderItems;
             ApplySort();
-            _searchStatus.Text = L.T($"pasuje: {_shown.Count}") + errors;
+            SearchNote(L.T($"pasuje: {_shown.Count}") + errors);
+            if (_shown.Count > 0) _message.Hide();
+            else _message.Show(L.T("Nic tu nie pasuje"), IsTrash ? L.F("W koszu nie ma nic, co pasuje do „{0}”.", text) : L.F("W tym folderze nie ma nic, co pasuje do „{0}”.", text), SearchButtons(scope));
             return;
         }
 
-        if (IsArchive)
-        {
-            _searchStatus.Text = L.T("w archiwum: tylko filtr bieżącego folderu (zasięg „Ten folder”)");
-            return;
-        }
-
-        if (scope == ContentScope)
-        {
-            if (query.Text.Length == 0)
-            {
-                _filter = "";
-                _resultsMode = true;
-                _items = new List<FileItem>();
-                ApplySort();
-                _searchStatus.Text = L.T("Wpisz tekst do znalezienia w plikach") + errors;
-                return;
-            }
-            if (!immediate && query.Text.Length < ContentSearchMinChars)
-            {
-                // D19: na żywo dopiero od 3 znaków; wcześniejsze wyniki nie pasują już do tekstu.
-                _filter = "";
-                _resultsMode = true;
-                _items = new List<FileItem>();
-                ApplySort();
-                _searchStatus.Text = L.T("Wpisz co najmniej 3 znaki albo naciśnij Enter");
-                return;
-            }
-            await RunContentSearch(query, cts);
-            if (!cts.IsCancellationRequested) _searchStatus.Text += errors;
-            return;
-        }
-
-        if (scope == 2 && Locate.Tool == null)
-        {
-            _searchStatus.Text = L.T($"brak plocate ({SystemPackages.Hint(SystemPackages.Plocate)})");
-            return;
-        }
-
-        // plocate dostaje sam fragment nazwy (albo rozszerzenie z filtra), resztę filtrów sprawdzamy na wynikach.
-        var needle = query.Text.Length > 0 ? query.Text : query.SingleExtension is { } extension ? "*" + extension : "";
+        // Od tego miejsca lista pokazuje tylko wyniki. Gdy ich nie ma, komunikat mówi dlaczego i co dalej.
         _filter = "";
         _resultsMode = true;
         _items = new List<FileItem>();
         ApplySort();
+
+        if (IsArchive)
+        {
+            NoResults(L.T("Archiwum można przeszukać tylko w bieżącym folderze"), L.T("Żeby szukać głębiej, wypakuj archiwum do zwykłego folderu."), errors, SearchButtons(scope));
+            return;
+        }
+        if (scope == ContentScope && (IsRemote || !ContentSearch.Supported(State.CurrentPath)))
+        {
+            NoResults(L.T("Na serwerze nie da się szukać w treści plików"), L.T("Program musiałby najpierw pobrać wszystkie pliki. Szukaj po nazwie albo skopiuj folder na dysk."), errors, SearchButtons(scope));
+            return;
+        }
+        if (scope == ContentScope && query.Text.Length == 0)
+        {
+            NoResults(L.T("Wpisz tekst do znalezienia w plikach"), L.T("Filtry, np. typ:pdf, zawężają szukanie, ale tekst też jest potrzebny."), errors);
+            return;
+        }
+        if (scope == ContentScope && !immediate && query.Text.Length < ContentSearchMinChars)
+        {
+            // D19: na żywo dopiero od 3 znaków.
+            NoResults(L.T("Wpisz co najmniej 3 znaki albo naciśnij Enter"), "", errors);
+            return;
+        }
+        // plocate dostaje sam fragment nazwy (albo rozszerzenie z filtra), resztę filtrów sprawdzamy na wynikach.
+        var needle = query.Text.Length > 0 ? query.Text : query.SingleExtension is { } extension ? "*" + extension : "";
+        if (scope == 2 && Locate.Tool == null)
+        {
+            NoResults(L.T("Do szukania na całym komputerze brakuje programu"),
+                L.F("Potrzebny jest pakiet plocate. Po instalacji system tworzy spis wszystkich plików, co może potrwać kilka minut. Polecenie do terminala: {0}", SystemPackages.Hint(SystemPackages.Plocate)), errors,
+                [.. ProgramAdvice.Buttons(SystemPackages.Plocate, () => RunSearch(immediate: true), why => NoResults(L.T("Nie udało się zainstalować programu"), why, "", SearchButtons(scope))), .. SearchButtons(scope)]);
+            return;
+        }
         if (scope == 2 && needle.Length == 0)
         {
-            _searchStatus.Text = L.T("na całym komputerze wpisz też fragment nazwy albo jeden typ, np. typ:pdf") + errors;
+            NoResults(L.T("Wpisz też fragment nazwy"), L.T("Na całym komputerze sam filtr nie wystarczy. Dopisz fragment nazwy albo jeden typ, np. typ:pdf."), errors);
             return;
         }
 
+        SearchNote(L.T("szukam…"));
+        _message.Show(L.T("Szukam…"), "", Look.Button(L.T("Przerwij"), () =>
+        {
+            cts.Cancel();
+            NoResults(L.T("Przerwano szukanie"), "", "", RetrySearch());
+        }));
         try
         {
-            List<FileItem> results;
-            bool cut = false;
-            if (scope == 2)
-            {
-                _searchStatus.Text = L.T("szukam (plocate)…");
-                var raw = await Locate.SearchAsync(needle, MaxResults, cts.Token);
-                if (cts.IsCancellationRequested) return;
-                cut = raw.Count >= MaxResults;
-                results = await Task.Run(() => raw.Select(MakeItem).OfType<FileItem>().Where(i => query.Matches(i, TagsOf)).ToList(), cts.Token);
-            }
-            else
-            {
-                _searchStatus.Text = L.T("szukam…");
-                var bag = new List<FileItem>();
-                var root = State.CurrentPath;
-                var task = Task.Run(() => SearchRecursive(root, query, bag, cts.Token), cts.Token);
-                while (!task.IsCompleted)
-                {
-                    await Task.WhenAny(task, Task.Delay(500));
-                    if (cts.IsCancellationRequested) return;
-                    List<FileItem> snapshot;
-                    lock (bag) snapshot = bag.ToList();
-                    if (snapshot.Count != _items.Count)
-                    {
-                        SetResults(snapshot);
-                        _searchStatus.Text = L.T($"szukam… {snapshot.Count}");
-                    }
-                }
-                await task;
-                lock (bag) results = bag.ToList();
-            }
-            if (cts.IsCancellationRequested) return;
-            SetResults(results);
-            _searchStatus.Text = (cut || results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}")) + (scope == 2 ? " · plocate" : "") + errors;
+            if (scope == ContentScope) await RunContentSearch(query, errors, cts);
+            else await RunNameSearch(query, scope, needle, errors, cts);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!cts.IsCancellationRequested) _searchStatus.Text = L.T($"błąd: {ex.Message}");
+            if (cts.IsCancellationRequested) return;
+            // Spis plocate powstaje raz na dobę: tuż po instalacji jeszcze go nie ma.
+            if (ex is Locate.NoDatabaseException)
+                NoResults(L.T("System nie ma jeszcze spisu plików"), L.F("Szukanie na całym komputerze czyta spis, który system odnawia raz na dobę. Żeby utworzyć go teraz, wykonaj w terminalu: {0}", Locate.UpdateCommand), "",
+                    ProgramAdvice.Copy(Locate.UpdateCommand), RetrySearch());
+            else NoResults(L.T("Nie udało się przeszukać"), L.F("Odpowiedź systemu: {0}", SystemMessages.Explain(ex.Message)), "", RetrySearch());
         }
+    }
+
+    Button RetrySearch() => Look.Button(L.T("Spróbuj ponownie"), () => RunSearch(immediate: true));
+
+    /// <summary>Lista jest pusta: komunikat zamiast wyników, a pod listą krótko to samo.</summary>
+    void NoResults(string title, string text, string errors, params Button[] actions)
+    {
+        SearchNote((_shown.Count == 0 ? L.T("brak wyników") : L.T($"wyniki: {_shown.Count}")) + errors);
+        if (_shown.Count == 0) _message.Show(title, text, actions);
+        else _message.Hide();
+    }
+
+    /// <summary>Co jeszcze można zrobić, gdy nic nie znaleziono: poszukać szerzej (albo węziej, gdy szerzej się nie da).</summary>
+    Button[] SearchButtons(int scope)
+    {
+        var buttons = new List<Button>();
+        if (scope == 0 && !IsArchive && !IsTrash) buttons.Add(Look.Button(L.T("Szukaj w podfolderach"), () => _searchScope.SelectedIndex = 1));
+        if (scope != 0 && (IsArchive || scope == ContentScope && IsRemote)) buttons.Add(Look.Button(L.T("Szukaj w tym folderze"), () => _searchScope.SelectedIndex = 0));
+        if (scope == 1 && !IsRemote && !IsArchive) buttons.Add(Look.Button(L.T("Szukaj na całym komputerze"), () => _searchScope.SelectedIndex = 2));
+        if (scope == 2) buttons.Add(Look.Button(L.T("Szukaj w podfolderach"), () => _searchScope.SelectedIndex = 1));
+        buttons.Add(Look.Button(L.T("Wyczyść szukanie"), () => CloseSearch(reload: true)));
+        return buttons.ToArray();
+    }
+
+    async Task RunNameSearch(SearchQuery query, int scope, string needle, string errors, CancellationTokenSource cts)
+    {
+        List<FileItem> results;
+        bool cut = false;
+        if (scope == 2)
+        {
+            var raw = await Locate.SearchAsync(needle, MaxResults, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            cut = raw.Count >= MaxResults;
+            results = await Task.Run(() => raw.Select(MakeItem).OfType<FileItem>().Where(i => query.Matches(i, TagsOf)).ToList(), cts.Token);
+        }
+        else
+        {
+            var bag = new List<FileItem>();
+            var root = State.CurrentPath;
+            var task = Task.Run(() => SearchRecursive(root, query, bag, cts.Token), cts.Token);
+            while (!task.IsCompleted)
+            {
+                await Task.WhenAny(task, Task.Delay(500));
+                if (cts.IsCancellationRequested) return;
+                List<FileItem> snapshot;
+                lock (bag) snapshot = bag.ToList();
+                if (snapshot.Count == _items.Count) continue;
+                SetResults(snapshot);
+                SearchNote(L.T($"szukam… {snapshot.Count}"));
+            }
+            await task;
+            lock (bag) results = bag.ToList();
+        }
+        if (cts.IsCancellationRequested) return;
+        SetResults(results);
+        NothingFound(scope, query);
+        SearchNote((cut || results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}")) + errors,
+            scope == 2 ? L.T("Spis plików całego komputera (plocate) system odnawia raz na dobę: najnowszych plików może tu jeszcze nie być.") : null);
+    }
+
+    void NothingFound(int scope, SearchQuery query)
+    {
+        if (_shown.Count > 0) return;
+        _message.Show(L.T("Nic nie znaleziono"), scope switch
+        {
+            2 => L.T("Spis plików całego komputera system odnawia raz na dobę, więc najnowszych plików może w nim jeszcze nie być."),
+            ContentScope => L.F("Żaden plik w tym folderze i podfolderach nie zawiera „{0}”.", query.Text),
+            _ => L.T("W tym folderze i podfolderach nie ma takiej nazwy."),
+        } + (App.Config.ShowHidden || scope == 2 ? "" : " " + L.T("Ukryte pliki i foldery są pomijane.")), SearchButtons(scope));
     }
 
     /// <summary>Pozycja „W treści plików” na liście zasięgu szukania.</summary>
@@ -3214,61 +3304,50 @@ public sealed partial class FilePane : UserControl
     const int ContentSearchDelayMs = 800, NameSearchDelayMs = 220;
 
     /// <summary>Szukanie tekstu w zawartości plików folderu i podfolderów (Core ContentSearch); wyniki dochodzą w trakcie.</summary>
-    async Task RunContentSearch(SearchQuery query, CancellationTokenSource cts)
+    async Task RunContentSearch(SearchQuery query, string errors, CancellationTokenSource cts)
     {
-        var root = State.CurrentPath;
-        ToolTip.SetTip(_searchStatus, null);
-        if (!ContentSearch.Supported(root) || IsRemote)
-        {
-            _searchStatus.Text = ContentSearch.UnsupportedReason;
-            return;
-        }
-        _filter = "";
-        _resultsMode = true;
-        _items = new List<FileItem>();
-        ApplySort();
-
         var bag = new List<FileItem>();
-        var search = new ContentSearch(root, query.Text, new ContentSearchOptions
+        var search = new ContentSearch(State.CurrentPath, query.Text, new ContentSearchOptions
         {
             SkipHidden = !App.Config.ShowHidden,
             MaxHits = MaxResults,
             Filter = query.HasFilters ? f => query.Matches(f.Name, false, f.Size, f.Modified, () => FileLabels.Read(Path.Combine(f.Folder.FullPath, f.Name)).Tags) : null,
         });
-        try
+        var task = search.RunAsync(hit =>
         {
-            _searchStatus.Text = L.T("szukam w treści…");
-            var task = search.RunAsync(hit =>
-            {
-                if (MakeItem(hit.Path) is not { } item) return;
-                item.Match = hit.Text;
-                lock (bag) bag.Add(item);
-            }, cts.Token);
-            while (!task.IsCompleted)
-            {
-                await Task.WhenAny(task, Task.Delay(500));
-                if (cts.IsCancellationRequested) return;
-                List<FileItem> snapshot;
-                lock (bag) snapshot = bag.ToList();
-                if (snapshot.Count != _items.Count) SetResults(snapshot);
-                _searchStatus.Text = L.T($"szukam w treści… {snapshot.Count} · przejrzano {search.Progress.Searched:N0}");
-            }
-            await task;
+            if (MakeItem(hit.Path) is not { } item) return;
+            item.Match = hit.Text;
+            lock (bag) bag.Add(item);
+        }, cts.Token);
+        while (!task.IsCompleted)
+        {
+            await Task.WhenAny(task, Task.Delay(500));
             if (cts.IsCancellationRequested) return;
-            List<FileItem> results;
-            lock (bag) results = bag.ToList();
-            SetResults(results);
-            var p = search.Progress;
-            _searchStatus.Text = (results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}"))
-                                 + L.T($" · przejrzano {p.Searched:N0}") + (p.Binary + p.TooLarge > 0 ? L.T($" · pominięte binarne i duże: {p.Binary + p.TooLarge:N0}") : "")
-                                 + (p.NoTool == 0 ? "" : SandboxPreview.Blocked() == null ? L.T($" · PDF pominięte: {p.NoTool:N0} (doinstaluj poppler i bubblewrap)")
-                                     : L.T($" · PDF pominięte: {p.NoTool:N0} (system blokuje piaskownicę bwrap, patrz Pomoc)"));
-            ToolTip.SetTip(_searchStatus, L.T($"Przejrzane teksty i dokumenty: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte za duże: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}"));
+            List<FileItem> snapshot;
+            lock (bag) snapshot = bag.ToList();
+            if (snapshot.Count != _items.Count) SetResults(snapshot);
+            SearchNote(L.T($"szukam w treści… {snapshot.Count} · przejrzano {search.Progress.Searched:N0}"));
         }
-        catch (Exception ex)
-        {
-            if (!cts.IsCancellationRequested) _searchStatus.Text = L.T($"błąd: {ex.Message}");
-        }
+        await task;
+        if (cts.IsCancellationRequested) return;
+        List<FileItem> results;
+        lock (bag) results = bag.ToList();
+        SetResults(results);
+        NothingFound(ContentScope, query);
+        var p = search.Progress;
+        SearchNote((results.Count >= MaxResults ? L.T($"wyniki: {results.Count} (pierwsze {MaxResults})") : L.T($"wyniki: {results.Count}"))
+                   + (p.NoTool == 0 ? "" : L.T($" · pominięte PDF: {p.NoTool:N0}")) + L.T($" · przejrzano {p.Searched:N0}")
+                   + (p.Binary + p.TooLarge > 0 ? L.T($" · pominięte binarne i duże: {p.Binary + p.TooLarge:N0}") : "") + errors,
+            L.T($"Przejrzane teksty i dokumenty: {p.Searched:N0}\nPominięte binarne: {p.Binary:N0}\nPominięte za duże: {p.TooLarge:N0}\nBłędy odczytu: {p.Errors:N0}"),
+            p.NoTool == 0 ? null : new StripOffer("pdf", "", L.T("Program nie może teraz czytać tekstu z plików PDF."), L.T("Jak szukać w PDF…"), ExplainPdfSearch));
+    }
+
+    /// <summary>Dlaczego PDF są pomijane i co z tym zrobić: brak programów albo system blokuje piaskownicę.</summary>
+    async void ExplainPdfSearch()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        await new PreviewHelpWindow(L.T("Szukanie w plikach PDF")).ShowOverAsync(owner);
+        RunSearch(immediate: true);
     }
 
     void SetResults(List<FileItem> results)
@@ -3280,6 +3359,7 @@ public sealed partial class FilePane : UserControl
         }
         _items = results;
         ApplySort(SelectedPaths.ToHashSet());
+        if (_shown.Count > 0) _message.Hide(); // „Szukam…” nie zostaje na wynikach
         RefreshLabels(results, again: false);
     }
 

@@ -9,24 +9,15 @@
     <UserControl.Resources>
         <!-- Lekki szablon nazwy dla zwykłych plików (tysiące wierszy) -->
         <DataTemplate x:Key="NameTemplate">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Image Source="{Binding Icon}" Width="16" Height="16" Margin="2,0,7,0" />
-                <TextBlock Text="{Binding DisplayName, Mode=OneTime}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
-                                    <Setter Property="Visibility" Value="Hidden" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+            <!-- Za długa nazwa kończy się wielokropkiem, a znacznik gita zostaje widoczny -->
+            <DockPanel VerticalAlignment="Center">
+                <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="16" Height="16" Margin="2,0,7,0" />
                 <!-- Znacznik gita: M zmieniony, A dodany, U nowy, D usunięty, R przemianowany, ! konflikt -->
-                <TextBlock FontSize="11" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center">
+                <TextBlock DockPanel.Dock="Right" FontSize="11" FontWeight="Bold" Width="12" Margin="6,0,0,0" TextAlignment="Center" VerticalAlignment="Center">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                            <!-- Miejsce na literę jest zawsze: stan gita przychodzi po chwili i nie może skrócić nazwy -->
+                            <Setter Property="Visibility" Value="Hidden" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Git}" Value="{x:Static s:GitState.Modified}">
                                     <Setter Property="Visibility" Value="Visible" />
@@ -55,7 +46,7 @@
                                 <DataTrigger Binding="{Binding Git}" Value="{x:Static s:GitState.Renamed}">
                                     <Setter Property="Visibility" Value="Visible" />
                                     <Setter Property="Text" Value="R" />
-                                    <Setter Property="Foreground" Value="{DynamicResource E3AccentBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource E3AccentTextBrush}" />
                                     <Setter Property="ToolTip" Value="{l:T 'git: przemianowany'}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Git}" Value="{x:Static s:GitState.Conflicted}">
@@ -68,7 +59,18 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-            </StackPanel>
+                <TextBlock Text="{Binding DisplayName, Mode=OneTime}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                    <Setter Property="Visibility" Value="Hidden" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
         </DataTemplate>
         <!-- Kafelek widoku miniatur: miniatura (albo ikona) w kwadracie i nazwa w dwóch wierszach -->
         <DataTemplate x:Key="ThumbTemplate">
@@ -136,7 +138,7 @@
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <ProgressBar Height="3" MinHeight="3" MinWidth="140" Margin="0,2,0,0"
                                  Minimum="0" Maximum="1" Value="{Binding DriveUsage, Mode=OneWay}"
-                                 Foreground="{DynamicResource E3AccentBrush}" />
+                                 Foreground="{DynamicResource E3AccentTextBrush}" />
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
@@ -149,33 +151,57 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Pasek panelu w dwóch wierszach: ścieżka na całą szerokość, pod nią wstecz, w górę, dom, dyski, szukaj, tarcza, odśwież -->
             <StackPanel Grid.Row="0" Margin="6,6,6,4">
-            <DockPanel Margin="0,0,0,4">
-                <!-- Nazwa gałęzi gita; bez repozytorium jej nie ma -->
-                <Border x:Name="GitChip" DockPanel.Dock="Right" Visibility="Collapsed" CornerRadius="6" BorderThickness="1"
-                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Padding="8,2" Margin="6,0,0,0">
-                    <TextBlock x:Name="GitText" FontSize="12" MaxWidth="220" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </Border>
+            <Grid Height="32" Margin="0,0,0,4">
                 <TextBox x:Name="PathBox" VerticalContentAlignment="Center"
                          ToolTip="{l:T 'Wpisz ścieżkę i naciśnij Enter'}"
                          KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostKeyboardFocus" />
-            </DockPanel>
+                <!-- Wyszukiwanie zajmuje miejsce ścieżki, więc lista pod spodem się nie rusza. -->
+                <!-- W wąskim panelu pole i zakres dzielą się miejscem (stała szerokość zakresu zostawiała na wpisywanie kilka pikseli). -->
+                <Grid x:Name="SearchBar" Visibility="Hidden">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" MaxWidth="206" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="FiltersButton" Grid.Column="2" Content="{l:T 'Filtry'}" Padding="9,5" Margin="6,0,0,0"
+                            ToolTip="{l:T 'Typ, rozmiar i data. Można też wpisać, np. typ:pdf rozmiar:&gt;100MB'}" Click="Filters_Click" />
+                    <Button Grid.Column="3" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="{l:T 'Zakończ szukanie i pokaż ścieżkę (Esc)'}" Click="SearchClose_Click" />
+                    <ComboBox x:Name="SearchScope" Grid.Column="1" MaxWidth="200" HorizontalAlignment="Stretch" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
+                        <ComboBoxItem Content="{l:T 'Ten folder'}" />
+                        <ComboBoxItem Content="{l:T 'Z podfolderami'}" />
+                        <ComboBoxItem Content="{l:T 'Cały komputer (Everything)'}" />
+                        <ComboBoxItem Content="{l:T 'W treści plików'}" ToolTip="{l:T 'Tekst w plikach tekstowych (do 20 MB) i dokumentach docx, xlsx i odt, w tym folderze i podfolderach'}" />
+                    </ComboBox>
+                    <!-- Pole szukania stoi w miejscu ścieżki, więc musi się od niej wyraźnie różnić: lupa, tło i ramka w kolorze głównym. -->
+                    <Border CornerRadius="4" Background="{DynamicResource E3AccentSoftBrush}" />
+                    <ui:TextBox x:Name="SearchBox" PlaceholderText="{l:T 'Szukaj… (działają * i ?)'}" Background="Transparent"
+                                TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown">
+                        <ui:TextBox.Icon>
+                            <ui:SymbolIcon Symbol="Search24" Foreground="{DynamicResource E3AccentTextBrush}" />
+                        </ui:TextBox.Icon>
+                    </ui:TextBox>
+                    <Border CornerRadius="4" BorderThickness="2" BorderBrush="{DynamicResource E3AccentTextBrush}" IsHitTestVisible="False" />
+                </Grid>
+            </Grid>
             <DockPanel x:Name="HeaderBar" LastChildFill="False">
                 <!-- „⋯” pierwszy: DockPanel daje mu miejsce przed innymi, więc w wąskim panelu nie wypada za krawędź -->
                 <Button x:Name="MoreButton" DockPanel.Dock="Right" Padding="8,5" Margin="2,0,0,0" Content="⋯" Visibility="Collapsed" ToolTip="{l:T 'Więcej'}" Click="More_Click" />
                 <Button x:Name="BackButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Wstecz (Alt+←, boczny przycisk myszy)'}" Click="Back_Click">
                     <ui:SymbolIcon Symbol="ArrowLeft24" />
                 </Button>
-                <Button x:Name="ForwardButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Dalej (Alt+→, boczny przycisk myszy)'}" Click="Forward_Click">
+                <Button x:Name="ForwardButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Naprzód (Alt+→, boczny przycisk myszy)'}" Click="Forward_Click">
                     <ui:SymbolIcon Symbol="ArrowRight24" />
                 </Button>
-                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'W górę (Backspace)'}" Click="Up_Click">
+                <Button DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Folder wyżej (Backspace)'}" Click="Up_Click">
                     <ui:SymbolIcon Symbol="ArrowUp24" />
                 </Button>
-                <Button x:Name="HomeButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Folder domowy panelu'}" Click="Home_Click">
+                <Button x:Name="HomeButton" DockPanel.Dock="Left" Padding="7,5" Margin="0,0,2,0" ToolTip="{l:T 'Folder startowy panelu'}" Click="Home_Click">
                     <ui:SymbolIcon Symbol="Home24" />
                 </Button>
                 <Button x:Name="DrivesButton" DockPanel.Dock="Left" Padding="8,5" Margin="0,0,6,0" ToolTip="{l:T 'Dyski i szybkie lokalizacje'}" Content="{l:T 'Dyski ▾'}" Click="Drives_Click" />
@@ -201,78 +227,16 @@
             </DockPanel>
             </StackPanel>
 
-            <StackPanel Grid.Row="1">
-            <!-- Baner nad listą: udział SMB spoza „Hosty” (zapis) albo FTP bez szyfrowania na serwerze z FTPS (przełączenie) -->
-            <Border x:Name="SaveHostBar" Margin="6,0,6,6" Padding="10,6" CornerRadius="6" BorderThickness="1" Visibility="Collapsed"
-                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
-                <!-- Szeroki panel: tekst i przycisk w jednym wierszu; wąski (SaveHostBar_SizeChanged): przycisk pod tekstem -->
-                <Grid SizeChanged="SaveHostBar_SizeChanged">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <ui:SymbolIcon x:Name="SaveHostIcon" Grid.Column="0" Symbol="Server24" Margin="0,0,8,0" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                    <TextBlock x:Name="SaveHostText" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                    <ui:Button x:Name="SaveHostButton" Grid.Column="2" Appearance="Primary" Padding="12,4" VerticalAlignment="Center" Click="SaveHost_Click" />
-                    <Button Grid.Column="3" Content="✕" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="{l:T 'Nie teraz (do ponownego uruchomienia programu)'}" Click="SaveHostClose_Click" />
-                </Grid>
-            </Border>
-
-            <!-- Wyszukiwanie -->
-            <!-- W wąskim panelu pole i zakres dzielą się miejscem (stała szerokość zakresu zostawiała na wpisywanie kilka pikseli). -->
-            <Grid x:Name="SearchBar" Margin="6,0,6,4" Visibility="Collapsed">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" MaxWidth="206" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Button x:Name="FiltersButton" Grid.Column="2" Content="{l:T 'Filtry'}" Padding="9,5" Margin="6,0,0,0"
-                        ToolTip="{l:T 'Typ, rozmiar i data. Można też wpisać, np. typ:pdf rozmiar:&gt;100MB'}" Click="Filters_Click" />
-                <Button Grid.Column="3" Content="✕" Padding="9,5" Margin="6,0,0,0" ToolTip="{l:T 'Zamknij wyszukiwanie (Esc)'}" Click="SearchClose_Click" />
-                <ComboBox x:Name="SearchScope" Grid.Column="1" MaxWidth="200" HorizontalAlignment="Stretch" Margin="6,0,0,0" SelectionChanged="SearchScope_SelectionChanged">
-                    <ComboBoxItem Content="{l:T 'Ten folder'}" />
-                    <ComboBoxItem Content="{l:T 'Z podfolderami'}" />
-                    <ComboBoxItem Content="{l:T 'Cały komputer (Everything)'}" />
-                    <ComboBoxItem Content="{l:T 'W treści plików'}" ToolTip="{l:T 'Tekst w plikach tekstowych (do 20 MB) i dokumentach docx, xlsx i odt, w tym folderze i podfolderach'}" />
-                </ComboBox>
-                <TextBlock x:Name="SearchStatus" Grid.Row="1" Grid.ColumnSpan="4" Margin="2,2,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Style.Triggers>
-                                <Trigger Property="Text" Value="">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <ui:TextBox x:Name="SearchBox" PlaceholderText="{l:T 'Szukaj… (działają * i ?)'}"
-                            TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
-            </Grid>
-            </StackPanel>
-
             <!-- Odstęp wokół listy: zawsze jest gdzie kliknąć (PPM = menu bieżącego folderu), nawet przy pełnej liście.
                  Tło Transparent łapie kliknięcia; obsługa myszy listy jest podpięta do tego obramowania. -->
-            <Border x:Name="FilesHost" Grid.Row="2" Margin="4,0,4,4" Padding="8,2,8,16" Background="Transparent">
+            <Border x:Name="FilesHost" Grid.Row="2" Margin="4,0,4,0" Padding="8,2,8,4" Background="Transparent">
             <local:FileGrid x:Name="Files"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       SelectionMode="Extended" SelectionUnit="FullRow"
                       HeadersVisibility="Column" GridLinesVisibility="None"
                       CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
                       CanUserReorderColumns="False" CanUserSortColumns="True"
+                      ScrollViewer.VerticalScrollBarVisibility="Visible" VerticalScrollBarVisibility="Visible"
                       RowHeight="26" MinRowHeight="22"
                       EnableRowVirtualization="True"
                       VirtualizingPanel.IsVirtualizing="True"
@@ -282,7 +246,9 @@
                 <local:FileGrid.RowStyle>
                     <Style TargetType="DataGridRow">
                         <Setter Property="Background" Value="Transparent" />
-                        <Setter Property="BorderThickness" Value="0" />
+                        <!-- Kreski na górze i na dole są zawsze, tylko przezroczyste: przeciąganie nad folderem je koloruje i nic się nie przesuwa -->
+                        <Setter Property="BorderThickness" Value="0,1.5" />
+                        <Setter Property="BorderBrush" Value="Transparent" />
                         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Style.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -309,8 +275,7 @@
                             <!-- Folder, do którego trafią przeciągane pliki -->
                             <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource E3SelectionBrush}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource E3AccentBrush}" />
-                                <Setter Property="BorderThickness" Value="1.5" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource E3AccentTextBrush}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -332,15 +297,17 @@
                         </Setter>
                     </Style>
                 </local:FileGrid.CellStyle>
+                <!-- MinWidth to miejsce na nagłówek. Bez niego kolumny, które się nie mieszczą (widok analityka w wąskim panelu),
+                     DataGrid ściska do 20 pikseli, a z nim lista przewija się w poziomie. -->
                 <local:FileGrid.Columns>
-                    <DataGridTemplateColumn Header="{l:T 'Nazwa'}" Width="*" MinWidth="140" SortMemberPath="Name" CanUserSort="True"
+                    <DataGridTemplateColumn Header="{l:T 'Nazwa'}" Width="*" MinWidth="160" SortMemberPath="Name" CanUserSort="True"
                                             CellTemplate="{StaticResource NameTemplate}" />
-                    <DataGridTextColumn Header="{l:T 'Folder'}" Binding="{Binding ParentFolder}" Width="220" SortMemberPath="Folder" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Trafienie'}" Binding="{Binding Match}" Width="320" SortMemberPath="Match" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Data modyfikacji'}" Binding="{Binding ModifiedText}" Width="128" SortMemberPath="Modified" />
-                    <DataGridTextColumn Header="{l:T 'Data utworzenia'}" Binding="{Binding CreatedText}" Width="128" SortMemberPath="Created" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Typ'}" Binding="{Binding TypeName}" Width="120" SortMemberPath="Type" />
-                    <DataGridTextColumn Header="{l:T 'Rozmiar'}" Binding="{Binding SizeText}" Width="82" SortMemberPath="Size">
+                    <DataGridTextColumn Header="{l:T 'Folder'}" Binding="{Binding ParentFolder}" Width="220" MinWidth="110" SortMemberPath="Folder" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Trafienie'}" Binding="{Binding Match}" Width="320" MinWidth="110" SortMemberPath="Match" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Data modyfikacji'}" Binding="{Binding ModifiedText}" Width="128" MinWidth="128" SortMemberPath="Modified" />
+                    <DataGridTextColumn Header="{l:T 'Data utworzenia'}" Binding="{Binding CreatedText}" Width="128" MinWidth="128" SortMemberPath="Created" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Typ'}" Binding="{Binding TypeName}" Width="120" MinWidth="64" SortMemberPath="Type" />
+                    <DataGridTextColumn Header="{l:T 'Rozmiar'}" Binding="{Binding SizeText}" Width="82" MinWidth="82" SortMemberPath="Size">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right" />
@@ -349,8 +316,8 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="{l:T 'Atrybuty'}" Binding="{Binding AttributesText}" Width="70" SortMemberPath="Attributes" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="SHA-256" Binding="{Binding A.Sha256Text}" Width="150" SortMemberPath="Sha256" Visibility="Collapsed">
+                    <DataGridTextColumn Header="{l:T 'Atrybuty'}" Binding="{Binding AttributesText}" Width="84" MinWidth="84" SortMemberPath="Attributes" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="SHA-256" Binding="{Binding A.Sha256Text}" Width="150" MinWidth="150" SortMemberPath="Sha256" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
@@ -359,9 +326,9 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="SHA-1" Binding="{Binding A.Sha1Text}" Width="300" SortMemberPath="Sha1" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
-                    <DataGridTextColumn Header="MD5" Binding="{Binding A.Md5Text}" Width="250" SortMemberPath="Md5" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
-                    <DataGridTextColumn Header="{l:T 'Podpis'}" Binding="{Binding A.SignatureText}" Width="210" SortMemberPath="Signature" Visibility="Collapsed">
+                    <DataGridTextColumn Header="SHA-1" Binding="{Binding A.Sha1Text}" Width="300" MinWidth="150" SortMemberPath="Sha1" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
+                    <DataGridTextColumn Header="MD5" Binding="{Binding A.Md5Text}" Width="250" MinWidth="150" SortMemberPath="Md5" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas" />
+                    <DataGridTextColumn Header="{l:T 'Podpis'}" Binding="{Binding A.SignatureText}" Width="210" MinWidth="120" SortMemberPath="Signature" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -376,7 +343,7 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Mark-of-the-Web" Binding="{Binding A.MotwText}" Width="190" SortMemberPath="Motw" Visibility="Collapsed">
+                    <DataGridTextColumn Header="Mark-of-the-Web" Binding="{Binding A.MotwText}" Width="190" MinWidth="140" SortMemberPath="Motw" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -385,10 +352,10 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="ADS" Binding="{Binding A.AdsText}" Width="48" SortMemberPath="Ads" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Firma'}" Binding="{Binding A.Company}" Width="160" SortMemberPath="Company" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Wersja'}" Binding="{Binding A.Version}" Width="110" SortMemberPath="Version" Visibility="Collapsed" />
-                    <DataGridTextColumn Header="{l:T 'Oryginalna nazwa'}" Binding="{Binding A.OrigName}" Width="160" SortMemberPath="OrigName" Visibility="Collapsed">
+                    <DataGridTextColumn Header="ADS" Binding="{Binding A.AdsText}" Width="60" MinWidth="60" SortMemberPath="Ads" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Firma'}" Binding="{Binding A.Company}" Width="160" MinWidth="96" SortMemberPath="Company" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Wersja'}" Binding="{Binding A.Version}" Width="110" MinWidth="84" SortMemberPath="Version" Visibility="Collapsed" />
+                    <DataGridTextColumn Header="{l:T 'Oryginalna nazwa'}" Binding="{Binding A.OrigName}" Width="160" MinWidth="140" SortMemberPath="OrigName" Visibility="Collapsed">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -448,7 +415,7 @@
                                         </MultiTrigger>
                                         <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
                                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource E3SelectionBrush}" />
-                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource E3AccentBrush}" />
+                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource E3AccentTextBrush}" />
                                         </DataTrigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -471,26 +438,20 @@
             <Border x:Name="ChildColumn" Grid.Row="2" Width="250" HorizontalAlignment="Right" Visibility="Collapsed" Margin="0,0,4,4"
                     BorderThickness="1,0,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
 
-            <StackPanel x:Name="ErrorBox" Grid.Row="2" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}"
-                        HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock x:Name="ErrorText" TextWrapping="Wrap"
-                           Margin="24,24,24,12" TextAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <!-- Np. „Zmień na SFTP i połącz” po wykryciu innego protokołu na porcie -->
-                <Button x:Name="ErrorAction" Visibility="Collapsed" HorizontalAlignment="Center" Click="ErrorAction_Click" />
-            </StackPanel>
+            <!-- Komunikat w miejscu listy: pusto, wczytywanie, błąd (FilePane.Message.cs) -->
+            <local:ListMessage x:Name="Message" Grid.Row="2" />
 
             <!-- Prostokąt zaznaczania (przytrzymanie LPM i przeciągnięcie) - ten sam układ co lista -->
             <Canvas x:Name="MarqueeCanvas" Grid.Row="2" IsHitTestVisible="False" ClipToBounds="True">
                 <Rectangle x:Name="MarqueeRect" Visibility="Collapsed" StrokeThickness="1"
-                           Stroke="{DynamicResource E3AccentBrush}" Fill="{DynamicResource E3SelectionBrush}" Opacity="0.6" />
+                           Stroke="{DynamicResource E3AccentTextBrush}" Fill="{DynamicResource E3SelectionBrush}" Opacity="0.6" />
             </Canvas>
 
             <!-- Zmiana nazwy w miejscu (F2, nowy folder, Nowy → dokument): pole nad nazwą w wierszu -->
             <Canvas x:Name="RenameCanvas" Grid.Row="2" ClipToBounds="True">
                 <TextBox x:Name="RenameBox" Visibility="Collapsed" Padding="3,0" MinHeight="0" MinWidth="0"
                          VerticalContentAlignment="Center" BorderThickness="1"
-                         BorderBrush="{DynamicResource E3AccentBrush}" />
+                         BorderBrush="{DynamicResource E3AccentTextBrush}" />
             </Canvas>
 
             <!-- Etykieta przy kursorze podczas przeciągania: "Przenieś do: ..." / "Kopiuj do: ..." -->
@@ -500,6 +461,9 @@
                     <TextBlock x:Name="DragLabelText" Foreground="{DynamicResource E3OnAccentBrush}" FontWeight="SemiBold" />
                 </Border>
             </Popup>
+
+            <!-- Wiersz pod listą o stałej wysokości (FilePane.Strip.cs) -->
+            <Border x:Name="StripHost" Grid.Row="3" />
         </Grid>
     </Border>
 </UserControl>

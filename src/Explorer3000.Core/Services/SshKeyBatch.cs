@@ -27,13 +27,21 @@ public sealed class SshKeyTarget
     /// <summary>„użytkownik@adres:port”.</summary>
     public string Address => $"{Connection.User}@{Connection.Host}:{Connection.Port}";
 
-    /// <summary>Obecne logowanie: „hasło”, „klucz id_rsa” albo „ten klucz” (gdy to klucz instalowany).</summary>
-    public string Login(string? keyPath) => Connection.Auth == RemoteAuth.Key
-        ? SshKeyBatch.SamePath(Connection.KeyPath, keyPath) ? L.T("ten klucz") : L.T($"klucz {Path.GetFileName(Connection.KeyPath)}")
-        : L.T("hasło");
+    /// <summary>Do tabeli: port tylko wtedy, gdy jest inny niż zwykle.</summary>
+    public string ShortAddress => $"{Connection.User}@{Connection.Host}" + (Connection.Port == 22 ? "" : ":" + Connection.Port);
 
-    /// <summary>Przez co instalujemy: „pliki SFTP” albo „terminal SSH (jednorazowe SFTP)”.</summary>
-    public string Via => OneOff ? L.T("terminal SSH (jednorazowe SFTP)") : L.T("pliki SFTP");
+    /// <summary>Jak program loguje się teraz: „hasło”, „klucz id_rsa” albo „automatycznie”.</summary>
+    public string Login => Connection.Auth switch
+    {
+        RemoteAuth.Key or RemoteAuth.Auto when !string.IsNullOrEmpty(Connection.KeyPath) => L.T($"klucz {Path.GetFileName(Connection.KeyPath)}"),
+        RemoteAuth.Auto => L.T("automatycznie"),
+        _ => L.T("hasło"),
+    };
+
+    /// <summary>Dymek wiersza: pełny adres, droga, którą trafi klucz, i notatki hosta.</summary>
+    public string Details => Address + "\n" + (OneOff ? L.T("Klucz trafi przez terminal SSH (jedno połączenie SFTP na tym samym porcie).") : L.T("Klucz trafi przez pliki SFTP.")) +
+                             (Connection.Auth == RemoteAuth.Auto ? "\n" + L.T("Logowanie automatyczne: najpierw klucze, a gdy żaden nie pasuje, hasło.") : "") +
+                             (Host.Notes.Length > 0 ? "\n" + Host.Notes : "");
 
     /// <summary>
     /// Host jako cel instalacji: pierwsze pliki SFTP, a bez nich pierwszy terminal SSH. Null = host nie ma ani jednego
@@ -158,6 +166,9 @@ public sealed class SshKeyInstallItem(SshKeyTarget target)
     /// <summary>Opis błędu albo uwaga (np. klucz hosta odrzucony, zalogowano hasłem).</summary>
     public string? Message { get; internal set; }
 
+    /// <summary>Błąd w dwóch słowach, do kolumny tabeli („złe hasło”, „nie odpowiada”).</summary>
+    public string? Reason { get; internal set; }
+
     /// <summary>Jednorazowe połączenie: użytkownik zaufał kluczowi serwera - do zapisania w sposobie SSH (<see cref="SshKeyBatch.StoreHostKey"/>).</summary>
     public bool HostKeyLearned { get; internal set; }
 
@@ -166,14 +177,77 @@ public sealed class SshKeyInstallItem(SshKeyTarget target)
 
     public string StateText => State switch
     {
-        SshKeyInstallState.Waiting => "czeka",
-        SshKeyInstallState.Running => "instalowanie…",
-        SshKeyInstallState.Added => "zainstalowano",
-        SshKeyInstallState.AlreadyPresent => L.T("klucz już był"),
-        SshKeyInstallState.Skipped => L.T("pominięto"),
-        SshKeyInstallState.Cancelled => "przerwano",
-        _ => L.T("błąd"),
-    } + (string.IsNullOrEmpty(Message) ? "" : ": " + Message);
+        SshKeyInstallState.Waiting => L.T("czeka"),
+        SshKeyInstallState.Running => L.T("wgrywam…"),
+        SshKeyInstallState.Added => L.T("wgrany"),
+        SshKeyInstallState.AlreadyPresent => L.T("już był"),
+        SshKeyInstallState.Skipped => L.T("pominięty"),
+        SshKeyInstallState.Cancelled => L.T("przerwano"),
+        _ => Reason ?? L.T("błąd"),
+    };
+}
+
+/// <summary>
+/// „Loguj się kluczem”: zawsze jest jeden następny krok. Najpierw klucz trafia na zaznaczone serwery, potem te, na których
+/// już jest, przełącza się na logowanie nim. Wyniki zostają do zamknięcia okna, więc ponowienie nieudanych nie gubi udanych.
+/// </summary>
+public sealed class SshKeySteps(SshKeyPicker picker, string keyPath)
+{
+    readonly Dictionary<string, SshKeyInstallItem> _results = new();
+
+    public SshKeyPicker Picker { get; private set; } = picker;
+
+    public SshKeyInstallItem? ResultOf(string hostId) => _results.GetValueOrDefault(hostId);
+
+    /// <summary>Lista od nowa z bazy (po przełączeniu hosty logują się inaczej); zaznaczenie i wyniki zostają.</summary>
+    public void Reload(HostsDatabase db)
+    {
+        var fresh = new SshKeyPicker(db);
+        foreach (var id in Picker.Selected) fresh.Set(id, true);
+        Picker = fresh;
+    }
+
+    /// <summary>Wyniki tej partii zastępują poprzednie wyniki tych samych serwerów.</summary>
+    public void Start(SshKeyBatch batch)
+    {
+        foreach (var item in batch.Items) _results[item.Target.HostId] = item;
+    }
+
+    List<SshKeyTarget> Selected(Func<SshKeyInstallItem?, bool> which) => Picker.SelectedTargets().Where(t => which(ResultOf(t.HostId))).ToList();
+
+    /// <summary>Zaznaczone, na których się nie udało albo które pominięto.</summary>
+    public List<SshKeyTarget> Failed => Selected(r => r is { Succeeded: false });
+
+    /// <summary>Krok 1: zaznaczone, których jeszcze nie próbowano, a gdy takich nie ma i nie ma czego przełączyć, nieudane.</summary>
+    public List<SshKeyTarget> ToUpload => Selected(r => r == null) is { Count: > 0 } fresh ? fresh : Ready.Count > 0 ? [] : Failed;
+
+    /// <summary>Krok 2: klucz już tam jest, a program loguje się jeszcze inaczej.</summary>
+    public List<SshKeyTarget> ToSwitch => ToUpload.Count > 0 ? [] : Ready;
+
+    List<SshKeyTarget> Ready => Selected(r => r is { Succeeded: true }).Where(t => !Uses(t)).ToList();
+
+    /// <summary>Zaznaczone, które nie logują się jeszcze tym kluczem („Przełącz bez wgrywania”).</summary>
+    public List<SshKeyTarget> NotUsing => Picker.SelectedTargets().Where(t => !Uses(t)).ToList();
+
+    bool Uses(SshKeyTarget t) => t.Connection.Auth is RemoteAuth.Key or RemoteAuth.Auto && SshKeyBatch.SamePath(t.Connection.KeyPath, keyPath);
+
+    public static string UploadText(int n) => n == 0 ? L.T("Wgraj klucz na serwery") : L.T($"Wgraj klucz na {n} {L.Pl(n, "serwer", "serwery", "serwerów")}");
+    public static string SwitchText(int n) => L.T($"Przełącz {n} {L.Pl(n, "serwer", "serwery", "serwerów")} na klucz");
+
+    /// <summary>Zdanie obok przycisku: co zrobi.</summary>
+    public string Hint(bool encryptedKey) => ToSwitch.Count == 0 ? L.T("Krok 1 z 2: klucz trafi na zaznaczone serwery.")
+        : encryptedKey ? L.T("Krok 2 z 2: serwery zapytają o hasło do klucza.") : L.T("Krok 2 z 2: od teraz te serwery nie zapytają o hasło.");
+
+    /// <summary>Wynik partii jednym zdaniem i czy wszystko się udało.</summary>
+    public static (string Text, bool Ok) Summary(IReadOnlyCollection<SshKeyInstallItem> items)
+    {
+        int done = items.Count(i => i.Succeeded), failed = items.Count(i => i.State == SshKeyInstallState.Failed), rest = items.Count - done - failed;
+        var text = L.T($"Klucz jest na {done} z {items.Count} serwerów.");
+        if (failed > 0) text += " " + L.T($"Błędy: {failed}.");
+        if (rest > 0) text += " " + L.T($"Pominięte: {rest}.");
+        if (failed > 0) text += " " + L.T("Powód widać w kolumnie „Klucz”, dokładniej po najechaniu.");
+        return (text, done == items.Count);
+    }
 }
 
 /// <summary>Przełączenie hostów na klucz albo na hasło: połączenia do rozłączenia i wpisy magazynu haseł do usunięcia.</summary>
@@ -214,7 +288,7 @@ public sealed class SshKeyBatch
         {
             foreach (var item in Items)
             {
-                item.Message = null;
+                item.Message = item.Reason = null;
                 item.HostKeyLearned = false;
                 if (ct.IsCancellationRequested)
                 {
@@ -243,6 +317,7 @@ public sealed class SshKeyBatch
                 {
                     item.State = SshKeyInstallState.Failed;
                     item.Message = Describe(item.Target, ex);
+                    item.Reason = Reason(item.Target, ex);
                 }
                 progress?.Report(item);
             }
@@ -353,15 +428,29 @@ public sealed class SshKeyBatch
         _ => ex.Message.Replace("\r", "").Replace("\n\n", " ").Replace('\n', ' '),
     };
 
+    /// <summary>Ten sam błąd w dwóch, trzech słowach; null = nieznany.</summary>
+    static string? Reason(SshKeyTarget t, Exception ex) => ex switch
+    {
+        HostKeyChangedException => L.T("inny klucz serwera"),
+        SshOperationTimeoutException => L.T("nie odpowiada"),
+        SocketException => L.T("brak połączenia"),
+        SftpPermissionDeniedException => L.T("brak uprawnień"),
+        SshConnectionException sc when sc.Message.Contains("subsystem", StringComparison.OrdinalIgnoreCase) => L.T("serwer bez SFTP"),
+        _ when ex is SshAuthenticationException || ex.InnerException is SshAuthenticationException => t.Connection.Auth == RemoteAuth.Key ? L.T("klucz odrzucony") : L.T("złe hasło"),
+        _ => null,
+    };
+
     // ---------------------------------------------------------- zmiany bazy
 
     /// <summary>
     /// „Przełącz na logowanie tym kluczem” dla hostów: host dostaje klucz (terminal SSH i połączenia kluczem), połączenia
-    /// SFTP hosta logujące się hasłem jako ten sam użytkownik co cel instalacji przechodzą na klucz. Zwraca połączenia
+    /// SFTP hosta logujące się hasłem jako ten sam użytkownik co cel instalacji przechodzą na klucz, a te z logowaniem
+    /// automatycznym (domyślnym) próbują go jako pierwszego. Zwraca połączenia
     /// do rozłączenia i wpisy magazynu do usunięcia (hasło konta albo hasło do poprzedniego klucza - nie pasują do nowego).
     /// Wołać w <c>HostActions.Save(db => …)</c>; hosty szuka po Id w <paramref name="db"/>.
     /// </summary>
-    public static SshKeySwitchResult SwitchToKey(HostsDatabase db, IEnumerable<SshKeyTarget> targets, string keyPath)
+    /// <param name="sharing">Wspólne ustawienia są włączone (<see cref="HostKeys.KeepOwn"/>).</param>
+    public static SshKeySwitchResult SwitchToKey(HostsDatabase db, IEnumerable<SshKeyTarget> targets, string keyPath, bool sharing = false)
     {
         var changed = new List<RemoteConnection>();
         var secrets = new List<string>();
@@ -370,7 +459,9 @@ public sealed class SshKeyBatch
         {
             if (db.Hosts.FirstOrDefault(h => h.Id == t.HostId) is not { } host) continue;
             hosts++;
+            var before = host.Clone();
             host.KeyPath = keyPath;
+            HostKeys.KeepOwn(host, before, sharing);
             foreach (var (_, c) in HostEdit.FileMethods(host))
             {
                 if (c.Protocol != RemoteProtocol.Sftp) continue;
@@ -383,6 +474,13 @@ public sealed class SshKeyBatch
                 {
                     c.Auth = RemoteAuth.Key;
                     c.KeyPath = keyPath;
+                }
+                else if (c.Auth == RemoteAuth.Auto && string.Equals(c.User, t.Connection.User, StringComparison.Ordinal))
+                {
+                    if (SamePath(c.KeyPath, keyPath)) continue;
+                    c.KeyPath = keyPath; // zostaje automatycznie: ten klucz idzie pierwszy, a zapamiętane hasło jest w zapasie
+                    changed.Add(c);
+                    continue;
                 }
                 else continue;
                 changed.Add(c);

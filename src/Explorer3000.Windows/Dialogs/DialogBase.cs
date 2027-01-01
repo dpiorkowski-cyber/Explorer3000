@@ -1,7 +1,9 @@
+using Explorer3000.Controls;
 using Explorer3000.Services;
 using System.Windows;
 using System.Windows.Controls;
 using Wpf.Ui.Controls;
+using Button = System.Windows.Controls.Button;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace Explorer3000.Dialogs;
@@ -13,6 +15,7 @@ public abstract class DialogBase : FluentWindow
     {
         Title = title;
         Width = width;
+        MinWidth = MinHeight = 0; // motyw daje oknom co najmniej 460 na 320: pod krótkim pytaniem zostawała pusta połowa okna
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         ExtendsContentIntoTitleBar = true;
@@ -60,6 +63,81 @@ public abstract class DialogBase : FluentWindow
         ContentRendered += (_, _) => Dispatcher.BeginInvoke(Close);
     }
 
+    readonly DockPanel _root = new();
+    Notice? _status;
+
+    /// <summary>
+    /// Miejsce na wynik albo błąd, zawsze widoczne nad przyciskami, poza przewijaną częścią. Pierwsze użycie musi być
+    /// w trakcie budowania okna, bo dopiero ono rezerwuje miejsce; wysokość ustala <see cref="StatusLines"/>.
+    /// W oknie z własnym układem (przyciski nie są ostatnim wierszem treści) lepszy jest zwykły <see cref="Notice"/> nad nimi.
+    /// </summary>
+    public Notice Status
+    {
+        get
+        {
+            if (_status != null) return _status;
+            _status = new Notice(StatusLines) { Margin = new Thickness(20, 0, 20, 10) };
+            DockPanel.SetDock(_status, Dock.Bottom);
+            if (_root.Children.Count > 0) _root.Children.Insert(_root.Children.Count - 1, _status); // układ: raz, przy budowaniu okna, zanim dostanie rozmiar
+            return _status;
+        }
+    }
+
+    /// <summary>Ile linii ma <see cref="Status"/>. Ustawiać przed pierwszym użyciem.</summary>
+    public int StatusLines { get; init; } = 2;
+
+    /// <summary>
+    /// Zdanie obok przycisków: co się stanie po kliknięciu głównego. Zajmuje miejsce do przycisków, dłuższe się skraca.
+    /// Pierwsze użycie przed <see cref="SetBody"/>.
+    /// </summary>
+    public TextBlock Hint => _hint ??= new Func<TextBlock>(() =>
+    {
+        var t = Steady.Line(Label("", secondary: true, size: 13));
+        t.VerticalAlignment = VerticalAlignment.Center;
+        t.Margin = new Thickness(0, 16, 16, 0); // jak odstęp nad przyciskami
+        return t;
+    })();
+
+    TextBlock? _hint;
+
+    /// <summary>Główny przycisk okna: robi to samo co Enter.</summary>
+    protected static Button Primary(string text, Action run) => Button(text, run, primary: true);
+
+    protected static Button Button(string text, Action run, bool primary = false)
+    {
+        var b = primary
+            ? new Wpf.Ui.Controls.Button { Content = text, MinWidth = 90, Appearance = ControlAppearance.Primary, IsDefault = true }
+            : new Button { Content = text, MinWidth = 90 };
+        b.Click += (_, _) => run();
+        return b;
+    }
+
+    /// <summary>Czerwony przycisk dla tego, czego nie da się cofnąć („Usuń trwale”). Enter nigdy go nie naciska.</summary>
+    protected static Button Danger(string text, Action run)
+    {
+        var b = new Wpf.Ui.Controls.Button
+        {
+            Content = text, MinWidth = 90, Background = Look.Danger, MouseOverBackground = Look.Danger, PressedBackground = Look.Danger,
+            Foreground = Look.OnDanger, PressedForeground = Look.OnDanger, BorderBrush = Look.Danger, MouseOverBorderBrush = Look.Danger, PressedBorderBrush = Look.Danger,
+        };
+        b.Click += (_, _) => run();
+        return b;
+    }
+
+    protected static Button Cancel(string? text = null) => new() { Content = text ?? L.T("Anuluj"), MinWidth = 90, IsCancel = true };
+
+    /// <summary>Ostatni wiersz okna. Wyjście bez zmian („Anuluj”, „Zamknij”) stoi zawsze na końcu, w każdym oknie w tym samym miejscu.</summary>
+    protected static StackPanel Buttons(params UIElement[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        foreach (var b in buttons)
+        {
+            if (row.Children.Count > 0 && b is FrameworkElement next) next.Margin = new Thickness(8, 0, 0, 0);
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
     readonly List<UIElement> _later = new();
     double _height;
 
@@ -102,7 +180,7 @@ public abstract class DialogBase : FluentWindow
     /// Ostatni wiersz treści z przyciskami („Zapisz”, „Anuluj”): idzie na dół okna, poza przewijaną część, więc nie
     /// rusza się, gdy treść nad nim jest krótsza albo dłuższa.
     /// </summary>
-    static FrameworkElement? TakeFooter(UIElement body)
+    FrameworkElement? TakeFooter(UIElement body)
     {
         var rows = (body as ScrollViewer)?.Content as StackPanel ?? body as StackPanel;
         if (rows is not { Orientation: Orientation.Vertical, Children: { Count: > 1 } children }) return null;
@@ -110,6 +188,14 @@ public abstract class DialogBase : FluentWindow
         children.Remove(last);
         var margin = rows.Margin;
         rows.Margin = new Thickness(margin.Left, margin.Top, margin.Right, 0);
+        if (_hint != null)
+        {
+            var row = new DockPanel();
+            DockPanel.SetDock(last, Dock.Right);
+            row.Children.Add(last);
+            row.Children.Add(_hint);
+            last = row;
+        }
         return new System.Windows.Controls.Border { Child = last, Margin = new Thickness(margin.Left, 0, margin.Right, margin.Bottom) };
     }
 
@@ -131,7 +217,7 @@ public abstract class DialogBase : FluentWindow
         }
         if (_fitScreen && body is not ScrollViewer)
             body = new ScrollViewer { Content = body, Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var root = new DockPanel();
+        var root = _root;
         root.SetResourceReference(Panel.BackgroundProperty, "E3WindowBrush");
         var bar = new TitleBar { ShowMaximize = false, ShowMinimize = false };
         bar.SetBinding(TitleBar.TitleProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this }); // okno operacji zmienia tytuł
@@ -142,6 +228,7 @@ public abstract class DialogBase : FluentWindow
             DockPanel.SetDock(footer, Dock.Bottom);
             root.Children.Add(footer);
         }
+        if (_status != null) root.Children.Add(_status);
         root.Children.Add(body);
         Content = root;
     }

@@ -40,11 +40,13 @@ public static class HostImport
     }
 
     /// <summary>Hosty z pliku konfiguracji ssh (domyślnie ~/.ssh/config). Brak pliku = pusta lista.</summary>
-    public static List<HostImportItem> FromSshConfig(string? path = null, string? home = null)
+    /// <param name="mustRead">Plik jest, a nie da się go odczytać: wyjątek z powodem zamiast pustej listy (import z menu).</param>
+    public static List<HostImportItem> FromSshConfig(string? path = null, string? home = null, bool mustRead = false)
     {
         path ??= SshConfigPath;
         home ??= Home;
         if (!File.Exists(path)) return new();
+        if (mustRead) File.OpenRead(path).Dispose();
         var blocks = new List<SshBlock> { new() { Patterns = { "*" } } }; // opcje przed pierwszym Host dotyczą wszystkich
         ReadSshConfig(path, home, blocks, 0);
         return HostsFromBlocks(blocks, home, "~/.ssh/config");
@@ -66,6 +68,9 @@ public static class HostImport
         catch { return; }
         ParseSshLines(lines, home, blocks, depth);
     }
+
+    /// <summary>„${ZMIENNA}” w ścieżce klucza, jak rozwija ją ssh; nieustawiona zostaje bez zmian.</summary>
+    static readonly Regex EnvRx = new(@"\$\{([^}]+)\}", RegexOptions.Compiled);
 
     static readonly Regex KeywordRx = new(@"^(\S+?)(?:\s*=\s*|\s+)(.*)$", RegexOptions.Compiled);
 
@@ -199,7 +204,7 @@ public static class HostImport
             string? key = null;
             if (opts.TryGetValue("identityfile", out var idf) && Tokens(idf).FirstOrDefault() is { Length: > 0 } idPath && !idPath.Equals("none", StringComparison.OrdinalIgnoreCase))
             {
-                key = idPath.Replace("%d", home).Replace("%u", Environment.UserName).Replace("%h", address).Replace("%r", user).Replace("%%", "%");
+                key = EnvRx.Replace(idPath, m => Environment.GetEnvironmentVariable(m.Groups[1].Value) is { Length: > 0 } e ? e : m.Value).Replace("%d", home).Replace("%u", Environment.UserName).Replace("%h", address).Replace("%r", user).Replace("%%", "%");
                 key = ExpandTilde(key, home);
                 if (!Path.IsPathRooted(key)) key = Path.Combine(home, key);
                 key = Path.GetFullPath(key);

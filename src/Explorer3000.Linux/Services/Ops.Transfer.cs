@@ -131,9 +131,19 @@ public sealed partial class Ops
     /// <returns>False: anulowano (też wtedy, gdy przerwanie przyszło przy otwartym oknie konfliktów, np. z zamykania programu).</returns>
     async Task<bool> AskConflictsAsync(TransferPlan plan, List<TransferStep> conflicts, CancellationToken abort)
     {
+        plan.Trash = Trash.ForReplaced(); // dokańczana operacja: czy z niego korzystać, wie jej dziennik
+        if (conflicts.Count == 0) return !abort.IsCancellationRequested || Cancelled();
         // Okno schowane w tle w czasie przygotowań: pytanie o zastąpienie musi się pokazać.
-        if (conflicts.Count > 0 && !_w.IsVisible) _w.Show();
-        if ((conflicts.Count == 0 || await Dialogs.Conflicts(_w, conflicts, plan.Steps.Count, plan.TargetDir)) && !abort.IsCancellationRequested) return true;
+        if (!_w.IsVisible) _w.Show();
+        var (room, instant) = await Task.Run(() => (Trash.RoomFor(plan.TargetDir), Transfer.IsInstant(plan)));
+        long others = await ConflictTable.OthersAsync(plan, conflicts, TimeSpan.FromMilliseconds(400), abort);
+        var table = new ConflictTable(conflicts, plan.Steps.Count, plan.TargetDir, room, App.Config.KeepReplaced, others, instant);
+        if (await ConflictDialog.AskAsync(_w, plan, table) && !abort.IsCancellationRequested) return true;
+        return Cancelled();
+    }
+
+    bool Cancelled()
+    {
         Status(L.T("Anulowano"));
         return false;
     }
@@ -250,8 +260,9 @@ public sealed partial class Ops
             undo = await Task.Run(() => TransferUndo.Of(plan.IsMove, steps, targetName) with { Trashed = trashed, Work = run.Kind });
             if (previous != null) _history.Remove(previous);
             PushUndo(undo);
-            _w.ShowToast($"{summary} → {targetName}", L.T("Cofnij"), Undo);
-            summary += L.T(" (Ctrl+Z cofa)");
+            var (offer, note) = TransferWords.UndoPromise(plan.IsMove, steps);
+            _w.ShowToast($"{summary} → {targetName}", offer ? L.T("Cofnij") : null, offer ? Undo : null);
+            summary += note;
         }
         Status(summary);
         _w.RefreshVisiblePanes();
@@ -437,6 +448,9 @@ public sealed partial class Ops
                 failed.Dismiss();
                 return;
             }
+            if (await Task.Run(() => before.WouldLoseReplaced)
+                && !await Dialogs.Confirm(_w, L.T("Zrób to jako administrator"), L.T("Administrator nie ma dostępu do Twojego kosza. Stare wersje plików, które zostały do zastąpienia, przepadną."),
+                    L.T("Zastąp bez kosza"), L.T("Anuluj"), danger: true)) return;
             string noun = Noun(before.IsMove), targetName = PathUtil.DisplayName(before.TargetDir);
             OperationRow? row = null;
             var progress = new LatestProgress<SyncProgress>(p =>
@@ -486,7 +500,7 @@ public sealed partial class Ops
                 undo = await Task.Run(() => TransferUndo.Of(before.IsMove, done.Steps, targetName));
                 if (previous != null) _history.Remove(previous);
                 PushUndo(undo);
-                summary += L.T(" (Ctrl+Z cofa)");
+                summary += TransferWords.UndoPromise(before.IsMove, done.Steps).Note;
             }
             else summary += L.T(" (jako administrator, Ctrl+Z tego nie cofnie)");
             Status(summary);
@@ -528,7 +542,7 @@ public sealed partial class Ops
         row.IsEnabled = false;
         using var busy = Busy();
         Status(before.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
-        var result = await Task.Run(() => Transfer.Undo(before.IsMove, before.Steps(withUnfinished: true)));
+        var result = await Task.Run(() => Transfer.Undo(before.IsMove, before.Steps(withUnfinished: true), Trash.ForReplaced()));
         var target = PathUtil.DisplayName(before.TargetDir);
         var text = UndoneText(before.IsMove, result, target);
         row.Dismiss();
@@ -542,7 +556,8 @@ public sealed partial class Ops
     {
         var text = isMove
             ? L.T($"Cofnięto przeniesienie do „{targetName}”: {Fmt.Count(result.Done)} wróciło na miejsce")
-            : L.T($"Cofnięto kopiowanie do „{targetName}”: usunięto {Fmt.Count(result.Done)} kopii");
+            : L.T($"Cofnięto kopiowanie do „{targetName}”: usunięto {result.Done:N0} {L.Pl(result.Done, "kopię", "kopie", "kopii")}");
+        if (result.Restored > 0) text += L.T($", stare wersje wróciły z kosza: {result.Restored:N0}");
         if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (zastąpiły istniejące pliki albo oryginału już nie ma)");
         if (result.Kept > 0) text += L.T($". Zostawiono to, co po kopiowaniu zmieniono lub dodano, i kopie plików, których oryginał się zmienił ({Fmt.Count(result.Kept)})");
         return text;

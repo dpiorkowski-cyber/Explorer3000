@@ -170,8 +170,9 @@ public sealed partial class Operations
             {
                 Status(t.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
                 using var busy = Busy();
-                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps));
-                bool canRedo = result.Completed.Count > 0 && t.Trashed.Count == 0;
+                var result = await Task.Run(() => Transfer.Undo(t.IsMove, t.Steps, ReplacedBin.Create()));
+                // Ponowienie niczego nie zastępuje, więc po powrocie starych wersji zrobiłoby tylko część tamtej operacji.
+                bool canRedo = result.Completed.Count > 0 && t.Trashed.Count == 0 && t.Steps.All(s => s.Replaced == null);
                 if (canRedo) PushRedo(new TransferRedo(t.IsMove, result.Completed, t.TargetName));
                 var text = UndoneText(t.IsMove, result, t.TargetName);
                 if (t.Trashed.Count > 0)

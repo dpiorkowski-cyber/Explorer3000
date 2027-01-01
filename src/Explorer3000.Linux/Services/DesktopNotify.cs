@@ -18,7 +18,7 @@ public static class DesktopNotify
     /// <summary>Nazwa wpisu .desktop: bez niej Plasma nie zostawia powiadomienia w historii.</summary>
     public const string DesktopEntry = "explorer3000";
 
-    public static string Failed => L.T("Nie udało się pokazać powiadomienia pulpitu (brak notify-send i gdbus albo magistrali sesji).");
+    public static string Failed => L.T("Nie udało się pokazać powiadomienia. Jeśli w systemie nie ma programu notify-send, zainstaluj pakiet libnotify (w Debianie i Ubuntu: libnotify-bin).");
 
     public static bool Send(string title, string body, string? icon = null)
     {

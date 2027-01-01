@@ -324,8 +324,9 @@ public static class SyncRunner
 
     /// <summary>Pytanie o oznaczenie folderów celu (po pierwszej udanej synchronizacji z okna).</summary>
     public static string MarkQuestion(IEnumerable<string> roots) =>
-        L.T("Oznaczyć folder docelowy jako cel tego zadania?") + "\n\n" + string.Join("\n", roots.Select(r => "• " + r)) + "\n\n" +
-        L.F("W folderze powstanie mały plik {0} (identyfikator, nazwa zadania i data - bez haseł). Przed każdą synchronizacją program sprawdzi, czy znacznik jest na miejscu. Gdy dysk nie jest podłączony albo zamontowany (a w jego miejscu jest pusty folder na dysku systemowym) albo podłączono inny dysk, synchronizacja zostanie wstrzymana, zamiast kopiować wszystko w złe miejsce i zapychać dysk systemowy.", SyncTargets.MarkerName); // L.F: stała w $"" dałaby napis bez klucza
+        L.T("Przed każdą synchronizacją program sprawdzi, czy dysk z tym folderem jest podłączony. Gdy go nie będzie, wstrzyma synchronizację, zamiast kopiować w złe miejsce.") + "\n\n" +
+        string.Join("\n", roots.Select(r => "• " + r)) + "\n\n" +
+        L.F("W folderze powstanie do tego mały plik {0}, bez haseł.", SyncTargets.MarkerName); // L.F: stała w $"" dałaby napis bez klucza
 
     public static string ModeDescription(SyncMode mode) => mode switch
     {

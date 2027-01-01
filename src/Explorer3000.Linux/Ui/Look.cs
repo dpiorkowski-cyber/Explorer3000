@@ -25,7 +25,10 @@ public static class Look
     public static Color ToColor(Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
     public static Argb ToArgb(Color c) => new(c.A, c.R, c.G, c.B);
 
+    /// <summary>Kolor główny jako tło: przyciski, paski, zaznaczona zakładka.</summary>
     public static readonly IBrush Accent = Of(ThemeSlot.Accent);
+    /// <summary>Kolor główny jako napis, ikona albo cienka ramka: jaśniejszy, bo na tle panelu musi dać się przeczytać.</summary>
+    public static readonly IBrush AccentText = Of(ThemeSlot.AccentText);
     /// <summary>Napis na tle w kolorze głównym (aktywna zakładka, etykieta przeciągania).</summary>
     public static readonly IBrush OnAccent = Of(ThemeSlot.OnAccent);
     /// <summary>Miejsce upuszczenia i włączony przycisk.</summary>

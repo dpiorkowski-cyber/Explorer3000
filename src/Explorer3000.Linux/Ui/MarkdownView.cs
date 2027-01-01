@@ -35,7 +35,7 @@ static class MarkdownView
                 return new Border
                 {
                     Child = ht,
-                    BorderBrush = Look.Accent,
+                    BorderBrush = Look.AccentText,
                     BorderThickness = new Thickness(0, 0, 0, 1),
                     Padding = new Thickness(0, 0, 0, 3),
                     Margin = new Thickness(0, 18, 0, 6),
@@ -51,7 +51,7 @@ static class MarkdownView
             case Quote q:
                 return new Border
                 {
-                    BorderBrush = Look.Accent,
+                    BorderBrush = Look.AccentText,
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     Padding = new Thickness(10, 2, 0, 2),
                     Margin = new Thickness(0, 0, 0, 8),
@@ -129,7 +129,7 @@ static class MarkdownView
             // Odnośnik tylko wygląda jak odnośnik: podgląd niczego sam nie otwiera, adres widać w dymku.
             if (s.Link != null)
             {
-                run.Foreground = Look.Accent;
+                run.Foreground = Look.AccentText;
                 run.TextDecorations = TextDecorations.Underline;
             }
             inlines.Add(run);

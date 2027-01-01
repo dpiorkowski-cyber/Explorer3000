@@ -75,7 +75,8 @@ public static partial class TempFiles
         {
             if (Directory.Exists(Notes))
                 foreach (var note in Directory.GetFiles(Notes, "*.txt")) CleanNoted(note);
-            foreach (var name in new[] { "archiwa", "przesylanie" }) // i18n: bez tłumaczenia (nazwy folderów)
+            RemoteCopies.CleanUp(RemoteCopies.Root, DateTime.UtcNow - CacheAge);
+            foreach (var name in new[] { "archiwa", "przesylanie", "pakowanie" }) // i18n: bez tłumaczenia (nazwy folderów)
                 if (new DirectoryInfo(Cache(name)) is { Exists: true } cache)
                     foreach (var old in cache.EnumerateFileSystemInfos().Where(e => e.LastWriteTimeUtc < DateTime.UtcNow - CacheAge).ToList())
                         try { TreeDelete.DeleteForced(old.FullName); }

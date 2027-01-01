@@ -3,16 +3,17 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Explorer3000.Linux.Services.Portal;
 using Explorer3000.Linux.Services.X11;
+using Explorer3000.Services;
 
 namespace Explorer3000.Linux.Ui;
 
-/// <summary>⚙ → „Okna otwierania i zapisu…”: backend portalu (część 1) i pasek folderów X11 (część 2).</summary>
+/// <summary>⚙ → Ustawienia programu → „Okna otwierania i zapisu…”: backend portalu (część 1) i pasek folderów X11 (część 2).</summary>
 public sealed class FileDialogsWindow : DialogWindow
 {
     readonly MainWindow _main;
     readonly CheckBox _portal = new() { Content = L.T("Używaj Explorer3000 jako okna otwierania i zapisu plików") };
-    readonly StackPanel _status = new() { Spacing = 2 };
-    readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    readonly Notice _state = new(4);
+    readonly Button _restart, _details;
     readonly CheckBox _bar = new() { Content = L.T("Pasek folderów przy oknach otwierania i zapisu (X11)") };
     bool _busy;
 
@@ -23,10 +24,12 @@ public sealed class FileDialogsWindow : DialogWindow
         Body.Children.Add(Look.Text(
             L.T("Gdy program prosi o wybór pliku (np. „Prześlij plik” w przeglądarce), pokaże się okno Explorer3000 z folderami otwartymi w panelach, przypiętymi i ulubionymi. Działa w programach korzystających z portalu XDG: Chrome i Chromium, programy Flatpak, GTK4 i nowsze Qt. Firefox: about:config → widget.use-xdg-desktop-portal.file-picker = 1."), 13, muted: true));
         Body.Children.Add(_portal);
-        _status.MinHeight = 64; // opis stanu ma od jednej do czterech linii
-        _actions.MinHeight = 32;
-        Body.Children.Add(_status);
-        Body.Children.Add(_actions);
+        Body.Children.Add(_state);
+        _restart = Look.Button(L.T("Odśwież usługę okien wyboru plików"), async () => await Restart(this, _main),
+            L.T("Inne programy zauważą zmianę dopiero po odświeżeniu tej usługi albo po ponownym zalogowaniu. Polecenie: ") + PortalSetup.RestartCommand);
+        _details = Look.Button(L.T("Szczegóły techniczne…"), () => _ = Dialogs.Info(this, L.T("Okna otwierania i zapisu"), string.Join("\n\n", PortalSetup.Describe(PortalSetup.Status()))),
+            L.T("Pliki i usługi, od których zależy to ustawienie"));
+        Body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _restart, _details } });
 
         Body.Children.Add(new Border { Height = 1, Background = Look.Stroke, Margin = new Thickness(0, 6) });
         Body.Children.Add(Look.Text(L.T("Pasek folderów"), 15, bold: true));
@@ -35,7 +38,7 @@ public sealed class FileDialogsWindow : DialogWindow
         Body.Children.Add(_bar);
         if (!Xlib.IsX11Session)
         {
-            _bar.IsEnabled = false;
+            Pieces.Enable(_bar, false, L.T("Działa tylko w sesji X11"));
             Body.Children.Add(Look.Text(L.T("Niedostępne w sesji Wayland: system nie pozwala programom obserwować ani sterować cudzymi oknami."), 12, muted: true));
         }
         _bar.IsChecked = App.Config.FolderBarEnabled;
@@ -60,35 +63,26 @@ public sealed class FileDialogsWindow : DialogWindow
         _busy = true;
         _portal.IsChecked = s.Enabled;
         _busy = false;
-        _portal.IsEnabled = s.XdpInstalled;
+        Pieces.Enable(_portal, s.XdpInstalled || s.Enabled, L.T("Najpierw zainstaluj xdg-desktop-portal"));
+        Pieces.Enable(_restart, s.XdpInstalled, L.T("Najpierw zainstaluj xdg-desktop-portal"));
 
-        _status.Children.Clear();
         if (!s.XdpInstalled)
-            _status.Children.Add(Look.Text(L.T("Brak xdg-desktop-portal w systemie: zainstaluj pakiet xdg-desktop-portal."), 12, muted: true));
-        foreach (var line in PortalSetup.Describe(s))
-        {
-            var t = Look.Text(line, 12, muted: true);
-            _status.Children.Add(t);
-        }
-        if (s.Enabled && s.NeedsSystemPortalFile)
-            _status.Children.Add(Look.Text(
-                s.UsesPortalsConf
-                    ? L.T("Ta wersja xdg-desktop-portal czyta pliki portalu tylko z /usr/share. Pakiety .deb, .rpm i pacmana instalują je same; w wersji tar.gz użyj przycisku niżej (wymaga hasła).")
-                    : L.T("Ta wersja xdg-desktop-portal (bez portals.conf, np. Mint 21) wybiera okno przez plik w /usr/share. Użyj przycisku niżej (wymaga hasła)."),
-                12));
+            Pieces.MissingPackage(_state, this, L.T("Inne programy pytają o pliki przez program xdg-desktop-portal, a nie ma go w systemie."), SystemPackages.XdgPortal, Refresh);
+        else if (!s.Enabled) _state.Info(L.T("Wyłączone: programy pokazują swoje albo systemowe okno wyboru pliku."));
+        else if (s.NeedsSystemPortalFile)
+            _state.Warn(L.T("Brakuje jeszcze jednego pliku w folderze systemowym, bez niego programy dalej pokazują okno systemowe. System zapyta o hasło administratora."),
+                (L.T("Zainstaluj plik"), () => _ = InstallFileAsync()));
+        else if (!s.Ready) _state.Warn(L.T("Coś w ustawieniach systemu nie pozwala na okno Explorer3000, więc programy pokazują systemowe. Wyłącz tę opcję i włącz ją ponownie, a jeśli to nie pomoże, zajrzyj do szczegółów."));
+        else if (s.SafeMode) _state.Warn(L.T("Okno Explorer3000 dwa razy się zamknęło z błędem, więc przez dobę programy dostają systemowe. Potem wróci samo."));
+        else _state.Ok(L.T("Działa: gdy program poprosi o plik, pokaże się okno Explorer3000."));
+    }
 
-        _actions.Children.Clear();
-        if (s.Enabled && s.NeedsSystemPortalFile)
-            _actions.Children.Add(Look.Button(L.T("Zainstaluj plik portalu (pkexec)"), async () =>
-            {
-                var (ok, msg) = await PortalSetup.InstallSystemPortalFileAsync();
-                if (!ok) await Dialogs.Info(this, L.T("Plik portalu"), L.T("Nie udało się zainstalować pliku:\n") + msg);
-                Refresh();
-                if (ok) await OfferRestart(this, _main);
-            }));
-        if (s.XdpInstalled)
-            _actions.Children.Add(Look.Button(L.T("Odśwież usługę okien wyboru plików"),async () => await Restart(this, _main),
-                L.T("Wybór okna xdg-desktop-portal robi tylko przy starcie: ") + PortalSetup.RestartCommand));
+    async Task InstallFileAsync()
+    {
+        var (ok, msg) = await PortalSetup.InstallSystemPortalFileAsync();
+        Refresh();
+        if (ok) await OfferRestart(this, _main);
+        else _state.Error(L.T("Nie udało się zainstalować pliku: ") + msg, (L.T("Spróbuj ponownie"), () => _ = InstallFileAsync()));
     }
 
     async Task Toggle(bool enable)
@@ -113,7 +107,7 @@ public sealed class FileDialogsWindow : DialogWindow
                 var s = PortalSetup.Status();
                 if (s.NeedsSystemPortalFile &&
                     await Dialogs.Confirm(owner, L.T("Plik portalu"),
-                        L.T("Ta wersja xdg-desktop-portal wymaga pliku w /usr/share/xdg-desktop-portal/portals. Zainstalować go teraz? (pkexec zapyta o hasło)"),
+                        L.T("Żeby okno Explorer3000 działało, w folderze systemowym potrzebny jest jeszcze jeden mały plik (/usr/share/xdg-desktop-portal/portals).\n\nZainstalować go teraz? System zapyta o hasło administratora."),
                         L.T("Zainstaluj"), L.T("Później")))
                 {
                     var (ok, msg) = await PortalSetup.InstallSystemPortalFileAsync();

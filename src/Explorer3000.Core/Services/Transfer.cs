@@ -87,6 +87,12 @@ public sealed class TransferPlan
     /// <summary>Nie ma czego robić.</summary>
     public bool IsEmpty => Steps.Count == 0 && NewDirs.Count == 0;
 
+    /// <summary>Wybór użytkownika: zastępowane pliki idą do kosza. Działa tylko razem z <see cref="Trash"/>.</summary>
+    public bool KeepReplaced { get; set; }
+
+    /// <summary>Kosz tego systemu. Null (Android, praca jako administrator): zastąpiony plik przepada.</summary>
+    public ReplacedTrash? Trash { get; set; }
+
     /// <summary>Punkty montowania w chwili planowania (Linux): dysk podłączony później to nie jest źródło.</summary>
     internal HashSet<string> MountsBefore { get; set; } = new();
 
@@ -117,11 +123,21 @@ public sealed record MergedFolder(string Path, UnixFileMode? Mode, DateTime Modi
     }
 }
 
+/// <summary>Kosz na zastąpione pliki. Każdy system ma swój, a kopiowanie jest wspólne.</summary>
+/// <param name="Put">Przenosi stary plik do kosza.</param>
+/// <param name="Restore">Stary plik wraca na miejsce.</param>
+/// <param name="Holds">Czy nadal tam jest (kosz można w międzyczasie opróżnić).</param>
+public sealed record ReplacedTrash(Func<string, TrashItem> Put, Func<TrashItem, string> Restore, Func<TrashItem, bool> Holds);
+
+
 /// <summary>Jeden wykonany krok: skąd, dokąd (po ewentualnej zmianie nazwy) i czy coś w celu zastąpiono.</summary>
 public sealed record TransferDone(string Source, string Dest, bool IsDirectory, bool Overwrote)
 {
     /// <summary>Kopiowanie: co ta operacja sama utworzyła (puste przy przeniesieniu przez zmianę nazwy).</summary>
     public IReadOnlyList<CreatedItem> Created { get; init; } = Array.Empty<CreatedItem>();
+
+    /// <summary>Plik, który był tu wcześniej, a teraz leży w koszu: Cofnij go przywraca. Null przy <see cref="Overwrote"/>: przepadł.</summary>
+    public TrashItem? Replaced { get; init; }
 
     /// <summary>Przeniesienie, po którym źródło zostało (błąd albo przerwanie): w celu są tylko kopie.</summary>
     public bool SourceKept { get; init; }
@@ -158,6 +174,9 @@ public sealed record TransferResult(int Done, int Skipped, List<string> Errors)
 {
     /// <summary>Po cofnięciu kopiowania: ile elementów zostawiono, bo zmieniono je albo dodano po kopiowaniu.</summary>
     public int Kept { get; init; }
+
+    /// <summary>Cofanie: ile zastąpionych plików wróciło z kosza.</summary>
+    public int Restored { get; init; }
 
     /// <summary>Dyski i serwery zostawione w źródle razem z folderami na drodze do nich (wybór użytkownika).</summary>
     public IReadOnlyList<MountedPoint> Left { get; init; } = Array.Empty<MountedPoint>();
@@ -514,14 +533,14 @@ public static class Transfer
     /// Plik tymczasowy przechodzi do celu przez zmianę nazwy; zwraca jego rozmiar. Null: trzeba skopiować (w celu jest
     /// podłączony inny dysk, w folderze z archiwum nie wolno nic zmieniać).
     /// </summary>
-    static long? TakeOver(string source, string dest, bool overwrite)
+    static long? TakeOver(string source, string dest, bool overwrite, Func<string, Action?>? putAway)
     {
         WinNames.Check(dest);
         try
         {
             if (FsEntry.LinkTarget(source) != null) return null;
             var size = new FileInfo(source).Length;
-            return TreeCopy.TryRename(source, dest, overwrite) ? size : null;
+            return TreeCopy.TryRename(source, dest, overwrite, putAway) ? size : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -618,13 +637,32 @@ public static class Transfer
             journal?.Step(step);
         }
         using var originals = new RemovalAfterWrite(errors, ct, confirm: plan.IsMove && !plan.TemporarySource, onWriteError: () => journal?.WriteFailed());
+        // Zastępowany plik idzie do kosza dopiero, gdy nowy jest gotowy. Oddaje drogę powrotu, gdyby podmiana się nie udała.
+        TrashItem? kept = null;
+        Action? PutAway(string path)
+        {
+            if (!FsEntry.Exists(path)) return null;
+            try { kept = plan.Trash!.Put(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var text = L.T($"nie zastąpiono, bo starej wersji nie dało się przenieść do kosza ({ex.Message})");
+                throw ex is UnauthorizedAccessException ? new UnauthorizedAccessException(text, ex) : new IOException(text, ex);
+            }
+            var item = kept;
+            return () =>
+            {
+                plan.Trash.Restore(item);
+                kept = null;
+            };
+        }
+        Func<string, Action?>? putAway = null; // null: bieżący krok niczego do kosza nie odkłada
         void CopyOne(string src, string dst, bool overwrite)
         {
             current = src;
             target = dst;
             Report(true);
             long before = bytesDone;
-            if (plan.TakesSource && TakeOver(src, dst, overwrite) is { } size)
+            if (plan.TakesSource && TakeOver(src, dst, overwrite, putAway) is { } size)
             {
                 bytesDone += size;
                 itemsDone++;
@@ -637,7 +675,7 @@ public static class Transfer
                 bytesDone = before + n;
                 Report();
                 checkpoint?.Invoke();
-            }, ct, clone: true, journal);
+            }, ct, clone: true, journal, putAway);
             if (plan.VerifyCopies && !SameOnDisk(src, dst, ct))
             {
                 TreeCopy.DeleteEntry(dst);
@@ -703,7 +741,7 @@ public static class Transfer
         // Nazwy zajęte w trakcie tej operacji, np. „x (2)” nadane wcześniej - późniejszy „x (2)” dostaje kolejną.
         var taken = new HashSet<string>(PathUtil.Comparer);
         var written = new FsEntry.Written();
-        void Finish(TreeCopy copy, TransferStep s, string dest, bool replaced, bool finished)
+        void Finish(TreeCopy copy, TransferStep s, string dest, bool replaced, TrashItem? old, bool finished)
         {
             // Także po przerwaniu: to, co powstało, można cofnąć. Kopia folderu z błędami to nadal skopiowany
             // element (czego brakuje, mówi lista błędów); przeniesiony jest tylko ten, którego w źródle już nie ma.
@@ -714,6 +752,7 @@ public static class Transfer
                 Complete(new TransferDone(s.Source, dest, s.IsDirectory, replaced)
                 {
                     Created = copy.Created,
+                    Replaced = old,
                     SourceKept = plan.IsMove && !finished,
                     Incomplete = !finished,
                     TemporarySource = plan.TemporarySource,
@@ -728,6 +767,7 @@ public static class Transfer
                 break;
             }
             var dest = s.Dest;
+            (kept, putAway) = (null, null);
             try
             {
                 checkpoint?.Invoke();
@@ -801,6 +841,7 @@ public static class Transfer
                 else if (s.IsConflict)
                 {
                     overwrite = replaced = true;
+                    if (plan is { KeepReplaced: true, Trash: not null }) putAway = PutAway;
                     // Sprawdzane jeszcze raz tuż przed zastąpieniem (od planu minęło okno konfliktów).
                     var refusal = !FsEntry.Exists(dest) ? null : Unsafe(s.Source, dest)
                         ?? (IsAlsoSource(dest) ? L.T($"{Path.GetFileName(dest)}: ten plik jest też źródłem w tej operacji - nie zastąpiono go") : null);
@@ -822,18 +863,18 @@ public static class Transfer
                     current = s.Source;
                     target = dest;
                     Report();
-                    if (TreeCopy.TryRename(s.Source, dest, overwrite))
+                    if (TreeCopy.TryRename(s.Source, dest, overwrite, putAway))
                     {
                         written.Add(dest);
                         itemsDone++;
                         done++;
-                        Complete(new TransferDone(s.Source, dest, s.IsDirectory, replaced) { MountedRoot = RootOf(s.Source) });
+                        Complete(new TransferDone(s.Source, dest, s.IsDirectory, replaced) { Replaced = kept, MountedRoot = RootOf(s.Source) });
                         continue;
                     }
                 }
 
                 originals.Before(dest);
-                var copy = new TreeCopy(CopyOne, errors, originals.Token, plan.IsMove, keepLinks: plan.KeepLinks, onCreated: journal == null ? null : journal.Item);
+                var copy = new TreeCopy(CopyOne, errors, originals.Token, plan.IsMove, keepLinks: plan.KeepLinks, onCreated: journal == null ? null : journal.Item, putAway: putAway);
                 bool copied = false;
                 try
                 {
@@ -843,14 +884,15 @@ public static class Transfer
                 finally
                 {
                     foreach (var item in copy.Created) written.Add(item.Path);
+                    var old = kept; // oryginał znika później, już w czasie następnych kroków
                     if (copied && plan.IsMove) originals.Later(s.Source, saved =>
                     {
                         bool finished = saved && copy.RemoveSources(originals.Unlinked);
                         if (saved && !finished && s.IsDirectory)
                             errors.Add(L.T($"{Path.GetFileName(s.Source)}: nie wszystko udało się przenieść - to, czego brakuje w celu, zostało w źródle"));
-                        Finish(copy, s, dest, replaced, finished);
+                        Finish(copy, s, dest, replaced, old, finished);
                     });
-                    else Finish(copy, s, dest, replaced, finished: copied && copy.Complete);
+                    else Finish(copy, s, dest, replaced, old, finished: copied && copy.Complete);
                 }
                 originals.RemoveIfDue();
                 if (originals.Failed) break;
@@ -969,11 +1011,26 @@ public static class Transfer
     /// <summary>
     /// Cofa przeniesienie albo kopiowanie. Przeniesione elementy wracają na stare miejsce. Z kopii znika tylko to, co
     /// operacja sama utworzyła i czego nikt od tamtej pory nie zmienił, a oryginał istnieje w tej samej postaci - reszta zostaje
-    /// (<see cref="TransferResult.Kept"/>). Kroki, które coś w celu zastąpiły, przy kopiowaniu zostają nietknięte -
-    /// usunięcie kopii nie przywróciłoby zastąpionego pliku.
+    /// (<see cref="TransferResult.Kept"/>). Zastąpiony plik wraca z kosza. Gdy go tam nie ma, kopia, która zajęła jego
+    /// miejsce, zostaje: jej usunięcie niczego by nie przywróciło.
     /// </summary>
-    public static TransferResult Undo(bool wasMove, IReadOnlyList<TransferDone> steps)
+    public static TransferResult Undo(bool wasMove, IReadOnlyList<TransferDone> steps, ReplacedTrash? trash = null)
     {
+        int restored = 0;
+        bool Returns(TransferDone s) => s.Replaced is { } old && trash?.Holds(old) == true;
+        void PutBack(TransferDone s, List<string> errors)
+        {
+            if (!Returns(s)) return;
+            try
+            {
+                trash!.Restore(s.Replaced!);
+                restored++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                errors.Add(L.T($"{s.Replaced!.Name}: starej wersji nie udało się przywrócić, dalej jest w koszu ({ex.Message})"));
+            }
+        }
         var errors = new List<string>();
         var reverted = new List<TransferDone?>(); // null: krok, którego nie udało się cofnąć
         var mounts = OperatingSystem.IsWindows() ? null : FileSystems.Mounts();
@@ -1027,7 +1084,8 @@ public static class Transfer
                         {
                             if (finished)
                             {
-                                reverted[place] = s;
+                                PutBack(s, errors);
+                                if (s.Replaced == null) reverted[place] = s;
                                 done++;
                             }
                             // Niepewne kopie na starym miejscu nie pozwoliłyby cofnąć jeszcze raz, gdy dysk będzie sprawny.
@@ -1037,11 +1095,12 @@ public static class Transfer
                         originals.RemoveIfDue();
                         continue;
                     }
-                    reverted.Add(s);
+                    PutBack(s, errors);
+                    if (s.Replaced == null) reverted.Add(s); // ponowienie niczego nie zastępuje
                 }
                 else
                 {
-                    if (s.Overwrote || !s.TemporarySource && !FsEntry.Exists(s.Source))
+                    if (s.Overwrote && !Returns(s) || !s.TemporarySource && !FsEntry.Exists(s.Source))
                     {
                         skipped++;
                         continue;
@@ -1049,7 +1108,8 @@ public static class Transfer
                     var (removed, left) = RemoveCreated(s, errors);
                     kept += left;
                     if (removed == 0) continue;
-                    if (!s.TemporarySource) reverted.Add(s with { Partial = left > 0 });
+                    PutBack(s, errors);
+                    if (!s.TemporarySource && s.Replaced == null) reverted.Add(s with { Partial = left > 0 });
                 }
                 done++;
             }
@@ -1067,7 +1127,7 @@ public static class Transfer
             reverted.Add(s);
         }
         reverted.Reverse();
-        return new TransferResult(done, skipped, errors) { Completed = reverted.OfType<TransferDone>().ToList(), Kept = kept };
+        return new TransferResult(done, skipped, errors) { Completed = reverted.OfType<TransferDone>().ToList(), Kept = kept, Restored = restored };
     }
 
     /// <summary>

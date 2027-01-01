@@ -76,8 +76,9 @@ sealed class ColorPickerPanel : StackPanel
         };
         if (!opaque)
         {
-            var percent = Text("", 12);
+            var percent = Steady.Room(Text("", 12), L.T($"Krycie: {100:0}%"));
             percent.Margin = new Thickness(0, 6, 0, 0);
+            percent.HorizontalAlignment = HorizontalAlignment.Left;
             _alpha.ValueChanged += (_, e) =>
             {
                 percent.Text = L.T($"Krycie: {e.NewValue:0}%");

@@ -81,20 +81,16 @@ public sealed partial class MainWindow
         L.T($"„Pokaż w folderze” z przeglądarki i innych programów otwiera teraz {program}, bo był uruchomiony wcześniej. Zamknij wszystkie jego okna, a wróci do Explorer3000.");
 
     /// <summary>W ustawieniach pod „Ustaw jako domyślny menedżer plików”: kto teraz odbiera „Pokaż w folderze”, gdy nie my.</summary>
-    void AddFileManagerHolder(DialogWindow w)
+    void AddFileManagerHolder(Avalonia.Controls.Panel page)
     {
-        var note = Look.Text("", 12);
-        note.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        var note = Steady.Lines(Look.Text(L.T("Razem z tym w Explorer3000 otwiera się też „Pokaż w folderze” z przeglądarki i innych programów."), 12, muted: true), 2);
         note.Margin = new Avalonia.Thickness(28, 0, 0, 0);
-        note.IsVisible = false;
-        w.Body.Children.Add(note);
+        page.Children.Add(note);
         _ = ShowAsync();
 
         async Task ShowAsync()
         {
-            if (await FileManagerHolderAsync() is not { } holder) return;
-            note.Text = FileManagerHolderText(holder);
-            note.IsVisible = true;
+            if (await FileManagerHolderAsync() is { } holder) note.Text = FileManagerHolderText(holder);
         }
     }
 

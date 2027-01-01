@@ -201,6 +201,13 @@ public sealed class HostEntry
     /// <summary>Klucz prywatny SSH dla terminala i SFTP (hasło do klucza w magazynie systemu).</summary>
     public string? KeyPath { get; set; }
 
+    /// <summary>
+    /// Ustawione = ten komputer ma własne ścieżki kluczy tego hosta, a tu są wspólne, dla pozostałych komputerów
+    /// („host” i id sposobu → ścieżka). Do wspólnych ustawień to pole nie trafia. Obsługa: <c>HostKeys</c>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? SharedKeys { get; set; }
+
     public string Notes { get; set; } = "";
     [System.Text.Json.Serialization.JsonConverter(typeof(KeepNewerItems))]
     public List<HostMethod> Methods { get; set; } = new();
@@ -212,6 +219,7 @@ public sealed class HostEntry
     {
         var h = (HostEntry)MemberwiseClone();
         h.Methods = KeepingList<HostMethod>.Copy(Methods, Methods.Select(m => m.Clone()));
+        h.SharedKeys = SharedKeys == null ? null : new(SharedKeys);
         return h;
     }
 

@@ -84,7 +84,7 @@ public sealed partial class FilePane
         if (query.Length == 0 || TopLevel.GetTopLevel(this) is not Window owner) return;
         int scope = Math.Max(0, _searchScope.SelectedIndex);
         var folder = scope == 2 || IsThisPc ? "" : State.CurrentPath;
-        var name = (await Dialogs.Input(owner, L.T("Zapisz wyszukiwanie"), L.T("Nazwa w pasku bocznym:"), query))?.Trim();
+        var name = (await Dialogs.Input(owner, L.T("Zapisz wyszukiwanie"), L.T("Nazwa w pasku bocznym:"), query, ok: L.T("Zapisz"), check: NameRules.Any))?.Trim();
         if (string.IsNullOrEmpty(name)) return;
         SaveSearchRequested?.Invoke(new SavedSearch { Name = name, Query = query, Scope = scope, Folder = folder });
     }
@@ -93,7 +93,7 @@ public sealed partial class FilePane
     public bool RunSaved(SavedSearch saved)
     {
         if (saved.Folder.Length > 0 && !NavigateTo(saved.Folder)) return false;
-        if (IsPlace && !NavigateTo(KnownPaths.Profile)) return false;
+        if (IsThisPc && !NavigateTo(KnownPaths.Profile)) return false;
         _searchScope.SelectedIndex = saved.Scope;
         ShowSearch(saved.Query);
         // Kursor na końcu: dopisywane litery nie mogą wpaść przed filtr.

@@ -58,7 +58,7 @@ public partial class FilePane
             ? new HashSet<object>(Files.SelectedItems.Cast<object>())
             : new HashSet<object>();
         Files.CaptureMouse();
-        MarqueeRect.Visibility = Visibility.Visible;
+        MarqueeRect.Visibility = Visibility.Visible; // układ: prostokąt zaznaczania na osobnej warstwie
         _marqueeTimer ??= CreateMarqueeTimer();
         _marqueeTimer.Start();
     }
@@ -110,8 +110,8 @@ public partial class FilePane
             var a = Files.TranslatePoint(new Point(Math.Min(x, _marqueeAnchorX), Math.Min(y, anchorView)), MarqueeCanvas);
             Canvas.SetLeft(MarqueeRect, a.X);
             Canvas.SetTop(MarqueeRect, a.Y);
-            MarqueeRect.Width = Math.Abs(x - _marqueeAnchorX);
-            MarqueeRect.Height = Math.Abs(y - anchorView);
+            MarqueeRect.Width = Math.Abs(x - _marqueeAnchorX); // układ: prostokąt zaznaczania na osobnej warstwie
+            MarqueeRect.Height = Math.Abs(y - anchorView); // układ: prostokąt zaznaczania na osobnej warstwie
         }
     }
 
@@ -121,8 +121,8 @@ public partial class FilePane
         if (!_marquee) return;
         _marquee = false;
         _marqueeTimer?.Stop();
-        MarqueeRect.Visibility = Visibility.Collapsed;
-        MarqueeRect.Width = MarqueeRect.Height = 0;
+        MarqueeRect.Visibility = Visibility.Collapsed; // układ: prostokąt zaznaczania na osobnej warstwie
+        MarqueeRect.Width = MarqueeRect.Height = 0; // układ: prostokąt zaznaczania na osobnej warstwie
         _marqueeBase = new HashSet<object>();
         if (Mouse.Captured == Files) Files.ReleaseMouseCapture();
         Files.Focus();

@@ -83,7 +83,7 @@ sealed class ColorPickerPanel : StackPanel
         };
         if (!opaque)
         {
-            var percent = Look.Text("", 12, muted: true);
+            var percent = Steady.Room(Look.Text("", 12, muted: true), L.T($"Krycie: {100:0}%"));
             _alpha.ValueChanged += (_, e) =>
             {
                 percent.Text = L.T($"Krycie: {e.NewValue:0}%");

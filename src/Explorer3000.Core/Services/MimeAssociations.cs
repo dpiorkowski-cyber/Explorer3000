@@ -205,7 +205,7 @@ public static class MimeAssociations
     public static void SetSystemDefault(string mime, string desktopFile, string program = "xdg-mime", Func<string, bool>? took = null)
     {
         var result = ProcessCapture.Run(program, ["default", desktopFile, mime], TimeSpan.FromSeconds(15))
-                     ?? throw new InvalidOperationException(L.T("Nie udało się uruchomić xdg-mime."));
+                     ?? throw new InvalidOperationException(L.T("Nie udało się zmienić domyślnego programu, bo brakuje programu xdg-mime. Zainstaluj pakiet xdg-utils."));
         if (result.ExitCode == 0)
         {
             // Kod 0 jest także wtedy, gdy xdg-mime nie mógł zapisać mimeapps.list - o skutku mówi dopiero odczyt.
@@ -217,7 +217,7 @@ public static class MimeAssociations
         }
         var why = result.Error.Trim();
         if (why.Length == 0) why = result.Output.Trim();
-        throw new InvalidOperationException(L.T($"xdg-mime nie zmienił domyślnego programu (kod {result.ExitCode}).") + (why.Length > 0 ? "\n" + why : ""));
+        throw new InvalidOperationException(L.T($"Nie udało się zmienić domyślnego programu (xdg-mime, kod {result.ExitCode}). Możesz go zmienić w ustawieniach systemu.") + (why.Length > 0 ? "\n" + why : ""));
     }
 
     // ------------------------------------------------------------------ typ pliku

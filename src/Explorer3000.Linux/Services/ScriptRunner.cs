@@ -82,23 +82,40 @@ public static class ScriptRunner
         if (run.Log != null)
         {
             tail = ReadTail(run.Log);
-            // Odłączone dzieci mogą jeszcze pisać do pliku - usuwamy tylko wpis, otwarty plik działa dalej.
-            try { File.Delete(run.Log); } catch { }
+            // Po błędzie plik zostaje na przycisk „Pokaż log” (stare sprząta CleanOldLogs). Odłączone dzieci mogą jeszcze
+            // pisać do usuniętego - usuwamy tylko wpis, otwarty plik działa dalej.
+            if (code == 0 || run.Stopped) try { File.Delete(run.Log); } catch { }
         }
         lock (_running) _running.Remove(run);
 
         if (!run.Stopped && (code != 0 || notifySuccess))
         {
             var title = code == 0 ? L.T($"Zakończono: {run.Name}") : L.T($"Błąd: {run.Name}");
-            var body = code == 0 ? L.T("Kod wyjścia: 0") : L.T($"Kod wyjścia: {code}") + (tail.Length > 0 ? "\n" + tail : "");
-            DesktopNotify.Send(title, body);
+            var body = code == 0 ? L.T("Skończone bez błędu") : L.T($"Program zgłosił błąd (kod {code})") + (tail.Length > 0 ? "\n" + tail : "");
+            if (code == 0 || run.Log == null) DesktopNotify.Send(title, body);
+            else Failed(run.Name, run.Log, title, body);
         }
         Dispatcher.UIThread.Post(() =>
         {
             if (run.Stopped) App.Ops?.Status(L.T($"Zatrzymano: {run.Name}"));
-            else App.Ops?.Status(code == 0 ? L.T($"Zakończono: {run.Name}") : L.T($"{run.Name}: zakończono z kodem {code}"));
+            else App.Ops?.Status(code == 0 ? L.T($"Zakończono: {run.Name}") : L.T($"{run.Name}: program zgłosił błąd (kod {code})"));
             Changed?.Invoke();
         });
+    }
+
+    /// <summary>Skrypt skończył się błędem: przycisk pokazuje cały wynik.</summary>
+    static void Failed(string name, string log, string title, string body)
+    {
+        void Show() => Dispatcher.UIThread.Post(() =>
+        {
+            string text;
+            try { text = File.ReadAllText(log); }
+            catch (Exception ex) { text = L.T($"Nie da się odczytać wyniku: {SystemMessages.Explain(ex)}\nUruchom skrypt jeszcze raz."); }
+            var shown = text.Length > 0 ? "```\n" + text.Replace("```", "` ` `") + "\n```" : L.T("Skrypt nic nie wypisał.");
+            new Ui.ReportWindow(L.T($"Wynik: {name}"), shown, log, guide: true).Show();
+        });
+        if (JobNotice.TryShowAsync(title, body, L.T("Pokaż log"), Show).GetAwaiter().GetResult()) return;
+        DesktopNotify.Send(title, body + "\n" + L.T($"Cały wynik jest w pliku {log}"));
     }
 
     static string ReadTail(string path)

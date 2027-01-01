@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Explorer3000.Linux.Ui;
 using Explorer3000.Models;
 using Explorer3000.Services.Sync;
 
@@ -38,11 +39,11 @@ public static class StaleWatch
                 var today = DateTime.Now.ToString("yyyy-MM-dd");
                 if (File.Exists(mark) && File.ReadAllText(mark).Trim() == today) continue;
                 var body = SyncFreshness.LastSuccessUtc(status) is { } ok
-                    ? L.T($"Ostatnia udana kopia: {SyncFreshness.Ago(ok, now)}. Sprawdź, czy dysk celu jest podłączony, i zobacz log zadania.")
-                    : L.T("Zadanie jeszcze ani razu nie zakończyło się bez błędów. Zobacz log zadania.");
+                    ? L.T($"Ostatnia udana kopia: {SyncFreshness.Ago(ok, now)}. Sprawdź, czy dysk celu jest podłączony.")
+                    : L.T("Zadanie jeszcze ani razu nie zakończyło się bez błędów.");
                 var title = L.T($"Kopia „{job.Name}” jest nieaktualna");
                 // Poza wątkiem okna: bez demona powiadomień notify-send i gdbus czekają po 10 s na każde zadanie.
-                _ = Task.Run(() => DesktopNotify.Send(title, body, "dialog-warning"));
+                _ = Task.Run(() => JobNotice.ShowAsync(job, title, body, () => Dispatcher.UIThread.Post(() => ReportWindow.ShowLog(job))));
                 Directory.CreateDirectory(SyncEngine.StateDir);
                 File.WriteAllText(mark, today);
             }

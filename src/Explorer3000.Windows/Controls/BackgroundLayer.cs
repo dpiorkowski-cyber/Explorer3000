@@ -60,9 +60,9 @@ public sealed class BackgroundLayer : Grid
         }
         bool tiled = background.Tiled;
         _image.Source = _picture;
-        _image.Visibility = Shown(_picture != null && !tiled);
-        _tiles.Visibility = Shown(_picture != null && tiled || background.Pattern != WindowPattern.None);
-        _dim.Visibility = Shown(_picture != null);
+        _image.Visibility = Shown(_picture != null && !tiled); // układ: warstwa tła pod zawartością okna
+        _tiles.Visibility = Shown(_picture != null && tiled || background.Pattern != WindowPattern.None); // układ: warstwa tła pod zawartością okna
+        _dim.Visibility = Shown(_picture != null); // układ: warstwa tła pod zawartością okna
         _dim.Opacity = background.Dim / 100.0;
         Visibility = Shown(_picture != null || background.Pattern != WindowPattern.None);
         if (background.Pattern == WindowPattern.None)

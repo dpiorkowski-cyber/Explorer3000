@@ -54,20 +54,19 @@ public sealed partial class Sidebar
         rename.Click += async (_, _) =>
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            var name = (await Dialogs.Input(owner, L.T("Zmień nazwę…"), L.T("Nazwa w pasku bocznym:"), saved.Name))?.Trim();
+            var name = (await Dialogs.Input(owner, L.T("Zmień nazwę…"), L.T("Nazwa w pasku bocznym:"), saved.Name, ok: L.T("Zmień nazwę"), check: text => NameRules.Any(text)
+                ?? (_cfg.SavedSearches.Any(s => s != saved && string.Equals(s.Name, text, StringComparison.CurrentCultureIgnoreCase)) ? L.T($"Wyszukiwanie „{text}” już jest. Wpisz inną nazwę.") : null)))?.Trim();
             if (string.IsNullOrEmpty(name) || name == saved.Name) return;
-            if (_cfg.SavedSearches.Any(s => s != saved && string.Equals(s.Name, name, StringComparison.CurrentCultureIgnoreCase)))
-            {
-                await Dialogs.Info(owner, L.T("Zmień nazwę…"), L.T($"Wyszukiwanie „{name}” już jest."));
-                return;
-            }
             saved.Name = name;
             Rebuild();
             ConfigChanged?.Invoke();
         };
         var remove = new MenuItem { Header = L.T("Usuń z listy") };
-        remove.Click += (_, _) =>
+        remove.Click += async (_, _) =>
         {
+            if (TopLevel.GetTopLevel(this) is not Window owner || !await Dialogs.Confirm(owner, L.T("Usuń z listy"),
+                    L.T($"Usunąć zapisane wyszukiwanie „{saved.Name}”?\nZniknie tylko ten wpis na pasku. Pliki zostają."),
+                    L.T("Usuń"), L.T("Anuluj"))) return;
             _cfg.SavedSearches.Remove(saved);
             Rebuild();
             ConfigChanged?.Invoke();

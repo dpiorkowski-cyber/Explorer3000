@@ -99,7 +99,7 @@ public static class ScriptLaunch
     }
 
     /// <summary>
-    /// Polecenie w terminalu z pauzą na końcu: pusta linia, „Zakończono, kod wyjścia: N” i czekanie na Enter,
+    /// Polecenie w terminalu z pauzą na końcu: pusta linia, „Skończone, kod (0 = bez błędu): N” i czekanie na Enter,
     /// żeby okno nie znikało razem z wynikiem. Teksty i polecenie idą jako parametry pozycyjne sh, nie są
     /// wklejane w skrypt (apostrof w tłumaczeniu ani w ścieżce nic nie zepsuje).
     /// </summary>
@@ -111,7 +111,7 @@ public static class ScriptLaunch
             "sh", "-c",
             "m1=$1; m2=$2; shift 2; \"$@\"; kod=$?; " + (onlyOnError ? "[ $kod = 0 ] && exit; " : "") + "printf '\\n%s %s\\n%s ' \"$m1\" \"$kod\" \"$m2\"; read -r _; exit $kod",
             "sh",
-            L.T("Zakończono, kod wyjścia:"),
+            L.T("Skończone, kod (0 = bez błędu):"),
             L.T("Enter zamyka okno…"),
         };
         a.AddRange(command);

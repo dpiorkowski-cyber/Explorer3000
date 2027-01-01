@@ -20,7 +20,7 @@ public sealed class ColorThemeWindow : DialogWindow
 {
     readonly AppConfig _cfg;
     readonly ThemeDraft _draft;
-    readonly ComboBox _themes = new() { MinWidth = 260 };
+    readonly ComboBox _themes = new() { Width = 320, ItemTemplate = Pieces.ShortText };
     readonly Button _rename, _remove, _export;
     readonly StackPanel _slots = new() { Spacing = 4 };
     readonly List<Action> _refresh = new();
@@ -35,13 +35,14 @@ public sealed class ColorThemeWindow : DialogWindow
 
         _rename = Look.Button(L.T("Zmień nazwę…"), async () =>
         {
-            if (await Dialogs.Input(this, L.T("Nazwa motywu"), L.T("Nazwa:"), ThemeColors.NameOf(_draft.Current)) is not { } name) return;
-            _draft.Rename(name);
+            var current = _draft.Current;
+            if (await Dialogs.Input(this, L.T("Nazwa motywu"), L.T("Nazwa:"), ThemeColors.NameOf(current), ok: L.T("Zmień nazwę"), check: n => NameProblem(n, current.Id)) is not { } name) return;
+            _draft.Rename(name.Trim());
             FillThemes();
         });
         _remove = Look.Button(L.T("Usuń"), async () =>
         {
-            if (!await Dialogs.Confirm(this, L.T("Usuń motyw"), L.T($"Usunąć motyw „{ThemeColors.NameOf(_draft.Current)}”?"), L.T("Usuń"), L.T("Anuluj"))) return;
+            if (!await Dialogs.Confirm(this, L.T("Usuń motyw"), L.T($"Usunąć motyw „{ThemeColors.NameOf(_draft.Current)}”?"), L.T("Usuń"), L.T("Anuluj"), danger: true)) return;
             _draft.Remove();
             FillThemes();
             Changed();
@@ -49,8 +50,8 @@ public sealed class ColorThemeWindow : DialogWindow
         var saveAs = Look.Button(L.T("Zapisz jako nowy…"), async () =>
         {
             var name = L.T($"{ThemeColors.NameOf(_draft.Current)} (własny)");
-            if (await Dialogs.Input(this, L.T("Nowy motyw"), L.T("Nazwa:"), _draft.IsOwn ? ThemeColors.NameOf(_draft.Current) : name) is not { } chosen) return;
-            _draft.SaveAs(chosen);
+            if (await Dialogs.Input(this, L.T("Nowy motyw"), L.T("Nazwa:"), _draft.IsOwn ? Unused(ThemeColors.NameOf(_draft.Current)) : Unused(name), ok: L.T("Zapisz"), check: n => NameProblem(n, null)) is not { } chosen) return;
+            _draft.SaveAs(chosen.Trim());
             FillThemes();
             Changed();
         }, L.T("Obecne kolory jako nowy motyw na liście"));
@@ -97,9 +98,9 @@ public sealed class ColorThemeWindow : DialogWindow
         if (App.StyleFile is { } used)
         {
             // Na górze, bo inaczej nie wiadomo, czemu wybrany kolor się nie zmienia.
-            var state = Look.Text("", 12);
+            var state = Steady.Lines(Look.Text("", 12), 2);
             Body.Children.Add(state);
-            _refresh.Add(() => (state.IsVisible, state.Text) = (used.Exists, StyleState(used)));
+            _refresh.Add(() => state.Text = used.Exists ? StyleState(used) : L.T("Pliku style.css nie ma: kolory bierze wybrany motyw."));
         }
 
         foreach (var (title, slots) in ThemeColors.Groups()) AddGroup(title, slots);
@@ -150,23 +151,43 @@ public sealed class ColorThemeWindow : DialogWindow
 
     void UpdateButtons()
     {
-        _rename.IsEnabled = _remove.IsEnabled = _draft.IsOwn;
+        var builtIn = L.T("Gotowego motywu nie można zmienić ani usunąć. Najpierw „Zapisz jako nowy…”.");
+        Pieces.Enable(_rename, _draft.IsOwn, builtIn);
+        Pieces.Enable(_remove, _draft.IsOwn, builtIn);
         // Domyślny nie ma własnych kolorów: bez obrazka w tle plik byłby pusty.
-        _export.IsEnabled = _draft.Current.Id.Length > 0 || _draft.Background(App.UnreadablePicture).IsOwn;
+        Pieces.Enable(_export, _draft.Current.Id.Length > 0 || _draft.Background(App.UnreadablePicture).IsOwn,
+            L.T("Motyw domyślny nie ma własnych kolorów. Wybierz inny motyw albo ustaw obrazek w tle."));
+    }
+
+    /// <summary>Dlaczego tej nazwy motywu nie da się przyjąć; null = jest dobra.</summary>
+    string? NameProblem(string name, string? except) =>
+        name.Length == 0 ? L.T("Wpisz nazwę motywu.")
+        : _draft.Themes.Any(t => t.Id != except && string.Equals(ThemeColors.NameOf(t), name, StringComparison.CurrentCultureIgnoreCase))
+            ? L.T("Motyw o tej nazwie już jest na liście. Wpisz inną.")
+            : null;
+
+    /// <summary>Nazwa, której jeszcze nie ma na liście: podpowiedź w oknie nowego motywu ma dać się przyjąć od razu.</summary>
+    string Unused(string name)
+    {
+        var free = name;
+        for (int i = 2; NameProblem(free, null) != null && i < 100; i++) free = $"{name} {i}";
+        return free;
     }
 
     /// <summary>Zapisuje zmiany w motywach. Gdy się nie uda, mówi dlaczego i zwraca fałsz.</summary>
     internal static async Task<bool> SaveAsync(Window owner, ThemeDraft draft, AppConfig cfg)
     {
-        try
+        while (true)
         {
-            draft.SaveTo(cfg);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            await Dialogs.Info(owner, L.T("Kolory programu"), L.T($"Nie udało się zapisać motywu:\n{ex.Message}"));
-            return false;
+            try
+            {
+                draft.SaveTo(cfg);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!await Dialogs.Retry(owner, L.T("Kolory programu"), L.T($"Nie udało się zapisać motywu:\n{SystemMessages.Explain(ex.Message)}"))) return false;
+            }
         }
     }
 
@@ -187,7 +208,7 @@ public sealed class ColorThemeWindow : DialogWindow
         try { theme = ThemeFile.WithBackground(theme, background); }
         catch (Exception ex)
         {
-            await Dialogs.Info(owner, L.T("Eksportuj motyw"), ex.Message);
+            await Dialogs.Info(owner, L.T("Eksportuj motyw"), L.T($"Nie udało się dołączyć obrazka:\n{SystemMessages.Explain(ex.Message)}\nWybierz w „Ustawieniach programu” inny obrazek albo eksportuj bez niego."));
             return;
         }
         var file = await owner.StorageProvider.SaveAsync(new FilePickerSaveOptions
@@ -196,23 +217,29 @@ public sealed class ColorThemeWindow : DialogWindow
         });
         if (file?.TryGetLocalPath() is not { } path) return;
         try { SafeFile.Write(path, ThemeFile.Export(theme)); }
-        catch (Exception ex) { await Dialogs.Info(owner, L.T("Eksportuj motyw"), L.T($"Nie udało się zapisać pliku:\n{ex.Message}")); }
+        catch (Exception ex)
+        {
+            if (await Dialogs.Retry(owner, L.T("Eksportuj motyw"), L.T($"Nie udało się zapisać pliku. Wybierz inny folder.\n{SystemMessages.Explain(ex.Message)}")))
+                await ExportAsync(owner, theme, background);
+        }
     }
 
     /// <summary>Motyw z pliku wybranego przez użytkownika. Null, gdy zrezygnował albo pliku nie da się odczytać (wtedy z komunikatem).</summary>
     internal static async Task<ColorTheme?> ImportAsync(Window owner)
     {
-        var files = await owner.StorageProvider.OpenAsync(new FilePickerOpenOptions
+        while (true)
         {
-            Title = L.T("Importuj motyw"),
-            FileTypeFilter = [new FilePickerFileType(L.T("Motyw Explorer3000")) { Patterns = ["*" + ThemeFile.Extension] }, FilePickerFileTypes.All],
-        });
-        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return null;
-        try { return ThemeFile.Read(path); }
-        catch (Exception ex)
+            var files = await owner.StorageProvider.OpenAsync(new FilePickerOpenOptions
         {
-            await Dialogs.Info(owner, L.T("Importuj motyw"), L.T($"Nie udało się wczytać motywu:\n{ex.Message}"));
-            return null;
+                Title = L.T("Importuj motyw"),
+                FileTypeFilter = [new FilePickerFileType(L.T("Motyw Explorer3000")) { Patterns = ["*" + ThemeFile.Extension] }, FilePickerFileTypes.All],
+            });
+            if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return null;
+            try { return ThemeFile.Read(path); }
+            catch (Exception ex)
+            {
+                if (!await Dialogs.Confirm(owner, L.T("Importuj motyw"), L.T($"Nie udało się wczytać motywu:\n{SystemMessages.Explain(ex.Message)}"), L.T("Wybierz inny plik"), L.T("Zamknij"))) return null;
+            }
         }
     }
 
@@ -238,9 +265,13 @@ public sealed class ColorThemeWindow : DialogWindow
                 if (!file.Exists) file.CreateExample(_draft.Current);
                 Desktop.Open(Path.GetDirectoryName(file.Path)!);
             }
-            catch (Exception ex) { await Dialogs.Info(this, L.T("Plik style.css"), ex.Message); }
+            catch (Exception ex)
+            {
+                await Dialogs.Info(this, L.T("Plik style.css"), L.T($"Nie udało się otworzyć folderu z plikiem. Otwórz go w panelu: {file.Path}\n{SystemMessages.Explain(ex.Message)}"));
+            }
             Changed();
         });
+        Steady.Captions(button, L.T("Pokaż w folderze"), L.T("Utwórz przykładowy plik"));
         Body.Children.Add(button);
         _refresh.Add(() => button.Content = file.Exists ? L.T("Pokaż w folderze") : L.T("Utwórz przykładowy plik"));
     }
@@ -272,6 +303,7 @@ public sealed class ColorThemeWindow : DialogWindow
         };
         var hex = Look.Text("", 12, muted: true);
         hex.FontFamily = new FontFamily("monospace");
+        Steady.Room(hex, "#DD000000", UserStyle.FileName);
         var line = new DockPanel();
         DockPanel.SetDock(sample, Dock.Left);
         line.Children.Add(sample);

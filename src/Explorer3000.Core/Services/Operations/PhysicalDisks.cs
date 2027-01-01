@@ -25,6 +25,25 @@ public static class PhysicalDisks
         return found.Any(d => d.Slow);
     }
 
+    /// <summary>
+    /// Dwa różne urządzenia, na pewno: awaria jednego nie zabiera drugiego. Partycje tego samego dysku, obraz dysku
+    /// (jego plik może leżeć obok) i dwie litery wbudowanych dysków w Windows to „nie wiadomo”, czyli false.
+    /// </summary>
+    public static bool AreDifferent(string a, string b) => AreDifferent(a, b, OperatingSystem.IsWindows() ? [] : MountTable.Read(), SysBlock);
+
+    internal static bool AreDifferent(string a, string b, IReadOnlyList<MountLine> mounts, string sysBlock)
+    {
+        var (first, second) = (RootOf(a, mounts), RootOf(b, mounts));
+        if (OperatingSystem.IsWindows())
+            return first.Network != second.Network || !string.Equals(first.Source, second.Source, StringComparison.OrdinalIgnoreCase) && IsRemovable(first.Source) != IsRemovable(second.Source);
+        if (!Known(first) || !Known(second)) return false;
+        var disks = DisksOf(first, sysBlock).Select(d => d.Disk).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var others = DisksOf(second, sysBlock).Select(d => d.Disk).ToList();
+        return disks.Count > 0 && others.Count > 0 && !disks.Overlaps(others) && !disks.Concat(others).Any(d => d.StartsWith("loop", StringComparison.Ordinal));
+
+        static bool Known((string Source, bool Network) root) => root.Network || root.Source.StartsWith("/dev/", StringComparison.Ordinal);
+    }
+
     internal static IReadOnlySet<string> Limiting(IEnumerable<string> paths, IReadOnlyList<MountLine> mounts, string sysBlock)
     {
         var all = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);

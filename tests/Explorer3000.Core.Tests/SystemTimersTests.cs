@@ -153,12 +153,15 @@ public sealed class SystemTimersTests
         var etc = timers.Single(t => t.Name == "etc-backup");
         Assert.Equal("ERR", etc.StatusKey);
         Assert.Equal(23, etc.ExitStatus);
-        Assert.Contains("23", etc.StatusText);
+        Assert.Equal("nieudana", etc.StatusText);
+        Assert.Contains("błąd numer 23", etc.StatusHelp);
         Assert.Equal("Kopia /etc co noc", etc.Description); // usługa bez opisu - opis timera
 
         var rclone = timers.Single(t => t.Name == "rclone-gdrive");
         Assert.Null(rclone.StatusKey); // nigdy nie działała
         Assert.Null(rclone.ExitTime);
+        Assert.Equal("jeszcze nie ruszyła", rclone.StatusText);
+        Assert.Equal("wynik nieznany", new SystemTimer { LastRun = DateTime.Now }.StatusText); // system nie podał wyniku
     }
 
     [Fact]
@@ -177,5 +180,21 @@ public sealed class SystemTimersTests
         Assert.Equal("sudo systemctl start etc-backup.service", SystemTimers.StartCommand(system));
         Assert.Equal(new[] { "--user", "-u", "rclone-a.service", "-n", "200", "-o", "short-iso", "--no-pager" }, SystemTimers.JournalArgs(user));
         Assert.Equal("-u", SystemTimers.JournalArgs(system)[0]);
+    }
+
+    /// <summary>W dzienniku stała angielska uwaga journalctl („Hint: You are currently not seeing messages…”).</summary>
+    [Theory]
+    [InlineData(false, "wpis", true)]
+    [InlineData(false, "", true)]
+    [InlineData(true, "wpis", false)]
+    [InlineData(true, "", false)]
+    public void Journal_explains_missing_access_instead_of_showing_the_english_hint(bool user, string output, bool explains)
+    {
+        var t = new SystemTimer { Unit = "kopia.timer", Service = "kopia.service", User = user };
+        var text = SystemTimers.JournalText(t, 0, output, "Hint: You are currently not seeing messages from other users and the system.\n      Pass -q to turn off this notice.");
+        Assert.DoesNotContain("Hint", text);
+        Assert.StartsWith(output, text);
+        Assert.Equal(explains, text.Contains("sudo journalctl -u kopia.service"));
+        Assert.NotEqual("", text);
     }
 }

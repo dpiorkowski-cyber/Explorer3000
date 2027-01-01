@@ -120,6 +120,7 @@ public sealed partial class Sidebar
     /// <summary>Same wiersze grup i hostów (bez nagłówka i pola szukania - nie traci fokusu przy pisaniu).</summary>
     void RebuildHostList()
     {
+        // układ: lista w przewijanym pasku, wiersze mają jedną wysokość
         _hostList.Children.Clear();
         if (App.Hosts.IsLocked) return;
         var db = App.Hosts.Database;
@@ -208,14 +209,14 @@ public sealed partial class Sidebar
     async void ShowMethodMenu(Border row, HostEntry h, HostMethod m)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
         Add(L.T("Otwórz"), () => OpenHost(h, m, newWorkspace: false));
-        ((MenuItem)cm.Items[^1]!).FontWeight = FontWeight.SemiBold;
+        ((MenuItem)cm.Items[^1]!).FontWeight = FontWeight.SemiBold; // układ: pozycja menu ustawiana przed otwarciem menu
         if (OpensInPane(m)) Add(L.T("Otwórz w nowym obszarze"), () => OpenHost(h, m, newWorkspace: true));
         if (h.Methods.Count > 1)
             Add(m.IsDefault ? L.T("Kliknięcie hosta: automatycznie") : L.T("Kliknięcie hosta otwiera ten sposób"), () => SetDefaultMethod(h, m.IsDefault ? null : m));
@@ -225,7 +226,7 @@ public sealed partial class Sidebar
             {
                 Remote.Disconnect(c);
                 App.Ops.Status(L.T($"Rozłączono {c.DisplayName}"));
-            }, Remote.IsConnected(c));
+            }, Remote.IsConnected(c) ? null : L.T("nie jest połączone"));
         if (m.Kind == HostMethodKind.Files && m.Connection is { } dav && WebDavDrive.Supported(dav))
             Add(L.T("Podłącz jako dysk"), () => _ = WebDavDriveUi.MountAsync(dav, p => NavigateRequested?.Invoke(p)));
         // SFTP: folder ~/Serwery/<nazwa> przez sshfs (D27), widoczny w innych programach.
@@ -233,7 +234,7 @@ public sealed partial class Sidebar
             Add(SshfsUi.Available ? L.T("Podłącz jako dysk (sshfs)") : L.T("Podłącz jako dysk (sshfs) - zainstaluj sshfs"),
                 () => _ = SshfsUi.MountAsync(sftp, p => NavigateRequested?.Invoke(p)));
         if (m.Kind is HostMethodKind.Files or HostMethodKind.Rdp)
-            Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), await HostActions.CanForgetPasswordAsync(h, m));
+            Add(L.T("Zapomnij hasło"), () => HostActions.ForgetPassword(h, m), await HostActions.CanForgetPasswordAsync(h, m) ? null : L.T("nie ma zapamiętanego hasła"));
         cm.Items.Add(new Separator());
         Add(L.T("Edytuj połączenie…"), () => EditMethod(h, m));
         Add(L.T("Edytuj host…"), () => EditHost(h, m));
@@ -261,15 +262,16 @@ public sealed partial class Sidebar
         HostEdit.Prepare(copy, before);
         if (HostEdit.Problem(copy, before) is { } problem)
         {
-            App.Ops.Warn(problem);
+            _ = Problem(this, L.T("Edytuj połączenie…").TrimEnd('…'), problem, L.T("Popraw…"), () => EditMethod(h, m));
             return;
         }
         foreach (var (_, c) in HostEdit.FileMethods(h)) Remote.Disconnect(c); // nowe ustawienia = nowa sesja
-        HostActions.Save(db =>
-        {
-            int j = db.Hosts.FindIndex(x => x.Id == h.Id);
-            if (j >= 0) db.Hosts[j] = copy;
-        });
+        bool ownKey = HostKeys.KeepOwn(copy, before, HostKeys.Sharing(App.Config));
+        if (HostActions.Save(db =>
+            {
+                int j = db.Hosts.FindIndex(x => x.Id == h.Id);
+                if (j >= 0) db.Hosts[j] = copy;
+            }) && ownKey) App.Ops.Status(HostKeys.KeptOwn);
     }
 
     void SetGroupCollapsed(string path, bool collapsed) => HostActions.Save(db =>
@@ -300,7 +302,7 @@ public sealed partial class Sidebar
         // W oknie wyboru folderu tylko sposoby z plikami (SFTP / FTP / FTPS, udział SMB), bez terminala i pulpitu zdalnego.
         var pane = h.Methods.Where(OpensInPane).ToList();
         bool? expanded = (PickerMode ? pane.Count : h.Methods.Count) == 0 ? null : IsHostExpanded(h);
-        var row = MakeRow(level, h.DisplayName, Look.Symbol(Look.Sym.Server, 16, Look.Accent), expanded, v => SetHostExpanded(h, v), HostTooltip(h));
+        var row = MakeRow(level, h.DisplayName, Look.Symbol(Look.Sym.Server, 16, Look.AccentText), expanded, v => SetHostExpanded(h, v), HostTooltip(h));
         var files = HostEdit.FileMethods(h).Select(x => x.Connection).FirstOrDefault();
         if (files != null)
         {
@@ -346,11 +348,11 @@ public sealed partial class Sidebar
         var text = Look.Symbol(symbol, 15, Look.Muted);
         var gear = new Border
         {
-            Child = text, Background = Brushes.Transparent, Padding = new Thickness(6, 0, 4, 0),
+            Child = text, Background = Brushes.Transparent, Padding = new Thickness(3, 0, 1, 0), // przy najwęższym pasku obok trzech ikon musi zostać nazwa sekcji
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand),
         };
         ToolTip.SetTip(gear, tip);
-        gear.PointerEntered += (_, _) => text.Foreground = Look.Accent;
+        gear.PointerEntered += (_, _) => text.Foreground = Look.AccentText;
         gear.PointerExited += (_, _) => text.Foreground = Look.Muted;
         gear.PointerPressed += (_, e) => e.Handled = true;
         gear.PointerReleased += (_, e) =>
@@ -414,22 +416,8 @@ public sealed partial class Sidebar
         string? methodId = null, string? nextMethodId = null)
     {
         DragDrop.SetAllowDrop(row, true);
-        var basePadding = row.Padding;
 
-        void Mark(int mode) // 0 nic, 1 kreska nad, 2 kreska pod, 3 ramka
-        {
-            if (mode == 0)
-            {
-                row.BorderThickness = new Thickness(0);
-                row.Padding = basePadding;
-                return;
-            }
-            row.BorderBrush = Look.Accent;
-            var t = mode switch { 1 => new Thickness(0, 2, 0, 0), 2 => new Thickness(0, 0, 0, 2), _ => new Thickness(1) };
-            row.BorderThickness = t;
-            row.Padding = new Thickness(Math.Max(0, basePadding.Left - t.Left), Math.Max(0, basePadding.Top - t.Top),
-                                        Math.Max(0, basePadding.Right - t.Right), Math.Max(0, basePadding.Bottom - t.Bottom));
-        }
+        void Mark(int mode) => DropLine(row, mode); // 0 nic, 1 kreska nad, 2 kreska pod, 3 ramka
 
         (int Mark, Action<HostsDatabase> Apply)? Plan(DragEventArgs e)
         {
@@ -583,10 +571,10 @@ public sealed partial class Sidebar
         if (def != null)
         {
             Add(L.T($"Otwórz: {def.DisplayName}"), () => OpenHost(h, def, newWorkspace: false));
-            ((MenuItem)cm.Items[^1]!).FontWeight = FontWeight.SemiBold;
+            ((MenuItem)cm.Items[^1]!).FontWeight = FontWeight.SemiBold; // układ: pozycja menu ustawiana przed otwarciem menu
             if (OpensInPane(def)) Add(L.T("Otwórz w nowym obszarze"), () => OpenHost(h, def, newWorkspace: true));
         }
-        if (h.Methods.Count == 0) Add(L.T("(brak sposobów połączenia)"), () => { }, false);
+        if (h.Methods.Count == 0) Add(L.T("Otwórz (ten host nie ma sposobu połączenia: wybierz „Edytuj…”)"), () => { }, false);
         if (h.Methods.Count > 1)
         {
             var via = new MenuItem { Header = L.T("Połącz przez") };
@@ -656,7 +644,7 @@ public sealed partial class Sidebar
         {
             var mi = new MenuItem
             {
-                Header = new TextBlock { Text = header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
+                Header = new TextBlock { Text = current.Equals(group, StringComparison.CurrentCultureIgnoreCase) ? "✓ " + header : header, Margin = new Thickness(12 * group.Count(c => c == '/'), 0, 0, 0) },
                 IsEnabled = !current.Equals(group, StringComparison.CurrentCultureIgnoreCase),
             };
             mi.Click += (_, _) => MoveHostTo(h, group);
@@ -686,9 +674,9 @@ public sealed partial class Sidebar
     void ShowGroupMenu(Border row, string path)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
@@ -697,7 +685,7 @@ public sealed partial class Sidebar
         Add(L.T("Zmień nazwę grupy…"), async () =>
         {
             if (OwnerWindow is not { } owner) return;
-            var name = HostsTree.NormalizeGroup(await Dialogs.Input(owner, L.T("Grupa"), L.T("Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):"), path));
+            var name = HostsTree.NormalizeGroup(await Dialogs.Input(owner, L.T("Zmień nazwę grupy"), L.T("Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):"), path, ok: L.T("Zmień nazwę"), check: NameRules.Any));
             if (name.Length == 0 || name == path) return;
             HostActions.Save(db => HostsTree.RenameGroup(db, path, name));
         });
@@ -705,8 +693,8 @@ public sealed partial class Sidebar
         if (n > 1)
         {
             cm.Items.Add(new Separator());
-            Add(L.T("Przesuń wyżej"), () => HostActions.Save(db => HostsTree.MoveGroup(db, path, -1)), i > 0);
-            Add(L.T("Przesuń niżej"), () => HostActions.Save(db => HostsTree.MoveGroup(db, path, 1)), i < n - 1);
+            Add(L.T("Przesuń wyżej"), () => HostActions.Save(db => HostsTree.MoveGroup(db, path, -1)), i > 0 ? null : L.T("już pierwsza"));
+            Add(L.T("Przesuń niżej"), () => HostActions.Save(db => HostsTree.MoveGroup(db, path, 1)), i < n - 1 ? null : L.T("już ostatnia"));
         }
         cm.Items.Add(new Separator());
         Add(L.T("Usuń grupę…"), async () =>
@@ -720,7 +708,7 @@ public sealed partial class Sidebar
                 : hosts == 1
                     ? L.T($"Usunąć grupę {path}?\n1 host przejdzie (razem z podgrupami) {where}. Hosty nie zostaną usunięte.")
                     : L.T($"Usunąć grupę {path}?\n{hosts} hostów przejdzie (razem z podgrupami) {where}. Hosty nie zostaną usunięte.");
-            if (!await Dialogs.Confirm(owner, L.T("Usuń grupę"), text)) return;
+            if (!await Dialogs.Confirm(owner, L.T("Usuń grupę"), text, L.T("Usuń"), L.T("Anuluj"))) return;
             HostActions.Save(db => HostsTree.DeleteGroup(db, path));
         });
         cm.Open(row);
@@ -731,21 +719,18 @@ public sealed partial class Sidebar
     {
         if (!await Unlocked() || OwnerWindow is not { } owner) return null;
         var name = HostsTree.NormalizeGroup(await Dialogs.Input(owner, parent == null ? L.T("Nowa grupa") : L.T("Nowa podgrupa"),
-            parent == null ? L.T("Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):") : L.T($"Nazwa podgrupy w {parent}:"), ""));
+            parent == null ? L.T("Nazwa grupy (ukośnik = podgrupa, np. Klienci/ACME):") : L.T($"Nazwa podgrupy w {parent}:"), "", ok: L.T("Utwórz"),
+            check: text => NameRules.Any(text) ?? (HostsTree.AllGroups(App.Hosts.Database).Contains(In(text), StringComparer.OrdinalIgnoreCase) ? L.F("Grupa „{0}” już tu jest. Wpisz inną nazwę.", In(text)) : null)));
         if (name.Length == 0) return null;
-        var path = parent == null ? name : parent + "/" + name;
+        var path = In(name);
+        string In(string typed) => parent == null ? HostsTree.NormalizeGroup(typed) : parent + "/" + HostsTree.NormalizeGroup(typed);
         bool added = false;
         HostActions.Save(db =>
         {
             added = HostsTree.AddGroup(db, path);
             if (added) db.CollapsedGroups.RemoveAll(g => path.StartsWith(g + "/", StringComparison.Ordinal));
         });
-        if (!added)
-        {
-            await Dialogs.Info(owner, L.T("Nowa grupa"), L.T($"Grupa {path} już istnieje."));
-            return null;
-        }
-        return path;
+        return added ? path : null;
     }
 
     void ShowHostsMenu(Control anchor)
@@ -759,12 +744,12 @@ public sealed partial class Sidebar
         }
         // Baza hostów na górze i pogrubiona: hasło główne i kopie zapasowe nie mogą umknąć.
         Add(HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(OwnerWindow));
-        ((MenuItem)cm.Items[^1]!).FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        ((MenuItem)cm.Items[^1]!).FontWeight = Avalonia.Media.FontWeight.SemiBold; // układ: pozycja menu ustawiana przed otwarciem menu
         cm.Items.Add(new Separator());
         Add(L.T("Nowy host…"), () => NewHost(null));
         Add(L.T("Nowa grupa…"), () => _ = NewGroup(null));
         cm.Items.Add(new Separator());
-        Add(L.T("Importuj z ~/.ssh/config…"), () => ImportHosts("~/.ssh/config", () => HostImport.FromSshConfig()));
+        Add(L.T("Importuj z ~/.ssh/config…"), () => ImportHosts("~/.ssh/config", () => HostImport.FromSshConfig(mustRead: true)));
         Add(L.T("Importuj z Remminy…"), () => ImportHosts("Remmina", () => HostImport.FromRemmina()));
         cm.Items.Add(new Separator());
         Add(L.T("Klucze SSH…"), () => ShowSshKeys(null));
@@ -827,7 +812,7 @@ public sealed partial class Sidebar
     async void DeleteHost(HostEntry h)
     {
         if (OwnerWindow is not { } owner) return;
-        if (!await Dialogs.Confirm(owner, L.T("Usuń host"), L.T($"Usunąć host {h.DisplayName}?\nZapamiętane hasła jego połączeń plikowych też zostaną usunięte."), L.T("Usuń"), L.T("Anuluj"))) return;
+        if (!await Dialogs.Confirm(owner, L.T("Usuń host"), L.T($"Usunąć host {h.DisplayName}?\nZapamiętane hasła jego połączeń plikowych też zostaną usunięte."), L.T("Usuń host"), L.T("Anuluj"), danger: true)) return;
         var files = HostEdit.FileMethods(h).Select(x => x.Connection).ToList();
         if (!HostActions.Save(db => db.Hosts.RemoveAll(x => x.Id == h.Id))) return;
         var remaining = App.Hosts.Connections;
@@ -854,7 +839,8 @@ public sealed partial class Sidebar
         try { items = read(); }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się odczytać {source}:\n{ex.Message}"));
+            await Problem(this, L.T("Import hostów"), L.T($"Nie udało się odczytać {source}:\n{ex.Message}") + "\n\n" + L.T("Sprawdź, czy ten plik istnieje i czy możesz go otworzyć, a potem spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => ImportHosts(source, read));
             return;
         }
         if (items.Count == 0)
@@ -915,7 +901,8 @@ public sealed partial class Sidebar
         catch (Exception ex)
         {
             App.Ops.Status("");
-            App.Ops.Warn(L.T($"Nie udało się połączyć z {c.DisplayName}:\n{ex.Message}"));
+            await Problem(this, L.T("Połącz z serwerem"), L.T($"Nie udało się połączyć z {c.DisplayName}:\n{ex.Message}") + "\n\n" + L.T("Sprawdź sieć i czy serwer działa, a potem spróbuj ponownie. Adres i hasło zmienisz w menu hosta → Edytuj…"),
+                L.T("Spróbuj ponownie"), () => _ = OpenRemote(c, newWorkspace));
         }
     }
 }

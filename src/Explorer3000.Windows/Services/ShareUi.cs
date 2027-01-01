@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Windows;
 using Explorer3000.Dialogs;
 using Explorer3000.Models;
@@ -77,17 +78,9 @@ public static class ShareUi
     public static async Task<ShareLink?> CreateLinkAsync(string path, TimeSpan valid, int maxDownloads)
     {
         if (!await EnsureFirewallAsync()) return null;
-        try
-        {
-            var link = await Task.Run(() => ShareLinks.CreateAsync(path, valid, maxDownloads));
-            App.Ops.Status(L.T($"Utworzono link: {link.Name}"));
-            return link;
-        }
-        catch (Exception ex)
-        {
-            Warn(L.T($"Nie udało się utworzyć linku:\n{ex.Message}"));
-            return null;
-        }
+        var link = await Task.Run(() => ShareLinks.CreateAsync(path, valid, maxDownloads));
+        App.Ops.Status(L.T($"Utworzono link: {link.Name}"));
+        return link;
     }
 
     /// <summary>Kod dla telewizora: 6 cyfr do wpisania na stronie logowania (10 minut, jednorazowy).</summary>
@@ -107,8 +100,7 @@ public static class ShareUi
     static void Warn(string text) =>
         MessageBox.Show(Owner!, text, L.T("Udostępnianie"), MessageBoxButton.OK, MessageBoxImage.Warning);
 
-    static bool Ask(string text) =>
-        MessageBox.Show(Owner!, text, L.T("Udostępnianie"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    static bool Ask(string text, string yes) => Pieces.Confirm(Owner, L.T("Udostępnianie"), text, yes, L.T("Anuluj"));
 
     /// <summary>Nowe udostępnienie (z menu folderu albo „+” w pasku). Ten sam folder już udostępniony = jego okno.</summary>
     public static async void New(string? path)
@@ -118,7 +110,7 @@ public static class ShareUi
             ShowDetails(existing);
             return;
         }
-        var share = new SharedFolder { Path = path ?? "", Name = path != null ? ShareEdit.DefaultName(path) : "" };
+        var share = new SharedFolder { Protocol = ShareEdit.Ways[0], Path = path ?? "", Name = path != null ? ShareEdit.DefaultName(path) : "" };
         var dlg = new ShareDialog(share, isNew: true, null, App.Config.SharedFolders) { Owner = Owner };
         if (dlg.ShowDialog() != true) return;
         var s = dlg.Result;
@@ -156,7 +148,7 @@ public static class ShareUi
     public static async void Adopt(SystemService svc)
     {
         if (svc.Kind != SystemServiceKind.Smb || svc.Path == null) return;
-        if (!Ask(SystemServices.AdoptQuestion(svc))) return;
+        if (!Ask(SystemServices.AdoptQuestion(svc), L.T("Przejmij"))) return;
         var share = new SharedFolder { Name = svc.Name, Path = svc.Path, Protocol = ShareProtocol.Smb, ReadOnly = svc.ReadOnly };
         var others = App.Config.SharedFolders.ToList();
         var dlg = new ShareDialog(share, isNew: true, null, others) { Owner = Owner };
@@ -183,7 +175,7 @@ public static class ShareUi
     public static async void SetServiceRunning(SystemService svc, bool run)
     {
         if (SystemServices.Scanner is not { } scanner) return;
-        if (!run && !Ask(SystemServices.StopQuestion(svc))) return;
+        if (!run && !Ask(SystemServices.StopQuestion(svc), L.T("Zatrzymaj"))) return;
         App.Ops.Status(run ? L.T($"Uruchamianie: {svc.Name}…") : L.T($"Zatrzymywanie: {svc.Name}…"));
         var error = await scanner.SetRunningAsync(svc, run);
         App.Ops.Status(error == null ? (run ? L.T($"Uruchomiono: {svc.Name}") : L.T($"Zatrzymano: {svc.Name}")) : "");
@@ -191,13 +183,8 @@ public static class ShareUi
         await SystemServices.RefreshAsync();
     }
 
-    /// <summary>Szczegóły usługi systemu (opis, uwagi, adresy) z kopiowaniem adresów.</summary>
-    public static void ShowSystemDetails(SystemService svc)
-    {
-        var text = SystemServices.Details(svc);
-        if (MessageBox.Show(Owner!, text + "\n\n" + L.T("Skopiować adresy do schowka?"), svc.Name, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
-            CopyText(string.Join("\n", SystemServices.Addresses(svc)), L.T("Skopiowano adresy"));
-    }
+    /// <summary>Szczegóły usługi systemu: czy działa, folder, adres do skopiowania, uwagi.</summary>
+    public static void ShowSystemDetails(SystemService svc) => new Dialogs.SystemServiceDialog(svc) { Owner = Owner }.ShowDialog();
 
     public static void CopyText(string text, string status)
     {
@@ -230,7 +217,7 @@ public static class ShareUi
 
     public static async void Remove(SharedFolder share)
     {
-        if (!Ask(L.T($"Usunąć udostępnienie „{share.Name}”?\n\nFolder i pliki zostają, inni tracą tylko dostęp przez sieć.")))
+        if (!Ask(L.T($"Usunąć udostępnienie „{share.Name}”?\n\nFolder i pliki zostają, inni tracą tylko dostęp przez sieć."), L.T("Usuń")))
             return;
         try { await ShareManager.ForgetAsync(share); }
         catch (Exception ex)
@@ -264,23 +251,14 @@ public static class ShareUi
         if (await StartAsync(share) && details) ShowDetails(share);
     }
 
-    /// <summary>
-    /// Kreator osobnego konta do udziałów; po założeniu - jak połączyć się z innych urządzeń i „Kopiuj dane logowania”.
-    /// True = konto gotowe.
-    /// </summary>
-    public static async Task<bool> ConfigureAccountAsync(SharedFolder? share)
+    /// <summary>Kreator osobnego konta do udziałów. Adres, użytkownika i hasło pokazują potem szczegóły udostępnienia. True = konto gotowe.</summary>
+    public static async Task<bool> ConfigureAccountAsync()
     {
         var saved = await Task.Run(ShareManager.SambaPassword);
         var dlg = new ShareAccountDialog(saved) { Owner = Owner };
         if (dlg.ShowDialog() != true || dlg.Account == null || dlg.Password == null) return false;
         ListChanged?.Invoke(); // szczegóły odświeżają konto i hasło
-        var ip = LanAddresses.Get().FirstOrDefault()?.Address.ToString();
-        var name = share?.Name.Trim() is { Length: > 0 } n ? n : L.T("nazwa-udziału");
-        var user = WindowsSmb.SeparateAccountFull ?? dlg.Account;
-        var text = L.T($"Konto {user} jest gotowe.") + "\n\n" + SmbNames.ConnectInstructions(name, ip, user)
-            + "\n\n" + L.T("Skopiować dane logowania (adres, użytkownik, hasło) do schowka?");
-        if (MessageBox.Show(Owner!, text, L.T("Logowanie gotowe"), MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
-            CopyText(SmbNames.CredentialsText(name, ip, user, dlg.Password), L.T("Skopiowano dane logowania"));
+        App.Ops.Status(L.T($"Konto {WindowsSmb.SeparateAccountFull ?? dlg.Account} jest gotowe."));
         return true;
     }
 
@@ -289,7 +267,7 @@ public static class ShareUi
     {
         // Osobne konto jeszcze nie założone: najpierw kreator (anulowany = bez startu).
         if (share.Protocol == ShareProtocol.Smb && share.SeparateAccount && WindowsSmb.SeparateAccountName == null
-            && !await ConfigureAccountAsync(share))
+            && !await ConfigureAccountAsync())
             return false;
         if (share.Protocol != ShareProtocol.Smb && !await EnsureFirewallAsync()) return false;
         try
@@ -303,8 +281,7 @@ public static class ShareUi
             var (pub, priv) = await Task.Run(ShareSystem.PublicNetworks);
             if (pub.Count > 0 && !priv)
             {
-                if (MessageBox.Show(Owner!, ex.Message + "\n\n" + L.T("Otworzyć ustawienia sieci?"), L.T("Udostępnianie"),
-                        MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                if (Pieces.Confirm(Owner, L.T("Udostępnianie"), ex.Message + "\n\n" + L.T("Otworzyć ustawienia sieci?"), L.T("Otwórz ustawienia sieci"), L.T("Zamknij")))
                     ShareSystem.OpenNetworkSettings();
             }
             else Warn(L.T($"Nie udało się uruchomić udostępnienia „{share.Name}”:\n{ex.Message}"));
@@ -324,10 +301,10 @@ public static class ShareUi
         var text = (fw == ShareSystem.Firewall.Blocked
                 ? L.T("Zapora Windows blokuje połączenia do Explorer3000 - inne urządzenia nie połączą się z udostępnieniem.")
                 : L.T("Zapora Windows nie ma reguły dla Explorer3000 - inne urządzenia mogą się nie połączyć."))
-            + "\n\n" + L.T("Dodać regułę (tylko sieci prywatne)? Potrzebne uprawnienia administratora.\n\nTak - dodaj regułę\nNie - uruchom bez reguły\nAnuluj - nie uruchamiaj");
-        var r = MessageBox.Show(Owner!, text, L.T("Udostępnianie"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (r == MessageBoxResult.Cancel) return false;
-        if (r == MessageBoxResult.No) _firewallDeclined = true;
+            + "\n\n" + L.T("Dodać regułę (tylko sieci prywatne)? Potrzebne uprawnienia administratora.");
+        int r = Dialogs.ChoiceDialog.Ask(Owner, L.T("Udostępnianie"), text, L.T("Dodaj regułę"), L.T("Uruchom bez reguły"), L.T("Anuluj"));
+        if (r == 2) return false;
+        if (r == 1) _firewallDeclined = true;
         else if (!await Task.Run(() => ShareSystem.AddRule()))
             Warn(L.T("Reguła zapory nie została dodana (anulowane albo brak uprawnień). Udostępnienie i tak wystartuje; Windows może zapytać o zgodę osobno."));
         return true;

@@ -27,7 +27,7 @@ public sealed class SyncHistoryEntry
     [JsonIgnore] public string? ReportPath => Report.Length == 0 ? null : Path.Combine(SyncHistory.ReportsDir, Report);
     [JsonIgnore] public bool HasReport => ReportPath is { } p && File.Exists(p);
     [JsonIgnore] public TimeSpan Duration => TimeSpan.FromSeconds(Seconds);
-    [JsonIgnore] public string StartedText => Started.ToString("yyyy-MM-dd HH:mm:ss");
+    [JsonIgnore] public string StartedText => Fmt.When(Started, seconds: true);
     [JsonIgnore] public string DurationText => SyncReport.Duration(Duration);
     [JsonIgnore] public string SizeText => Bytes > 0 ? Fmt.Size(Bytes) : "";
     [JsonIgnore] public string FilesText => Files.ToString("N0");

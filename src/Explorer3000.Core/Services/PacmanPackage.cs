@@ -80,7 +80,7 @@ public static class PacmanPackage
         if (p.ExitCode != 0)
         {
             var line = err.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
-            return (null, line != null ? L.T($"makepkg zakończył się kodem {p.ExitCode}: {line}") : L.T($"makepkg zakończył się kodem {p.ExitCode}."));
+            return (null, line != null ? L.T($"Nie udało się zbudować pakietu. Program makepkg zgłosił błąd (kod {p.ExitCode}): {line}") : L.T($"Nie udało się zbudować pakietu. Program makepkg zgłosił błąd i nie podał przyczyny (kod {p.ExitCode})."));
         }
 
         var pkg = Directory.EnumerateFiles(output, "explorer3000-bin-*.pkg.tar*")

@@ -243,7 +243,7 @@ public static partial class AppRestore
     static string Podman(CancellationToken ct, params string[] args)
     {
         var (code, output) = AppDbContainer.Exec(args, null, null, ct, TimeSpan.FromMinutes(5));
-        return code == 0 ? output : throw new IOException(L.F("podman {0} zakończył się kodem {1}: {2}", args[0], code, ResticBackup.LastLine(output)));
+        return code == 0 ? output : throw new IOException(L.F("podman {0} zgłosił błąd (kod {1}): {2}", args[0], code, ResticBackup.LastLine(output)));
     }
 
     // Rozpakowanie i zapis w przestrzeni nazw Podmana (właściciele jak w kontenerze), zamknięte w folderze celu
@@ -362,7 +362,7 @@ public static partial class AppRestore
         int step = 0;
         void Step(string title) => text.AppendLine().AppendLine($"{++step}. {title}").AppendLine();
 
-        text.AppendLine(L.F("Aplikacja {0} przywrócona jako {1}. Kopia z {2}.", m.Project, newProject, m.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")));
+        text.AppendLine(L.F("Aplikacja {0} przywrócona jako {1}. Kopia z {2}.", m.Project, newProject, Fmt.When(m.CreatedUtc.ToLocalTime())));
         text.AppendLine(L.T("Nie jest jeszcze uruchomiona, a pierwotna aplikacja została bez zmian."));
         if (fixes.Count > 0)
         {

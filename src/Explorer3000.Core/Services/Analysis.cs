@@ -331,7 +331,7 @@ public sealed class AnalysisWorker
             ? DriveType.Removable : DriveType.Fixed;
     }
 
-    /// <summary>Jednorazowe pełne liczenie poza kolejką (okna "Oblicz hash", "Podpis").</summary>
+    /// <summary>Jednorazowe pełne liczenie poza kolejką (okna "Policz sumę kontrolną", "Podpis").</summary>
     public async Task<AnalysisResult> AnalyzeNowAsync(string path)
     {
         return await Task.Run(() =>

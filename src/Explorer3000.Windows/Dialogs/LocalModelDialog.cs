@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Button = System.Windows.Controls.Button;
@@ -13,14 +14,14 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace Explorer3000.Dialogs;
 
 /// <summary>
-/// Który lokalny model daje podpowiedzi: adres serwera i lista modeli z niego, bez wpisywania nazw. Ignorowane są szare,
+/// Który lokalny model dopisuje zdania do raportu z Porządków: adres serwera i lista modeli z niego, bez wpisywania nazw. Ignorowane są szare,
 /// na dole i nie da się ich wybrać. Gdy serwer nie odpowiada, dotychczasowy wybór zostaje.
 /// </summary>
 sealed class LocalModelDialog : DialogBase
 {
-    readonly CheckBox _enabled = new() { Content = L.T("Podpowiedzi lokalnego modelu"), Margin = new Thickness(0, 10, 0, 10) };
+    readonly CheckBox _enabled = new() { Content = L.T("Używaj lokalnego modelu w Porządkach"), Margin = new Thickness(0, 10, 0, 10) };
     readonly TextBox _server = new();
-    readonly TextBlock _where = Label("", size: 12), _warning = Label("", size: 13);
+    readonly TextBlock _where = Steady.Lines(Label("", size: 12), 2);
     readonly StackPanel _list = new() { Margin = new Thickness(8, 6, 8, 6) };
     readonly StackPanel _details = new();
     readonly HashSet<string> _ignored;
@@ -39,8 +40,9 @@ sealed class LocalModelDialog : DialogBase
         return true;
     }
 
-    LocalModelDialog() : base(L.T("Podpowiedzi lokalnego modelu"), 580)
+    LocalModelDialog() : base(L.T("Ustawienia lokalnego modelu"), 580)
     {
+        StatusLines = 3;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         var options = App.Config.LocalModel;
@@ -55,28 +57,25 @@ sealed class LocalModelDialog : DialogBase
         DockPanel.SetDock(find, Dock.Right);
         _where.Foreground = Look.Warning;
         _where.Margin = new Thickness(0, 6, 0, 0);
-        _warning.Margin = new Thickness(0, 8, 0, 0);
         var model = Label(L.T("Model"), size: 13);
-        model.Margin = new Thickness(0, 10, 0, 4);
+        model.Margin = new Thickness(0, 6, 0, 4);
         var address = Label(L.T("Adres serwera modeli"), size: 13);
         address.Margin = new Thickness(0, 0, 0, 4);
         var frame = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Child = new ScrollViewer { Content = _list, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
         frame.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
-        foreach (var c in new UIElement[] { address, new DockPanel { Children = { find, _server } }, _where, model, frame, _warning }) _details.Children.Add(c);
+        foreach (var c in new UIElement[] { address, new DockPanel { Children = { find, _server } }, _where, model, frame }) _details.Children.Add(c);
+        Status.Clear(); // rezerwuje miejsce na wynik nad przyciskami
 
-        _warning.MinHeight = 36; // dwie linie
-        Reserve(_details, _where, _warning);
-        var save = new Button { Content = L.T("Zapisz"), MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        save.Click += (_, _) => DialogResult = true;
+        var save = Primary(L.T("Zapisz"), () => DialogResult = true);
         var cancel = new Button { Content = L.T("Anuluj"), MinWidth = 90, IsCancel = true };
         SetBody(new StackPanel
         {
             Margin = new Thickness(20, 4, 20, 20),
             Children =
             {
-                Label(L.T("Model językowy na Twoim komputerze (Lemonade, Ollama, LM Studio, llama.cpp) może podpowiadać w Porządkach, co zostawić, przenieść albo usunąć. Dostaje nazwy i ścieżki plików, rozmiary i daty, nigdy treść. Tylko podpowiada: nic nie dzieje się bez Twojej decyzji."), size: 13),
+                Label(L.T("Model językowy na Twoim komputerze (Lemonade, Ollama, LM Studio, llama.cpp) może dopisać po jednym zdaniu do propozycji w raporcie z Porządków. Pyta go przycisk „Dopytaj model”. Dostaje liczby z raportu oraz nazwy i ścieżki największych folderów i plików, nigdy treść. O plikach decydujesz tylko Ty."), size: 13),
                 _enabled, _details,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Children = { save, cancel } },
+                Buttons(save, cancel),
             },
         });
 
@@ -85,7 +84,7 @@ sealed class LocalModelDialog : DialogBase
         _server.TextChanged += (_, _) =>
         {
             _typed.Stop();
-            _typed.Start();
+            if (On) _typed.Start();
         };
         _typed.Tick += (_, _) => _ = LoadAsync();
         Closed += (_, _) =>
@@ -96,13 +95,20 @@ sealed class LocalModelDialog : DialogBase
         EnabledChanged();
     }
 
-    static Visibility If(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+    bool On => _enabled.IsChecked == true;
 
     void EnabledChanged()
     {
-        bool enabled = _enabled.IsChecked == true;
-        _details.Visibility = If(enabled);
-        if (!enabled) return;
+        // Wyłączone: opcje widać na szaro, żeby było wiadomo, co da się tu wybrać.
+        _details.IsEnabled = On;
+        if (!On)
+        {
+            _asked++; // odpowiedź serwera, o którą pytano przed chwilą, już nic nie zmieni
+            _typed.Stop();
+            _models = null;
+            ShowList();
+            return;
+        }
         if (string.IsNullOrWhiteSpace(_server.Text)) _ = FindAsync();
         else _ = LoadAsync();
     }
@@ -113,7 +119,8 @@ sealed class LocalModelDialog : DialogBase
         LocalModelServer? found;
         try { found = await LocalModelServer.FindAsync(_closing.Token); }
         catch (OperationCanceledException) { return; }
-        if (found == null) Say(L.T("Na tym komputerze nie odpowiada żaden serwer modeli. Uruchom go albo wpisz jego adres."));
+        if (!On) return; // w międzyczasie odznaczone
+        if (found == null) Status.Warn(L.T("Na tym komputerze nie odpowiada żaden serwer modeli. Uruchom go albo wpisz jego adres."), (L.T("Szukaj jeszcze raz"), () => _ = FindAsync()));
         else if (_server.Text == found.Address) await LoadAsync();
         else _server.Text = found.Address; // lista wczyta się po zmianie tekstu
     }
@@ -124,8 +131,8 @@ sealed class LocalModelDialog : DialogBase
         int asked = ++_asked;
         _models = null;
         var server = LocalModelServer.At(_server.Text);
+        // układ: dwie linie o stałej wysokości
         _where.Text = server is { IsThisComputer: false } ? L.T("To adres innego komputera: nazwy i ścieżki plików będą do niego wysyłane.") : "";
-        _where.Visibility = If(_where.Text.Length > 0);
         if (server == null)
         {
             ShowList(string.IsNullOrWhiteSpace(_server.Text) ? null : L.T("To nie jest adres serwera."));
@@ -142,25 +149,25 @@ sealed class LocalModelDialog : DialogBase
         ShowList(error);
     }
 
-    void Say(string text)
-    {
-        _warning.Text = text;
-        _warning.Visibility = Visibility.Visible;
-    }
+    void Say(string text) => Status.Info(text);
 
     void ShowList(string? error = null)
     {
-        _list.Children.Clear();
+        _list.Children.Clear(); // układ: lista w polu o stałej wysokości
         foreach (var row in LocalModelChoice.Rows(_models ?? [], _ignored)) _list.Children.Add(Row(row));
-        var lines = new[] { error, LocalModelChoice.Warning(_chosen, _models) }.Where(l => l != null);
-        _warning.Text = string.Join('\n', lines);
-        _warning.Visibility = If(_warning.Text.Length > 0);
+        if (_list.Children.Count == 0) _list.Children.Add(Label(On ? L.T("Nie ma żadnego modelu do wyboru.") : L.T("Zaznacz „Używaj lokalnego modelu w Porządkach”, żeby wybrać serwer i model."), secondary: true, size: 13)); // układ: jak wyżej
+        var text = string.Join('\n', new[] { error == null ? null : SystemMessages.Explain(error), On ? LocalModelChoice.Warning(_chosen, _models) : null }.Where(l => l != null));
+        if (text.Length == 0) Status.Clear();
+        else if (error != null) Status.Warn(text, (L.T("Spróbuj ponownie"), () => _ = LoadAsync()));
+        else Status.Warn(text);
     }
 
     DockPanel Row(LocalModelRow row)
     {
         var name = PathUtil.Printable(row.Id) + (row.Loaded == true ? L.T(" (wczytany)") : "");
-        var choose = new RadioButton { GroupName = "model", IsEnabled = row.CanChoose, IsChecked = row.Id == _chosen, Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap } }; // warianty jednego modelu różnią się dopiero końcówką
+        // Cała nazwa, w dwóch liniach: warianty jednego modelu różnią się dopiero końcówką. Dłuższa jest też w dymku.
+        var choose = new RadioButton { GroupName = "model", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsChecked = row.Id == _chosen, Content = Steady.Lines(new TextBlock { Text = name }, 2) };
+        Pieces.Enable(choose, row.CanChoose, L.T("Ten model jest na liście ignorowanych. Kliknij „Przywróć”, żeby dało się go wybrać."));
         AutomationProperties.SetName(choose, name);
         choose.Checked += (_, _) =>
         {
@@ -168,7 +175,8 @@ sealed class LocalModelDialog : DialogBase
             _chosen = row.Id;
             ShowList();
         };
-        var ignore = new Button { Content = row.IsIgnored ? L.T("Przywróć") : L.T("Ignoruj"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(8, 1, 0, 1), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        var ignore = Steady.Captions(new Button { Content = row.IsIgnored ? L.T("Przywróć") : L.T("Ignoruj"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(8, 1, 0, 1), MinWidth = 84, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
+            L.T("Przywróć"), L.T("Ignoruj"));
         AutomationProperties.SetName(ignore, row.IsIgnored ? L.T($"Przywróć {row.Id}") : L.T($"Ignoruj {row.Id}"));
         ignore.Click += (_, _) =>
         {

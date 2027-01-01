@@ -306,7 +306,7 @@ public static partial class SshKeys
         }
         catch (Exception ex) when (Remote.KeyNeedsPassphrase(path))
         {
-            throw new InvalidOperationException(L.T($"Złe hasło do klucza albo nieobsługiwany format: {ex.Message}"), ex);
+            throw new InvalidOperationException(L.T("To hasło nie pasuje do klucza albo klucz jest w formacie, którego program nie zna."), ex);
         }
         catch (Exception ex)
         {
@@ -623,8 +623,8 @@ public static partial class SshKeys
             var err = ((await stderr.ConfigureAwait(false)) + (await stdout.ConfigureAwait(false))).Trim();
             if (p.ExitCode != 0 || !File.Exists(path))
                 throw new InvalidOperationException(err.Length > 0
-                    ? L.T($"ssh-keygen zakończył się błędem:\n{err}")
-                    : L.T($"ssh-keygen zakończył się błędem (kod {p.ExitCode})."));
+                    ? L.T($"Program ssh-keygen zgłosił błąd:\n{err}")
+                    : L.T($"Program ssh-keygen zgłosił błąd (kod {p.ExitCode}) i nie podał przyczyny."));
             // Zaszyfrowany klucz musi być zaszyfrowany: inaczej hasło nie dotarło (np. bardzo stary ssh-keygen bez SSH_ASKPASS_REQUIRE).
             if (!string.IsNullOrEmpty(passphrase) && !Remote.KeyNeedsPassphrase(path))
             {

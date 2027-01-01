@@ -241,13 +241,9 @@ public static partial class Drives
         }
         var suggested = BlockDevices.SuggestedMountPoint(d);
         var mountPoint = (await Dialogs.Input(owner, L.T("Zamontuj na stałe"),
-            L.T($"Gdzie montować „{d.Name}” przy każdym starcie systemu? (folder pod /mnt albo /media)"), suggested))?.Trim();
+            L.T($"Gdzie montować „{d.Name}” przy każdym starcie systemu? (folder pod /mnt albo /media)"), suggested, ok: L.T("Dalej"),
+            check: text => BlockDevices.IsSafeMountPoint(text) ? null : L.T("Wpisz folder pod /mnt albo /media, np. /mnt/dysk.")))?.Trim();
         if (string.IsNullOrEmpty(mountPoint)) return null;
-        if (!BlockDevices.IsSafeMountPoint(mountPoint))
-        {
-            App.Ops.Warn(L.T("Punkt montowania musi być folderem pod /mnt albo /media (np. /mnt/dysk)."));
-            return null;
-        }
         mountPoint = BlockDevices.RealMountPoint(mountPoint);
         string fstab;
         try { fstab = await File.ReadAllTextAsync("/etc/fstab"); }
@@ -288,7 +284,7 @@ public static partial class Drives
                 App.Ops.Warn(L.T($"fstab po zmianie nie przeszedł sprawdzenia (findmnt --verify) - nic nie zmieniono:\n{output.Trim()}"));
                 return null;
             case BlockDevices.FstabMountExit:
-                App.Ops.Warn(L.T($"Wpis w /etc/fstab zapisany, ale dysk nie zamontował się teraz:\n{output.Trim()}"));
+                App.Ops.Warn(L.T($"Dysk będzie podłączany przy każdym starcie systemu, ale teraz się to nie udało:\n{output.Trim()}"));
                 return null;
             case BlockDevices.FstabPathExit:
                 App.Ops.Warn(L.T($"Folder {mountPoint} prowadzi przez dowiązanie symboliczne - wybierz zwykły folder. Nic nie zmieniono."));

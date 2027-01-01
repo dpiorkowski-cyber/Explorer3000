@@ -121,7 +121,7 @@ public sealed class SambaShares : ISystemShares
             return new SambaSetupException(L.T($"Samba nie ma katalogu udziałów użytkowników ({SambaSetup.UsershareDir}) - udostępnianie przez użytkowników nie jest jeszcze włączone w tym systemie.\n\n{output}"));
         if (lower.Contains("currently disabled") || lower.Contains("max shares"))
             return new SambaSetupException(L.T($"Samba ma wyłączone udziały użytkowników (usershare max shares = 0).\n\n{output}"));
-        return new ShareException(output.Length > 0 ? output : L.T($"Samba zakończyła się kodem {code}."));
+        return new ShareException(output.Length > 0 ? output : L.T($"Samba zgłosiła błąd i nie podała przyczyny (kod {code}). Spróbuj jeszcze raz."));
     }
 
     /// <summary>SELinux włączony (Fedora, openSUSE).</summary>

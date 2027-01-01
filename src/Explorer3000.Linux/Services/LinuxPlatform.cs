@@ -137,7 +137,7 @@ public static class Gvfs
                 return string.IsNullOrEmpty(user)
                     ? L.T("Serwer wymaga logowania - podaj użytkownika i hasło.")
                     : L.T("Serwer odrzucił użytkownika albo hasło. Udział Windows: konto Windows tamtego komputera (przy koncie Microsoft adres e-mail i hasło konta, nie PIN) albo osobne konto do udziałów z Explorer3000 (szczegóły udziału na Windows pokazują je i kopiują). Po 10 złych próbach Windows blokuje konto na ok. 10 minut - wtedy nie wchodzi nawet dobre hasło.");
-            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"gio zakończył się kodem {p.ExitCode}");
+            var msg = err.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? L.T($"Program gio zgłosił błąd i nie podał przyczyny (kod {p.ExitCode}). Spróbuj jeszcze raz.");
             return msg.Replace("gio: ", "");
         }
         catch (Exception ex)
@@ -314,6 +314,16 @@ public static class Gvfs
     {
         var want = WithoutUser(uri);
         return List().FirstOrDefault(m => WithoutUser(m.Uri).Equals(want, StringComparison.OrdinalIgnoreCase))?.Path;
+    }
+
+    /// <summary>Folder w katalogu gvfs → adres udziału SMB i ścieżka w nim, także gdy udział jest odłączony; null - to nie SMB.</summary>
+    public static (string Share, string Sub)? ShareOf(string path)
+    {
+        if (!Contains(path)) return null;
+        var parts = path[(Root.Length + 1)..].TrimEnd('/').Split('/', 2);
+        if (!parts[0].StartsWith("smb-share:", StringComparison.Ordinal)) return null;
+        var uri = Describe(parts[0]).Uri;
+        return uri.Count(c => c == '/') < 3 ? null : (uri, parts.Length > 1 ? parts[1] : "");
     }
 
     /// <summary><c>smb://jan@nas/dane/</c> → <c>smb://nas/dane</c> (do porównań).</summary>
@@ -706,10 +716,17 @@ public static class Locate
 {
     public static string? Tool => Desktop.Which("plocate") ?? Desktop.Which("locate");
 
+    /// <summary>Tworzy spis plików od razu, bez czekania na nocne zadanie systemu.</summary>
+    public const string UpdateCommand = "sudo updatedb";
+
+    /// <summary>Program jest, ale system nie zrobił jeszcze spisu plików.</summary>
+    public sealed class NoDatabaseException(string message) : Exception(message);
+
     public static async Task<List<string>> SearchAsync(string text, int limit, CancellationToken ct)
     {
         var tool = Tool ?? throw new InvalidOperationException(L.T($"Brak plocate/locate. Zainstaluj: {SystemPackages.Hint(SystemPackages.Plocate)}"));
         var psi = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.Environment["LANGUAGE"] = "en"; // błąd rozpoznajemy po tekście
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add("-l");
         psi.ArgumentList.Add(limit.ToString());
@@ -727,6 +744,9 @@ public static class Locate
             if (line.Length > 0) result.Add(line);
             if (result.Count >= limit) break;
         }
+        // Brak wyników i błąd kończą się tym samym kodem, różni je tylko tekst błędu.
+        if (result.Count == 0 && (await p.StandardError.ReadToEndAsync(ct)).Trim() is { Length: > 0 } error)
+            throw error.Contains("No such file", StringComparison.Ordinal) ? new NoDatabaseException(error) : new InvalidOperationException(error);
         return result;
     }
 }

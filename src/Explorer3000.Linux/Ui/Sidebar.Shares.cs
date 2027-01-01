@@ -143,19 +143,19 @@ public sealed partial class Sidebar
     void ShowSystemServiceMenu(Control anchor, SystemService s, bool folder)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
         if (folder) Add(L.T("Otwórz folder"), () => NavigateRequested?.Invoke(s.Path!));
         Add(L.T("Szczegóły i adresy…"), () => ShareUi.ShowSystemDetails(s));
         var addresses = SystemServices.Addresses(s);
-        Add(L.T("Kopiuj adres"), () => Copy(addresses[0], L.T($"Skopiowano: {addresses[0]}")), addresses.Count > 0);
+        Add(L.T("Kopiuj adres"), () => Copy(addresses[0], L.T($"Skopiowano: {addresses[0]}")), addresses.Count > 0 ? null : L.T("nie znam adresu tej usługi"));
         Add(L.T("Kopiuj komendę zapory"), () => Copy(ShareUi.ServiceFirewallCommand(s), L.T("Skopiowano komendę zapory")));
         if (s.Adoptable || SystemServices.CanToggle(s)) cm.Items.Add(new Separator());
-        if (s.Adoptable) Add(L.T("Przejmij do Explorer3000…"), () => ShareUi.Adopt(s), s.Path != null);
+        if (s.Adoptable) Add(L.T("Przejmij do Explorer3000…"), () => ShareUi.Adopt(s), s.Path != null ? null : L.T("nie ma folderu"));
         if (SystemServices.CanToggle(s))
         {
             if (s.Running == true) Add(L.T("Zatrzymaj usługę…"), () => ShareUi.SetServiceRunning(s, run: false));
@@ -179,7 +179,8 @@ public sealed partial class Sidebar
         var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, StrokeThickness = 1.2, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(dot, Dock.Right);
         dock.Children.Insert(dock.Children.Count - 1, dot);
-        var count = new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Foreground = Look.Muted };
+        // Miejsce na liczbę połączonych zajęte zawsze: ktoś się łączy, a nazwa udziału nie zmienia szerokości.
+        var count = Steady.Room(new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Foreground = Look.Muted, TextAlignment = TextAlignment.Right }, "99+");
         DockPanel.SetDock(count, Dock.Right);
         dock.Children.Insert(dock.Children.Count - 1, count);
 
@@ -199,7 +200,7 @@ public sealed partial class Sidebar
             };
             dot.Fill = brush ?? Brushes.Transparent;
             dot.Stroke = brush ?? Look.Muted;
-            count.Text = st.State == ShareState.Running && st.Connections > 0 ? st.Connections.ToString() : "";
+            count.Text = st.State != ShareState.Running || st.Connections <= 0 ? "" : st.Connections > 99 ? "99+" : st.Connections.ToString();
             label.Opacity = st.State == ShareState.Running ? 1 : 0.75;
         }
         Update();
@@ -226,15 +227,15 @@ public sealed partial class Sidebar
     void ShowShareMenu(Control anchor, SharedFolder s)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
         var st = ShareManager.Status(s.Id).State;
         if (st == ShareState.Running) Add(L.T("Zatrzymaj"), () => ShareUi.Stop(s));
-        else Add(L.T("Uruchom"), () => ShareUi.Start(s, details: true), st != ShareState.Starting);
+        else Add(L.T("Uruchom"), () => ShareUi.Start(s, details: true), st != ShareState.Starting ? null : L.T("właśnie się uruchamia"));
         Add(L.T("Adresy i dziennik połączeń…"), () => ShareUi.ShowDetails(s));
         cm.Items.Add(new Separator());
         Add(L.T("Otwórz folder"), () => NavigateRequested?.Invoke(s.Path));

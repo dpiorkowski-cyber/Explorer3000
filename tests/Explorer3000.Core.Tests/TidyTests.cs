@@ -41,7 +41,7 @@ public sealed class TidyTests : IDisposable
     string Old(string path, string text) => Write(_old, path, text);
     string Home(string path, string text) => Write(_home, path, text);
 
-    TidyScan Scanner(params string[] lists) => new(new TidyRequest(_old, [_home], lists)) { Now = Now };
+    TidyScan Scanner(params string[] lists) => new(new TidyRequest(_old, [_home], lists)) { Now = Now, Access = new AccessTimeInfo(false, "brak danych") };
     Task<TidyIndex> Scan(params string[] lists) => Scanner(lists).RunAsync(CancellationToken.None);
 
     static Dictionary<string, TidyGroup> Groups(TidyIndex index) =>
@@ -115,8 +115,8 @@ public sealed class TidyTests : IDisposable
         var groups = Groups(await Scan());
 
         Assert.Equal(TidyGroup.Media, groups["zdjecia/a.jpg"]);
-        Assert.Equal(TidyGroup.Same, groups["backup/zdjecia/a.jpg"]);
-        Assert.Equal(TidyGroup.Same, groups["zdjecia/glebiej/kopia.jpg"]);
+        Assert.Equal(TidyGroup.SameHere, groups["backup/zdjecia/a.jpg"]);
+        Assert.Equal(TidyGroup.SameHere, groups["zdjecia/glebiej/kopia.jpg"]);
     }
 
     /// <summary>Kopia, która zaraz może zniknąć, i druga nazwa tego samego pliku to nie kopia.</summary>
@@ -328,6 +328,63 @@ public sealed class TidyTests : IDisposable
         Assert.True(File.Exists(Quarantined("a/bez zmian.txt")));
     }
 
+    /// <summary>Plan z wersji 3.0, w której kopie były jedną grupą, a stare filmy leżały razem ze zdjęciami.</summary>
+    [Fact]
+    public async Task Plan_saved_before_the_groups_were_split_still_works()
+    {
+        Old("a/umowa.pdf", "umowa");
+        Home("umowa.pdf", "umowa");
+        Old("a/dwa.pdf", "dwa razy");
+        Old("b/dwa.pdf", "dwa razy");
+        Old("filmy/nowy.mkv", "nowy film");
+        File.SetLastWriteTime(Old("filmy/stary.mkv", "stary film"), Now.AddYears(-4));
+        var path = TidyDecisions.PathFor(_old);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        char slash = Path.DirectorySeparatorChar;
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Version = 1, Source = _old, Places = new[] { _home }, Lists = Array.Empty<string>(),
+            Decisions = new object[]
+            {
+                new { Group = "Same", Key = $"{slash}", Action = "Delete" },
+                new { Group = "Media", Key = $"filmy{slash}", Action = "Move", Target = _new },
+            },
+        }));
+
+        var index = await Scan();
+        Assert.Equal(["a/dwa.pdf"], TidyIndex.Files(index.Root, TidyGroup.Documents).Select(f => Path.GetRelativePath(_old, f.Path).Replace('\\', '/')));
+        var decisions = TidyDecisions.For(index);
+        Assert.Equal((2, 2), (decisions.Totals().Delete, decisions.Totals().Move));
+        Assert.Equal(1, decisions.Totals(TidyGroup.SameHere).Delete);
+        Assert.Equal(1, decisions.Totals(TidyGroup.OldVideos).Move);
+
+        // Po zapisie grupy są już osobne: cofnięcie w jednej nie wraca z drugiej.
+        decisions.Set(new TidyRow(index, TidyGroup.SameHere, index.Root, -1, "", 0), null);
+        decisions.Save();
+        Assert.Equal(default, TidyDecisions.For(index).Totals(TidyGroup.SameHere));
+        Assert.Equal(1, TidyDecisions.For(index).Totals(TidyGroup.Same).Delete);
+    }
+
+    /// <summary>System, na którym program działa, to nie śmieć: raport radziłby usunąć go w całości.</summary>
+    [Fact]
+    public void Running_system_is_not_junk()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var scanner = new DiskUsageScanner("/", new DiskUsageOptions());
+        // Samo drzewo z nazwami, bez czytania całego dysku.
+        var root = scanner.Root;
+        var folders = new[] { "etc", "usr", "bin" }.Select(n => new DiskNode(n, "/" + n, root)).ToArray();
+        folders[1].SetChildren([new DiskNode("lib", "/usr/lib", folders[1])]);
+        root.SetChildren(folders);
+        Assert.Empty(TidyJunk.Find(scanner, default));
+
+        var old = new DiskUsageScanner(_old, new DiskUsageOptions());
+        folders = new[] { "etc", "usr", "bin" }.Select(n => new DiskNode(n, Path.Combine(_old, n), old.Root)).ToArray();
+        folders[1].SetChildren([new DiskNode("lib", Path.Combine(_old, "usr", "lib"), folders[1])]);
+        old.Root.SetChildren(folders);
+        Assert.Equal(["bin", "usr"], TidyJunk.Find(old, default).Keys.Select(n => n.Name).Order());
+    }
+
     /// <summary>Usunięcie wszystkich kopii tej samej treści to usunięcie ostatniej, choć każda z osobna „ma kopię”.</summary>
     [Fact]
     public async Task Deleting_every_copy_is_deleting_the_last_one()
@@ -336,7 +393,7 @@ public sealed class TidyTests : IDisposable
         Old("b/a.jpg", "zdjecie");
         var index = await Scan();
         var decisions = TidyDecisions.For(index);
-        decisions.Set(Row(index, TidyGroup.Same, "b/"), new TidyDecision(TidyAction.Delete));
+        decisions.Set(Row(index, TidyGroup.SameHere, "b/"), new TidyDecision(TidyAction.Delete));
         Assert.Empty(TidyPlan.Prepare(index, decisions, Now, CancellationToken.None).LastCopies);
 
         decisions.Set(Row(index, TidyGroup.Media, "a.jpg"), new TidyDecision(TidyAction.Delete));
@@ -351,7 +408,7 @@ public sealed class TidyTests : IDisposable
         Old("b/a.jpg", "zdjecie");
         var index = await Scan();
         var decisions = TidyDecisions.For(index);
-        decisions.Set(Row(index, TidyGroup.Same, "b/"), new TidyDecision(TidyAction.Delete));
+        decisions.Set(Row(index, TidyGroup.SameHere, "b/"), new TidyDecision(TidyAction.Delete));
         Old("a.jpg", "inne zdjecie");
         Assert.Equal([Path.Combine(_old, "b", "a.jpg")], TidyPlan.Prepare(index, decisions, Now, CancellationToken.None).LastCopies.Select(l => l.Path));
     }

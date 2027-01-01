@@ -79,6 +79,8 @@ sealed class TreeCopy
     string _top = "";
     (ulong, ulong, ulong)? _destRoot;
 
+    readonly Func<string, Action?>? _putAway;
+
     public List<CreatedItem> Created { get; } = new();
     readonly FsEntry.Written _written = new();
     /// <summary>Wszystko skopiowane (przy przenoszeniu także: nic się w trakcie nie zmieniło).</summary>
@@ -90,10 +92,12 @@ sealed class TreeCopy
 
     /// <param name="move">Zbieraj, co po skopiowaniu usunąć ze źródła.</param>
     /// <param name="fill">Uzupełnij istniejący folder: to, co już jest w celu, zostaje (ponowienie częściowo cofniętej kopii).</param>
+    /// <param name="putAway">Odkłada zastępowany element, gdy na jego miejsce wchodzi dowiązanie (pliki robi <paramref name="copyFile"/>).</param>
     /// <param name="keepLinks">Windows: dowiązania symboliczne kopiuj jako dowiązania (z archiwum), nie to, na co wskazują.</param>
     public TreeCopy(Action<string, string, bool> copyFile, List<string> errors, CancellationToken ct, bool move, bool fill = false,
-        bool keepLinks = false, Action<CreatedItem>? onCreated = null)
+        bool keepLinks = false, Action<CreatedItem>? onCreated = null, Func<string, Action?>? putAway = null)
     {
+        _putAway = putAway;
         _onCreated = onCreated;
         _keepLinks = keepLinks;
         _copyFile = copyFile;
@@ -229,13 +233,16 @@ sealed class TreeCopy
                 CreateLink(info, part, target);
                 try
                 {
-                    if (!OperatingSystem.IsWindows()) Rename(part, dest);
-                    else
+                    FileCopy.InPlaceOf(dest, _putAway, () =>
                     {
-                        if (FsEntry.Exists(dest)) DeleteEntry(dest);
-                        if ((info.Attributes & FileAttributes.Directory) != 0) Directory.Move(part, dest);
-                        else File.Move(part, dest);
-                    }
+                        if (!OperatingSystem.IsWindows()) Rename(part, dest);
+                        else
+                        {
+                            if (FsEntry.Exists(dest)) DeleteEntry(dest);
+                            if ((info.Attributes & FileAttributes.Directory) != 0) Directory.Move(part, dest);
+                            else File.Move(part, dest);
+                        }
+                    });
                 }
                 finally { if (FsEntry.LinkTarget(part) != null) DeleteEntry(part); }
             }
@@ -433,6 +440,15 @@ sealed class TreeCopy
     /// Przenosi przez zmianę nazwy - cokolwiek to jest (dowiązanie zostaje dowiązaniem). False, gdy to jednak inny
     /// system plików albo punkt montowania i trzeba kopiować; inne błędy (np. brak praw) rzuca.
     /// </summary>
+    /// <param name="putAway">Jak w <see cref="FileCopy.CopySafe"/>: odkłada zastępowany plik.</param>
+    public static bool TryRename(string source, string dest, bool overwrite, Func<string, Action?>? putAway)
+    {
+        var back = overwrite ? putAway?.Invoke(dest) : null;
+        bool moved = false;
+        try { return moved = TryRename(source, dest, overwrite); }
+        finally { if (!moved) back?.Invoke(); }
+    }
+
     public static bool TryRename(string source, string dest, bool overwrite)
     {
         if (OperatingSystem.IsWindows())

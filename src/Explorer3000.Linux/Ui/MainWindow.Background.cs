@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         ApplyBackgroundMode();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyFolderBar());
         StartFileManagerBus(); // „Pokaż w folderze” z przeglądarek zaznacza plik u nas
-        SyncMountWatcher.Start(() => Cfg.SyncJobs); // „Uruchom, gdy podłączę dysk celu” (także w tle)
+        SyncMountWatcher.Start(() => Cfg.SyncJobs, job => _favorites.RunJobById(job.Id)); // „Uruchom, gdy podłączę dysk celu” (także w tle)
         ApplyDriveNotifications();
         SharedNewsNotifications.Start(() => // nowe wspólne ustawienia z drugiego komputera
         {
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         }
         if (await Task.Run(() => Drives.Find(device)) is not { } drive)
         {
-            App.Ops.Status(L.T($"Dysk {Path.GetFileName(device)} został odłączony."));
+            ShowToast(L.T($"Dysku {Path.GetFileName(device)} już nie ma: został odłączony. Podłącz go jeszcze raz."), null, null);
             return;
         }
         var root = drive.IsMounted ? drive.MountPoints[0] : await Drives.MountAsync(this, drive);
@@ -84,7 +84,7 @@ public sealed partial class MainWindow
     void RemoveTray()
     {
         if (_tray == null) return;
-        _tray.IsVisible = false;
+        _tray.IsVisible = false; // układ: ikona w zasobniku systemu, poza oknem
         if (Avalonia.Application.Current is { } app)
             TrayIcon.SetIcons(app, new TrayIcons());
         _tray.Dispose();
@@ -218,7 +218,9 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
+            App.Ops.Warn(enable
+                ? L.T($"Nie udało się włączyć startu razem z pulpitem:\n{ex.Message}")
+                : L.T($"Nie udało się wyłączyć startu razem z pulpitem:\n{ex.Message}"));
             return false;
         }
     }

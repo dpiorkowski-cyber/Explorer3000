@@ -30,8 +30,10 @@ public sealed partial class MainWindow : Window
     readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     readonly Button _layoutButton = new() { Padding = new Thickness(9, 7), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _sortButton = new() { Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 6, 0) };
-    readonly TextBlock _sortButtonText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _sortButtonText = Steady.Room(new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, SortPrefs.Presets.Select(p => p.Short).ToArray());
     readonly Button _topmostButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Control _pinIcon = Look.Symbol(Look.Sym.Pin), _unpinIcon = Look.Symbol(Look.Sym.PinOff);
+    readonly Variants _topmostIcon;
     readonly Button _viewButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
     readonly Button _compareButton = new() { Padding = new Thickness(8, 3) };
     readonly Button _diskUsageButton = new() { Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 6, 0) };
@@ -62,15 +64,13 @@ public sealed partial class MainWindow : Window
     readonly ColumnDefinition _favoritesSplitterColumn;
     readonly EdgeSplitter _favoritesSplitter;
     readonly Button _favoritesButton = new() { Content = "★", FontSize = 15, Padding = new Thickness(10, 3), Margin = new Thickness(6, 0, 0, 0) };
-    readonly TextBlock _status = Look.Text(L.T("Gotowe"), 12, muted: true);
-    readonly TextBlock _info = Look.Text("", 12, muted: true);
-    readonly Border _toast;
-    readonly TextBlock _toastText = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _toastButton = new() { Margin = new Thickness(14, 0, 0, 0), Padding = new Thickness(12, 4) };
-    Action? _toastAction;
-    readonly Border _prompt;
-    readonly TextBlock _promptText = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 };
-    readonly StackPanel _promptButtons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0), Spacing = 6 };
+    readonly TextBlock _status = Steady.Line(Look.Text(L.T("Gotowe"), 12, muted: true));
+    readonly TextBlock _info = Steady.Line(Look.Text("", 12, muted: true));
+    readonly Notice _toastText = new() { BorderThickness = default };
+    readonly Notice _problemText = new(3) { BorderThickness = default };
+    readonly StackPanel _problemButtons = new() { Orientation = Orientation.Horizontal, Spacing = 8, Height = 34, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 4, 10, 10) };
+    readonly Slot _toast, _problem;
+    readonly Panel _promptHost = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0) };
 
     readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -130,7 +130,6 @@ public sealed partial class MainWindow : Window
         _settingsButton.Click += (_, _) => ShowSettings();
         Keys.SetTip(_favoritesButton, L.T("Pokaż / ukryj ulubione i synchronizację"), Cmd.Favorites);
         _favoritesButton.Click += (_, _) => ToggleFavorites();
-        ToolTip.SetTip(_sortButton, L.T("Domyślne sortowanie folderów (foldery posortowane ręcznie nagłówkiem zachowują swoje)"));
         _sortButton.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -162,7 +161,7 @@ public sealed partial class MainWindow : Window
         };
         ToolTip.SetTip(add, L.T("Nowy obszar roboczy"));
         add.Click += async (_, _) => await AddWorkspace();
-        // Zakładki obszarów: bez paska przewijania (nachodził na zakładki); przy nadmiarze strzałki po bokach i kółko
+        // Zakładki obszarów: bez paska przewijania (nachodził na zakładki); gdy się nie mieszczą, strzałki po bokach i kółko
         // myszy, „+” zawsze widoczny. Blok wyrównany do lewej: przy kilku obszarach „+” zaraz za zakładkami.
         _tabsScroll = new ScrollViewer
         {
@@ -176,13 +175,7 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(add, Dock.Right);
         DockPanel.SetDock(_tabsRight, Dock.Right);
         _tabsScroll.ScrollChanged += (_, _) => UpdateTabArrows();
-        // Zmiana szerokości przez pojawienie się / zniknięcie strzałki to nie zmiana okna: bez powrotu do aktywnej
-        // zakładki (inaczej strzałki nie dawały przewinąć do końca - pasek wracał do aktywnego obszaru).
-        _tabsScroll.SizeChanged += (_, _) =>
-        {
-            if (_arrowsToggled) _arrowsToggled = false;
-            else ShowActiveTab();
-        };
+        _tabsScroll.SizeChanged += (_, _) => ShowActiveTab();
         _tabsScroll.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (_tabsScroll.Extent.Width <= _tabsScroll.Viewport.Width) return;
@@ -194,6 +187,8 @@ public sealed partial class MainWindow : Window
         tabsRow.Children.Add(add);
         tabsRow.Children.Add(_tabsRight);
         tabsRow.Children.Add(_tabsScroll);
+        _tabsPlace = new Panel { Children = { tabsRow } };
+        _tabsPlace.SizeChanged += (_, _) => FitTabs();
 
         var topBar = new DockPanel { Margin = new Thickness(8, 8, 8, 6) };
         DockPanel.SetDock(sidebarToggle, Dock.Left);
@@ -219,6 +214,7 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_diskUsageButton, L.T("Analizuj zajętość: aktywny panel, dysk albo wybrana ścieżka"));
         _diskUsageButton.Click += (_, _) => ShowDiskUsagePicker();
         UpdateViewButton();
+        _topmostButton.Content = _topmostIcon = new Variants(_pinIcon, _unpinIcon);
         _topmostButton.Click += (_, _) => ToggleTopmost();
         ApplyTopmost();
         // Nazwa programu wyśrodkowana względem okna, jak tytuł w wersji Windows (systemowego paska tytułu na Linuksie
@@ -226,7 +222,7 @@ public sealed partial class MainWindow : Window
         // gdy weszłaby na zakładki obszarów albo ikony.
         var title = new TextBlock
         {
-            Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.Accent,
+            Text = "Explorer3000", FontWeight = FontWeight.Bold, FontSize = 14, Foreground = Look.AccentText,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
             IsHitTestVisible = false, Margin = new Thickness(0, 8, 0, 6),
         };
@@ -241,17 +237,18 @@ public sealed partial class MainWindow : Window
         topBar.Children.Add(_compareMenuButton);
         topBar.Children.Add(_compareButton);
         topBar.Children.Add(_diskUsageButton);
-        var tabsScroll = tabsRow;
-        topBar.Children.Add(tabsRow);
+        topBar.Children.Add(_tabsPlace);
         var topArea = new Grid();
         topArea.Children.Add(topBar);
         topArea.Children.Add(title);
+        // układ: zależy tylko od szerokości okna. W wąskim zakładki obszarów potrzebują tego miejsca bardziej niż napis.
+        topArea.SizeChanged += (_, _) => _sortButtonText.IsVisible = topArea.Bounds.Width >= 900;
         topArea.LayoutUpdated += (_, _) =>
         {
             // Wolne miejsce: od prawego brzegu zakładek do najbardziej lewej ikony po prawej.
             double width = topArea.Bounds.Width;
             if (width <= 0 || title.Bounds.Width <= 0) return;
-            double left = tabsScroll.TranslatePoint(new Point(tabsScroll.Bounds.Width, 0), topArea)?.X ?? 0;
+            double left = tabsRow.TranslatePoint(new Point(tabsRow.Bounds.Width, 0), topArea)?.X ?? 0;
             double right = _diskUsageButton.TranslatePoint(new Point(0, 0), topArea)?.X ?? width;
             double half = title.Bounds.Width / 2 + 12;
             bool fits = width / 2 - half >= left && width / 2 + half <= right;
@@ -259,10 +256,12 @@ public sealed partial class MainWindow : Window
         };
 
         // ---------------- pasek stanu
-        var statusBar = new DockPanel { Margin = new Thickness(12, 3, 12, 7) };
-        DockPanel.SetDock(_info, Dock.Right);
-        statusBar.Children.Add(_info);
+        // Stałe części: długi komunikat nie zjada liczby plików, a liczba nie przesuwa się przy zaznaczaniu.
+        var statusBar = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,2*"), ColumnSpacing = 16, Margin = new Thickness(12, 3, 12, 7) };
+        _info.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(_info, 1);
         statusBar.Children.Add(_status);
+        statusBar.Children.Add(_info);
 
         // ---------------- środek: pasek boczny | panele
         _sidebar = new Sidebar(Cfg);
@@ -319,7 +318,7 @@ public sealed partial class MainWindow : Window
         _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Background = Brushes.Transparent };
         _splitter.DragCompleted += (_, _) =>
         {
-            Cfg.SidebarWidth = Math.Clamp(_sidebarColumn.ActualWidth, 150, 600);
+            Cfg.SidebarWidth = Math.Clamp(_sidebarColumn.ActualWidth, AppConfig.MinSidebarWidth, 600);
             ScheduleSave();
         };
         Grid.SetColumn(_splitter, 1);
@@ -332,54 +331,47 @@ public sealed partial class MainWindow : Window
         center.Children.Add(_favoritesSplitter);
         center.Children.Add(_favorites);
 
-        _toastButton.Click += (_, _) =>
+        // Powiadomienie i błąd u dołu okna: zawsze tej samej wielkości, dłuższy tekst przewija się w środku.
+        Slot AtBottom(Control content, IBrush frame, VerticalAlignment closeAt)
         {
-            var a = _toastAction;
-            HideToast();
-            a?.Invoke();
-        };
-        var toastContent = new StackPanel { Orientation = Orientation.Horizontal };
-        toastContent.Children.Add(_toastText);
-        toastContent.Children.Add(_toastButton);
-        _toast = new Border
-        {
-            IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 18),
-            Padding = new Thickness(16, 8),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            BorderBrush = Look.Accent,
-            Child = toastContent,
-        };
-        _toast.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_toast, 7);
-        center.Children.Add(_toast);
+            var close = new Button { Content = Look.Symbol(Look.Sym.Dismiss, 12), Padding = new Thickness(8, 6), Background = Brushes.Transparent, VerticalAlignment = closeAt, Margin = new Thickness(4, 6, 6, 6) };
+            ToolTip.SetTip(close, L.T("Zamknij powiadomienie"));
+            Avalonia.Automation.AutomationProperties.SetName(close, L.T("Zamknij powiadomienie"));
+            close.Click += (_, _) => HideToast();
+            DockPanel.SetDock(close, Dock.Right);
+            var bar = new Border
+            {
+                Width = OverlayWidth,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = frame,
+                Child = new DockPanel { Children = { close, content } },
+            };
+            bar.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
+            var place = new Slot(bar) { Margin = new Thickness(0, 0, 0, 18) };
+            Grid.SetColumnSpan(place, 7);
+            return place;
+        }
+        _toast = AtBottom(_toastText, Look.AccentText, VerticalAlignment.Center);
+        // Błąd ma przyciski pod tekstem: obok niego zostawało miejsca na trzy słowa w linii.
+        _problem = AtBottom(new StackPanel { Children = { _problemText, _problemButtons } }, Look.Error, VerticalAlignment.Top);
 
         // Karty postępu długich operacji z serwerem (z przyciskiem „Przerwij”), prawy dolny róg.
         Grid.SetColumnSpan(_progressHost, 7);
         center.Children.Add(_progressHost);
+        center.Children.Add(_toast);
+        center.Children.Add(_problem);
+        center.SizeChanged += (_, _) =>
+        {
+            // układ: zależy tylko od szerokości okna. W szerokim karty stają obok powiadomienia, w wąskim nad miejscem na nie.
+            _progressHost.Margin = new Thickness(0, 0, 18, center.Bounds.Width >= OverlayWidth + 2 * (380 + 18 + 12) ? 18 : 150);
+        };
 
         // Pasek pytania (np. dostępna aktualizacja) - jak PromptBar w wersji WPF.
-        var promptContent = new StackPanel { Orientation = Orientation.Horizontal };
-        promptContent.Children.Add(_promptText);
-        promptContent.Children.Add(_promptButtons);
-        _prompt = new Border
-        {
-            IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 8, 0, 0),
-            Padding = new Thickness(16, 8),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            BorderBrush = Look.Accent,
-            Child = promptContent,
-        };
-        _prompt.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
-        Grid.SetColumnSpan(_prompt, 7);
-        center.Children.Add(_prompt);
+        Grid.SetColumnSpan(_promptHost, 7);
+        center.Children.Add(_promptHost);
 
         var root = new DockPanel();
         // Okno administratora (pkexec): czerwony pasek na górze, jak w Nemo - zmiany idą jako root.
@@ -424,7 +416,10 @@ public sealed partial class MainWindow : Window
             _saveTimer.Stop();
             ConfigService.Save(Cfg);
         };
-        _toastTimer.Tick += (_, _) => HideToast();
+        _toastTimer.Tick += (_, _) =>
+        {
+            if (!_toast.IsPointerOver) HideToast(); // ktoś właśnie czyta albo celuje w przycisk
+        };
         _mountTimer.Tick += (_, _) => _sidebar.RefreshMounts(); // podłączony / odłączony pendrive
         _mountTimer.Start();
         void MountsChanged() => _sidebar.RefreshMounts(now: true); // zamontowany, także przez inny program
@@ -488,7 +483,7 @@ public sealed partial class MainWindow : Window
     // Stan, zapis, toast
     // =====================================================================
 
-    public void SetStatus(string text) => _status.Text = text;
+    public void SetStatus(string text) => _status.Text = SystemMessages.Explain(text);
 
     public void ScheduleSave()
     {
@@ -496,55 +491,86 @@ public sealed partial class MainWindow : Window
         _saveTimer.Start();
     }
 
+    /// <summary>Szerokość powiadomienia i paska pytania: mieszczą się w najwęższym oknie (700).</summary>
+    const double OverlayWidth = 640;
+
+    /// <summary>Powiadomienie u dołu okna, samo znika. Z przyciskiem, gdy jest co dalej zrobić.</summary>
     public void ShowToast(string text, string? actionText, Action? action)
     {
-        _toastText.Text = text;
-        _toastAction = action;
-        _toastButton.Content = actionText;
-        _toastButton.IsVisible = action != null;
-        _toast.IsVisible = true;
-        _toastTimer.Stop();
+        HideToast();
+        _toastText.Info(SystemMessages.Explain(text), action == null ? [] : [(actionText!, () =>
+        {
+            HideToast();
+            action();
+        })]);
+        _toastText.Background = null; // tło daje cały pasek
+        _toast.Shown = true;
+        _toastTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(text.Length / 12.0, 8, 20));
         _toastTimer.Start();
     }
 
-    /// <summary>Pytanie z kilkoma przyciskami u góry okna; znika po wybraniu odpowiedzi.</summary>
-    /// <summary>
-    /// Pasek pytania u góry okna. <paramref name="emphasis"/> (np. nowa wersja programu): większy, gruba fioletowa
-    /// ramka, cień i pierwszy przycisk wyróżniony - żeby nie przeoczyć.
-    /// </summary>
-    public void ShowPrompt(string text, (string Label, Action Action)[] buttons, bool emphasis = false)
+    /// <summary>Coś się nie udało: komunikat zostaje, aż ktoś go zamknie albo wybierze, co dalej.</summary>
+    public void ShowProblem(string text, params (string Label, Action Run)[] actions)
     {
-        _promptText.Text = text;
-        _promptText.FontSize = emphasis ? 15 : 14;
-        _promptText.FontWeight = emphasis ? FontWeight.SemiBold : FontWeight.Normal;
-        _promptText.MaxWidth = emphasis ? 640 : 560;
-        _prompt.Padding = emphasis ? new Thickness(20, 14) : new Thickness(16, 8);
-        _prompt.BorderThickness = new Thickness(emphasis ? 2.5 : 1);
-        _prompt.BorderBrush = emphasis ? Look.Prompt : Look.Accent;
-        _prompt.BoxShadow = emphasis ? new BoxShadows(new BoxShadow { Blur = 22, Color = Look.PromptGlow }) : default;
-        _promptButtons.Children.Clear();
-        bool first = true;
+        HideToast();
+        _problemText.Error(text);
+        _problemText.Background = null;
+        _problemButtons.Children.Clear(); // układ: rząd przycisków ma stałą wysokość, a pasek stałą szerokość
+        foreach (var (label, run) in actions.DefaultIfEmpty((L.T("OK"), () => { })))
+            _problemButtons.Children.Add(Look.Button(label, () =>
+            {
+                HideToast();
+                run();
+            }));
+        _problem.Shown = true;
+    }
+
+    /// <summary>
+    /// Pytanie z kilkoma przyciskami u góry okna (np. nowa wersja programu), znika po wybraniu odpowiedzi. Gruba ramka, cień
+    /// i wyróżniony pierwszy przycisk, żeby go nie przeoczyć.
+    /// </summary>
+    public void ShowPrompt(string text, (string Label, Action Action)[] buttons)
+    {
+        var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 6, LineSpacing = 6 };
         foreach (var (label, action) in buttons)
         {
-            var b = new Button { Content = label, Padding = emphasis ? new Thickness(16, 7) : new Thickness(12, 4) };
-            if (emphasis && first)
+            var b = new Button { Content = label, Padding = new Thickness(12, 7) };
+            if (row.Children.Count == 0)
             {
                 b.Background = Look.Prompt;
                 b.Foreground = Look.OnPrompt;
                 b.FontWeight = FontWeight.SemiBold;
             }
-            first = false;
             b.Click += (_, _) =>
             {
-                _prompt.IsVisible = false;
+                HidePrompt();
                 action();
             };
-            _promptButtons.Children.Add(b);
+            row.Children.Add(b);
         }
-        _prompt.IsVisible = true;
+        var bar = new Border
+        {
+            Width = OverlayWidth,
+            Padding = new Thickness(20, 14),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(2.5),
+            BorderBrush = Look.Prompt,
+            BoxShadow = new BoxShadows(new BoxShadow { Blur = 22, Color = Look.PromptGlow }),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children = { new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }, row },
+            },
+        };
+        bar.Bind(Border.BackgroundProperty, this.GetResourceObservable("SystemControlBackgroundAltHighBrush"));
+        HidePrompt();
+        _promptHost.Children.Add(bar);
     }
 
-    readonly StackPanel _progressHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 18) };
+    // układ: pasek pytania leży nad panelami, powstaje od razu w całości i nic od niego nie zależy
+    void HidePrompt() => _promptHost.Children.Clear();
+
+    readonly CardStack _progressHost = new();
 
     /// <summary>Prawy dolny róg okna: karty tego, co trwa.</summary>
     public Panel ProgressHost => _progressHost;
@@ -560,8 +586,7 @@ public sealed partial class MainWindow : Window
     void HideToast()
     {
         _toastTimer.Stop();
-        _toast.IsVisible = false;
-        _toastAction = null;
+        _toast.Shown = _problem.Shown = false;
     }
 
     public void RefreshVisiblePanes()
@@ -591,7 +616,11 @@ public sealed partial class MainWindow : Window
     // Domyślne sortowanie (lista na górnym pasku)
     // =====================================================================
 
-    void UpdateSortButton() => _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+    void UpdateSortButton()
+    {
+        _sortButtonText.Text = SortPrefs.ShortLabel(Cfg);
+        ToolTip.SetTip(_sortButton, L.T($"Domyślne sortowanie folderów: {_sortButtonText.Text}") + "\n" + L.T("Folder posortowany kliknięciem w nagłówek listy zachowuje swoje."));
+    }
 
     void ApplyTopmost()
     {
@@ -600,7 +629,7 @@ public sealed partial class MainWindow : Window
         if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life)
             foreach (var w in life.Windows)
                 if (!ReferenceEquals(w, this)) w.Topmost = Cfg.AlwaysOnTop;
-        _topmostButton.Content = Look.Symbol(Cfg.AlwaysOnTop ? Look.Sym.PinOff : Look.Sym.Pin);
+        _topmostIcon.Show(Cfg.AlwaysOnTop ? _unpinIcon : _pinIcon);
         if (Cfg.AlwaysOnTop) _topmostButton.Background = Look.AccentSoft;
         else _topmostButton.ClearValue(BackgroundProperty);
         ToolTip.SetTip(_topmostButton, Cfg.AlwaysOnTop ? L.T("Zawsze na wierzchu: włączone (kliknij, aby wyłączyć)") : L.T("Zawsze na wierzchu: wyłączone (kliknij, aby włączyć)"));
@@ -613,18 +642,26 @@ public sealed partial class MainWindow : Window
     void ShowViewMenu()
     {
         var cm = new ContextMenu();
-        void Toggle(string header, string command, bool on, Action click)
+        void Toggle(string header, string command, bool on, Action click, string? tip = null)
         {
             var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
             mi.InputGesture = Keys.Gesture(command);
+            if (tip != null) ToolTip.SetTip(mi, tip);
             mi.Click += (_, _) => click();
             cm.Items.Add(mi);
         }
         Toggle(L.T("Pokaż ukryte pliki i foldery"), Cmd.Hidden, Cfg.ShowHidden, ToggleHidden);
-        Toggle(L.T("Pokaż rozszerzenia nazw plików"), Cmd.Extensions, Cfg.ShowExtensions, ToggleExtensions);
-        Toggle(L.T("Okienko podglądu"), Cmd.Preview, Cfg.PreviewVisible, TogglePreview);
-        Toggle(L.T("Rozmiary folderów"), Cmd.FolderSizes, Cfg.ShowFolderSizes, ToggleFolderSizes);
-        cm.Open(_viewButton);
+        Toggle(L.T("Pokaż rozszerzenia nazw plików"), Cmd.Extensions, Cfg.ShowExtensions, ToggleExtensions, L.T("Końcówki nazw, np. „.pdf” albo „.jpg”"));
+        Toggle(L.T("Okienko podglądu"), Cmd.Preview, Cfg.PreviewVisible, TogglePreview, L.T("Zawartość zaznaczonego pliku obok listy"));
+        Toggle(L.T("Rozmiary folderów"), Cmd.FolderSizes, Cfg.ShowFolderSizes, ToggleFolderSizes, L.T("Liczy w tle, ile miejsca zajmuje każdy folder, i pokazuje to w kolumnie „Rozmiar”"));
+        OpenUnder(cm, _viewButton);
+    }
+
+    /// <summary>Menu pod swoim przyciskiem, a nie tam, gdzie akurat stoi kursor (przycisk naciska się też klawiaturą).</summary>
+    static void OpenUnder(ContextMenu menu, Control button)
+    {
+        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
+        menu.Open(button);
     }
 
     public void ToggleFolderSizes()
@@ -684,18 +721,22 @@ public sealed partial class MainWindow : Window
         int own = Cfg.FolderSorts.Count;
         var forget = new MenuItem
         {
-            Header = own == 0 ? L.T("Żaden folder nie ma własnego sortowania") : L.T($"Zapomnij własne sortowanie folderów ({own})"),
+            Header = own == 0 ? L.T("Żaden folder nie ma własnego sortowania") : L.T($"Zapomnij własne sortowanie folderów ({own})…"),
             IsEnabled = own > 0,
         };
         ToolTip.SetTip(forget, L.T("Foldery posortowane kliknięciem w nagłówek wrócą do domyślnego sortowania"));
-        forget.Click += (_, _) =>
+        forget.Click += async (_, _) =>
         {
+            var list = string.Join("\n", Cfg.FolderSorts.Keys.Order(StringComparer.CurrentCultureIgnoreCase));
+            if (!await Dialogs.Confirm(this, L.T("Własne sortowanie folderów"),
+                    L.T($"Foldery z listy ({own}) stracą sortowanie, które mają zapamiętane, i będą sortowane domyślnie ({SortPrefs.ShortLabel(Cfg)}). Tego nie da się cofnąć."),
+                    L.T("Zapomnij"), L.T("Anuluj"), list)) return;
             Cfg.FolderSorts.Clear();
             OnSortPrefsChanged(null);
             SetStatus(L.T("Wszystkie foldery sortują się domyślnie"));
         };
         cm.Items.Add(forget);
-        cm.Open(_sortButton);
+        OpenUnder(cm, _sortButton);
     }
 
     void OnClosingSave()
@@ -904,7 +945,7 @@ public sealed partial class MainWindow : Window
         Dictionary<PaneState, FilePane>? reuse = null;
         if (_views.Remove(ws, out var old))
         {
-            _workspaceHost.Children.Remove(old.Root);
+            _workspaceHost.Children.Remove(old.Root); // układ: widoki obszarów leżą jeden na drugim, każdy na całym miejscu
             reuse = new Dictionary<PaneState, FilePane>(old.AllPanes);
         }
         var view = BuildView(ws, reuse);
@@ -917,7 +958,7 @@ public sealed partial class MainWindow : Window
     void DropView(Workspace ws)
     {
         if (!_views.Remove(ws, out var view)) return;
-        _workspaceHost.Children.Remove(view.Root);
+        _workspaceHost.Children.Remove(view.Root); // układ: widoki obszarów leżą jeden na drugim, każdy na całym miejscu
         foreach (var p in view.AllPanes.Values) p.Shutdown();
     }
 
@@ -925,16 +966,22 @@ public sealed partial class MainWindow : Window
     // Zakładki
     // =====================================================================
 
+    /// <summary>Wszystkie równe, jak karty w przeglądarce: długa nazwa ani pogrubienie wybranej nie przesuwają reszty.</summary>
+    const double TabWidth = 150;
+
     void RebuildTabs()
     {
+        // układ: zakładki mają równą szerokość, więc przebudowane stają w tych samych miejscach
         _tabs.Children.Clear();
         for (int i = 0; i < Cfg.Workspaces.Count; i++) _tabs.Children.Add(CreateTab(i));
+        FitTabs();
         // Aktywny obszar zawsze widoczny (po ułożeniu nowych zakładek).
         Dispatcher.UIThread.Post(ShowActiveTab, DispatcherPriority.Loaded);
     }
 
     ScrollViewer _tabsScroll = null!;
     Button _tabsLeft = null!, _tabsRight = null!;
+    Panel _tabsPlace = null!;
 
     Button TabArrow(char symbol, string tip, int direction, Thickness margin)
     {
@@ -948,6 +995,7 @@ public sealed partial class MainWindow : Window
             IsVisible = false,
         };
         ToolTip.SetTip(b, tip);
+        ToolTip.SetShowOnDisabled(b, true);
         b.Click += (_, _) => ScrollTabsBy(direction * _tabsScroll.Viewport.Width * 0.7);
         return b;
     }
@@ -958,17 +1006,21 @@ public sealed partial class MainWindow : Window
         _tabsScroll.Offset = new Vector(Math.Clamp(_tabsScroll.Offset.X + dx, 0, max), 0);
     }
 
+    /// <summary>Strzałki po bokach są, gdy zakładki nie mieszczą się w oknie.</summary>
+    void FitTabs()
+    {
+        const double addButton = 60;
+        bool arrows = Cfg.Workspaces.Count * (TabWidth + _tabs.Spacing) + addButton > _tabsPlace.Bounds.Width;
+        // układ: zależą tylko od szerokości okna i liczby obszarów, przewijanie je wyszarza, a nie chowa
+        _tabsLeft.IsVisible = _tabsRight.IsVisible = arrows;
+    }
+
     void UpdateTabArrows()
     {
         double max = _tabsScroll.Extent.Width - _tabsScroll.Viewport.Width;
-        bool overflow = max > 1;
-        bool left = overflow && _tabsScroll.Offset.X > 1, right = overflow && _tabsScroll.Offset.X < max - 1;
-        if (left != _tabsLeft.IsVisible || right != _tabsRight.IsVisible) _arrowsToggled = true;
-        _tabsLeft.IsVisible = left;
-        _tabsRight.IsVisible = right;
+        _tabsLeft.IsEnabled = _tabsScroll.Offset.X > 1;
+        _tabsRight.IsEnabled = _tabsScroll.Offset.X < max - 1;
     }
-
-    bool _arrowsToggled;
 
     void ShowActiveTab()
     {
@@ -993,15 +1045,18 @@ public sealed partial class MainWindow : Window
         {
             Text = ws.IsTemporary ? "📂 " + ws.Name : ws.Name,
             VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
             FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal,
         };
+        Steady.Line(text);
         if (active) text.Foreground = Look.OnAccent;
-        var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(text);
+        var content = new DockPanel();
         if (ws.IsTemporary)
         {
-            var close = new TextBlock { Text = "✕", Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = active ? Look.OnAccent : Look.Muted };
-            var hit = new Border { Background = Brushes.Transparent, Child = close };
+            var close = Look.Symbol(Look.Sym.Dismiss, 12, active ? Look.OnAccent : Look.Muted);
+            var hit = new Border { Background = Brushes.Transparent, Child = close, Padding = new Thickness(6, 4), Margin = new Thickness(4, 0, -8, 0) };
+            ToolTip.SetTip(hit, L.T("Zamknij obszar"));
+            DockPanel.SetDock(hit, Dock.Right);
             hit.PointerPressed += (_, e) =>
             {
                 e.Handled = true;
@@ -1009,10 +1064,12 @@ public sealed partial class MainWindow : Window
             };
             content.Children.Add(hit);
         }
+        content.Children.Add(text);
         var tab = new Border
         {
             Child = content,
-            Padding = new Thickness(16, 6),
+            Width = TabWidth,
+            Padding = new Thickness(10, 6),
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
             BorderBrush = active ? Look.Accent : Look.Stroke,
@@ -1061,16 +1118,16 @@ public sealed partial class MainWindow : Window
     {
         var ws = Cfg.Workspaces[index];
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? unavailable = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = header };
             mi.Click += (_, _) => action();
-            cm.Items.Add(mi);
+            cm.Items.Add(mi.Off(unavailable));
         }
         if (ws.IsTemporary)
         {
             Add(L.T("Zachowaj jako obszar"), () => _ = KeepTemporary(index));
-            Add(L.T("Zamknij zakładkę"), () => CloseWorkspace(index));
+            Add(L.T("Zamknij obszar"), () => CloseWorkspace(index));
             cm.Open(anchor);
             return;
         }
@@ -1082,16 +1139,16 @@ public sealed partial class MainWindow : Window
             SetStatus(L.T($"„{ws.Name}”: obecne foldery są teraz domowe"));
         });
         Add(L.T("Duplikuj obszar"), () => DuplicateWorkspace(index));
-        Add(L.T("Przesuń w lewo"), () => MoveWorkspace(index, index - 1), index > 0);
-        Add(L.T("Przesuń w prawo"), () => MoveWorkspace(index, index + 1), index < Cfg.Workspaces.Count - 1);
+        Add(L.T("Przesuń w lewo"), () => MoveWorkspace(index, index - 1), index > 0 ? null : L.T("jest pierwszy"));
+        Add(L.T("Przesuń w prawo"), () => MoveWorkspace(index, index + 1), index < Cfg.Workspaces.Count - 1 ? null : L.T("jest ostatni"));
         cm.Items.Add(new Separator());
-        Add(L.T("Usuń obszar"), () => _ = DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1);
+        Add(L.T("Usuń obszar"), () => _ = DeleteWorkspace(index), Cfg.Workspaces.Count(w => !w.IsTemporary) > 1 ? null : L.T("to jedyny obszar"));
         cm.Open(anchor);
     }
 
     async Task AddWorkspace()
     {
-        var name = await Dialogs.Input(this, L.T("Nowy obszar roboczy"), L.T("Nazwa obszaru:"), L.T($"Obszar Roboczy {Cfg.Workspaces.Count + 1}"));
+        var name = await Dialogs.Input(this, L.T("Nowy obszar roboczy"), L.T("Nazwa obszaru:"), L.T($"Obszar Roboczy {Cfg.Workspaces.Count + 1}"), ok: L.T("Utwórz"), check: NameRules.Any);
         if (string.IsNullOrWhiteSpace(name)) return;
         var ws = new Workspace
         {
@@ -1102,13 +1159,13 @@ public sealed partial class MainWindow : Window
         ws.Normalize();
         Cfg.Workspaces.Add(ws);
         SwitchWorkspace(Cfg.Workspaces.Count - 1);
-        SetStatus(L.T("Foldery paneli zmienisz nawigując w nich, a potem prawy klik na zakładce → Ustaw obecne foldery jako domowe"));
+        SetStatus(L.T("Otwórz w panelach swoje foldery, a potem prawy klik na nazwie obszaru → Ustaw obecne foldery jako domowe"));
     }
 
     async Task RenameWorkspace(int index)
     {
         var ws = Cfg.Workspaces[index];
-        var name = await Dialogs.Input(this, L.T("Zmień nazwę obszaru"), L.T("Nazwa:"), ws.Name);
+        var name = await Dialogs.Input(this, L.T("Zmień nazwę obszaru"), L.T("Nazwa obszaru:"), ws.Name, ok: L.T("Zmień nazwę"), check: NameRules.Any);
         if (string.IsNullOrWhiteSpace(name)) return;
         ws.Name = name.Trim();
         RebuildTabs();
@@ -1140,7 +1197,7 @@ public sealed partial class MainWindow : Window
     {
         if (Cfg.Workspaces.Count(w => !w.IsTemporary) <= 1) return;
         var ws = Cfg.Workspaces[index];
-        if (!await Dialogs.Confirm(this, L.T("Usuń obszar"), L.T($"Usunąć obszar „{ws.Name}”?\n\nPliki nie zostaną usunięte, tylko zakładka."), L.T("Usuń"), L.T("Anuluj")))
+        if (!await Dialogs.Confirm(this, L.T("Usuń obszar"), L.T($"Usunąć obszar „{ws.Name}”?\n\nZniknie jego układ paneli i zapamiętane foldery domowe. Pliki zostaną na swoich miejscach."), L.T("Usuń"), L.T("Anuluj")))
             return;
         var active = CurrentWorkspace;
         DropView(ws);
@@ -1175,7 +1232,7 @@ public sealed partial class MainWindow : Window
         var ws = Cfg.Workspaces[index];
         var current = ws.Panes.FirstOrDefault()?.CurrentPath;
         var name = await Dialogs.Input(this, L.T("Zachowaj jako obszar"), L.T("Nazwa obszaru:"),
-            current != null && !KnownPaths.IsVirtualPlace(current) ? PathUtil.DisplayName(current) : L.T("Nowy obszar"));
+            current != null && !KnownPaths.IsVirtualPlace(current) ? PathUtil.DisplayName(current) : L.T("Nowy obszar"), ok: L.T("Zachowaj"), check: NameRules.Any);
         if (string.IsNullOrWhiteSpace(name)) return;
         ws.Name = name.Trim();
         ws.IsTemporary = false;
@@ -1260,7 +1317,7 @@ public sealed partial class MainWindow : Window
     {
         var view = CurrentView;
         var pane = view?.Active ?? view?.Panes.FirstOrDefault();
-        if (pane != null && !pane.RunSaved(saved)) App.Ops.Warn(L.T($"Nie można otworzyć:\n{saved.Folder}"));
+        if (pane != null && !pane.RunSaved(saved)) ShowMissing(saved.Folder, () => RunSavedSearch(saved));
     }
 
     void NavigateActivePane(string path)
@@ -1270,10 +1327,25 @@ public sealed partial class MainWindow : Window
         if (pane == null) return;
         if (!pane.NavigateTo(path))
         {
-            App.Ops.Warn(L.T($"Nie można otworzyć:\n{path}"));
+            ShowMissing(path, () => NavigateActivePane(path));
             return;
         }
         pane.FocusList();
+    }
+
+    /// <summary>Miejsce z paska bocznego, którego nie da się otworzyć: co się mogło stać i najbliższy folder, który jest.</summary>
+    void ShowMissing(string path, Action retry)
+    {
+        if (RemotePath.IsRemote(path))
+        {
+            ShowProblem(L.T($"„{path}” nie jest poprawnym adresem serwera. Popraw go w miejscu, w którym jest zapisany (prawy klik)."));
+            return;
+        }
+        var parent = Path.GetDirectoryName(path);
+        while (parent != null && !FolderProbe.Exists(parent)) parent = Path.GetDirectoryName(parent);
+        var text = L.T($"Nie można otworzyć „{path}”. Folder został usunięty albo przeniesiony, dysk jest odłączony albo nie masz do niego dostępu.");
+        if (parent is null or "/") ShowProblem(text, (L.T("Spróbuj ponownie"), retry));
+        else ShowProblem(text, (L.T("Spróbuj ponownie"), retry), (L.T("Otwórz folder wyżej"), () => NavigateActivePane(parent)));
     }
 
     // =====================================================================
@@ -1309,11 +1381,11 @@ public sealed partial class MainWindow : Window
     void ApplySidebarVisibility()
     {
         bool visible = Cfg.SidebarVisible;
-        _sidebarColumn.MinWidth = visible ? 150 : 0;
+        _sidebarColumn.MinWidth = visible ? AppConfig.MinSidebarWidth : 0;
         _sidebarColumn.Width = visible ? new GridLength(Cfg.SidebarWidth) : new GridLength(0);
         _splitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        _sidebar.IsVisible = visible;
-        _splitter.IsVisible = visible;
+        // układ: cały pasek pokazuje i chowa tylko użytkownik (przycisk ☰, skrót)
+        _sidebar.IsVisible = _splitter.IsVisible = visible;
     }
 
     void ToggleSidebar()
@@ -1350,13 +1422,13 @@ public sealed partial class MainWindow : Window
         {
             _preview = new PreviewPanel();
             _preview.CloseRequested += TogglePreview;
-            _previewHost.Content = _preview;
+            _previewHost.Content = _preview; // układ: raz, przy pierwszym włączeniu okienka
         }
         _previewColumn.MinWidth = visible ? 200 : 0;
         _previewColumn.Width = visible ? new GridLength(Math.Clamp(Cfg.PreviewWidth, 200, 900)) : new GridLength(0);
         _previewSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        _previewHost.IsVisible = visible;
-        _previewSplitter.IsVisible = visible;
+        // układ: całe okienko pokazuje i chowa tylko użytkownik (menu Widok, skrót, ✕)
+        _previewHost.IsVisible = _previewSplitter.IsVisible = visible;
         UpdatePreview();
     }
 
@@ -1369,8 +1441,8 @@ public sealed partial class MainWindow : Window
         _favoritesColumn.MinWidth = visible ? min : 0;
         _favoritesColumn.Width = visible ? new GridLength(Math.Max(Cfg.FavoritesWidth, min)) : new GridLength(0);
         _favoritesSplitterColumn.Width = visible ? new GridLength(6) : new GridLength(0);
-        _favorites.IsVisible = visible;
-        _favoritesSplitter.IsVisible = visible;
+        // układ: cały panel pokazuje i chowa tylko użytkownik (przycisk ★, skrót)
+        _favorites.IsVisible = _favoritesSplitter.IsVisible = visible;
         _favoritesButton.Classes.Set("accent", visible);
         if (visible) _favorites.Refresh();
     }
@@ -1457,7 +1529,7 @@ public sealed partial class MainWindow : Window
             flyout.Hide();
             DiskUsageWindow.ShowFor(path);
         }
-        Control Row(string text, string? detail, string path, double? usage = null, Action? click = null)
+        Control Row(string text, string? detail, string path, double? usage = null, Action? click = null, string? tip = null)
         {
             var line = new DockPanel();
             if (detail != null)
@@ -1467,12 +1539,12 @@ public sealed partial class MainWindow : Window
                 DockPanel.SetDock(d, Dock.Right);
                 line.Children.Add(d);
             }
-            line.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300, HorizontalAlignment = HorizontalAlignment.Left });
+            line.Children.Add(Steady.Line(new TextBlock { Text = text }));
             var content = new StackPanel();
             content.Children.Add(line);
             if (usage is double u) content.Children.Add(new ProgressBar { Value = u * 100, Height = 3, MinHeight = 3, Margin = new Thickness(0, 3, 0, 0) });
             var b = new Border { Child = content, Padding = new Thickness(8, 5), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
-            ToolTip.SetTip(b, path);
+            ToolTip.SetTip(b, tip ?? path);
             b.PointerEntered += (_, _) => b.Background = Look.Hover;
             b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
             Look.OnClick(b, click ?? (() => Analyze(path)));
@@ -1485,23 +1557,40 @@ public sealed partial class MainWindow : Window
             return t;
         }
 
-        var body = new StackPanel { Width = 420 }; // mieści się w dymku (456 z odstępami), bez poziomego paska
+        // Miejsca do wyboru albo, w trakcie pisania, pasujące foldery: na zmianę w tej samej liście stałej wysokości.
+        var body = new StackPanel { Width = 408 };
+        var hints = new StackPanel { Width = 408 };
+        static ScrollViewer List(StackPanel rows) => new() { Content = rows, Height = 400, Margin = new Thickness(0, 4, 0, 0) };
+        ScrollViewer places = List(body), matching = List(hints);
+        var lists = new Variants(places, matching);
         var box = new TextBox { PlaceholderText = L.T("/ścieżka/do/folderu") };
-        var hints = new StackPanel();
+        var help = Steady.Line(Look.Text("", 12, muted: true));
+        help.Margin = new Thickness(8, 4, 8, 0);
+        void Help(string? problem = null)
+        {
+            help.Text = problem ?? L.T("Enter analizuje wpisany folder. Możesz też wybrać z listy.");
+            help.Foreground = problem == null ? Look.Muted : Look.Warning;
+        }
+        Help();
         box.TextChanged += (_, _) =>
         {
+            Help();
+            // układ: lista pasujących folderów przewija się w miejscu stałej wysokości
             hints.Children.Clear();
             var text = (box.Text ?? "").Trim().Trim('"');
+            matching.Offset = default;
+            lists.Show(text.Length < 2 ? places : matching);
             if (text.Length < 2) return;
             try
             {
                 string? dir = text.EndsWith('/') ? text : Path.GetDirectoryName(text);
                 string prefix = text.EndsWith('/') ? "" : Path.GetFileName(text);
-                if (dir == null || !Directory.Exists(dir)) return;
-                foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", new EnumerationOptions { IgnoreInaccessible = true }).Take(8))
-                    hints.Children.Add(Row(d, null, d));
+                if (dir != null && Directory.Exists(dir))
+                    foreach (var d in Directory.EnumerateDirectories(dir, prefix + "*", new EnumerationOptions { IgnoreInaccessible = true }).Take(200).Order(StringComparer.CurrentCultureIgnoreCase).Take(20))
+                        hints.Children.Add(Row(PathUtil.DisplayName(d), null, d)); // sama nazwa: początek ścieżki stoi w polu, całość w dymku
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { } // niżej: brak pasujących
+            if (hints.Children.Count == 0 && !Directory.Exists(text)) Help(L.T("Nie ma folderu, który tak się zaczyna. Popraw ścieżkę."));
         };
         box.KeyDown += (_, ev) =>
         {
@@ -1509,11 +1598,8 @@ public sealed partial class MainWindow : Window
             ev.Handled = true;
             var p = (box.Text ?? "").Trim().Trim('"');
             if (Directory.Exists(p)) Analyze(p);
-            else SetStatus(L.T($"Nie ma takiego folderu: {p}"));
+            else Help(L.T("Nie ma takiego folderu. Popraw ścieżkę albo wybierz z listy."));
         };
-        body.Children.Add(Header(L.T("Ścieżka (Enter analizuje)")));
-        body.Children.Add(box);
-        body.Children.Add(hints);
 
         var view = CurrentView;
         var panes = new List<FilePane>();
@@ -1527,18 +1613,6 @@ public sealed partial class MainWindow : Window
             foreach (var p in open.Take(9))
                 body.Children.Add(Row(PathUtil.DisplayName(p.State.CurrentPath), p == view?.Active ? L.T("aktywny panel") : null, p.State.CurrentPath));
         }
-        // Dyski dochodzą po chwili: statvfs zawieszonego udziału zatrzymałby okno.
-        var disks = new StackPanel();
-        body.Children.Add(disks);
-        _ = FillDisks();
-        async Task FillDisks()
-        {
-            var mounts = (await Task.Run(Mounts.List)).Where(m => m.Total > 0 && !m.Network && !m.Cloud).ToList();
-            if (mounts.Count == 0) return;
-            disks.Children.Add(Header(L.T("Dyski")));
-            foreach (var m in mounts)
-                disks.Children.Add(Row($"{m.Name} ({m.Root})", L.T($"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}"), m.Root, 1.0 - (double)m.Free / m.Total));
-        }
         // Duplikaty: okno szukania kopii, startuje z folderem aktywnego panelu (więcej folderów dodaje się w oknie).
         body.Children.Add(Header(L.T("Duplikaty")));
         var dupFolder = view?.Active is { IsThisPc: false, IsRemote: false } activePane && FolderProbe.Exists(activePane.State.CurrentPath) ? activePane.State.CurrentPath : null;
@@ -1547,8 +1621,31 @@ public sealed partial class MainWindow : Window
             flyout.Hide();
             if (dupFolder != null) DuplicatesWindow.ShowFor(dupFolder);
             else DuplicatesWindow.ShowFor();
-        }));
-        flyout.Content = new ScrollViewer { Content = body, MaxHeight = 640 };
+        }, tip: L.T("Pliki o identycznej treści i ile miejsca zajmują")));
+        // Dyski na końcu, bo dochodzą po chwili: pytanie o zajętość zawieszonego dysku zatrzymałoby okno.
+        body.Children.Add(Header(L.T("Dyski")));
+        var loading = Steady.Line(Look.Text(L.T("Wczytywanie…"), muted: true));
+        loading.Margin = new Thickness(8, 5);
+        body.Children.Add(loading);
+        _ = FillDisks();
+        async Task FillDisks()
+        {
+            var mounts = (await Task.Run(Mounts.List)).Where(m => m.Total > 0 && !m.Network && !m.Cloud).ToList();
+            if (mounts.Count == 0)
+            {
+                loading.Text = L.T("Nie udało się odczytać dysków. Wpisz ścieżkę u góry.");
+                return;
+            }
+            body.Children.Remove(loading); // układ: ostatnia rzecz na liście, pod nią nic nie ma, a dyski wchodzą na jej miejsce
+            foreach (var m in mounts)
+                body.Children.Add(Row(m.Name.Contains($"({m.Root})") ? m.Name : $"{m.Name} ({m.Root})", L.T($"{Fmt.Size(m.Total - m.Free)} z {Fmt.Size(m.Total)}"), m.Root, 1.0 - (double)m.Free / m.Total));
+        }
+        var content = new StackPanel { Width = 420 }; // mieści się w dymku (456 z odstępami), bez poziomego paska
+        content.Children.Add(Header(L.T("Analizuj zajętość folderu")));
+        content.Children.Add(box);
+        content.Children.Add(help);
+        content.Children.Add(lists);
+        flyout.Content = content;
         flyout.Opened += (_, _) => box.Focus();
         flyout.ShowAt(_diskUsageButton);
     }
@@ -1571,7 +1668,7 @@ public sealed partial class MainWindow : Window
         var panes = view?.Panes.Where(Comparable).ToList() ?? new();
         if (panes.Count < 2)
         {
-            SetStatus(L.T("Porównanie potrzebuje dwóch paneli z otwartymi folderami (Układ → 2 kolumny)"));
+            ShowToast(L.T("Do porównania potrzebne są dwa panele z otwartymi folderami."), L.T("Wybierz układ…"), () => _layoutButton.Flyout!.ShowAt(_layoutButton));
             return;
         }
         if (panes.Count == 2)
@@ -1604,14 +1701,14 @@ public sealed partial class MainWindow : Window
         double rw = view.Root.Bounds.Width, rh = view.Root.Bounds.Height;
         double scale = Math.Min(maxW / Math.Max(1, rw), maxH / Math.Max(1, rh));
         var canvas = new Canvas { Width = rw * scale, Height = rh * scale };
-        var hint = new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 };
+        var hint = Steady.Line(new TextBlock { Margin = new Thickness(0, 0, 0, 8), FontSize = 12 });
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
         FilePane? first = preselected != null && Comparable(preselected) ? preselected : null;
         var tiles = new Dictionary<FilePane, Border>();
 
         void Paint()
         {
-            hint.Text = first == null ? L.T("Wybierz pierwszy panel") : L.T($"„{PathUtil.DisplayName(first.State.CurrentPath)}” z… (wybierz drugi panel)");
+            hint.Text = first == null ? L.T("Kliknij pierwszy panel do porównania") : L.T("Kliknij drugi panel, porównanie zacznie się od razu");
             foreach (var (p, t) in tiles) t.Background = p == first ? Look.AccentSoft : Look.Card;
         }
 
@@ -1641,7 +1738,7 @@ public sealed partial class MainWindow : Window
                     TextAlignment = TextAlignment.Center,
                 },
             };
-            ToolTip.SetTip(tile, p.IsThisPc ? L.T("Ten komputer") : p.IsTrash ? L.T("Kosz") : p.State.CurrentPath);
+            ToolTip.SetTip(tile, ok ? p.State.CurrentPath : L.T("Tu nie ma folderu, który da się porównać. Otwórz w tym panelu zwykły folder."));
             Canvas.SetLeft(tile, pos.X * scale + 2);
             Canvas.SetTop(tile, pos.Y * scale + 2);
             if (ok)
@@ -1662,7 +1759,8 @@ public sealed partial class MainWindow : Window
             canvas.Children.Add(tile);
         }
         Paint();
-        var body = new StackPanel { Margin = new Thickness(4) };
+        canvas.HorizontalAlignment = HorizontalAlignment.Center;
+        var body = new StackPanel { Margin = new Thickness(4), Width = maxW };
         body.Children.Add(hint);
         body.Children.Add(canvas);
         flyout.Content = body;
@@ -1721,7 +1819,7 @@ public sealed partial class MainWindow : Window
     void UpdateLayoutButton()
     {
         var t = LayoutTemplates.Get(CurrentWorkspace.Template);
-        _layoutButton.Content = Thumb(t, 24, 16, true);
+        _layoutButton.Content = Thumb(t, 24, 16, true); // układ: miniatura każdego układu ma 24×16
         Keys.SetTip(_layoutButton, () => LayoutTip(t.DisplayName));
     }
 
@@ -1739,10 +1837,10 @@ public sealed partial class MainWindow : Window
             {
                 Content = stack,
                 Margin = new Thickness(3),
-                Padding = new Thickness(8, 8, 8, 6),
+                Padding = active ? new Thickness(7, 7, 7, 5) : new Thickness(8, 8, 8, 6), // z grubszą ramką kafelek ma tę samą wielkość
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 BorderThickness = new Thickness(active ? 2 : 1),
-                BorderBrush = active ? Look.Accent : Look.Stroke,
+                BorderBrush = active ? Look.AccentText : Look.Stroke,
             };
             var id = t.Id;
             b.Click += (_, _) =>
@@ -1768,7 +1866,8 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel();
         panel.Children.Add(grid);
         panel.Children.Add(reset);
-        panel.Children.Add(Look.Text(L.T("Ctrl+Shift+← / → przełącza układy po kolei"), 11, muted: true));
+        if (Keys.Map.First(Cmd.LayoutPrevious) is { } previous && Keys.Map.First(Cmd.LayoutNext) is { } next)
+            panel.Children.Add(Look.Text(L.T($"{previous.Label} i {next.Label} przełączają układy po kolei"), 11, muted: true));
         return panel;
     }
 
@@ -1812,9 +1911,10 @@ public sealed partial class MainWindow : Window
     void ShowSettings()
     {
         var cm = new ContextMenu();
-        MenuItem Add(ItemsControl parent, string header, Action action, bool? isChecked = null)
+        MenuItem Add(ItemsControl parent, string header, Action action, bool? isChecked = null, string? command = null)
         {
             var mi = new MenuItem { Header = header };
+            if (command != null) mi.InputGesture = Keys.Gesture(command);
             if (isChecked is bool c)
             {
                 mi.ToggleType = MenuItemToggleType.CheckBox;
@@ -1826,33 +1926,41 @@ public sealed partial class MainWindow : Window
         }
 
         // Baza hostów na górze i pogrubiona (jak w menu „Hosty”): hasło główne i kopie zapasowe nie mogą umknąć.
-        Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        Add(cm, HostsVaultUi.MenuHeader, () => _ = HostsVaultUi.ShowAsync(this)).FontWeight = FontWeight.SemiBold; // układ: menu powstaje od nowa przy każdym otwarciu
         cm.Items.Add(new Separator());
 
         // Motyw, język, integracja z pulpitem, okna otwierania i zapisu, okno postępu, własne akcje: jedno okno.
         Add(cm, L.T("Ustawienia programu…"), ShowProgramSettings);
+        Add(cm, L.T("Skróty klawiszowe…"), () => RunCommand(Cmd.Shortcuts), command: Cmd.Shortcuts);
+        Add(cm, L.T("Paleta poleceń"), ShowPalette, command: Cmd.Palette);
         Add(cm, L.T("Kreator pierwszego uruchomienia…"), () => _ = ShowFirstRunAsync(firstRun: false));
         Add(cm, L.T("Polecane programy…"), () => new RecommendedWindow().ShowDialog(this));
 
-        var analysis = new MenuItem { Header = L.T("Analiza plików") };
-        Add(analysis, L.T($"Automatycznie tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…"), async () =>
+        // Dotyczy tylko kolumn widoku analityka: bez tego zdania „analiza” brzmi jak analiza zajętości dysku.
+        var analysis = new MenuItem { Header = L.T("Widok analityka: co liczyć samo") };
+        analysis.Items.Add(new MenuItem { Header = L.T("Sumy kontrolne, podpisy i entropia. Pozostałe pliki policzysz klawiszem F9."), IsEnabled = false });
+        Add(analysis, L.T($"Tylko pliki do {Cfg.AnalystMaxFileSizeMb} MB…"), async () =>
         {
-            var value = await Dialogs.Input(this, L.T("Limit analizy"), L.T("Pliki większe niż (MB) są liczone tylko na żądanie (F9):"), Cfg.AnalystMaxFileSizeMb.ToString());
-            if (int.TryParse(value?.Trim(), out var mb) && mb > 0)
-            {
-                Cfg.AnalystMaxFileSizeMb = mb;
-                ScheduleSave();
-            }
+            var value = await Dialogs.Input(this, L.T("Widok analityka"), L.T("Największy plik liczony samoczynnie, w MB. Większe policzysz klawiszem F9:"), Cfg.AnalystMaxFileSizeMb.ToString(),
+                ok: L.T("Zapisz"), check: text => Megabytes(text) == null ? L.T("Wpisz liczbę od 1 do 100000.") : null);
+            if (value == null || Megabytes(value) is not { } mb) return;
+            Cfg.AnalystMaxFileSizeMb = mb;
+            ScheduleSave();
+            SetStatus(L.T($"Widok analityka liczy samoczynnie pliki do {mb} MB"));
+
+            static int? Megabytes(string text) => int.TryParse(text.Trim(), out var mb) && mb is >= 1 and <= 100_000 ? mb : null;
         });
-        Add(analysis, L.T("Automatycznie na udziałach sieciowych"), () =>
+        Add(analysis, L.T("Także na dyskach sieciowych (pobiera całe pliki przez sieć)"), () =>
         {
             Cfg.AnalystAutoOnNetwork = !Cfg.AnalystAutoOnNetwork;
             ScheduleSave();
+            SetStatus(Cfg.AnalystAutoOnNetwork ? L.T("Widok analityka liczy też pliki na dyskach sieciowych") : L.T("Widok analityka nie liczy sam plików na dyskach sieciowych"));
         }, Cfg.AnalystAutoOnNetwork);
-        Add(analysis, L.T("Automatycznie na dyskach wymiennych"), () =>
+        Add(analysis, L.T("Także na dyskach USB, kartach i płytach (czyta całe pliki)"), () =>
         {
             Cfg.AnalystAutoOnRemovable = !Cfg.AnalystAutoOnRemovable;
             ScheduleSave();
+            SetStatus(Cfg.AnalystAutoOnRemovable ? L.T("Widok analityka liczy też pliki na dyskach USB, kartach i płytach") : L.T("Widok analityka nie liczy sam plików na dyskach USB, kartach i płytach"));
         }, Cfg.AnalystAutoOnRemovable);
         cm.Items.Add(analysis);
         cm.Items.Add(BuildUpdatesMenu());
@@ -1861,7 +1969,7 @@ public sealed partial class MainWindow : Window
         Add(cm, L.T("Otwórz folder konfiguracji"), OpenConfigFolder);
         Add(cm, L.T("Zgłoś błąd…"), () => new BugReportWindow().Show(this));
         Add(cm, L.T("Pomoc - jak korzystać…"), () => new HelpWindow().Show(this));
-        cm.Open(_settingsButton);
+        OpenUnder(cm, _settingsButton);
     }
 
     async Task ToggleDefaultFileManager()
@@ -1869,8 +1977,8 @@ public sealed partial class MainWindow : Window
         bool enable = !DefaultFileManager.IsEnabled;
         if (enable && !await Dialogs.Confirm(this, L.T("Domyślny menedżer plików"),
                 (Hotkey.IsSupported
-                    ? L.T("Foldery otwierane z pulpitu, menu i innych programów (xdg-open) oraz Super+E będą otwierać się w Explorer3000.")
-                    : L.T("Foldery otwierane z pulpitu, menu i innych programów (xdg-open) będą otwierać się w Explorer3000.")) + "\n\n" +
+                    ? L.T("Foldery otwierane z pulpitu, menu i innych programów oraz Super+E będą otwierać się w Explorer3000.")
+                    : L.T("Foldery otwierane z pulpitu, menu i innych programów będą otwierać się w Explorer3000.")) + "\n\n" +
                 L.T("Wyłączysz to tutaj albo poleceniem: explorer3000 --przywroc-menedzer\n\nWłączyć?"), L.T("Włącz"), L.T("Anuluj")))
             return;
         if (SetDefaultFileManager(enable)) TrySetHotkey(enable);
@@ -1897,7 +2005,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            App.Ops.Warn(L.T($"Nie udało się zmienić ustawienia:\n{ex.Message}"));
+            App.Ops.Warn(L.T($"Nie udało się zmienić domyślnego menedżera plików:\n{ex.Message}"));
             return false;
         }
     }

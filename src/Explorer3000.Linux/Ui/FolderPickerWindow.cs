@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Explorer3000.Linux.Services;
 using Explorer3000.Models;
@@ -31,7 +32,9 @@ public sealed class FolderPickerWindow : Window
     readonly Button _up;
     readonly Sidebar _places;
     readonly ListBox _items = new();
-    readonly TextBlock _status = Look.Text("", 12, muted: true);
+    readonly ListMessage _message = new();
+    readonly TextBlock _status = Steady.Line(Look.Text("", 12, muted: true));
+    readonly TextBlock _target = Steady.Line(Look.Text("", 12, muted: true));
     readonly Button _choose = new() { Content = L.T("Wybierz"), MinWidth = 110, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
     readonly Button _newFolder = new() { Content = L.T("Nowy folder…"), MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
     CancellationTokenSource? _load;
@@ -76,7 +79,7 @@ public sealed class FolderPickerWindow : Window
         var splitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
         Grid.SetColumn(splitter, 1);
         // Karta jak panel plików w głównym oknie (Sidebar ma własną kartę z marginesem 3 px - tu ten sam odstęp).
-        var itemsCard = Look.Framed(_items);
+        var itemsCard = Look.Framed(new Panel { Children = { _items, _message } });
         itemsCard.Margin = new Thickness(0, 3);
         Grid.SetColumn(itemsCard, 2);
         lists.Children.Add(_places);
@@ -84,7 +87,6 @@ public sealed class FolderPickerWindow : Window
         lists.Children.Add(itemsCard);
         ScrollViewer.SetHorizontalScrollBarVisibility(_items, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
 
-        _status.TextWrapping = TextWrapping.Wrap;
         _status.Margin = new Thickness(16, 8, 14, 0);
 
         _choose.Classes.Add("accent");
@@ -98,7 +100,9 @@ public sealed class FolderPickerWindow : Window
         DockPanel.SetDock(right, Dock.Right);
         buttons.Children.Add(_newFolder);
         buttons.Children.Add(right);
-        buttons.Children.Add(new Control());
+        _target.VerticalAlignment = VerticalAlignment.Center;
+        _target.Margin = new Thickness(16, 0);
+        buttons.Children.Add(_target); // co zwróci „Wybierz”: bez zaznaczenia to otwarty folder
 
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
@@ -174,7 +178,7 @@ public sealed class FolderPickerWindow : Window
         }
         row.Children.Add(new TextBlock { Text = f.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         // Pliki są widoczne, ale wybiera się folder: szare.
-        var item = new ListBoxItem { Content = row, Tag = f, Padding = new Thickness(8, 4), Opacity = f.IsFile ? 0.55 : 1 };
+        var item = new ListBoxItem { Content = row, Tag = f, Height = 28, Padding = new Thickness(8, 0), Opacity = f.IsFile ? 0.55 : 1 };
         if (tooltip != null) ToolTip.SetTip(item, tooltip);
         return item;
     }
@@ -184,7 +188,7 @@ public sealed class FolderPickerWindow : Window
     {
         if (RemotePath.IsRemote(path) && !_allowRemote)
         {
-            _status.Text = L.T("Tutaj można wybrać tylko folder na dysku.");
+            _status.Text = L.T("Tu można wybrać tylko folder na dysku tego komputera, nie na serwerze. Wybierz dysk albo folder z listy po lewej.");
             return;
         }
         _ = Navigate(path);
@@ -195,13 +199,19 @@ public sealed class FolderPickerWindow : Window
         _load?.Cancel();
         var cts = new CancellationTokenSource();
         _load = cts;
+        bool done = false; // krótkie wczytywanie obywa się bez napisu, który by tylko mignął
         _current = path;
         _path.Text = KnownPaths.IsThisPc(path) ? L.T("Ten komputer") : path;
         _up.IsEnabled = !KnownPaths.IsThisPc(path);
         _filter.Text = "";
         _all = new();
         _items.Items.Clear();
-        _status.Text = L.T("Wczytuję…");
+        _status.Text = "";
+        _message.Hide();
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (!cts.IsCancellationRequested && !done) _message.Show(L.T("Wczytuję folder…"));
+        }, TimeSpan.FromMilliseconds(300));
         UpdateChoice();
         try
         {
@@ -217,19 +227,24 @@ public sealed class FolderPickerWindow : Window
                 if (cts.IsCancellationRequested) return;
                 _all = list;
             }
+            done = true;
             Render();
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (cts.IsCancellationRequested) return;
-            _status.Text = ex switch
+            done = true;
+            var actions = new List<Button> { Look.Button(L.T("Spróbuj ponownie"), () => _ = Navigate(path)) };
+            if (_up.IsEnabled) actions.Add(Look.Button(L.T("Przejdź wyżej"), GoUp));
+            var (title, why) = ex switch
             {
-                RemoteCancelledException => L.T("Połączenie anulowane."),
-                UnauthorizedAccessException => L.T("Brak uprawnień do tego folderu."),
-                DirectoryNotFoundException => L.T("Taki folder nie istnieje."),
-                _ => ex.Message,
+                RemoteCancelledException => (L.T("Połączenie anulowane"), ""),
+                UnauthorizedAccessException => (L.T("Brak uprawnień do tego folderu"), L.T("Należy do innego użytkownika albo jest chroniony.")),
+                DirectoryNotFoundException => (L.T("Takiego folderu nie ma"), L.T("Mógł zostać usunięty albo dysk jest odłączony.")),
+                _ => (L.T("Nie da się otworzyć tego folderu"), SystemMessages.Explain(ex)),
             };
+            _message.Show(title, why, actions.ToArray());
             UpdateChoice();
         }
     }
@@ -248,8 +263,10 @@ public sealed class FolderPickerWindow : Window
             _items.Items.Add(Item(f, thisPc ? f.Path : f.IsFile ? $"{f.Name}\n{Fmt.Size(f.Size)}" : null, icon));
         }
         int folders = shown.Count(f => !f.IsFile), files = shown.Count - folders;
-        _status.Text = _all.Count == 0 ? L.T("Pusty folder.")
-            : shown.Count == 0 ? L.T("Nic nie pasuje do wyszukiwania.")
+        if (shown.Count > 0) _message.Hide();
+        else if (_all.Count == 0) _message.Show(L.T("Folder jest pusty"), L.T("Możesz go wybrać albo utworzyć w nim nowy folder."));
+        else _message.Show(L.T("Nic nie pasuje do wyszukiwania"), "", Look.Button(L.T("Pokaż wszystko"), () => _filter.Text = ""));
+        _status.Text = shown.Count == 0 ? ""
             : shown.Count > MaxRows ? L.T($"Pokazano {MaxRows} z {shown.Count} elementów - zawęź wyszukiwaniem.")
             : thisPc ? ""
             : $"{folders} {L.Pl(folders, "folder", "foldery", "folderów")}, {files} {L.Pl(files, "plik", "pliki", "plików")}";
@@ -271,9 +288,9 @@ public sealed class FolderPickerWindow : Window
     void UpdateChoice()
     {
         var t = Target;
-        _choose.IsEnabled = FolderPicker.CanChoose(t);
-        _newFolder.IsEnabled = !KnownPaths.IsThisPc(_current);
-        ToolTip.SetTip(_choose, _choose.IsEnabled ? t : null);
+        Pieces.Enable(_choose, FolderPicker.CanChoose(t), L.T("Najpierw wejdź na dysk albo do folderu"));
+        Pieces.Enable(_newFolder, !KnownPaths.IsThisPc(_current), L.T("Najpierw wejdź na dysk albo do folderu"));
+        _target.Text = _choose.IsEnabled ? L.F("Wybierasz: {0}", t) : L.T("Najpierw wejdź na dysk albo do folderu"); // powód szarych przycisków widać bez najeżdżania
     }
 
     void Choose()
@@ -282,10 +299,20 @@ public sealed class FolderPickerWindow : Window
         if (FolderPicker.CanChoose(t)) Close(t);
     }
 
+    bool Taken(string name) => _all.Any(f => f.Name == name);
+
+    /// <summary>„Nowy folder”, a gdy taki już jest, „Nowy folder (2)” i dalej.</summary>
+    string FreeName(string name)
+    {
+        var free = name;
+        for (int n = 2; Taken(free); n++) free = $"{name} ({n})";
+        return free;
+    }
+
     async Task NewFolder()
     {
         if (KnownPaths.IsThisPc(_current)) return;
-        var name = await Dialogs.Input(this, L.T("Nowy folder"), L.T("Nazwa folderu:"), L.T("Nowy folder"));
+        var name = await Dialogs.Input(this, L.T("Nowy folder"), L.T("Nazwa folderu:"), FreeName(L.T("Nowy folder")), ok: L.T("Utwórz"), check: text => NameRules.File(text, Taken));
         if (name == null) return;
         try
         {
@@ -300,7 +327,8 @@ public sealed class FolderPickerWindow : Window
         }
         catch (Exception ex)
         {
-            _status.Text = L.T($"Nie udało się utworzyć folderu: {ex.Message}");
+            if (await Dialogs.Retry(this, L.T("Nowy folder"), L.T($"Nie udało się utworzyć folderu:\n{ex.Message}") + "\n\n" + L.T("Sprawdź, czy możesz tu zapisywać, i spróbuj ponownie.")))
+                await NewFolder();
         }
     }
 }

@@ -265,4 +265,28 @@ public class KeyMapTests
         Assert.True(C(Cmd.MoveToOther).Suits(file with { OtherPane = true }));
         Assert.False(C(Cmd.MoveToOther).Suits(file with { OtherPane = true, Place = CommandPlaces.Trash }));
     }
+
+    /// <summary>Szare polecenie w palecie ma powiedzieć, co zrobić. Bez powodu wyglądałoby na zepsute.</summary>
+    [Fact]
+    public void Command_that_does_nothing_now_says_why()
+    {
+        AppCommand C(string id) => AppCommands.Find(id)!;
+        var folder = new CommandContext(CommandPlaces.Folder);
+        foreach (var need in Enum.GetValues<Needs>().Where(n => n != Needs.None))
+            Assert.Contains(AppCommands.All, c => (c.Needs & need) != 0); // warunek, którego nikt nie używa, jest do usunięcia
+        foreach (var place in new[] { CommandPlaces.None, CommandPlaces.Folder, CommandPlaces.Remote, CommandPlaces.Archive, CommandPlaces.Trash, CommandPlaces.ThisPc })
+            foreach (var c in AppCommands.All.Where(c => !c.HiddenInPalette))
+            {
+                var context = new CommandContext(place) { TemporaryWorkspace = true };
+                Assert.Equal(c.Suits(context), c.Blocked(context) == null);
+                if (!c.WorksIn(context)) Assert.NotNull(c.Blocked(context));
+                if (c.Needs != Needs.None && place is CommandPlaces.None) Assert.False(string.IsNullOrWhiteSpace(c.Blocked(context)) && c.Needs is not Needs.AtMostOne);
+            }
+        Assert.Equal("Najpierw zaznacz plik albo folder.", C(Cmd.Rename).Blocked(folder));
+        Assert.Equal("Działa w koszu.", C(Cmd.Restore).Blocked(folder));
+        Assert.Equal("Zaznacz jeden plik.", C(Cmd.Hash).Blocked(folder with { Selected = 2, SelectedFiles = 2 }));
+        Assert.Equal("Na serwerze nie działa, tylko w folderze na dysku.", C(Cmd.Hash).Blocked(folder with { Place = CommandPlaces.Remote }));
+        Assert.Null(C(Cmd.Pack).Blocked(folder with { Place = CommandPlaces.Remote, Selected = 1 }));
+        Assert.Null(C(Cmd.Back).Blocked(folder with { CanBack = true }));
+    }
 }

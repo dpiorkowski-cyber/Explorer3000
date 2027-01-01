@@ -26,7 +26,7 @@ public sealed class SelectPatternDialog : DialogBase
     readonly TextBox _pattern;
     readonly CheckBox _folders = new() { Content = L.T("Także foldery"), Margin = new Thickness(0, 8, 0, 0) };
     readonly CheckBox _keep = new() { Content = L.T("Zachowaj obecne zaznaczenie") };
-    readonly TextBlock _count = new() { Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) };
+    readonly TextBlock _count = Steady.Line(new TextBlock { Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
     readonly Button _select, _unselect;
     readonly FilePane _pane;
 
@@ -48,10 +48,7 @@ public sealed class SelectPatternDialog : DialogBase
         _select = Small(L.T("Zaznacz"), select, () => Finish(unselect: false));
         var cancel = Small(L.T("Anuluj"), false, Close);
         cancel.IsCancel = true;
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(_unselect);
-        buttons.Children.Add(_select);
+        var buttons = Buttons(_select, _unselect, cancel);
 
         var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
         foreach (var child in new UIElement[] { _pattern, hint, _folders, _keep, _count, buttons }) body.Children.Add(child);
@@ -73,7 +70,7 @@ public sealed class SelectPatternDialog : DialogBase
 
     static Button Small(string text, bool primary, Action click)
     {
-        var button = new Button { Content = text, MinWidth = 90, Margin = new Thickness(8, 0, 0, 0), IsDefault = primary, Appearance = primary ? ControlAppearance.Primary : ControlAppearance.Secondary };
+        var button = new Button { Content = text, MinWidth = 90, IsDefault = primary, Appearance = primary ? ControlAppearance.Primary : ControlAppearance.Secondary };
         button.Click += (_, _) => click();
         return button;
     }
@@ -89,7 +86,7 @@ public sealed class SelectPatternDialog : DialogBase
     {
         var match = Matcher();
         int count = match == null ? 0 : _pane.ShownItems.Count(match);
-        _count.Text = match == null ? L.T("Wpisz wzorzec") : L.T($"Pasuje: {Fmt.Count(count)}");
+        _count.Text = match == null ? L.T("Wpisz wzorzec, żeby zobaczyć, ile elementów pasuje") : count == 0 ? L.T("Nic w tym folderze nie pasuje do wzorca") : L.T($"Pasuje: {Fmt.Count(count)}");
         _select.IsEnabled = _unselect.IsEnabled = count > 0;
     }
 

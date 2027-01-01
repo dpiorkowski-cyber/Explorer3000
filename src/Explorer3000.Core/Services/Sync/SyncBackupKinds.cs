@@ -119,7 +119,7 @@ public static partial class LibvirtBackup
             {
                 Directory.Delete(Path.Combine(root, id), true);
                 result.Deleted++;
-                SyncBackups.Log(result, L.T("Usunięto starą kopię (retencja)"), Path.Combine(root, id));
+                SyncBackups.Log(result, L.T("Usunięto starą kopię, zgodnie z ustawieniem, ile ich trzymać"), Path.Combine(root, id));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -235,7 +235,32 @@ public static partial class LibvirtBackup
 }
 
 /// <summary>Migawka repozytorium restic (lista do przywracania).</summary>
-public sealed record ResticSnapshot(string Id, DateTime Time, string Host, IReadOnlyList<string> Paths);
+/// <param name="Size">Ile razem ważą zapisane pliki. Podaje to restic od 0.17, przy starszych kopiach null.</param>
+public sealed record ResticSnapshot(string Id, DateTime Time, string Host, IReadOnlyList<string> Paths, long? Size = null)
+{
+    public string ShortId => Id[..Math.Min(8, Id.Length)];
+
+    /// <summary>Proponowany folder na przywrócone pliki: nazwa tego, co wraca, i z kiedy. Nowy, więc niczego nie zastąpi.</summary>
+    public string SuggestedFolder(string home)
+    {
+        var name = Paths.Count > 0 ? Paths[0].TrimEnd('/', '\\').Split('/', '\\')[^1] : "";
+        if (name.Length == 0 || name.EndsWith(':')) name = L.T("Kopia");
+        return Path.Combine(home, L.T($"{name} z {Time:dd.MM.yyyy HH-mm}"));
+    }
+
+    /// <summary>
+    /// Zdanie nad listą: ile jest kopii, od kiedy, z którego komputera i co w nich jest. Komputer i foldery tylko wtedy,
+    /// gdy są wszędzie te same (inaczej podaje je dymek każdego wiersza).
+    /// </summary>
+    public static string About(IReadOnlyList<ResticSnapshot> all)
+    {
+        if (all.Count == 0) return "";
+        var parts = new List<string> { L.T($"Kopii: {all.Count}, najstarsza z {all.Min(s => s.Time):dd.MM.yyyy}") };
+        if (all[0].Host.Length > 0 && all.All(s => s.Host == all[0].Host)) parts.Add(L.T($"komputer {all[0].Host}"));
+        if (all[0].Paths.Count > 0 && all.All(s => s.Paths.SequenceEqual(all[0].Paths))) parts.Add(string.Join(", ", all[0].Paths));
+        return string.Join(" · ", parts);
+    }
+}
 
 /// <summary>
 /// E7: kopia do repozytorium restic. Hasło repozytorium w magazynie haseł systemu (Secret Service / Menedżer
@@ -334,7 +359,7 @@ public static class ResticBackup
         {
             SyncBackups.Fail(result, L.T("Odczyt"), "", L.T("Migawka powstała, ale części plików nie udało się odczytać: ") + LastLine(err));
             // „keep-daily” zostawia najnowszą z dnia - niepełna migawka wyparłaby pełną.
-            SyncBackups.Log(result, L.T("Retencja pominięta, bo migawka jest niepełna - starsze migawki zostają"), b.Target);
+            SyncBackups.Log(result, L.T("Stare migawki zostają, bo najnowsza jest niepełna"), b.Target);
         }
         else Retention(job, result, env, ct, progress);
 
@@ -360,7 +385,7 @@ public static class ResticBackup
         }
         else
         {
-            if (code == 10 || err.Contains("does not exist", StringComparison.OrdinalIgnoreCase) || err.Contains("Is there a repository", StringComparison.OrdinalIgnoreCase))
+            if (NoRepository(code, err))
             {
                 if (InitRefusal(job, scheduled) is { } refusal) throw new IOException(refusal);
                 if (scheduled && neverScheduledInit)
@@ -368,12 +393,20 @@ public static class ResticBackup
                 ExternalTool.Check(restic, new[] { "init" }, ct, env, timeout: TimeSpan.FromMinutes(10));
                 SyncBackups.Log(result, L.T("Utworzono repozytorium"), job.Backup!.Target);
             }
-            else if (code == 12 || err.Contains("wrong password", StringComparison.OrdinalIgnoreCase))
-                throw new IOException(L.T("Złe hasło kopii."));
-            else throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
+            else throw new IOException(Explain(job, code, err));
         }
         Remember(job);
     }
+
+    // Kody 10 i 12 są od restic 0.17, starszy zwraca 1 i sam tekst.
+    static bool NoRepository(int code, string err) =>
+        code == 10 || err.Contains("does not exist", StringComparison.OrdinalIgnoreCase) || err.Contains("Is there a repository", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Błąd restic własnymi słowami: brak kopii i złe hasło bez kodu i bez angielskiego tekstu.</summary>
+    internal static string Explain(SyncJob job, int code, string err) =>
+        NoRepository(code, err) ? L.F("W {0} nie ma jeszcze żadnej kopii. Pierwszą uruchom z okna (▶), następne zrobi harmonogram.", job.Backup!.Target.Trim())
+        : code == 12 || err.Contains("wrong password", StringComparison.OrdinalIgnoreCase) ? L.T("Złe hasło kopii.")
+        : L.F("restic zgłosił błąd (kod {0})", code) + ": " + LastLine(err);
 
     /// <summary>
     /// <c>restic backup</c> folderów ze znacznikiem zadania. Kod 0 albo 3 (części plików nie udało się odczytać);
@@ -398,7 +431,7 @@ public static class ResticBackup
             }
         }, timeout: StallLimit, progressed: Progressed(), gentle: true); // duża pierwsza kopia trwa dłużej: limit tylko na brak postępu
         if (code == 3 && OperatingSystem.IsWindows() && err.Contains("VSS", StringComparison.OrdinalIgnoreCase))
-            err += "\n" + L.T("Migawka VSS wymaga uruchomienia programu jako administrator.");
+            err += "\n" + L.T("Kopia z migawki (VSS), czyli także otwartych plików, wymaga uruchomienia programu jako administrator.");
         if (code is not (0 or 3))
         {
             if (err.Contains("no space left", StringComparison.OrdinalIgnoreCase) || err.Contains("not enough space", StringComparison.OrdinalIgnoreCase))
@@ -409,7 +442,7 @@ public static class ResticBackup
                 err += "\n" + (prune.Code == 0 ? L.T("Brak miejsca: usunięto dane niedokończonej kopii, starsze kopie są całe.")
                     : L.T("Brak miejsca: nie udało się posprzątać po niedokończonej kopii."));
             }
-            throw new IOException(L.F("restic zakończył się kodem {0}", code) + ": " + LastLine(err));
+            throw new IOException(L.F("restic zgłosił błąd (kod {0})", code) + ": " + LastLine(err));
         }
         return (code, summary, err);
     }
@@ -428,7 +461,7 @@ public static class ResticBackup
         {
             int removed = CountRemoved(forget.Stdout);
             result.Deleted += removed;
-            if (removed > 0) SyncBackups.Log(result, L.F("Usunięto stare migawki (retencja): {0}", removed), b.Target);
+            if (removed > 0) SyncBackups.Log(result, L.F("Usunięto stare migawki, zgodnie z ustawieniem, ile ich trzymać: {0}", removed), b.Target);
         }
     }
 
@@ -441,8 +474,11 @@ public static class ResticBackup
         else SyncBackups.Log(result, L.T("Repozytorium sprawdzone - bez błędów"), job.Backup!.Target);
     }
 
-    public static List<ResticSnapshot> Snapshots(SyncJob job, CancellationToken ct = default) =>
-        ParseSnapshots(ExternalTool.Check(ExternalTool.Exe("restic"), new[] { "snapshots", "--json" }, ct, Env(job), timeout: TimeSpan.FromMinutes(10)));
+    public static List<ResticSnapshot> Snapshots(SyncJob job, CancellationToken ct = default, params string[] options)
+    {
+        var (code, output, err) = ExternalTool.Run(ExternalTool.Exe("restic"), new[] { "snapshots", "--json" }.Concat(options), ct, Env(job), timeout: TimeSpan.FromMinutes(10));
+        return code == 0 ? ParseSnapshots(output) : throw new IOException(Explain(job, code, err));
+    }
 
     /// <summary>Przywraca migawkę do folderu (pełne ścieżki odtworzone wewnątrz folderu, jak w restic).</summary>
     public static void Restore(SyncJob job, string snapshotId, string targetFolder, CancellationToken ct = default, IProgress<string>? progress = null)
@@ -536,7 +572,8 @@ public static class ResticBackup
             var host = s.TryGetProperty("hostname", out var h) ? h.GetString() ?? "" : "";
             var paths = s.TryGetProperty("paths", out var p) && p.ValueKind == JsonValueKind.Array
                 ? p.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : new List<string>();
-            list.Add(new ResticSnapshot(id, time, host, paths));
+            long? size = s.TryGetProperty("summary", out var sum) && sum.ValueKind == JsonValueKind.Object && sum.TryGetProperty("total_bytes_processed", out var b) && b.TryGetInt64(out var bytes) ? bytes : null;
+            list.Add(new ResticSnapshot(id, time, host, paths, size));
         }
         return list.OrderByDescending(s => s.Time).ToList();
     }

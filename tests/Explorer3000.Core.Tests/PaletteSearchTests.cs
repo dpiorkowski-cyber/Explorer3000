@@ -53,6 +53,21 @@ public class PaletteSearchTests
         Assert.Equal("Path:/tmp/49", recent[0]);
     }
 
+    /// <summary>Szare pozycje są na końcu, także gdy pasują lepiej albo były ostatnio użyte, i nie wypada żadna.</summary>
+    [Fact]
+    public void Blocked_items_come_after_all_working_ones()
+    {
+        var items = Enumerable.Range(1, 80).Select(i => new PaletteItem(PaletteKind.Folder, "/dane/" + i, "Wklejone " + i))
+            .Prepend(new PaletteItem(PaletteKind.Command, Cmd.Paste, "Wklej") { Blocked = "Schowek jest pusty" }).ToList();
+        var entries = items.Select(i => new PaletteSearch.Entry(i)).ToList();
+        foreach (var query in new[] { "", "wklej" })
+        {
+            var found = PaletteSearch.Find(entries, query, new[] { items[0].Key });
+            Assert.Equal((61, "Wklej"), (found.Count, found[^1].Title));
+            Assert.DoesNotContain(found.SkipLast(1), i => i.Blocked.Length > 0);
+        }
+    }
+
     [Fact]
     public void Every_command_is_found_by_its_own_name()
     {

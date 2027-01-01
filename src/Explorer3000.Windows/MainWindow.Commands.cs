@@ -95,6 +95,8 @@ public partial class MainWindow
             case Cmd.Settings: ShowProgramSettings(); break;
             case Cmd.SharedSettings: ShowSharedSettings(); break;
             case Cmd.Shortcuts: ShortcutsDialog.ShowFor(this, ScheduleSave); break;
+            case Cmd.SyncPlan: _favorites.ShowPlan(); break;
+            case Cmd.SyncHistory: SyncHistoryDialog.ShowSingle(); break;
             case Cmd.HostVault: HostsVaultUi.Show(this); break;
             case Cmd.CustomActions: MenuActions.OpenMenuEditor(this); break;
             case Cmd.FirstRun: ShowFirstRun(firstRun: false); break;
@@ -173,9 +175,16 @@ public partial class MainWindow
     List<PaletteItem> PaletteItems(FilePane? pane)
     {
         var items = new List<PaletteItem>();
-        var context = (pane?.CommandState() ?? new CommandContext(CommandPlaces.None)) with { CanUndo = App.Ops.CanUndo, CanRedo = App.Ops.CanRedo };
-        items.AddRange(AppCommands.All.Where(c => Keys.Available(c.Id) && c.Suits(context))
-            .Select(c => new PaletteItem(PaletteKind.Command, c.Id, c.Name, AppCommands.GroupName(c.Group), Keys.Map.Text(c.Id), c.Words)));
+        var context = (pane?.CommandState() ?? new CommandContext(CommandPlaces.None)) with
+        {
+            CanUndo = App.Ops.CanUndo,
+            CanRedo = App.Ops.CanRedo,
+            SecondPane = CurrentView?.Panes.Count(p => p.IsVisible) > 1,
+            OtherWorkspace = Cfg.Workspaces.Count > 1,
+            TemporaryWorkspace = CurrentWorkspace.IsTemporary,
+        };
+        items.AddRange(AppCommands.All.Where(c => Keys.Available(c.Id) && !c.HiddenInPalette)
+            .Select(c => new PaletteItem(PaletteKind.Command, c.Id, c.Name, AppCommands.GroupName(c.Group), Keys.Map.Text(c.Id), c.Words) { Blocked = c.Blocked(context) ?? "" }));
 
         for (int i = 0; i < Cfg.Workspaces.Count; i++)
             if (i != Cfg.ActiveWorkspace)

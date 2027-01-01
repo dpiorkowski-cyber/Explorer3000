@@ -260,8 +260,8 @@ public sealed class SyncResult
     string Summary(bool sayCancelled)
     {
         var parts = new List<string>();
-        if (Copied > 0) parts.Add(L.T($"skopiowano {Copied}"));
-        if (Overwritten > 0) parts.Add(L.T($"zaktualizowano {Overwritten}"));
+        if (Copied > 0) parts.Add(L.T($"skopiowano {Copied} {L.Pl(Copied, "plik", "pliki", "plików")}"));
+        if (Overwritten > 0) parts.Add(L.T($"zaktualizowano {Overwritten} {L.Pl(Overwritten, "plik", "pliki", "plików")}"));
         if (Deleted > 0) parts.Add(L.T($"usunięto {Deleted}"));
         if (CreatedDirs > 0) parts.Add(L.T($"utworzono folderów {CreatedDirs}"));
         if (parts.Count == 0) parts.Add(L.T("bez zmian"));

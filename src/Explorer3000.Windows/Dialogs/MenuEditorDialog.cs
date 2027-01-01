@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Microsoft.Win32;
@@ -12,7 +13,6 @@ using Button = System.Windows.Controls.Button;
 using CheckBox = System.Windows.Controls.CheckBox;
 using ListBox = System.Windows.Controls.ListBox;
 using ListBoxItem = System.Windows.Controls.ListBoxItem;
-using MessageBox = System.Windows.MessageBox;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace Explorer3000.Dialogs;
@@ -24,7 +24,7 @@ public sealed class MenuEditorDialog : DialogBase
 
     MenuConfig _menu;
     readonly ListBox _list = new() { SelectionMode = SelectionMode.Single, AllowDrop = true };
-    readonly TextBlock _preview = new() { FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, LineHeight = 20 };
+    readonly TextBlock _preview = new() { FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, LineHeight = 20, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Button _editCustom = new() { Content = L.T("Edytuj akcję…") };
     readonly Button _remove = new() { Content = L.T("Usuń z listy") };
     readonly Button _toAnalyst = new() { Content = L.T("Do / z podmenu analityka") };
@@ -47,6 +47,7 @@ public sealed class MenuEditorDialog : DialogBase
         MinWidth = 860;
 
         // --- lista
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled); // długa nazwa kończy się wielokropkiem
         _list.SelectionChanged += (_, _) => UpdateButtons();
         _list.MouseDoubleClick += (_, _) =>
         {
@@ -143,11 +144,13 @@ public sealed class MenuEditorDialog : DialogBase
         previewPanel.Children.Add(previewTitle);
         previewPanel.Children.Add(previewBox);
 
+        // W niskim oknie przyciski przewijają się, zamiast chować pod dolną krawędzią.
+        var sideScroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         var center = new DockPanel();
         DockPanel.SetDock(previewPanel, Dock.Right);
-        DockPanel.SetDock(side, Dock.Right);
+        DockPanel.SetDock(sideScroll, Dock.Right);
         center.Children.Add(previewPanel);
-        center.Children.Add(side);
+        center.Children.Add(sideScroll);
         center.Children.Add(listBorder);
 
         var hint = Label(L.T("Zaznacz, co ma się pokazywać. Kolejność zmieniasz przeciąganiem albo strzałkami. Pozycje „Windows: …” pojawiają się tylko wtedy, gdy są w natywnym menu danego pliku; resztę zawsze znajdziesz w „Wszystkie opcje Windows ▸”."), secondary: true, size: 12);
@@ -216,9 +219,11 @@ public sealed class MenuEditorDialog : DialogBase
     void UpdateButtons()
     {
         var e = Selected;
-        _editCustom.IsEnabled = e is { Kind: MenuEntryKind.Custom };
-        _remove.IsEnabled = e is { Kind: MenuEntryKind.Windows or MenuEntryKind.Custom or MenuEntryKind.Separator };
-        _toAnalyst.IsEnabled = e is { Kind: MenuEntryKind.Extra or MenuEntryKind.Custom };
+        Pieces.Enable(_editCustom, e is { Kind: MenuEntryKind.Custom }, L.T("Zaznacz na liście własną akcję, żeby ją zmienić"));
+        Pieces.Enable(_remove, e is { Kind: MenuEntryKind.Windows or MenuEntryKind.Custom or MenuEntryKind.Separator },
+            L.T("Z listy można usunąć pozycję z menu Windows, własną akcję albo separator. Inne pozycje wyłączysz odznaczając je."));
+        Pieces.Enable(_toAnalyst, e is { Kind: MenuEntryKind.Extra or MenuEntryKind.Custom },
+            L.T("Do podmenu analityka można przenieść dodatkową pozycję programu albo własną akcję"));
     }
 
     void UpdatePreview()
@@ -252,6 +257,7 @@ public sealed class MenuEditorDialog : DialogBase
         }
         lines.Add("────────────");
         lines.Add(L.T("Dostosuj to menu…"));
+        // układ: podgląd przewija się w polu o stałej wielkości
         _preview.Text = string.Join("\n", lines);
 
         // Podgląd jak w prawdziwym menu: własna akcja samą nazwą, pozycja Windows ze znaczkiem.
@@ -301,7 +307,7 @@ public sealed class MenuEditorDialog : DialogBase
         if (e.Kind == MenuEntryKind.Custom)
         {
             var name = _menu.CustomActions.FirstOrDefault(a => a.Id == e.Id)?.Name ?? "";
-            if (MessageBox.Show(this, L.T($"Usunąć własną akcję „{name}”?"), L.T("Edytor menu"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            if (!Pieces.Confirm(this, L.T("Edytor menu"), L.T($"Usunąć własną akcję „{name}”?"), L.T("Usuń")))
                 return;
             _menu.CustomActions.RemoveAll(a => a.Id == e.Id);
         }
@@ -351,7 +357,7 @@ public sealed class MenuEditorDialog : DialogBase
         var labels = ShellContextMenu.ReadNativeLabels(this, new List<string> { path }, background);
         if (labels.Count == 0)
         {
-            MessageBox.Show(this, L.T("Nie udało się odczytać menu Windows dla tego elementu."), L.T("Edytor menu"), MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, L.T("Nie udało się odczytać menu Windows dla tego elementu.") + " " + L.T("Wybierz inny plik albo folder i spróbuj ponownie."), L.T("Edytor menu"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -398,7 +404,7 @@ public sealed class MenuEditorDialog : DialogBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, L.T($"Nie udało się zapisać pliku:\n{ex.Message}"), L.T("Eksport"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T($"Nie udało się zapisać pliku:\n{ex.Message}") + "\n\n" + L.T("Wybierz inny folder i zapisz jeszcze raz."), L.T("Eksport"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -414,12 +420,12 @@ public sealed class MenuEditorDialog : DialogBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, L.T($"To nie jest poprawny plik menu:\n{ex.Message}"), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T($"To nie jest poprawny plik menu:\n{ex.Message}") + "\n\n" + L.T("Wybierz plik zapisany przez „Eksportuj menu…”."), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (data == null || data.Format != "Explorer3000.Menu" || data.Entries.Count == 0)
         {
-            MessageBox.Show(this, L.T("To nie jest plik menu Explorer3000."), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, L.T("To nie jest plik menu Explorer3000.") + " " + L.T("Wybierz plik zapisany przez „Eksportuj menu…”."), L.T("Import"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -431,9 +437,7 @@ public sealed class MenuEditorDialog : DialogBase
                     MenuConfig.ImportPreview(data.CustomActions), L.T("Importuj tylko pliki z zaufanego źródła."), L.T("Importuj"))
                 { Owner = this }.ShowDialog() != true) return;
         }
-        else if (MessageBox.Show(this, L.T("Import zastąpi obecne menu.") + L.T("\n\nZaimportować?"), L.T("Import menu"),
-                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-            return;
+        else if (!Pieces.Confirm(this, L.T("Import menu"), L.T("Import zastąpi obecne menu.") + L.T("\n\nZaimportować?"), L.T("Importuj"), L.T("Anuluj"))) return;
 
         var imported = new MenuConfig
         {
@@ -449,8 +453,7 @@ public sealed class MenuEditorDialog : DialogBase
 
     void ResetDefaults()
     {
-        if (MessageBox.Show(this, L.T("Przywrócić domyślne menu? Własne akcje zostaną zachowane."), L.T("Edytor menu"),
-                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!Pieces.Confirm(this, L.T("Edytor menu"), L.T("Przywrócić domyślne menu? Własne akcje zostaną zachowane."), L.T("Przywróć")))
             return;
         var def = MenuConfig.CreateDefault();
         def.CustomActions = _menu.CustomActions;

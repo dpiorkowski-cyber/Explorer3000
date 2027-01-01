@@ -326,6 +326,14 @@ public static class RemoteProbe
             ?? (!Matches(c, r) ? new RemoteProtocolMismatchException(c, r, SuggestFor(r, c), original) : null);
     }
 
+    /// <summary>„Wykryj” nie znalazł serwera plików: co jest na porcie i co z tym zrobić.</summary>
+    public static string NoFileServer(ProbeResult r, string host, int port) => r.Service switch
+    {
+        ProbedService.Closed => L.T($"Port {port} na serwerze {host} jest zamknięty - nic na nim nie nasłuchuje.") + " " + L.T("Sprawdź adres, port, zaporę i czy serwer jest włączony."),
+        ProbedService.Unreachable => L.T($"Serwer {host} nie odpowiada na porcie {port}.") + " " + L.T("Sprawdź adres, port, zaporę i czy serwer jest włączony."),
+        _ => L.T($"Na porcie {port} jest {r.Describe()}. To nie wygląda na serwer plików - sprawdź port."),
+    };
+
     /// <summary>Port zamknięty albo serwer nie odpowiada: zrozumiały komunikat zamiast błędu gniazda.</summary>
     static Exception? NetworkError(RemoteConnection c, ProbeResult r, Exception? original) => r.Service switch
     {

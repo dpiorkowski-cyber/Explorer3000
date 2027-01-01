@@ -50,6 +50,7 @@ static class FluentColors
             foreach (var (key, color) in Controls(palette)) resources[key] = new SolidColorBrush(Look.ToColor(color));
             foreach (var key in SelectionOpacities)
                 if (palette.IsOwn(ThemeSlot.Selection)) resources[key] = 1.0; // przezroczystość jest już w kolorze
+            resources["TextControlPlaceholderOpacity"] = 1.0; // Fluent przyciemnia podpowiedź w polu o połowę: miała kontrast 2,3
             app.Resources.ThemeDictionaries[variant] = resources;
             Fill(live.Palettes[variant], palette);
         }
@@ -143,6 +144,9 @@ static class FluentColors
         yield return ("TextControlBackgroundFocused", c[ThemeSlot.FieldFocus]);
         yield return ("TextControlBorderBrush", c[ThemeSlot.FieldBorder]);
         yield return ("TextControlBorderBrushPointerOver", Shade(ThemeSlot.FieldBorder, 1.3, "#18FFFFFF", "#18000000"));
+        foreach (var state in new[] { "", "PointerOver", "Focused" }) yield return ("TextControlPlaceholderForeground" + state, c[ThemeSlot.TextMuted]);
+        yield return ("ComboBoxPlaceHolderForeground", c[ThemeSlot.TextMuted]);
+        yield return ("ComboBoxPlaceHolderForegroundFocusedPressed", c[ThemeSlot.TextMuted]);
         yield return ("ComboBoxBackground", c[ThemeSlot.Field]);
         yield return ("ComboBoxBackgroundPointerOver", Shade(ThemeSlot.Field, 1.4, "#15FFFFFF", "#80F9F9F9"));
         yield return ("ComboBoxBorderBrush", c[ThemeSlot.FieldBorder]);

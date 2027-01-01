@@ -17,9 +17,9 @@ public sealed class UpdateAccessWindow : DialogWindow
     readonly TextBox _repo = new() { PlaceholderText = L.T("właściciel/repozytorium") };
     readonly TextBox _token = new() { PasswordChar = '•' };
     readonly Button _create = new() { Content = L.T("Utwórz token na GitHubie…"), HorizontalAlignment = HorizontalAlignment.Left };
-    readonly TextBlock _note = Look.Text("", 12);
-    readonly TextBlock _error = Look.Text("", 13);
-    readonly List<Button> _buttons = new();
+    readonly Button _save, _cancel;
+    readonly Button? _remove;
+    bool _done;
 
     /// <summary>Dostęp sprawdzony i zapisany.</summary>
     public bool Saved { get; private set; }
@@ -30,6 +30,8 @@ public sealed class UpdateAccessWindow : DialogWindow
     public UpdateAccessWindow(AppConfig cfg) : base(L.T("Dostęp do wersji testowych"), 560)
     {
         _cfg = cfg;
+        StatusLines = 3;
+        Status.Clear(); // ostrzeżenie o tokenie, postęp, błąd GitHuba
         var configured = UpdateAccess.ConfiguredRepo(cfg);
         Body.Children.Add(Look.Text(L.T("Wersje testowe są w prywatnym repozytorium na GitHubie, więc potrzebny jest jego adres i token osoby, która ma do niego dostęp. Zwykłe aktualizacje działają bez tego."), 13));
 
@@ -44,20 +46,20 @@ public sealed class UpdateAccessWindow : DialogWindow
         Body.Children.Add(_create);
         Body.Children.Add(Look.Text(L.T("Na stronie GitHuba wybierz „Only select repositories” i tylko to repozytorium. Uprawnienie „Contents: Read-only” jest już ustawione."), 12, muted: true));
         Body.Children.Add(Look.Text(L.T("Token trafia do magazynu haseł systemu, nie do pliku ustawień. Program wysyła go tylko do api.github.com."), 12, muted: true));
-        _note.Foreground = Look.Warning;
-        _note.Text = L.T("To token z dostępem do całego konta. Bezpieczniejszy jest token „fine-grained” tylko do odczytu jednego repozytorium.");
-        _note.IsVisible = false;
-        Body.Children.Add(_note);
-        Reserve(_note);
-        _error.Foreground = Look.Error;
-        _error.MinHeight = 36; // potwierdzenie i błędy GitHuba: dwie linie
-        Body.Children.Add(_error);
-        _token.TextChanged += (_, _) => _note.IsVisible = UpdateAccess.IsBroadToken(_token.Text);
+        _token.TextChanged += (_, _) => ShowWarning();
 
-        _buttons.Add(AddButton(L.T("Sprawdź i zapisz"), Save, primary: true));
-        if (configured != null) _buttons.Add(AddButton(L.T("Usuń dostęp"), Remove));
-        AddButton(L.T("Anuluj"), () => Close(false));
+        _save = AddButton(L.T("Sprawdź i zapisz"), Save, primary: true);
+        if (configured != null) _remove = AddButton(L.T("Usuń dostęp"), Remove);
+        _cancel = Steady.Captions(AddButton(L.T("Anuluj"), () => Close(_done)), L.T("Anuluj"), L.T("Zamknij"));
         Opened += (_, _) => (configured == null ? _repo : _token).Focus();
+    }
+
+    void ShowWarning()
+    {
+        if (_done) return;
+        if (UpdateAccess.IsBroadToken(_token.Text))
+            Status.Warn(L.T("To token z dostępem do całego konta. Bezpieczniejszy jest token „fine-grained” tylko do odczytu jednego repozytorium: przycisk „Utwórz token na GitHubie…”."));
+        else Status.Clear();
     }
 
     async void Save() => await RunAsync(L.T("Sprawdzanie dostępu na GitHubie…"), async (repo, token) =>
@@ -65,36 +67,47 @@ public sealed class UpdateAccessWindow : DialogWindow
         await UpdateAccess.CheckAndSaveAsync(_cfg, repo, token);
         Saved = true;
         return L.T($"Dostęp do {UpdateAccess.ConfiguredRepo(_cfg)} działa. Token jest zapisany.");
-    });
+    }, Save);
 
-    async void Remove() => await RunAsync("", async (_, _) =>
+    async void Remove()
     {
-        await Task.Run(() => UpdateAccess.Remove(_cfg));
-        return L.T("Dostęp usunięty. Program nie będzie sprawdzać wersji testowych z prywatnego repozytorium.");
-    });
+        if (!await Dialogs.Confirm(this, L.T("Dostęp do wersji testowych"),
+                L.T("Usunąć dostęp?\n\nZapisany token zniknie z magazynu haseł, a program przestanie sprawdzać wersje testowe. Token na GitHubie zostaje."),
+                L.T("Usuń dostęp"), L.T("Anuluj")))
+            return;
+        await RunAsync("", async (_, _) =>
+        {
+            await Task.Run(() => UpdateAccess.Remove(_cfg));
+            return L.T("Dostęp usunięty. Program nie będzie sprawdzać wersji testowych z prywatnego repozytorium.");
+        }, Remove);
+    }
+
+    void Lock(bool on, string reason)
+    {
+        Pieces.Enable(_save, !on, reason);
+        if (_remove != null) Pieces.Enable(_remove, !on, reason);
+    }
 
     /// <param name="work">Zwraca potwierdzenie. Zostaje w oknie do „Zamknij”: samo zniknięcie okna nie mówiło, czy się udało.</param>
-    async Task RunAsync(string status, Func<string, string, Task<string>> work)
+    async Task RunAsync(string status, Func<string, string, Task<string>> work, Action again)
     {
-        foreach (var b in _buttons) b.IsEnabled = false;
-        _error.Foreground = Look.Muted;
-        _error.Text = status;
+        Lock(true, L.T("Trwa sprawdzanie."));
+        if (status.Length > 0) Status.Info(status);
         try
         {
             var done = await work(_repo.Text ?? "", _token.Text ?? "");
             Changed = true;
+            _done = true;
+            Lock(true, L.T("Zrobione. Zamknij okno."));
             _repo.IsEnabled = _token.IsEnabled = _create.IsEnabled = false;
-            _error.Foreground = Look.Ok;
-            _error.FontWeight = FontWeight.SemiBold;
-            _error.Text = done;
-            Footer.Children.Clear();
-            AddButton(L.T("Zamknij"), () => Close(true), primary: true).Focus();
+            Status.Ok(done);
+            _cancel.Content = L.T("Zamknij");
+            _cancel.Focus();
         }
         catch (Exception ex)
         {
-            _error.Foreground = Look.Error;
-            _error.Text = ex.Message;
-            foreach (var b in _buttons) b.IsEnabled = true;
+            Lock(false, "");
+            Status.Error(ex.Message, (L.T("Spróbuj ponownie"), again));
         }
     }
 }

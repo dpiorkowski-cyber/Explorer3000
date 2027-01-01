@@ -157,6 +157,7 @@ public sealed class FileChooserRequest
                 foreach (var f in ExpectArray(value, MaxFiles))
                 {
                     var name = DecodeBytes(f as byte[] ?? throw new FormatException("oczekiwano ay"));
+                    // Zła nazwa kończy listę: adresy w odpowiedzi mają kolejność z pytania, więc pominięcie jednej przesunęłoby resztę.
                     if (name == null || !IsValidFileName(name)) throw new FormatException(L.T("nieprawidłowa nazwa pliku"));
                     Files.Add(name);
                 }

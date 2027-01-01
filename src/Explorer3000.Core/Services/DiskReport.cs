@@ -232,6 +232,7 @@ public sealed class DiskReport
         DateTime year = ctx.Now.AddYears(-1), twoYears = ctx.Now.AddYears(-2);
         // Bez wiarygodnego dostępu zostaje data zmiany - film z zeszłego roku nikogo nie dziwi, stąd wyższy próg.
         var oldLimit = ctx.Access.Reliable ? year : twoYears;
+        var lastUse = new LastUse(ctx.Access);
         if (root.AccessDenied) _deniedFolders.Add(root);
         var stack = new Stack<(DiskNode Node, bool Closed)>();
         stack.Push((root, false));
@@ -257,7 +258,7 @@ public sealed class DiskReport
                 byExt[key] = (e.Allocated + f.Allocated, e.Count + 1);
 
                 if (closed) continue; // cache i node_modules: tylko sumy, ani „nieużywane”, ani osobne wiersze
-                if (LastUse(f) is { } used)
+                if (lastUse.Of(f) is { } used)
                 {
                     if (used < year) { k.Year += f.Allocated; k.YearCount++; }
                     if (used < twoYears) { k.TwoYears += f.Allocated; k.TwoYearsCount++; }
@@ -283,17 +284,6 @@ public sealed class DiskReport
             return s;
         }
     }
-
-    /// <summary>Ostatni ślad użycia: dostęp (gdy wiarygodny) albo zmiana, co późniejsze. Null = brak sensownej daty.</summary>
-    DateTime? LastUse(DiskFile f)
-    {
-        var used = Known(f.Modified) ? f.Modified : default;
-        if (_ctx.Access.Reliable && Known(f.Accessed) && f.Accessed > used) used = f.Accessed;
-        return used == default ? null : used;
-    }
-
-    /// <summary>Data sprzed 1980 to brak daty (0 w systemie plików, paczki z wyzerowanym czasem).</summary>
-    static bool Known(DateTime d) => d.Year >= 1980;
 
     /// <summary>
     /// Najwyższe foldery, w których co najmniej 60% miejsca to duże stare pliki (seria filmów, z których każdy ma własny
@@ -414,7 +404,7 @@ public sealed class DiskReport
             Item(L.T("Suma w tym folderze jest większa niż zajęte na całym dysku: system plików kompresuje albo współdzieli dane, więc usunięcie zwolni mniej, niż wynika z sum."));
         if (!_ctx.Complete) Item(L.T("**Uwaga: analizę przerwano przed końcem, liczby są niepełne.**"));
         Item(L.T($"Ostatni dostęp do plików: {_ctx.Access.Text}. ") + (_ctx.Access.Reliable
-            ? L.T("Stara data znaczy, że od tego czasu nic nie czytało pliku; świeża może pochodzić od kopii zapasowej, antywirusa albo wyszukiwarki, nie od właściciela.")
+            ? L.T("Stara data znaczy, że od tego czasu nic nie czytało pliku; świeża może pochodzić od podglądu, miniatur, wyszukiwania w treści, kopii zapasowej albo antywirusa, nie od właściciela.")
             : L.T("Nie da się więc powiedzieć, kiedy pliki ostatnio otwierano; wiek poniżej to data ostatniej zmiany.")));
         Item(_ctx.AllocatedIsEstimate
             ? L.T("System nie podaje miejsca zajętego na dysku, więc wszędzie jest rozmiar plików. 1 GB = 1024³ B.")
@@ -536,7 +526,7 @@ public sealed class DiskReport
         var latest = p.FilesLatestWrite;
         foreach (var c in p.Children)
             if (!_marked.ContainsKey(c) && c.LatestWrite > latest) latest = c.LatestWrite;
-        return Known(latest) ? latest : null;
+        return LastUse.Known(latest) ? latest : null;
     }
 
     // ---------------------------------------------------------------- duże, dawno nieużywane
@@ -650,7 +640,7 @@ public sealed class DiskReport
         sb.Append($", {Num(n.Files)} {L.Pl(n.Files, "plik", "pliki", "plików")}");
         if (n.Folders > 0) sb.Append($", {Num(n.Folders)} {L.Pl(n.Folders, "folder", "foldery", "folderów")}");
         if (n.Children.Count > 0 && n.FilesAllocated > 0 && n.FilesAllocated >= n.Allocated / 100) sb.Append(", ").Append(L.T($"wprost {Size(n.FilesAllocated)}"));
-        if (Known(n.LatestWrite)) sb.Append(", ").Append(L.T($"zm. {Date(n.LatestWrite)}"));
+        if (LastUse.Known(n.LatestWrite)) sb.Append(", ").Append(L.T($"zm. {Date(n.LatestWrite)}"));
         if (_marked.TryGetValue(n, out var p)) sb.Append($" [{p.Tag}]");
         else if (n.Name == ".git") sb.Append(" [").Append(L.T("historia gita")).Append(']');
         if (n.AccessDenied) sb.Append(" [").Append(L.T("brak dostępu")).Append(']');
@@ -752,7 +742,7 @@ public sealed class DiskReport
     static string Plain(string s) => s.Replace('\u00A0', ' ').Replace('\u202F', ' ');
     static string Size(long bytes) => Plain(Fmt.Size(bytes));
     static string Num(long n) => Plain(n.ToString("N0"));
-    static string Date(DateTime d) => Known(d) ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : L.T("brak daty");
+    static string Date(DateTime d) => LastUse.Known(d) ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : L.T("brak daty");
 
     /// <summary>Miejsce na dysku, a w nawiasie rozmiar plików, gdy różni się o ponad 10% (i ponad 10 MB).</summary>
     string SizeBoth(long allocated, long size)

@@ -82,6 +82,36 @@ public sealed class TransferJournalTests : IDisposable
         Assert.Empty(UnfinishedTransfer.Find());
     }
 
+    /// <summary>Wybór „Zachowaj stare wersje w koszu” obowiązuje też to, co program dokańcza po awarii.</summary>
+    [Fact]
+    public void Finishing_later_still_keeps_replaced_files_in_trash()
+    {
+        var trash = new FreedesktopTrash { HomeTrash = Path.Combine(_dir, "kosz"), MountRoots = () => ["/", _dir], Uid = 1234 };
+        var sources = Enumerable.Range(0, 4).Select(i => Write($"src/{i}.txt", $"nowy {i}")).ToList();
+        foreach (var i in Enumerable.Range(0, 4)) Write($"dst/{i}.txt", $"stary {i}");
+        var plan = Transfer.Plan(sources, _dst, false, CancellationToken.None);
+        foreach (var s in plan.Steps) s.Choice = ConflictChoice.Replace;
+        (plan.KeepReplaced, plan.Trash) = (true, trash.ForReplaced());
+        Crash(plan, sources, 5);
+        Assert.InRange(trash.List().Count, 1, 3);
+
+        var before = Assert.Single(UnfinishedTransfer.Find());
+        Assert.True(before.WouldLoseReplaced);
+        var rest = before.Plan(CancellationToken.None);
+        Assert.True(rest.KeepReplaced);
+        rest.Trash = trash.ForReplaced();
+        using var journal = before.Continue(rest)!;
+        var result = Transfer.Execute(rest, null, CancellationToken.None, null, null, journal);
+        journal.Close(result);
+        Assert.Equal([], result.Errors);
+        Assert.Equal(4, trash.List().Count);
+        Assert.All(Enumerable.Range(0, 4), i => Assert.Equal($"nowy {i}", Read($"dst/{i}.txt")));
+
+        var undone = Transfer.Undo(false, [.. before.Steps(withUnfinished: false), .. result.Completed], trash.ForReplaced());
+        Assert.Equal([], undone.Errors);
+        Assert.All(Enumerable.Range(0, 4), i => Assert.Equal($"stary {i}", Read($"dst/{i}.txt")));
+    }
+
     [Fact]
     public void Copied_folder_is_finished_and_can_be_undone()
     {

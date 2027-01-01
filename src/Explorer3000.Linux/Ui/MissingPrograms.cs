@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
@@ -16,6 +14,7 @@ namespace Explorer3000.Linux.Ui;
 public sealed class MissingProgramsPanel : StackPanel
 {
     readonly string? _button;
+    readonly Notice _notice = new(3);
     bool _busy;
 
     /// <summary>Wszystko już jest (po udanej instalacji).</summary>
@@ -25,7 +24,8 @@ public sealed class MissingProgramsPanel : StackPanel
     public MissingProgramsPanel(string? button = null)
     {
         _button = button;
-        Spacing = 6;
+        Margin = new Thickness(0, 4, 0, 6);
+        Children.Add(_notice);
         IsVisible = false;
     }
 
@@ -37,66 +37,44 @@ public sealed class MissingProgramsPanel : StackPanel
     {
         if (_busy) return;
         var missing = Missing(programs);
-        Children.Clear();
-        IsVisible = missing.Count > 0;
+        IsVisible = missing.Count > 0; // układ: okno, które pokazuje ten panel, trzyma dla niego miejsce
         if (missing.Count == 0) return;
 
         var names = string.Join(", ", missing);
-        var text = Look.Text(missing.Count == 1 ? L.F("Do tej kopii potrzebny jest program {0}, a nie ma go w systemie.", names)
-            : L.F("Do tej kopii potrzebne są programy, których nie ma w systemie: {0}.", names), 13);
-        text.Foreground = Look.Alert;
-        text.TextWrapping = TextWrapping.Wrap;
-        Children.Add(text);
-
+        var text = missing.Count == 1 ? L.F("Do tej kopii potrzebny jest program {0}, a nie ma go w systemie.", names)
+            : L.F("Do tej kopii potrzebne są programy, których nie ma w systemie: {0}.", names);
         var packages = missing.Select(SystemPackages.ForProgram).OfType<SystemPackage>()
             .SelectMany(p => p.Name(SystemPackages.Current).Split(' ')).Distinct().ToList();
-        if (packages.Count == 0) return;
-        var status = Look.Text("", 12);
-        status.Foreground = Look.Error;
-        status.TextWrapping = TextWrapping.Wrap;
-        status.IsVisible = false;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (LinuxUpdates.CanInstallPackages)
+        var actions = new List<(string, Action)>();
+        if (packages.Count > 0)
         {
-            var install = new Button { Content = _button ?? L.F("Zainstaluj {0}", names) };
-            install.Classes.Add("accent");
-            install.Click += async (_, _) =>
-            {
-                if (_busy) return;
-                _busy = true;
-                var label = install.Content;
-                install.IsEnabled = false;
-                install.Content = L.T("Instaluję…");
-                status.IsVisible = false;
-                string? error;
-                try { error = await LinuxUpdates.InstallPackagesAsync(packages); }
-                catch (Exception ex) { error = ex.Message; }
-                _busy = false;
-                install.IsEnabled = true;
-                install.Content = label;
-                if (error == null && Missing(programs) is { Count: > 0 } still) error = L.F("Pakiet się zainstalował, ale programu {0} nadal nie widać.", string.Join(", ", still));
-                if (error != null)
-                {
-                    status.Text = error;
-                    status.IsVisible = true;
-                    return;
-                }
-                App.Ops.Status(L.F("Zainstalowano: {0}", names));
-                Show(programs);
-                Installed?.Invoke();
-            };
-            row.Children.Add(install);
+            var hint = SystemPackages.Hint(SystemPackages.Current, string.Join(' ', packages));
+            text += " " + L.F("Zainstaluj go: {0}", hint);
+            if (LinuxUpdates.CanInstallPackages) actions.Add((_button ?? L.F("Zainstaluj {0}", names), () => _ = InstallAsync()));
+            if (SystemPackages.Current != PackageFamily.Unknown) actions.Add((L.T("Kopiuj polecenie"), () => _ = Pieces.CopyAsync(TopLevel.GetTopLevel(this), hint)));
         }
-        var hint = SystemPackages.Hint(SystemPackages.Current, string.Join(' ', packages));
-        row.Children.Add(new SelectableTextBlock { Text = hint, FontFamily = new FontFamily("monospace"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-        if (SystemPackages.Current != PackageFamily.Unknown)
-            row.Children.Add(Look.Button(L.T("Kopiuj polecenie"), async () =>
+        else text += " " + L.T("Zainstaluj go menedżerem programów swojego systemu i otwórz to okno jeszcze raz.");
+        _notice.Warn(text, actions.ToArray());
+
+        async Task InstallAsync()
+        {
+            if (_busy) return;
+            _busy = true;
+            _notice.Info(L.F("Instaluję {0}…", names));
+            string? error;
+            try { error = await LinuxUpdates.InstallPackagesAsync(packages); }
+            catch (Exception ex) { error = ex.Message; }
+            _busy = false;
+            if (error == null && Missing(programs) is { Count: > 0 } still) error = L.F("Pakiet się zainstalował, ale programu {0} nadal nie widać.", string.Join(", ", still));
+            if (error != null)
             {
-                if (TopLevel.GetTopLevel(this)?.Clipboard is { } clip) await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clip, hint);
-            }));
-        Children.Add(row);
-        Children.Add(status);
-        Margin = new Thickness(0, 4, 0, 6);
+                _notice.Error(error, actions.ToArray());
+                return;
+            }
+            App.Ops.Status(L.F("Zainstalowano: {0}", names));
+            Show(programs);
+            Installed?.Invoke();
+        }
     }
 }
 
@@ -113,7 +91,7 @@ public static class BackupFolder
         if (ResticBackup.MissingFolder(job) is not { } folder || ResticBackup.DiskMissing(folder) != null) return true;
         if (!await Dialogs.Confirm(owner, L.T("Folder na kopię"),
                 L.F("Folder {0} nie istnieje. Czy utworzyć ten folder?", folder) + "\n\n" + L.T("Jeśli kopia ma być na innym dysku, najpierw go podłącz."),
-                L.T("Utwórz folder"), L.T("Nie")))
+                L.T("Utwórz folder"), L.T("Anuluj")))
             return false;
         try
         {
@@ -122,7 +100,7 @@ public static class BackupFolder
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await Dialogs.Info(owner, L.T("Folder na kopię"), L.F("Nie udało się utworzyć folderu {0}: {1}", folder, ex.Message));
+            await Dialogs.Info(owner, L.T("Folder na kopię"), L.F("Nie udało się utworzyć folderu {0}: {1}", folder, SystemMessages.Explain(ex.Message)) + "\n\n" + L.T("Wybierz inny folder w oknie zadania."));
             return false;
         }
     }

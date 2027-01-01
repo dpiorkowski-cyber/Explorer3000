@@ -19,12 +19,15 @@ public static class SyncMountWatcher
     static List<string> _mounted = new();
     static int _busy;
     static Func<IReadOnlyList<SyncJob>>? _jobs;
+    static Action<SyncJob>? _runByHand;
 
     /// <param name="jobs">Zadania z konfiguracji (wołane na wątku UI).</param>
-    public static void Start(Func<IReadOnlyList<SyncJob>> jobs)
+    /// <param name="runByHand">Przycisk w powiadomieniu o zadaniu, które nie ruszyło (wołane na wątku UI).</param>
+    public static void Start(Func<IReadOnlyList<SyncJob>> jobs, Action<SyncJob> runByHand)
     {
         if (!OperatingSystem.IsLinux() || _timer != null) return;
         _jobs = jobs;
+        _runByHand = runByHand;
         _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
     }
 
@@ -91,6 +94,16 @@ public static class SyncMountWatcher
         foreach (var job in SyncOnMount.JobsFor(_jobs(), uuids)) StartJob(job);
     }
 
+    /// <summary>Zadanie nie ruszyło: przycisk otwiera jego przebieg z podglądem zmian.</summary>
+    static void NotStarted(SyncJob job, string why)
+    {
+        var title = L.T($"Synchronizacja „{job.Name}”");
+        var body = L.T($"Nie udało się uruchomić: {why}");
+        var run = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => _runByHand?.Invoke(job));
+        if (JobNotice.TryShowAsync(title, body, L.T("Uruchom teraz"), run).GetAwaiter().GetResult()) return;
+        DesktopNotify.Send(title, body + "\n" + L.T("Uruchom zadanie ręcznie przyciskiem ▶ w panelu ulubionych."), "dialog-warning");
+    }
+
     static void StartJob(SyncJob job)
     {
         string exe;
@@ -123,7 +136,7 @@ public static class SyncMountWatcher
             }
             catch (Exception ex)
             {
-                DesktopNotify.Send(L.T($"Synchronizacja „{name}”"), L.T($"Nie udało się uruchomić: {ex.Message}"), "dialog-warning");
+                NotStarted(job, SystemMessages.Explain(ex));
             }
         });
     }

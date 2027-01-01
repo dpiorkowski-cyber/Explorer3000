@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
@@ -46,15 +47,14 @@ public static class WebDavDriveUi
                 }
                 if (!TrustedByWindows(cert))
                 {
-                    var answer = MessageBox.Show(owner ?? Application.Current.MainWindow,
+                    if (!Pieces.Confirm(owner ?? Application.Current.MainWindow, L.T("Podłącz jako dysk"),
                         L.T($"Windows podłącza dysk WebDAV tylko z serwerem, którego certyfikatowi ufa system. Certyfikat {c.Host} jest zaufany tylko w Explorer3000.") + "\n\n" +
                         L.T($"Dodać go do zaufanych certyfikatów Twojego konta Windows? Odcisk SHA-256:\n{c.CertificateSha256}") + "\n\n" +
                         L.T("Windows wyświetli ostrzeżenie zabezpieczeń - potwierdź je przyciskiem „Tak”. Certyfikat usuniesz w certmgr.msc → Zaufane główne urzędy certyfikacji.") +
                         (WebDavDrive.CanSignCertificates(cert)
                             ? "\n\n" + L.T("UWAGA: to certyfikat urzędu (CA). Po dodaniu ktoś, kto ma jego klucz (np. administrator serwera), może wystawić certyfikat dowolnej strony, któremu zaufa Twój Windows i przeglądarka.")
                             : ""),
-                        L.T("Podłącz jako dysk"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-                    if (answer != MessageBoxResult.Yes) return;
+                        L.T("Dodaj certyfikat"), L.T("Anuluj"))) return;
                     try
                     {
                         using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);

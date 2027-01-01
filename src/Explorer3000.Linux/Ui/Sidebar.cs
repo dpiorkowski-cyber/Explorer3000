@@ -149,9 +149,10 @@ public sealed partial class Sidebar : UserControl
         bool open = !_cfg.SidebarPinnedCollapsed;
         _layout.RowDefinitions[0].Height = new GridLength(open ? 1 - _cfg.SidebarPinnedRatio : 1, GridUnitType.Star);
         _layout.RowDefinitions[2].Height = open ? new GridLength(_cfg.SidebarPinnedRatio, GridUnitType.Star) : GridLength.Auto;
+        // układ: sekcję zwija i rozwija tylko użytkownik (klik w nagłówek, nowa grupa), nic nad nagłówkiem się nie przesuwa
         _splitter.IsVisible = open;
-        _pinScroll.IsVisible = open;
-        _pinChevron.Text = open ? "▾" : "▸";
+        _pinScroll.IsVisible = open; // układ: jak wyżej, klik użytkownika w nagłówek
+        _pinChevron.Text = open ? "▾" : "▸"; // układ: znaczek ma stałą szerokość 14
     }
 
     Control BuildPinnedHeader()
@@ -192,7 +193,8 @@ public sealed partial class Sidebar : UserControl
     bool IsRemote(string path) => Gvfs.Contains(path) || _mounts.Any(m => (m.Network || m.Cloud) &&(path == m.Root.TrimEnd('/') || path.StartsWith(m.Root.TrimEnd('/') + "/", StringComparison.Ordinal)));
 
     // FolderProbe: dysk pytany w tle (udziału, o którym nie wiemy, że jest sieciowy, okno też nie czeka).
-    bool Available(string path) => KnownPaths.IsVirtualPlace(path) || IsRemote(path) || FolderProbe.Exists(path);
+    // Folder na serwerze (sftp://…): łączy się dopiero panel, tam też jest pytanie o hasło i powód, gdy się nie uda.
+    bool Available(string path) => KnownPaths.IsVirtualPlace(path) || RemotePath.IsRemote(path) || IsRemote(path) || FolderProbe.Exists(path);
 
     int _foldersPosted;
 
@@ -209,19 +211,19 @@ public sealed partial class Sidebar : UserControl
 
     // ---------------------------------------------------------- przypięte
 
-    public bool IsPinned(string path) => _cfg.Pinned.Any(p => PathUtil.SamePath(p.Path, path));
+    public bool IsPinned(string path) => _cfg.Pinned.Any(p => PinnedPath.Same(p.Path, path));
 
     public void Pin(string path)
     {
-        if (IsPinned(path) || !Available(path)) return;
-        _cfg.Pinned.Add(new PinnedFolder { Path = PathUtil.Normalize(path) });
+        if (IsPinned(path) || !Available(path) || PinnedPath.ForSaving(path) is not { } saved) return;
+        _cfg.Pinned.Add(new PinnedFolder { Path = saved });
         Rebuild();
         ConfigChanged?.Invoke();
     }
 
     public void Unpin(string path)
     {
-        if (_cfg.Pinned.RemoveAll(p => PathUtil.SamePath(p.Path, path)) > 0)
+        if (_cfg.Pinned.RemoveAll(p => PinnedPath.Same(p.Path, path)) > 0)
         {
             Rebuild();
             ConfigChanged?.Invoke();
@@ -377,7 +379,7 @@ public sealed partial class Sidebar : UserControl
             VerticalAlignment = VerticalAlignment.Center, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
         ToolTip.SetTip(icon, tip);
-        icon.PointerEntered += (_, _) => text.Foreground = Look.Accent;
+        icon.PointerEntered += (_, _) => text.Foreground = Look.AccentText;
         icon.PointerExited += (_, _) => text.Foreground = Look.Muted;
         icon.PointerPressed += (_, e) => e.Handled = true;
         icon.PointerReleased += (_, e) =>
@@ -399,6 +401,7 @@ public sealed partial class Sidebar : UserControl
 
     public void Rebuild()
     {
+        // układ: lista stałej wielkości przewijana w środku, wiersze mają jedną wysokość (MakeRow)
         _rows.Children.Clear();
         _orderOf.Clear();
         _sectionKeys.Clear();
@@ -481,13 +484,13 @@ public sealed partial class Sidebar : UserControl
                 {
                     var tip = $"{m.Root}\n{(m.Source.Length > 0 ? "rclone: " + m.Source : m.Type)}"
                         + (m.Total > 0 ? L.T($"\n{Fmt.Size(m.Free)} wolne z {Fmt.Size(m.Total)}") : "");
-                    var row = MakeRow(1, m.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
+                    var row = MakeRow(1, m.Name, Look.Icon(Look.CloudGeo, Look.AccentText), null, null, tip);
                     AttachNavigation(row, m.Root, pinnable: true);
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
                 }))).Concat(_gvfs.Where(g => g.Cloud).Select(g => (g.Uri, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, g.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, L.T($"{g.Uri}\n{g.Path}\nKonto z „Kont online” (gvfs)"));
+                    var row = MakeRow(1, g.Name, Look.Icon(Look.CloudGeo, Look.AccentText), null, null, L.T($"{g.Uri}\n{g.Path}\nKonto z „Kont online” (gvfs)"));
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
                     return row;
@@ -495,8 +498,10 @@ public sealed partial class Sidebar : UserControl
                 AddSection("cloud", items);
                 if (_cloud.Error != null)
                 {
-                    var err = MakeRow(1, L.T("rclone: błąd listy"), Look.Symbol(Look.Sym.CloudOff, 16, Look.Muted), null, null, _cloud.Error);
+                    var err = MakeRow(1, L.T("rclone: błąd listy"), Look.Symbol(Look.Sym.CloudOff, 16, Look.Muted), null, null,
+                        L.T("Nie udało się odczytać listy dysków w chmurze. Kliknij, żeby zobaczyć powód i spróbować ponownie."));
                     err.Opacity = 0.75;
+                    Look.OnClick(err, ShowCloudError);
                     _rows.Children.Add(err);
                 }
                 var guide = MakeRow(1, L.T("Jak podłączyć chmurę…"), Look.Icon(Look.CloudGeo, Look.Muted), null, null,
@@ -537,14 +542,14 @@ public sealed partial class Sidebar : UserControl
                 var items = _mounts.Where(m => m.Network).Select(m => (m.Root, (Func<Border>)(() =>
                 {
                     bool sshfs = m.FsType == "fuse.sshfs";
-                    var row = MakeRow(1, m.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null,
+                    var row = MakeRow(1, m.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.AccentText), null, null,
                         sshfs ? L.T($"{m.Root}\nsshfs: {m.Source}") : L.T($"{m.Root}\nUdział sieciowy"));
                     AttachNavigation(row, m.Root, pinnable: true, fuseMount: sshfs ? m.Root : null); // „Odłącz” = fusermount3 -u
                     AttachFileDrop(row, m.Root, m.Name);
                     return row;
                 }))).Concat(_gvfs.Where(g => !g.Cloud).Select(g => (g.Uri.Length > 0 ? Gvfs.WithoutUser(g.Uri) : g.Path, (Func<Border>)(() =>
                 {
-                    var row = MakeRow(1, g.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.Accent), null, null, $"{g.Uri}\n{g.Path}");
+                    var row = MakeRow(1, g.Name, Look.Symbol(Look.Sym.MapDrive, 16, Look.AccentText), null, null, $"{g.Uri}\n{g.Path}");
                     AttachNavigation(row, g.Path, pinnable: true, gvfs: g);
                     AttachFileDrop(row, g.Path, g.Name);
                     return row;
@@ -571,6 +576,45 @@ public sealed partial class Sidebar : UserControl
         if (!PickerMode) AddSharesSection();
 
         RebuildPinned();
+    }
+
+    /// <summary>Powód, dla którego nie ma listy dysków z rclone, z ponownym odczytem.</summary>
+    void ShowCloudError() => _ = Problem(this, L.T("Chmura"),
+        L.T("Nie udało się odczytać listy dysków w chmurze z programu rclone:") + "\n" + _cloud.Error + "\n\n"
+        + L.T("Sprawdź konfigurację rclone poleceniem „rclone listremotes” w terminalu, a potem spróbuj ponownie."),
+        L.T("Spróbuj ponownie"), () =>
+        {
+            _cloudLoaded = DateTime.MinValue;
+            RefreshCloud();
+            App.Ops.Status(L.T("Odczytuję listę dysków w chmurze…"));
+        });
+
+    /// <summary>Coś się nie udało: powód i przycisk, który robi następny krok.</summary>
+    internal static async Task Problem(Control over, string title, string text, string button, Action run)
+    {
+        ErrorLog.WriteShown(text);
+        if (TopLevel.GetTopLevel(over) is not Window owner)
+        {
+            App.Ops.Warn(text);
+            return;
+        }
+        if (await Dialogs.Choose(owner, title, text, button, L.T("Zamknij")) == 0) run();
+    }
+
+    /// <summary>
+    /// Miejsce upuszczenia: kreska nad (1) albo pod (2) wierszem i ramka (3) rysują się na wierzchu, do środka wiersza,
+    /// więc wiersz nie zmienia wielkości ani miejsca. 0 = nic.
+    /// </summary>
+    internal static void DropLine(Border row, int mode)
+    {
+        var color = ((ISolidColorBrush)Look.AccentText).Color;
+        row.BoxShadow = mode switch
+        {
+            1 => new BoxShadows(new BoxShadow { IsInset = true, OffsetY = 2, Color = color }),
+            2 => new BoxShadows(new BoxShadow { IsInset = true, OffsetY = -2, Color = color }),
+            3 => new BoxShadows(new BoxShadow { IsInset = true, Spread = 1.5, Color = color }),
+            _ => default,
+        };
     }
 
     /// <summary>Poradnik „Chmura na Linuksie” (docs/linux-chmura.md wbudowany w program).</summary>
@@ -603,8 +647,11 @@ public sealed partial class Sidebar : UserControl
                 var connect = new MenuItem { Header = L.T("Połącz…") };
                 connect.Click += (_, _) => ConnectToServer(uri);
                 var remove = new MenuItem { Header = L.T("Usuń z listy") };
-                remove.Click += (_, _) =>
+                remove.Click += async (_, _) =>
                 {
+                    if (OwnerWindow is not { } owner || !await Dialogs.Confirm(owner, L.T("Usuń z listy"),
+                            L.T($"Usunąć adres {Gvfs.WithoutUser(uri)} z sekcji Sieć?\nZniknie tylko ten wpis. Pliki na serwerze i zapamiętane hasło zostają."),
+                            L.T("Usuń"), L.T("Anuluj"))) return;
                     _cfg.NetworkPlaces.RemoveAll(p => p.Equals(uri, StringComparison.OrdinalIgnoreCase));
                     Rebuild();
                     ConfigChanged?.Invoke();
@@ -642,12 +689,10 @@ public sealed partial class Sidebar : UserControl
             presetUser = fromPreset.User;
             preset = "smb://" + fromPreset.Address + (pm.Share != null ? "/" + pm.Share : "");
         }
-        var w = new DialogWindow(L.T("Połącz z serwerem"), 460);
+        var w = new DialogWindow(L.T("Połącz z serwerem"), 460) { StatusLines = 4 };
         var address = new TextBox { Text = preset ?? "smb://", PlaceholderText = "smb://nas/dane" };
         var user = new TextBox { Text = presetUser, PlaceholderText = L.T("puste = anonimowo albo zapamiętane hasło") };
         var pass = new TextBox { PasswordChar = '•' };
-        var error = Look.Text("", 12);
-        error.Foreground = Look.Alert;
         // Udział jeszcze nie zapisany w „Hosty”: po podłączeniu okno hosta z tym adresem i użytkownikiem.
         bool Saved(string uri) => App.Hosts.IsLocked
             || HostEdit.FromAddress(uri) is not { } f || f.Methods.FirstOrDefault()?.Share is not { } s
@@ -660,22 +705,23 @@ public sealed partial class Sidebar : UserControl
         w.Body.Children.Add(Look.Text(L.T("Hasło"), 13));
         w.Body.Children.Add(pass);
         w.Body.Children.Add(saveHost);
-        w.Body.Children.Add(error);
+        w.Status.Clear(); // miejsce na postęp i błąd zarezerwowane od otwarcia
         Button? ok = null;
-        ok = w.AddButton(L.T("Połącz"), async () =>
+        async void Connect()
         {
             var uri = address.Text?.Trim() ?? "";
             if (!uri.Contains("://")) uri = "smb://" + uri.TrimStart('/', '\\').Replace('\\', '/');
             if (uri.Length <= "smb://".Length)
             {
-                error.Text = L.T("Podaj adres, np. smb://nas/dane");
+                w.Status.Error(L.T("Podaj adres, np. smb://nas/dane"));
                 return;
             }
-            ok!.IsEnabled = false;
-            error.Text = L.T("Łączenie…");
+            Pieces.Enable(ok!, false, L.T("Trwa łączenie. Poczekaj."));
+            w.Status.Info(L.T("Łączenie…"));
             var err = await Gvfs.MountAsync(uri, user.Text?.Trim(), null, pass.Text);
             if (err != null)
             {
+                string? better = null;
                 // Może zła nazwa udziału: lista udziałów serwera z tym samym kontem i poprawiony adres.
                 if (Gvfs.SplitShare(uri) is { } split
                     && await Gvfs.SharesAsync(split.Server, user.Text?.Trim(), pass.Text) is { } shares
@@ -684,16 +730,16 @@ public sealed partial class Sidebar : UserControl
                     var (message, suggestion) = TypedAddress.MissingShare(split.Server[6..].TrimEnd('/'), split.Share, shares);
                     if (suggestion != null)
                     {
-                        address.Text = split.Server + Uri.EscapeDataString(suggestion);
+                        address.Text = better = split.Server + Uri.EscapeDataString(suggestion);
                         message += "\n" + L.T("Adres poprawiony - kliknij „Połącz”.");
                     }
                     err = message;
                 }
-                ok.IsEnabled = true;
-                error.Text = err;
+                Pieces.Enable(ok!, true, "");
+                w.Status.Error(err, (better != null ? L.T("Połącz") : L.T("Spróbuj ponownie"), Connect));
                 return;
             }
-            ok.IsEnabled = true;
+            Pieces.Enable(ok!, true, "");
             var path = Gvfs.PathFor(uri);
             if (!_cfg.NetworkPlaces.Any(p => Gvfs.WithoutUser(p).Equals(Gvfs.WithoutUser(uri), StringComparison.OrdinalIgnoreCase)))
                 _cfg.NetworkPlaces.Add(Gvfs.WithoutUser(uri));
@@ -702,7 +748,8 @@ public sealed partial class Sidebar : UserControl
             RefreshMounts(now: true);
             mounted = path;
             w.Close(true);
-        }, primary: true);
+        }
+        ok = w.AddButton(L.T("Połącz"), Connect, primary: true);
         w.AddButton(L.T("Anuluj"), () => w.Close(false));
         await w.ShowDialog<bool>(owner);
         if (mounted != null && saveHost.IsChecked == true)
@@ -781,7 +828,8 @@ public sealed partial class Sidebar : UserControl
 
     Border MakeRow(int level, string text, Control icon, bool? expanded, Action<bool>? onToggle, string? tip = null)
     {
-        var dock = new DockPanel();
+        // Jedna wysokość wszystkich wierszy: znaczek z innej czcionki (⚠, ⏏) nie może podnieść jednego z nich.
+        var dock = new DockPanel { Height = 20 };
         Control chevron;
         if (expanded is bool open && onToggle != null)
         {
@@ -831,7 +879,7 @@ public sealed partial class Sidebar : UserControl
         if (mount != null)
         {
             var tip = $"rclone: {r.Name}: ({type})\n{mount.Root}" + (mount.Total > 0 ? L.T($"\n{Fmt.Size(mount.Free)} wolne z {Fmt.Size(mount.Total)}") : "");
-            row = MakeRow(1, r.Name, Look.Icon(Look.CloudGeo, Look.Accent), null, null, tip);
+            row = MakeRow(1, r.Name, Look.Icon(Look.CloudGeo, Look.AccentText), null, null, tip);
             AttachNavigation(row, mount.Root, pinnable: true, fuseMount: mount.Root);
             AttachFileDrop(row, mount.Root, r.Name);
         }
@@ -873,7 +921,7 @@ public sealed partial class Sidebar : UserControl
         _orderOf[row] = ("cloud", "rclone:" + r.Name); // „Przesuń wyżej / niżej” z menu wiersza lokalizacji
         foreach (var f in folders)
         {
-            var sub = MakeRow(2, L.T($"{Path.GetFileName(f.LocalPath)} (bisync)"), Look.Symbol(Look.Sym.Sync, 14, Look.Accent), null, null,
+            var sub = MakeRow(2, L.T($"{Path.GetFileName(f.LocalPath)} (bisync)"), Look.Symbol(Look.Sym.Sync, 14, Look.AccentText), null, null,
                 L.T($"{f.LocalPath}\nFolder synchronizowany z {f.Remote}: (rclone bisync)"));
             AttachNavigation(sub, f.LocalPath, pinnable: true);
             AttachFileDrop(sub, f.LocalPath, Path.GetFileName(f.LocalPath));
@@ -914,7 +962,8 @@ public sealed partial class Sidebar : UserControl
         var error = await CloudRemotes.MountAsync(remote, dir);
         if (error != null)
         {
-            App.Ops.Warn(L.T($"Nie udało się podłączyć {remote}:\n{error}"));
+            await Problem(this, L.T("Chmura"), L.T($"Nie udało się podłączyć {remote}:\n{error}") + "\n\n" + L.T("Sprawdź internet i logowanie do tej usługi w rclone, a potem spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => _ = MountRemoteAsync(remote, dir));
             return;
         }
         App.Ops.Status(L.T($"Podłączono {remote} w {dir}"));
@@ -1050,23 +1099,24 @@ public sealed partial class Sidebar : UserControl
     void ShowMenu(Control anchor, string path, bool pinnable, PinnedFolder? pin, GvfsMount? gvfs = null, MountInfo? drive = null, string? fuseMount = null)
     {
         var cm = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        void Add(string header, Action action, string? blocked = null)
         {
-            var mi = new MenuItem { Header = header, IsEnabled = enabled };
+            var mi = new MenuItem { Header = Why(header, blocked), IsEnabled = blocked == null };
             mi.Click += (_, _) => action();
             cm.Items.Add(mi);
         }
         bool exists = Available(path);
-        Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), exists);
-        if (!KnownPaths.IsThisPc(path)) Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), exists);
+        var gone = exists ? null : L.T("folder niedostępny");
+        Add(L.T("Otwórz w aktywnym panelu"), () => NavigateRequested?.Invoke(path), gone);
+        if (!KnownPaths.IsThisPc(path)) Add(L.T("Otwórz w nowym obszarze"), () => OpenInNewWorkspaceRequested?.Invoke(path), gone);
         if (pin != null)
         {
             cm.Items.Add(new Separator());
             Add(L.T("Zmień nazwę wyświetlaną…"), () => RenamePin(pin));
             // Wyżej / niżej w obrębie grupy folderu (kolejność grup zmienia się przeciąganiem).
             var tree = PinTree;
-            Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1));
-            Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1));
+            Add(L.T("Przesuń wyżej"), () => MovePinWithin(pin, -1), tree.CanMoveWithinGroup(pin, -1) ? null : L.T("już pierwszy"));
+            Add(L.T("Przesuń niżej"), () => MovePinWithin(pin, +1), tree.CanMoveWithinGroup(pin, +1) ? null : L.T("już ostatni"));
             cm.Items.Add(PinMoveToGroupMenu(pin));
             cm.Items.Add(new Separator());
             Add(L.T("Odepnij"), () => Unpin(pin.Path));
@@ -1074,27 +1124,35 @@ public sealed partial class Sidebar : UserControl
         else if (pinnable)
         {
             cm.Items.Add(new Separator());
-            if (IsPinned(path)) Add(L.T("Odepnij z paska"), () => Unpin(path));
-            else Add(L.T("Przypnij do paska"), () => Pin(path), exists);
+            if (IsPinned(path)) Add(L.T("Odepnij z paska bocznego"), () => Unpin(path));
+            else Add(L.T("Przypnij do paska bocznego"), () => Pin(path), gone);
         }
         if (KnownPaths.IsTrash(path))
         {
             cm.Items.Add(new Separator());
             Add(L.T("Opróżnij kosz"), () => _ = App.Ops.EmptyTrashAsync());
         }
-        if (!KnownPaths.IsVirtualPlace(path))
+        if (RemotePath.IsRemote(path))
+        {
+            if (Remote.ConnectionFor(path) is { Protocol: RemoteProtocol.Sftp } ssh)
+            {
+                cm.Items.Add(new Separator());
+                Add(L.T("Terminal SSH tutaj"), () => HostActions.OpenSshHere(ssh, RemotePath.ServerPath(path)));
+            }
+        }
+        else if (!KnownPaths.IsVirtualPlace(path))
         {
             cm.Items.Add(new Separator());
-            Add(L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, path), exists && gvfs == null);
+            Add(L.T("Otwórz terminal tutaj"), () => Dialogs.OpenTerminal(this, path), gvfs != null ? L.T("nie działa na koncie sieciowym") : gone);
             if (AdminMode.Available && gvfs == null)
                 Add(L.T("Otwórz jako administrator"), () =>
                 {
                     if (AdminMode.Launch(path) is { } error && TopLevel.GetTopLevel(this) is Window owner)
                         _ = Dialogs.Info(owner, L.T("Otwórz jako administrator"), error);
-                }, exists);
-            Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), exists);
-            Add(L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(path), exists);
-            Add(L.T("Porządki…"), () => TidyWindow.ShowFor(path), exists);
+                }, gone);
+            Add(L.T("Analizuj zajętość…"), () => DiskUsageWindow.ShowFor(path), gone);
+            Add(L.T("Znajdź duplikaty…"), () => DuplicatesWindow.ShowFor(path), gone);
+            Add(L.T("Porządki…"), () => TidyWindow.ShowFor(path), gone);
         }
         // Zamontowany dysk (nie systemowy): odmontowanie przez udisks i montowanie na stałe (fstab).
         if (drive is { Root: not "/" } && drive.Source.StartsWith("/dev/", StringComparison.Ordinal))
@@ -1104,12 +1162,8 @@ public sealed partial class Sidebar : UserControl
             bool image = drive.Image != null;
             cm.Items.Add(new Separator());
             if (CanEject(whole)) Add(EjectText(image), () => _ = EjectAsync(whole));
-            if (!image || !CanEject(whole)) Add(L.T("Odmontuj"), async () =>
-            {
-                if (await Drives.UnmountAsync(device) is { } error)
-                    App.Ops.Warn(await Drives.InUseAsync(drive.Name, [drive.Root]) ?? L.T($"Nie udało się odmontować:\n{error}"));
-                RefreshMounts(now: true);
-            });
+            // Obok „Bezpiecznie odłącz” (całe urządzenie) to samo słowo z dopiskiem: odłącza tylko tę partycję.
+            if (!image || !CanEject(whole)) Add(CanEject(whole) ? L.T("Odłącz tylko tę partycję") : L.T("Odłącz"), () => _ = UnmountDriveAsync(device, drive));
             if (!image) Add(L.T("Zamontuj na stałe…"), async () =>
             {
                 if (await Task.Run(() => Drives.Find(device)) is { } d) await MountPermanentlyAsync(d);
@@ -1125,39 +1179,57 @@ public sealed partial class Sidebar : UserControl
         if (fuseMount != null)
         {
             cm.Items.Add(new Separator());
-            Add(L.T("Odłącz"), async () =>
-            {
-                if (!await WaitForUploadsAsync(fuseMount)) return;
-                if (await CloudRemotes.UnmountAsync(fuseMount, lazy: false) is { } error)
-                {
-                    if (TopLevel.GetTopLevel(this) is Window owner && await Dialogs.Confirm(owner, L.T("Odłącz"),
-                            L.T($"Nie udało się odłączyć {fuseMount}:\n{error}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które jeszcze trwają, mogą się nie dokończyć."),
-                            L.T("Odłącz po zamknięciu plików"), L.T("Anuluj"))
-                        && await CloudRemotes.UnmountAsync(fuseMount, lazy: true) is { } again)
-                        App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{again}"));
-                }
-                RefreshMounts(now: true);
-            });
+            Add(L.T("Odłącz"), () => _ = UnmountFuseAsync(fuseMount));
         }
         if (gvfs != null)
         {
             cm.Items.Add(new Separator());
-            Add(L.T("Odłącz"), async () =>
-            {
-                string? error = await Gvfs.UnmountAsync(gvfs.Path);
-                if (!string.IsNullOrEmpty(error)) App.Ops.Warn(L.T($"Nie udało się odłączyć:\n{error}"));
-                RefreshMounts(now: true);
-            });
+            Add(L.T("Odłącz"), () => _ = UnmountGvfsAsync(gvfs));
         }
         AddOrderMenu(cm, anchor);
         cm.Open(anchor);
+    }
+
+    /// <summary>Niedostępna pozycja menu mówi dlaczego: w menu nie ma gdzie dać dymka, który widać od razu.</summary>
+    static string Why(string header, string? blocked) => blocked == null ? header : $"{header} ({blocked})";
+
+    async Task UnmountDriveAsync(string device, MountInfo drive)
+    {
+        var error = await Drives.UnmountAsync(device);
+        var busy = error == null ? null : await Drives.InUseAsync(drive.Name, [drive.Root]);
+        RefreshMounts(now: true);
+        if (error != null)
+            await Problem(this, L.T("Odłącz"), busy ?? L.T($"Nie udało się odłączyć:\n{error}") + "\n\n" + L.T("Zamknij programy, które mają otwarte pliki z tego dysku, i spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => _ = UnmountDriveAsync(device, drive));
+    }
+
+    async Task UnmountGvfsAsync(GvfsMount gvfs)
+    {
+        var error = await Gvfs.UnmountAsync(gvfs.Path);
+        RefreshMounts(now: true);
+        if (!string.IsNullOrEmpty(error))
+            await Problem(this, L.T("Odłącz"), L.T($"Nie udało się odłączyć:\n{error}") + "\n\n" + L.T("Zamknij programy, które mają otwarte pliki z tego dysku, i spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => _ = UnmountGvfsAsync(gvfs));
+    }
+
+    async Task UnmountFuseAsync(string fuseMount)
+    {
+        if (!await WaitForUploadsAsync(fuseMount)) return;
+        if (await CloudRemotes.UnmountAsync(fuseMount, lazy: false) is { } error
+            && TopLevel.GetTopLevel(this) is Window owner && await Dialogs.Confirm(owner, L.T("Odłącz"),
+                L.T($"Nie udało się odłączyć {fuseMount}:\n{error}\n\nCzy odłączyć, gdy programy zamkną pliki? Zapisy, które jeszcze trwają, mogą się nie dokończyć."),
+                L.T("Odłącz po zamknięciu plików"), L.T("Anuluj"))
+            && await CloudRemotes.UnmountAsync(fuseMount, lazy: true) is { } again)
+            await Problem(this, L.T("Odłącz"), L.T($"Nie udało się odłączyć:\n{again}") + "\n\n" + L.T("Zamknij programy, które mają otwarte pliki z tego dysku, i spróbuj ponownie."),
+                L.T("Spróbuj ponownie"), () => _ = UnmountFuseAsync(fuseMount));
+        RefreshMounts(now: true);
     }
 
     async void RenamePin(PinnedFolder pin)
     {
         if (TopLevel.GetTopLevel(this) is not Window w) return;
         var current = string.IsNullOrWhiteSpace(pin.Name) ? PathUtil.DisplayName(pin.Path) : pin.Name!;
-        var name = (await Dialogs.Input(w, L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current))?.Trim();
+        var name = (await Dialogs.Input(w, L.T("Nazwa na pasku"), L.T("Nazwa wyświetlana (puste = nazwa folderu):"), current, ok: L.T("Zapisz")))?.Trim();
         if (name == null) return;
         pin.Name = name.Length == 0 || name == PathUtil.DisplayName(pin.Path) ? null : name;
         Rebuild();

@@ -20,9 +20,10 @@ sealed class ShortcutsWindow : Window
     static ShortcutsWindow? _open;
 
     readonly TextBox _search = new() { PlaceholderText = L.T("Szukaj polecenia albo skrótu, np. F5") };
-    readonly ComboBox _set = new() { MinWidth = 220 };
+    readonly ComboBox _set = Steady.Choice(new() { MinWidth = 220 });
     readonly StackPanel _rows = new() { Margin = new Thickness(0, 0, 14, 0) };
-    readonly TextBlock _nothing = Look.Text(L.T("Nic nie pasuje"), muted: true);
+    readonly Variants _list;
+    readonly Control _scroll, _none;
     readonly Button _resetAll;
     readonly Action _save;
     static AppConfig Cfg => App.Config;
@@ -82,15 +83,18 @@ sealed class ShortcutsWindow : Window
         bottom.Children.Add(close);
         bottom.Children.Add(_resetAll);
 
-        _nothing.Margin = new Thickness(16, 8);
+        var scroll = new ScrollViewer { Content = _rows };
+        var clear = Look.Button(L.T("Wyczyść szukanie"), () => _search.Text = "");
+        clear.HorizontalAlignment = HorizontalAlignment.Center;
+        var nothing = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 14, 0), Children = { Pieces.Empty(L.T("Żadne polecenie nie pasuje do wpisanego tekstu.")), clear } };
+        (_scroll, _none) = (scroll, nothing);
+        _list = new Variants(scroll, nothing) { Margin = new Thickness(16, 0, 2, 0) };
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
-        DockPanel.SetDock(_nothing, Dock.Top);
         root.Children.Add(top);
         root.Children.Add(bottom);
-        root.Children.Add(_nothing);
-        root.Children.Add(new ScrollViewer { Content = _rows, Margin = new Thickness(16, 0, 2, 0) });
+        root.Children.Add(_list);
         Content = root;
 
         KeyDown += (_, e) =>
@@ -118,7 +122,7 @@ sealed class ShortcutsWindow : Window
 
     void Fill()
     {
-        _rows.Children.Clear();
+        _rows.Children.Clear(); // układ: lista w przewijanym polu o stałym miejscu
         var words = PaletteSearch.Fold(_search.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool Fits(AppCommand c)
         {
@@ -132,32 +136,36 @@ sealed class ShortcutsWindow : Window
             _rows.Children.Add(header);
             foreach (var c in group) _rows.Children.Add(Row(c));
         }
-        _nothing.IsVisible = _rows.Children.Count == 0;
-        _resetAll.IsEnabled = Cfg.KeyShortcuts.Count > 0;
+        _list.Show(_rows.Children.Count == 0 ? _none : _scroll);
+        Pieces.Enable(_resetAll, Cfg.KeyShortcuts.Count > 0, L.T("Wszystkie skróty są już domyślne."));
     }
 
     Control Row(AppCommand c)
     {
         var name = Look.Text(c.Name, 13);
-        name.VerticalAlignment = VerticalAlignment.Center;
+        // Wszystko od góry wiersza: druga linia skrótów nie przesuwa pierwszej (np. po zmianie zestawu).
+        name.VerticalAlignment = VerticalAlignment.Top;
+        name.Margin = new Thickness(0, 7, 0, 0);
         name.TextTrimming = TextTrimming.CharacterEllipsis;
-        var keys = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        var keys = new WrapPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         foreach (var chord in Keys.Map.KeysOf(c.Id)) keys.Children.Add(Chip(c, chord));
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (KeyChanges.Changed(Cfg.KeyShortcuts, c.Id))
-            buttons.Children.Add(Small(L.T("Domyślny"), L.T($"Przywróć domyślny skrót: {c.Name}"), () =>
-            {
-                KeyChanges.Reset(Cfg.KeyShortcuts, c.Id);
-                Apply();
-            }));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
+        // Miejsce na „Domyślny” jest w każdym wierszu, więc pierwsza zmiana skrótu nie przesuwa kolumn.
+        buttons.Children.Add(new Slot(Small(L.T("Domyślny"), L.T($"Przywróć domyślny skrót: {c.Name}"), () =>
+        {
+            KeyChanges.Reset(Cfg.KeyShortcuts, c.Id);
+            Apply();
+        }), KeyChanges.Changed(Cfg.KeyShortcuts, c.Id)));
         buttons.Children.Add(Small(L.T("Dodaj skrót…"), L.T($"Dodaj skrót: {c.Name}"), () => _ = AssignAsync(c)));
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("5*,4*,Auto"), MinHeight = 34 };
-        Grid.SetColumn(keys, 1);
+        // Wszystkie wiersze jednej wysokości: dwie linie skrótów, a gdyby było ich więcej, przewijają się w kratce.
+        var chips = new ScrollViewer { Content = keys, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("5*,4*,Auto"), Height = 56 };
+        Grid.SetColumn(chips, 1);
         Grid.SetColumn(buttons, 2);
         grid.Children.Add(name);
-        grid.Children.Add(keys);
+        grid.Children.Add(chips);
         grid.Children.Add(buttons);
         return grid;
     }
@@ -216,8 +224,8 @@ sealed class ShortcutsWindow : Window
     {
         public KeyChord? Result { get; private set; }
 
-        readonly TextBlock _pressed = Look.Text(L.T("Naciśnij klawisze…"), 20, bold: true);
-        readonly TextBlock _note = Look.Text(" ", 13);
+        readonly TextBlock _pressed = Steady.Line(Look.Text(L.T("Naciśnij klawisze…"), 20, bold: true));
+        readonly TextBlock _note = Steady.Lines(Look.Text("", 13), 3);
         readonly Button _ok;
         readonly AppCommand _command;
         KeyChord? _chord;
@@ -226,10 +234,8 @@ sealed class ShortcutsWindow : Window
         {
             _command = command;
             Body.Children.Add(Look.Text(command.Name));
-            _pressed.HorizontalAlignment = HorizontalAlignment.Center;
+            _pressed.TextAlignment = TextAlignment.Center;
             _pressed.Margin = new Thickness(0, 10);
-            _note.TextWrapping = TextWrapping.Wrap;
-            _note.MinHeight = 40;
             // Klawiatura na tym polu, a nie na samym oknie: okno gubiło pierwszy naciśnięty klawisz.
             var zone = new Border { Focusable = true, FocusAdorner = null, Background = Brushes.Transparent, Child = _pressed };
             Body.Children.Add(zone);
@@ -243,7 +249,7 @@ sealed class ShortcutsWindow : Window
             // Klawisze idą do okna, nie do przycisków: Enter i Spacja też mogą być skrótem.
             _ok.Classes.Add("accent");
             _ok.Focusable = false;
-            _ok.IsEnabled = false;
+            Pieces.Enable(_ok, false, L.T("Najpierw naciśnij nowy skrót."));
             Opened += (_, _) => zone.Focus();
             AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         }
@@ -275,7 +281,7 @@ sealed class ShortcutsWindow : Window
             _note.Text = note;
             _note.Foreground = error ? Look.Error : warning ? Look.Warning : Look.Muted;
             _chord = error ? null : chord;
-            _ok.IsEnabled = _chord != null;
+            Pieces.Enable(_ok, _chord != null, note);
         }
     }
 }

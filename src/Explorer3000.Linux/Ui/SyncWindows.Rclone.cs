@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Explorer3000.Linux.Services;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Explorer3000.Services.Sync;
@@ -22,23 +23,26 @@ public sealed partial class SyncJobWindow
     Button RcloneButton(TextBox target)
     {
         Button b = null!;
-        b = Look.Button("☁", () => _ = ShowRemotesAsync(b, target), L.T("Remote rclone jako folder (rclone:nazwa:ścieżka) - program woła rclone, bez montowania"));
+        b = Look.Button("☁", () => _ = ShowRemotesAsync(b, target), L.T("Folder w chmurze przez program rclone (wpisuje rclone:nazwa:ścieżka), bez montowania dysku"));
         return b;
     }
 
     async Task ShowRemotesAsync(Control anchor, TextBox target)
     {
         List<RcloneRemote> remotes;
-        string? problem = null;
         try { remotes = await Task.Run(() => RcloneCli.Remotes()); }
         catch (Exception ex)
         {
-            remotes = [];
-            problem = ex.Message;
+            RcloneProblem(ex.Message, () => _ = ShowRemotesAsync(anchor, target));
+            return;
         }
-        var cm = new ContextMenu();
         if (remotes.Count == 0)
-            cm.Items.Add(new MenuItem { Header = problem ?? L.T("Brak skonfigurowanych remote (rclone config)"), IsEnabled = false });
+        {
+            RcloneProblem(null, () => _ = ShowRemotesAsync(anchor, target));
+            return;
+        }
+        Status.Clear();
+        var cm = new ContextMenu();
         foreach (var r in remotes)
         {
             var item = new MenuItem { Header = $"{(r.Type == "crypt" ? "🔒 " : "")}{r.Name}  ({Rclone.TypeLabel(r.Type)})" };
@@ -54,11 +58,38 @@ public sealed partial class SyncJobWindow
         cm.Open(anchor);
     }
 
+    /// <summary>Nie ma z czego wybrać: brak programu, brak skonfigurowanej chmury albo rclone zgłosił błąd.</summary>
+    void RcloneProblem(string? error, Action retry)
+    {
+        var again = (L.T("Spróbuj ponownie"), retry);
+        if (ExternalTool.Exe("rclone") is var exe && (Path.IsPathRooted(exe) ? !File.Exists(exe) : Desktop.Which(exe) == null))
+        {
+            var hint = SystemPackages.Hint(SystemPackages.Current, "rclone");
+            var actions = new List<(string, Action)>();
+            if (LinuxUpdates.CanInstallPackages) actions.Add((L.T("Zainstaluj"), async () =>
+            {
+                Status.Info(L.F("Instaluję {0}…", "rclone"));
+                string? failed;
+                try { failed = await LinuxUpdates.InstallPackagesAsync(["rclone"]); }
+                catch (Exception ex) { failed = ex.Message; }
+                if (failed != null) Status.Error(failed, again);
+                else retry();
+            }));
+            actions.Add((L.T("Kopiuj polecenie"), () => _ = Pieces.CopyAsync(this, hint)));
+            actions.Add(again);
+            Status.Warn(L.F("Foldery w chmurze obsługuje program rclone, a nie ma go w systemie. Zainstaluj go: {0}", hint), [.. actions]);
+        }
+        else if (error == null)
+            Status.Warn(L.T("W rclone nie ma jeszcze żadnej chmury. Dodaj ją w terminalu poleceniem „rclone config” i spróbuj ponownie."),
+                (L.T("Kopiuj polecenie"), () => _ = Pieces.CopyAsync(this, "rclone config")), again);
+        else Status.Error(L.F("Nie udało się odczytać listy chmur z rclone: {0}", SystemMessages.Explain(error)), again);
+    }
+
     void AddRcloneOptions(StackPanel options, SyncJob src)
     {
         options.Children.Add(Header(L.T("Chmura (rclone)")));
         _sensitive.IsChecked = src.Sensitive;
-        _sensitive.Content = L.T("Dane wrażliwe: do chmury tylko przez remote rclone typu crypt");
+        _sensitive.Content = L.T("Dane wrażliwe: do chmury tylko przez remote rclone typu crypt"); // układ: raz, przy budowaniu okna
         ToolTip.SetTip(_sensitive, L.T("Np. klucze, pliki .env. Cel rclone: (albo folder zamontowany przez rclone) innego typu niż crypt wstrzymuje parę - także z harmonogramu."));
         options.Children.Add(_sensitive);
         _tpsLimit.Text = src.RcloneTpsLimit.ToString();

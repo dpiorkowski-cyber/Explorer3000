@@ -202,7 +202,7 @@ public static class MenuCatalog
         ["delete"] = (L.T("Usuń"), "Del"),
         ["deletePermanent"] = (L.T("Usuń trwale"), "Shift+Del"),
         ["copyPath"] = (L.T("Kopiuj ścieżkę"), "Ctrl+Shift+C"),
-        ["pin"] = (L.T("Przypnij do paska / Odepnij"), ""),
+        ["pin"] = (L.T("Przypnij do paska bocznego / Odepnij"), ""),
         ["favorite"] = (L.T("Dodaj do ulubionych / Usuń z ulubionych"), "Ctrl+D"),
         ["addSync"] = (L.T("Dodaj do synchronizacji…"), ""),
         ["share"] = (L.T("Udostępnij w sieci…"), ""),
@@ -210,7 +210,7 @@ public static class MenuCatalog
         ["saveHost"] = (L.T("Zapisz połączenie w Hostach…"), ""),
         ["newFolder"] = (L.T("Nowy folder"), "Ctrl+Shift+N"),
         ["refresh"] = (L.T("Odśwież"), "F5"),
-        ["setHome"] = (L.T("Ustaw ten folder jako domowy panelu"), ""),
+        ["setHome"] = (L.T("Ustaw jako folder startowy panelu"), ""),
         ["showInExplorer"] = (L.T("Pokaż w Eksploratorze Windows"), ""),
     };
 
@@ -228,8 +228,8 @@ public static class MenuCatalog
         ["tidy"] = (L.T("Porządki…"), L.T("Przegląd starego folderu albo dysku: co masz już gdzie indziej, co jest śmieciem, a o czym trzeba zdecydować")),
         ["sums"] = (L.T("Utwórz listę sum / Sprawdź sumy…"), L.T("Plik SHA256SUMS dla zaznaczonych, a na takiej liście sprawdzenie, czy pliki się nie zmieniły")),
         ["versions"] = (L.T("Wcześniejsze wersje…"), L.T("Ten plik albo folder z kopii restic i z synchronizacji, z przywracaniem")),
-        ["hash"] = (L.T("Oblicz hash"), L.T("SHA-256, SHA-1 i MD5 z kopiowaniem")),
-        ["virustotal"] = (L.T("Sprawdź w VirusTotal"), L.T("Wyszukuje sam hash SHA-256, plik nie jest wysyłany")),
+        ["hash"] = (L.T("Policz sumę kontrolną"), L.T("SHA-256, SHA-1 i MD5 z kopiowaniem")),
+        ["virustotal"] = (L.T("Sprawdź w VirusTotal"), L.T("Wysyła tylko sumę kontrolną SHA-256, a plik zostaje na tym komputerze")),
         ["signature"] = (L.T("Sprawdź podpis cyfrowy"), L.T("Wystawca, ważność i łańcuch certyfikatów")),
         ["motw"] = (L.T("Pokaż Mark-of-the-Web"), L.T("Strefa i adres pobrania, z opcją odblokowania")),
         ["ads"] = (L.T("Pokaż strumienie ADS"), L.T("Alternatywne strumienie danych pliku")),

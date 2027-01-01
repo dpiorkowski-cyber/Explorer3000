@@ -79,6 +79,28 @@ public sealed class FreedesktopTrash
         return dir == null ? path : Path.Combine(RealPath(dir), Path.GetFileName(path));
     }
 
+    /// <summary>
+    /// Czy plik z tego folderu trafi do kosza zwykłą zmianą nazwy (kosz na tym samym dysku, z prawem zapisu) i ile jest
+    /// miejsca. Na dysku sieciowym kosz oznaczałby skopiowanie całej treści do katalogu domowego, więc odpowiedź brzmi „nie”.
+    /// </summary>
+    public TrashRoom RoomFor(string folder)
+    {
+        try
+        {
+            var real = RealPath(folder);
+            var trash = TrashFor(Path.Combine(real, "x")).Dir;
+            while (!Directory.Exists(trash)) trash = Path.GetDirectoryName(trash) ?? "/";
+            if (FileIdentity.Of(real, follow: true)?.Volume is not { } disk || FileIdentity.Of(trash, follow: true)?.Volume != disk || !TreeDelete.CanWriteTo(trash))
+                return TrashRoom.None;
+            var drive = new DriveInfo(real);
+            return new TrashRoom(true, drive.AvailableFreeSpace, drive.TotalSize);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return TrashRoom.None; }
+    }
+
+    /// <summary>Kosz na pliki zastępowane przy kopiowaniu i przenoszeniu.</summary>
+    public ReplacedTrash ForReplaced() => new(MoveToTrash, Restore, item => Exists(item.TrashedPath));
+
     // ------------------------------------------------------------------ do kosza
 
     /// <summary>Przenosi do kosza. Plik <c>.trashinfo</c> powstaje atomowo przed przeniesieniem (rezerwuje nazwę).</summary>

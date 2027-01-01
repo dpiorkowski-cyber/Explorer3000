@@ -1,9 +1,12 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services;
 using Explorer3000.Services.Sync;
 using Button = System.Windows.Controls.Button;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace Explorer3000.Dialogs;
@@ -18,37 +21,59 @@ public sealed partial class SyncJobDialog
     readonly TextBox _tpsLimit = new() { Width = 60 };
     readonly TextBox _checkers = new() { Width = 60 };
 
+    /// <summary>☁: menu zdalnych lokalizacji rclone; wybór wpisuje <c>rclone:nazwa:</c> (ścieżkę dopisuje się po dwukropku).</summary>
     Button RcloneButton(TextBox target)
     {
-        var b = new Button { Content = "☁", Margin = new Thickness(4, 0, 0, 0), MinWidth = 32, ToolTip = L.T("Remote rclone jako folder (rclone:nazwa:ścieżka) - program woła rclone, bez montowania") };
-        b.Click += async (_, _) =>
-        {
-            List<RcloneRemote> remotes;
-            string? problem = null;
-            try { remotes = await Task.Run(() => RcloneCli.Remotes()); }
-            catch (Exception ex)
-            {
-                remotes = [];
-                problem = ex.Message;
-            }
-            var cm = new ContextMenu { PlacementTarget = b };
-            if (remotes.Count == 0)
-                cm.Items.Add(new MenuItem { Header = problem ?? L.T("Brak skonfigurowanych remote (rclone config)"), IsEnabled = false });
-            foreach (var r in remotes)
-            {
-                var item = new MenuItem { Header = $"{(r.Type == "crypt" ? "🔒 " : "")}{r.Name}  ({Rclone.TypeLabel(r.Type)})" };
-                item.Click += (_, _) =>
-                {
-                    var keep = RclonePath.TryParse(target.Text, out var old, out var sub) && old == r.Name ? sub : "";
-                    target.Text = $"{RclonePath.Prefix}{r.Name}:{keep}";
-                    target.Focus();
-                    target.CaretIndex = target.Text.Length;
-                };
-                cm.Items.Add(item);
-            }
-            cm.IsOpen = true;
-        };
+        var b = new Button { Content = "☁", Margin = new Thickness(4, 0, 0, 0), MinWidth = 32, ToolTip = L.T("Folder w chmurze przez program rclone (wpisuje rclone:nazwa:ścieżka), bez montowania dysku") };
+        b.Click += (_, _) => _ = ShowRemotesAsync(b, target);
         return b;
+    }
+
+    async Task ShowRemotesAsync(Button anchor, TextBox target)
+    {
+        void Again() => _ = ShowRemotesAsync(anchor, target);
+        List<RcloneRemote> remotes;
+        try { remotes = await Task.Run(() => RcloneCli.Remotes()); }
+        catch (Exception ex)
+        {
+            RcloneProblem(ex.Message, Again);
+            return;
+        }
+        if (remotes.Count == 0)
+        {
+            RcloneProblem(null, Again);
+            return;
+        }
+        Status.Clear();
+        var cm = new ContextMenu { PlacementTarget = anchor };
+        foreach (var r in remotes)
+        {
+            var item = new MenuItem { Header = $"{(r.Type == "crypt" ? "🔒 " : "")}{r.Name}  ({Rclone.TypeLabel(r.Type)})" };
+            item.Click += (_, _) =>
+            {
+                var keep = RclonePath.TryParse(target.Text, out var old, out var sub) && old == r.Name ? sub : "";
+                target.Text = $"{RclonePath.Prefix}{r.Name}:{keep}";
+                target.Focus();
+                target.CaretIndex = target.Text.Length;
+            };
+            cm.Items.Add(item);
+        }
+        cm.IsOpen = true;
+    }
+
+    /// <summary>Nie ma z czego wybrać: brak programu, brak skonfigurowanej chmury albo rclone zgłosił błąd.</summary>
+    void RcloneProblem(string? error, Action retry)
+    {
+        var again = (L.T("Spróbuj ponownie"), retry);
+        (string, Action) Copy(string command) => (L.T("Kopiuj polecenie"), () => ShareUi.CopyText(command, L.T("Skopiowano polecenie. Wklej je w terminalu.")));
+        if (ExternalTool.Exe("rclone") is var exe && (Path.IsPathRooted(exe) ? !File.Exists(exe) : !AppDetect.OnPath("rclone.exe")))
+        {
+            var hint = SystemPackages.InstallHint("rclone") ?? "https://rclone.org/downloads/";
+            Status.Warn(L.F("Foldery w chmurze obsługuje program rclone, a nie ma go w systemie. Zainstaluj go: {0}", hint), Copy(hint), again);
+        }
+        else if (error == null)
+            Status.Warn(L.T("W rclone nie ma jeszcze żadnej chmury. Dodaj ją w terminalu poleceniem „rclone config” i spróbuj ponownie."), Copy("rclone config"), again);
+        else Status.Error(L.F("Nie udało się odczytać listy chmur z rclone: {0}", SystemMessages.Explain(error)), again);
     }
 
     void AddRcloneOptions(StackPanel options, SyncJob src)
@@ -58,7 +83,7 @@ public sealed partial class SyncJobDialog
         head.Margin = new Thickness(0, 12, 0, 0);
         options.Children.Add(head);
         _sensitive.IsChecked = src.Sensitive;
-        _sensitive.Content = L.T("Dane wrażliwe: do chmury tylko przez remote rclone typu crypt");
+        _sensitive.Content = L.T("Dane wrażliwe: do chmury tylko przez remote rclone typu crypt"); // układ: raz, przy budowaniu okna
         _sensitive.ToolTip = L.T("Np. klucze, pliki .env. Cel rclone: (albo folder zamontowany przez rclone) innego typu niż crypt wstrzymuje parę - także z harmonogramu.");
         options.Children.Add(_sensitive);
         _tpsLimit.Text = src.RcloneTpsLimit.ToString();

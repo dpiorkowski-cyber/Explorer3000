@@ -10,7 +10,16 @@ public readonly record struct PackCount(long Files, long Bytes, long Links, int 
     public bool HasLinks => Links > 0 || Selected > 0;
 
     /// <summary>Opcja w oknie „Spakuj” zwykłymi słowami, fachowa nazwa jest tylko w podpowiedzi.</summary>
-    public string LinksLabel => Links > 0 ? L.F("Dodaj też skróty ({0})", Links + Selected) : L.T("Spakuj sam skrót, bez pliku, do którego prowadzi");
+    public string LinksLabel => Links > 0 ? L.F("Dodaj też skróty ({0})", Links + Selected) : Selected > 0 ? L.T("Spakuj sam skrót, bez pliku, do którego prowadzi") : L.T("Dodaj też skróty");
+
+    /// <summary>Wszystkie napisy opcji: miejsce na najdłuższy jest od otwarcia okna.</summary>
+    public static string[] LinksLabels => [new PackCount(0, 0, 9_999_999).LinksLabel, new PackCount(0, 0, 0, 1).LinksLabel, default(PackCount).LinksLabel];
+
+    /// <summary>Wyjaśnienie pod opcją: skutek albo powód, dla którego nie da się jej zaznaczyć.</summary>
+    /// <param name="counting">Zaznaczenie jest jeszcze przeglądane.</param>
+    /// <param name="canStore">Wybrany format umie zapisać skrót.</param>
+    public string LinksText(bool counting, bool canStore) => HasLinks ? canStore ? LinksHint : Archives.LinksUnavailableText
+        : counting ? L.T("Sprawdzam, czy w zaznaczeniu są skróty do innych plików…") : L.T("W zaznaczeniu nie ma skrótów do innych plików.");
 
     /// <summary>Co się stanie po zaznaczeniu i bez niego.</summary>
     public string LinksHint => Selected == 0

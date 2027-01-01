@@ -71,13 +71,15 @@ public sealed partial class MainWindow
             case Cmd.WorkspaceNew: _ = AddWorkspace(); break;
             case Cmd.WorkspaceRename when !CurrentWorkspace.IsTemporary: _ = RenameWorkspace(Cfg.ActiveWorkspace); break;
             case Cmd.WorkspaceDuplicate when !CurrentWorkspace.IsTemporary: DuplicateWorkspace(Cfg.ActiveWorkspace); break;
-            case Cmd.WorkspaceRename or Cmd.WorkspaceDuplicate: SetStatus(L.T("Ta zakładka jest tymczasowa. Najpierw prawy klik na niej → Zachowaj jako obszar.")); break;
+            case Cmd.WorkspaceRename or Cmd.WorkspaceDuplicate: SetStatus(L.T("Ten obszar jest tymczasowy. Najpierw prawy klik na jego nazwie → Zachowaj jako obszar.")); break;
             case Cmd.EmptyTrash: _ = App.Ops.EmptyTrashAsync(); break;
             case Cmd.ComparePanes: CompareOpenPanes(); break;
             case Cmd.DiskUsage: ShowDiskUsagePicker(); break;
             case Cmd.Settings: ShowProgramSettings(); break;
             case Cmd.Shortcuts: ShortcutsWindow.ShowFor(this, ScheduleSave); break;
             case Cmd.SharedSettings: _ = new SharedSettingsWindow().ShowDialog<bool>(this); break;
+            case Cmd.SyncPlan: _favorites.ShowPlan(); break;
+            case Cmd.SyncHistory: SyncHistoryWindow.ShowSingle(); break;
             case Cmd.HostVault: _ = HostsVaultUi.ShowAsync(this); break;
             case Cmd.CustomActions: App.Ops.EditCustomActions(); break;
             case Cmd.FirstRun: _ = ShowFirstRunAsync(firstRun: false); break;
@@ -155,9 +157,16 @@ public sealed partial class MainWindow
     List<PaletteItem> PaletteItems(FilePane? pane)
     {
         var items = new List<PaletteItem>();
-        var context = (pane?.CommandState() ?? new CommandContext(CommandPlaces.None)) with { CanUndo = App.Ops.CanUndo, CanRedo = App.Ops.CanRedo };
-        items.AddRange(AppCommands.All.Where(c => c.Suits(context))
-            .Select(c => new PaletteItem(PaletteKind.Command, c.Id, c.Name, AppCommands.GroupName(c.Group), Keys.Map.Text(c.Id), c.Words)));
+        var context = (pane?.CommandState() ?? new CommandContext(CommandPlaces.None)) with
+        {
+            CanUndo = App.Ops.CanUndo,
+            CanRedo = App.Ops.CanRedo,
+            SecondPane = CurrentView?.Panes.Count(p => p.IsVisible) > 1,
+            OtherWorkspace = Cfg.Workspaces.Count > 1,
+            TemporaryWorkspace = CurrentWorkspace.IsTemporary,
+        };
+        items.AddRange(AppCommands.All.Where(c => !c.HiddenInPalette)
+            .Select(c => new PaletteItem(PaletteKind.Command, c.Id, c.Name, AppCommands.GroupName(c.Group), Keys.Map.Text(c.Id), c.Words) { Blocked = c.Blocked(context) ?? "" }));
 
         for (int i = 0; i < Cfg.Workspaces.Count; i++)
             if (i != Cfg.ActiveWorkspace)
@@ -197,7 +206,7 @@ public sealed partial class MainWindow
         switch (item.Kind)
         {
             case PaletteKind.Command: RunCommand(item.Id); break;
-            case PaletteKind.Workspace: SwitchWorkspace(Cfg.Workspaces.FindIndex(w => w.Name == item.Id)); break;
+            case PaletteKind.Workspace: SwitchWorkspace(Cfg.Workspaces.FindIndex(w => w.Name == item.Id && w != CurrentWorkspace)); break; // nazwy mogą się powtarzać
             case PaletteKind.Folder or PaletteKind.Path: NavigateActivePane(item.Id); break;
             case PaletteKind.Host when item.Id.Length == 0: _ = HostsVaultUi.EnsureUnlockedAsync(this); break;
             case PaletteKind.Host: _sidebar.OpenHostById(item.Id); break;

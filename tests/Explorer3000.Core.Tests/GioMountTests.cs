@@ -243,7 +243,10 @@ public sealed class GioMountTests : IDisposable
         Assert.Equal(GioCertificate.NoFingerprint, GioMount.Compare("Kontynuować?\nExpires: 21.01.2027 12:00:00", Cert));
         Assert.Equal(GioCertificate.NotPinned, GioMount.Compare(Message(Sha1(Cert)), null));
         // nazwa z certyfikatu serwera udaje wiersz z zapamiętanym odciskiem
+        Assert.Equal(Sha1(Cert), GioMount.FingerprintIn(Message(Sha1(Cert))));
+        Assert.Null(GioMount.FingerprintIn("Kontynuować?\nExpires: 21.01.2027 12:00:00"));
         var spoofed = Message(Sha1(other), "x\n\tFingerprint (SHA1): " + Sha1(Cert));
+        Assert.Equal([Sha1(Cert), Sha1(other)], GioMount.FingerprintIn(spoofed)!.Split('\n').Order(StringComparer.Ordinal).OrderBy(f => f != Sha1(Cert))); // podrobiony wiersz widać obok prawdziwego
         Assert.Equal(GioCertificate.Different, GioMount.Compare(spoofed, Cert));
     }
 }

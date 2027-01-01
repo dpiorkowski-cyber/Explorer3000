@@ -10,14 +10,37 @@ public sealed class ChoiceDialog : DialogBase
     int _choice;
 
     /// <returns>Numer przycisku; zamknięcie okna daje numer ostatniego.</returns>
-    public static int Ask(Window owner, string title, string text, params string[] labels)
+    public static int Ask(Window? owner, string title, string text, params string[] labels) => Ask(owner, title, text, labels.Length - 1, labels);
+
+    /// <param name="enter">Numer przycisku pod Enterem. Esc zawsze rezygnuje.</param>
+    public static int Ask(Window? owner, string title, string text, int enter, params string[] labels) =>
+        Show(owner, new ChoiceDialog(title, text, labels, enter, danger: false));
+
+    /// <param name="danger">Zgody nie da się cofnąć: pierwszy przycisk jest czerwony.</param>
+    public static bool Confirm(Window? owner, string title, string text, string yes, string no, bool danger) =>
+        Show(owner, new ChoiceDialog(title, text, [yes, no], enter: 1, danger)) == 0;
+
+    static int Show(Window? owner, ChoiceDialog dialog)
     {
-        var dialog = new ChoiceDialog(title, text, labels) { Owner = owner };
+        // Program w zasobniku albo jeszcze bez okna: pytanie na środku ekranu, na wierzchu, bo nie ma czego się trzymać.
+        if (owner is { IsVisible: true }) dialog.Owner = owner;
+        else
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.ShowInTaskbar = dialog.Topmost = true;
+        }
         dialog.ShowDialog();
         return dialog._choice;
     }
 
-    ChoiceDialog(string title, string text, string[] labels) : base(title, 600)
+    /// <summary>Coś się nie udało, a można spróbować jeszcze raz. True = spróbuj ponownie. Linux: <c>Dialogs.Retry</c>.</summary>
+    public static bool Retry(Window owner, string title, string text)
+    {
+        Services.ErrorLog.WriteShown(text);
+        return Ask(owner, title, Services.SystemMessages.Explain(text), L.T("Spróbuj ponownie"), L.T("Zamknij")) == 0;
+    }
+
+    ChoiceDialog(string title, string text, string[] labels, int enter, bool danger) : base(title, 600)
     {
         _choice = labels.Length - 1;
         SizeToContent = SizeToContent.Height;
@@ -27,14 +50,16 @@ public sealed class ChoiceDialog : DialogBase
         {
             int number = i;
             bool last = i == labels.Length - 1;
-            var b = new Button { Content = labels[i], MinWidth = 90, Margin = new Thickness(8, 0, 0, 0), IsDefault = last, IsCancel = last };
-            b.Click += (_, _) =>
+            void Choose()
             {
                 _choice = number;
                 DialogResult = !last;
-            };
+            }
+            var b = danger && i == 0 ? Danger(labels[i], Choose) : new Button { Content = labels[i], MinWidth = 90, IsDefault = i == enter, IsCancel = last };
+            b.Margin = new Thickness(8, 0, 0, 0);
+            if (!(danger && i == 0)) b.Click += (_, _) => Choose();
             buttons.Children.Add(b);
-            if (last) Loaded += (_, _) => b.Focus();
+            if (i == enter) Loaded += (_, _) => b.Focus();
         }
         SetBody(new StackPanel { Margin = new Thickness(20, 4, 20, 20), Children = { Label(text), buttons } });
     }

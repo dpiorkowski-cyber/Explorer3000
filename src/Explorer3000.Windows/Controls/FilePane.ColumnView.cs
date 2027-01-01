@@ -59,19 +59,19 @@ public partial class FilePane
         var (parents, child) = _columnLayout = ColumnLayout(active);
 
         Files.HeadersVisibility = active ? DataGridHeadersVisibility.None : DataGridHeadersVisibility.Column;
-        ParentColumns.Visibility = parents > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ChildColumn.Visibility = child ? Visibility.Visible : Visibility.Collapsed;
+        ParentColumns.Visibility = parents > 0 ? Visibility.Visible : Visibility.Collapsed; // układ: tylko po zmianie widoku, szerokości panelu albo wejściu do innego folderu; kolumny mają stałą szerokość
+        ChildColumn.Visibility = child ? Visibility.Visible : Visibility.Collapsed; // układ: tylko po zmianie widoku, szerokości panelu albo wejściu do innego folderu; kolumny mają stałą szerokość
         if (!active)
         {
             _parentVersion++;
-            ParentColumns.Children.Clear();
+            ParentColumns.Children.Clear(); // układ: kolumny po lewej mają stałą szerokość
             HideChildColumn();
-            FilesHost.Margin = new Thickness(4, 0, 4, 4);
+            FilesHost.Margin = Message.Margin = new Thickness(4, 0, 4, 4); // układ: tylko po zmianie widoku, szerokości panelu albo wejściu do innego folderu; kolumny mają stałą szerokość
             return;
         }
         // Tyle miejsca, ile jest kolumn: tuż pod dyskiem jest jeden folder nadrzędny, a na nim samym żaden.
         parents = ShowParentColumns(parents);
-        FilesHost.Margin = new Thickness(4 + parents * ParentColumnWidth, 0, child ? ChildColumnWidth + 8 : 4, 4);
+        FilesHost.Margin = Message.Margin = new Thickness(4 + parents * ParentColumnWidth, 0, child ? ChildColumnWidth + 8 : 4, 4); // układ: tylko po zmianie widoku, szerokości panelu albo wejściu do innego folderu; kolumny mają stałą szerokość
         if (child)
         {
             _childShown = null;
@@ -97,7 +97,7 @@ public partial class FilePane
         int version = ++_parentVersion;
         if (!same)
         {
-            ParentColumns.Children.Clear();
+            ParentColumns.Children.Clear(); // układ: kolumny po lewej mają stałą szerokość
             foreach (var (folder, _) in chain)
             {
                 var list = MakeColumnList(folder);
@@ -115,7 +115,7 @@ public partial class FilePane
         _childVersion++;
         _childShown = null;
         _childCancel?.Cancel();
-        ChildColumn.Child = null;
+        ChildColumn.Child = null; // układ: kolumna ma stałą szerokość, także pusta
     }
 
     void ShowChildColumn()
@@ -134,12 +134,12 @@ public partial class FilePane
         if (item.IsDirectory)
         {
             var list = MakeColumnList(item.FullPath);
-            ChildColumn.Child = list;
+            ChildColumn.Child = list; // układ: kolumna ma stałą szerokość, także pusta
             _ = FillColumn(list, item.FullPath, null, () => version == _childVersion, (_childCancel = new()).Token);
             return;
         }
         _columnPreview ??= new PreviewPanel();
-        ChildColumn.Child = _columnPreview;
+        ChildColumn.Child = _columnPreview; // układ: kolumna ma stałą szerokość, także pusta
         _columnPreview.Show(item, 1);
     }
 
@@ -216,6 +216,7 @@ public partial class FilePane
         _sidePressItem = null;
         var paths = new[] { item.FullPath };
         var data = RemotePath.IsRemote(item.FullPath) ? new DataObject(RemoteDragFormat, paths) : new DataObject(DataFormats.FileDrop, paths);
+        if (RemotePath.IsRemote(item.FullPath)) data.SetData(RemoteFoldersFormat, item.IsDirectory ? paths : Array.Empty<string>());
         try
         {
             DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Move);

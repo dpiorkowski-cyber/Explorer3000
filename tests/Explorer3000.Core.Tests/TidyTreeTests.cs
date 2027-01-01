@@ -87,13 +87,13 @@ public sealed class TidyTreeTests : IDisposable
 
         Assert.Equal("bez decyzji", tree.Groups[0].DecidedText);
         tree.Decide([a], new TidyDecision(TidyAction.Delete));
-        Assert.Equal(["część", "usuń", "usuń", "usuń", ""], tree.Lines.Select(l => l.DecisionText));
+        Assert.Equal(["część", "do kwarantanny", "do kwarantanny", "do kwarantanny", ""], tree.Lines.Select(l => l.DecisionText));
         Assert.Equal("zdecydowano o 2", tree.Groups[0].DecidedText);
 
         // Cofnięcie pod usuwanym folderem zostawia ten plik na miejscu.
         tree.Decide([Line(tree, "1.jpg")], null);
         Assert.Equal("zostaw", Line(tree, "1.jpg").DecisionText);
-        Assert.Equal("usuń, część inaczej", a.DecisionText);
+        Assert.Equal("do kwarantanny, część inaczej", a.DecisionText);
 
         tree.Decide([Line(tree, "b")], new TidyDecision(TidyAction.Move, Path.Combine(_dir, "Zdjęcia")));
         Assert.Equal("→ Zdjęcia", Line(tree, "b").DecisionText);
@@ -156,48 +156,57 @@ public sealed class TidyTreeTests : IDisposable
     }
 
     [Fact]
-    public async Task Model_is_asked_only_about_visible_undecided_lines_and_gets_names_only()
+    public async Task Checked_folder_covers_what_is_inside_and_can_lose_one_file()
     {
-        Old("instalatory/setup.bin", 3 << 20);
-        Old("instalatory/stary/sterownik.bin", 10);
-        char quote = OperatingSystem.IsWindows() ? '\'' : '"'; // w Windows nazwa nie może mieć cudzysłowu
-        Old($"listy/do {quote}babci{quote}.bin", 2048);
-        File.WriteAllText(Path.Combine(_old, "listy", "tajny.bin"), "TRESC PLIKU");
+        Old("a/1.jpg", 10);
+        Old("a/2.jpg", 20);
+        Old("b/3.jpg", 5);
+        Old("umowa.pdf", 7);
         var tree = await Tree();
-        var root = tree.Lines[0];
-        Assert.Equal(["instalatory", "listy"], tree.Undecided([], 50).Select(l => l.Name));
-        tree.Expand(Line(tree, "listy"));
-        var asked = tree.Undecided([root], 50); // jeden zaznaczony wiersz to nie wybór
-        Assert.Equal(3, asked.Count);
+        tree.Expand(Line(tree, "a"));
+        bool?[] Boxes() => tree.Lines.Select(l => l.IsChecked).ToArray();
 
-        var question = TidyHints.Question(tree.Index, asked.Select(l => l.Row).ToList(), ["/mnt/dysk/Listy"]);
-        Assert.Contains("1. \"/mnt/dysk/Listy\"", question);
-        Assert.Contains("1. folder \"instalatory\", 3 MB, 2 files, inside: \"setup.bin\", \"stary\"", question);
-        Assert.Contains(OperatingSystem.IsWindows() ? "do 'babci'.bin\", 2 KB" : "do \\\"babci\\\".bin\", 2 KB", question);
-        Assert.DoesNotContain("TRESC", question);
-        Assert.DoesNotContain(_dir, question); // sama ścieżka względna
+        tree.Check([Line(tree, "a")], true);
+        Assert.Equal([null, true, true, true, false], Boxes()); // wszystko, a, 2.jpg, 1.jpg, b
+        Assert.Equal(["a"], tree.Checked.Select(l => l.Name));
+        Assert.Equal($"Decyzja obejmie to, co zaznaczone: 2 pliki, {Fmt.Size(30)}", tree.SubjectText([Line(tree, "b")]));
 
-        tree.SetHint(asked[0], new TidyHint(TidyAction.Delete, null, "stare instalatory"));
-        Assert.True(tree.HasHints);
-        Assert.Equal(("model: usuń?", "stare instalatory"), (asked[0].DecisionText, asked[0].NoteText));
-        Assert.Equal(0, tree.Decisions.Totals().Work); // sama podpowiedź nic nie znaczy
-        Assert.Equal(2, tree.Undecided([], 50).Count);
-        Assert.Single(tree.Undecided([asked[0], asked[1]], 50));
-        Assert.Single(tree.Undecided([], 1));
+        tree.Check([Line(tree, "2.jpg")], false);
+        Assert.Equal([null, null, false, true, false], Boxes());
+        tree.Check([Line(tree, "2.jpg")], true); // z powrotem komplet: znowu jeden wpis
+        Assert.Equal(["a"], tree.Checked.Select(l => l.Name));
 
-        tree.Decide([asked[0]], new TidyDecision(TidyAction.Keep));
-        Assert.Equal("zostaw", asked[0].DecisionText);
-        Assert.Null(asked[0].ShownHint);
-        tree.Decide([asked[0]], null);
-        Assert.Equal("model: usuń?", asked[0].DecisionText);
+        tree.Check([Line(tree, "b")], true);
+        Assert.Equal([true, true, true, true, true], Boxes());
+        Assert.Same(tree.Lines[0], Assert.Single(tree.Checked));
+        tree.Check([Line(tree, "1.jpg")], false); // dwa poziomy niżej
+        Assert.Equal([null, null, true, false, true], Boxes());
+
+        // Decyzja obejmuje pola wyboru, a nie podświetlony wiersz, i tylko w tej grupie.
+        tree.Decide(tree.Subject([Line(tree, "1.jpg")]), new TidyDecision(TidyAction.Delete));
+        Assert.Equal(["część", "część", "do kwarantanny", "", "do kwarantanny"], tree.Lines.Select(l => l.DecisionText));
+        tree.Show(TidyGroup.Documents);
+        Assert.Empty(tree.Checked);
+        Assert.Equal([false, false], Boxes());
+        tree.Show(TidyGroup.Media);
+        Assert.Equal(2, tree.Checked.Count);
+        tree.Uncheck();
+        Assert.All(Boxes(), b => Assert.False(b));
+        Assert.Equal(["1.jpg"], tree.Subject([Line(tree, "1.jpg")]).Select(l => l.Name));
     }
 
     [Fact]
-    public void Model_may_only_point_at_folders_outside_the_tidied_one()
+    public async Task Decision_says_first_what_it_will_cover()
     {
-        var place = Directory.CreateDirectory(Path.Combine(_dir, "dom")).FullName;
-        foreach (var d in new[] { "Zdjęcia", "Praca", ".cache" }) Directory.CreateDirectory(Path.Combine(place, d));
-        Assert.Equal([Path.Combine(_dir, "x"), place, Path.Combine(place, "Praca"), Path.Combine(place, "Zdjęcia")],
-            TidyHints.Targets([Path.Combine(_dir, "x"), Path.Combine(_old, "w środku")], [place, Path.Combine(_dir, "brak"), _old], _old).Where(t => t != Path.Combine(_dir, "brak")));
+        Old("a/1.jpg", 10);
+        Old("a/2.jpg", 20);
+        Old("b/3.jpg", 5);
+        var tree = await Tree();
+        var a = Line(tree, "a");
+        tree.Expand(a);
+        Assert.Equal("Zaznacz pola po lewej albo podświetl wiersz", tree.SubjectText([]));
+        Assert.Equal($"Decyzja obejmie to, co podświetlone: 2 pliki, {Fmt.Size(30)}", tree.SubjectText([a]));
+        // Folder i plik z jego środka: plik liczy się raz.
+        Assert.Equal($"Decyzja obejmie to, co podświetlone: 3 pliki, {Fmt.Size(35)}", tree.SubjectText([a, Line(tree, "1.jpg"), Line(tree, "b")]));
     }
 }

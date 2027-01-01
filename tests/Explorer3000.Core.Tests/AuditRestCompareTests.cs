@@ -110,7 +110,7 @@ public sealed class AuditRestCompareTests : IDisposable
 
         Assert.Equal(1, result.SkippedLinks);
         // Bez tej wzmianki „Foldery są takie same” zachęca do usunięcia jednej strony, a dowiązanie jest tylko w jednej.
-        Assert.Contains("dowiąza", FolderCompare.Summary(result));
+        Assert.Contains("dowiąza", FolderCompare.Remarks(result));
     }
 
     /// <summary>Podejrzenie obalone: głębokie drzewo (rekurencja) mieści się w stosie, bo ścieżka ma limit 4096.</summary>

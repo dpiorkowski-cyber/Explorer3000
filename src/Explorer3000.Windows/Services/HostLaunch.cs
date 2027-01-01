@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -242,10 +243,7 @@ public static class HostLaunch
 
     static void OfferSettings(Window? owner, string message)
     {
-        var answer = owner != null
-            ? MessageBox.Show(owner, message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information)
-            : MessageBox.Show(message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Information);
-        if (answer == MessageBoxResult.Yes) ShowSettings(owner);
+        if (Pieces.Confirm(owner, "Explorer3000", message + "\n\n" + L.T("Otworzyć „Programy połączeń”?"), L.T("Otwórz"), L.T("Zamknij"))) ShowSettings(owner);
     }
 
     // ---------------------------------------------------------- program z bazy hostów (zatwierdzany)

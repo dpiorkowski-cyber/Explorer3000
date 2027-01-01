@@ -21,7 +21,11 @@ public enum GioCertificate
 /// <param name="Message">Treść od gio, bez zmian.</param>
 /// <param name="Choices">Odpowiedzi od gio, w jego kolejności.</param>
 /// <param name="Saved">Odcisk SHA1 certyfikatu zapamiętanego w programie (zapis jak w gio) albo null.</param>
-public sealed record GioQuestion(string Message, IReadOnlyList<string> Choices, GioCertificate Certificate, string? Saved);
+public sealed record GioQuestion(string Message, IReadOnlyList<string> Choices, GioCertificate Certificate, string? Saved)
+{
+    /// <summary>Odcisk z treści pytania, do porównania z tym na serwerze; null = gio go nie podał.</summary>
+    public string? Fingerprint => GioMount.FingerprintIn(Message);
+}
 
 /// <param name="Cancelled">Użytkownik się nie zgodził albo zamknął pytanie - to nie błąd.</param>
 public sealed record GioResult(bool Ok, bool Cancelled, string Error);
@@ -174,6 +178,9 @@ public static partial class GioMount
             f.AsSpan().SequenceEqual(pinned.GetCertHash(f.Length == 20 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA256)));
         return same ? GioCertificate.Same : GioCertificate.Different;
     }
+
+    internal static string? FingerprintIn(string message) =>
+        string.Join("\n", HexFingerprint().Matches(message).Select(m => m.Value)) is { Length: > 0 } found ? found : null;
 
     static string Spaced(byte[] hash) => string.Join(' ', hash.Select(b => b.ToString("X2")));
 

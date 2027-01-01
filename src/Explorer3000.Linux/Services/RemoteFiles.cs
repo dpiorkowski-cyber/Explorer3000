@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Avalonia.Threading;
 using Explorer3000.Linux.Ui;
 using Explorer3000.Services;
@@ -27,18 +25,8 @@ public static class RemoteFiles
 
     static readonly Dictionary<string, Session> Sessions = new(StringComparer.Ordinal);
 
-    public static string TempRoot => Path.Combine(Path.GetTempPath(), "explorer3000-zdalne-" + Environment.UserName);
-
-    static string LocalFor(string uri)
-    {
-        // Osobny podfolder na każdy folder zdalny: ta sama nazwa z dwóch serwerów się nie zderzy.
-        var parent = RemotePath.Parent(uri) ?? uri;
-        var local = Path.Combine(TempRoot, Hash(parent), RemotePath.LocalName(uri));
-        // Inny plik z serwera pod tą samą ścieżką kopii: osobny folder, żeby zmiany nie poszły do tamtego.
-        return Sessions.TryGetValue(local, out var s) && s.Uri != uri ? Path.Combine(TempRoot, Hash(uri), RemotePath.LocalName(uri)) : local;
-    }
-
-    static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
+    static string LocalFor(string uri) =>
+        Sessions.Values.FirstOrDefault(s => s.Uri == uri)?.Local ?? RemoteCopies.PlaceFor(uri, Sessions.ContainsKey);
 
     static (DateTime, long) State(string local)
     {
@@ -71,6 +59,7 @@ public static class RemoteFiles
     /// </summary>
     public static async Task<string?> DownloadAsync(string uri)
     {
+        var unsent = RemoteCopies.Unsent(uri, Sessions.ContainsKey);
         var local = LocalFor(uri);
         Sessions.TryGetValue(local, out var session);
         // Kopia z niewysłanymi zmianami: otwórz ją, nie nadpisuj świeżo pobraną.
@@ -82,27 +71,28 @@ public static class RemoteFiles
             RemoteEntry? entry = null;
             try { entry = await Remote.StatAsync(uri); } catch { }
             long total = entry?.Length ?? 0;
-            if (total > 0 && RemoteOpenGuard.NotEnoughSpace(TempRoot, name, total) is { } noSpace)
+            if (total > 0 && RemoteOpenGuard.NotEnoughSpace(RemoteCopies.Root, name, total) is { } noSpace)
             {
                 App.Ops.Warn(noSpace);
                 return null;
             }
             if (total >= RemoteOpenGuard.AskAbove && !await Dialogs.Confirm(App.Ops.Owner, L.T("Otwieranie pliku z serwera"),
-                    RemoteOpenGuard.Question(TempRoot, name, total), L.T("Pobierz i otwórz"), L.T("Anuluj")))
+                    RemoteOpenGuard.Question(RemoteCopies.Root, name, total), L.T("Pobierz i otwórz"), L.T("Anuluj")))
                 return null;
             // Karta z „Przerwij” tylko przy dłuższym pobieraniu (małe pliki otwierają się bez niej).
+            string? failure = null;
             using var card = App.Ops.StartProgress(L.T($"Pobieranie {name} do folderu tymczasowego"), delayMs: 700);
             try
             {
                 var dir = Path.GetDirectoryName(local)!;
                 App.Ops.Status(L.T($"Pobieranie {name} do {dir}…"));
-                // Kopie z serwera tylko dla właściciela (/tmp jest wspólny). Folder założony przez kogoś innego: błąd,
+                // Kopie z serwera tylko dla właściciela (zapasowe miejsce, /tmp, jest wspólne). Folder założony przez kogoś innego: błąd,
                 // zamiast zostawić mu pliki do czytania i podmieniania.
                 const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
                 if (!OperatingSystem.IsWindows())
                 {
-                    Directory.CreateDirectory(TempRoot, owner);
-                    File.SetUnixFileMode(TempRoot, owner);
+                    Directory.CreateDirectory(RemoteCopies.Root, owner);
+                    File.SetUnixFileMode(RemoteCopies.Root, owner);
                 }
                 Directory.CreateDirectory(dir);
                 var progress = new Progress<ulong>(n => card.Report(total > 0 ? L.T($"{Fmt.Size((long)n)} z {Fmt.Size(total)}") : Fmt.Size((long)n),
@@ -116,6 +106,7 @@ public static class RemoteFiles
                     Sessions[local] = session;
                 }
                 (session.SyncedWrite, session.SyncedLength) = State(local);
+                RemoteCopies.NoteSynced(local, session.SyncedWrite, session.SyncedLength);
                 session.Server = RemoteStamp.Of(entry);
                 session.Watcher.EnableRaisingEvents = true;
                 App.Ops.Status("");
@@ -128,15 +119,22 @@ public static class RemoteFiles
             catch (Exception ex)
             {
                 App.Ops.Status("");
-                App.Ops.Warn(L.T($"Nie udało się pobrać pliku:\n{ex.Message}"));
-                return null;
+                failure = ex.Message;
             }
             finally
             {
                 // Przerwane albo nieudane pobieranie nie zostawia połowy pliku.
                 try { if (File.Exists(part)) File.Delete(part); } catch { }
             }
+            if (failure != null)
+            {
+                card.Dispose();
+                return await Dialogs.Retry(App.Ops.Owner, L.T("Plik z serwera"), L.T($"Nie udało się pobrać pliku {PathUtil.Printable(name)}:\n{failure}")) ? await DownloadAsync(uri) : null;
+            }
         }
+        // Po ponownym uruchomieniu programu: tamta kopia zostaje, a tu otwiera się świeża z serwera.
+        if (unsent != null)
+            App.Ops.Warn(L.T($"Poprzednia kopia tego pliku ma zmiany, których nie wysłano na serwer. Zostaje tutaj:\n{PathUtil.Printable(unsent)}\n\nTeraz otwieram plik taki, jaki jest na serwerze."));
         return local;
     }
 
@@ -176,9 +174,9 @@ public static class RemoteFiles
         var w = new DialogWindow(L.T("Plik z serwera"), 480) { Topmost = true, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen };
         w.Body.Children.Add(new Avalonia.Controls.TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         bool yes = false;
-        // Pytanie wyskakuje nad edytorem, w którym ktoś pisze: przy zastąpieniu cudzych zmian Enter znaczy „Nie”.
+        // Pytanie wyskakuje nad edytorem, w którym ktoś pisze: przy zastąpieniu cudzych zmian Enter znaczy „Nie wysyłaj”.
         w.AddButton(confirm, () => { yes = true; w.Close(true); }, primary: !risky);
-        w.AddButton(L.T("Nie"), () => w.Close(false), primary: risky);
+        w.AddButton(L.T("Nie wysyłaj"), () => w.Close(false), primary: risky);
         w.Opened += (_, _) => w.Activate();
         await w.ShowOverAsync(App.Ops.Owner);
         return yes;
@@ -190,6 +188,7 @@ public static class RemoteFiles
         var state = State(s.Local);
         if (state == s.Declined) return;
         s.Asking = true;
+        string? failure = null;
         try
         {
             var name = PathUtil.Printable(Path.GetFileName(s.Local));
@@ -206,6 +205,7 @@ public static class RemoteFiles
             await using (var fs = new FileStream(s.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 await Remote.UploadAsync(fs, s.Uri, overwrite: true, null);
             (s.SyncedWrite, s.SyncedLength) = state;
+            RemoteCopies.NoteSynced(s.Local, s.SyncedWrite, s.SyncedLength);
             try { s.Server = RemoteStamp.Of(await Remote.StatAsync(s.Uri)); }
             catch { s.Server = null; }
             App.Ops.Status(L.T($"Wysłano {name} na serwer"));
@@ -213,11 +213,16 @@ public static class RemoteFiles
         catch (Exception ex)
         {
             App.Ops.Status("");
-            App.Ops.Warn(L.T($"Nie udało się wysłać pliku na serwer:\n{ex.Message}\n\nKopia z Twoimi zmianami: {s.Local}"));
+            failure = ex.Message;
         }
         finally
         {
             s.Asking = false;
+        }
+        if (failure != null)
+        {
+            if (await Dialogs.Retry(App.Ops.Owner, L.T("Plik z serwera"), L.T($"Nie udało się wysłać pliku na serwer:\n{failure}\n\nKopia z Twoimi zmianami zostaje na dysku: {PathUtil.Printable(s.Local)}"))) await AskUpload(s);
+            return;
         }
         // Zmiany zapisane w trakcie pytania: zapytaj jeszcze raz.
         if (Modified(s) && State(s.Local) != s.Declined) Schedule(s.Local);

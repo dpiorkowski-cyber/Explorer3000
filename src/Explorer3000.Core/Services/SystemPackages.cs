@@ -67,21 +67,37 @@ public static class SystemPackages
     public static readonly SystemPackage TigerVnc = new("tigervnc-viewer", "tigervnc", "tigervnc", "tigervnc");
     /// <summary>Fedora nie ma gvncviewer w repozytorium (pusta nazwa).</summary>
     public static readonly SystemPackage GVncViewer = new("gvncviewer", "gtk-vnc", "", "gtk-vnc-tools");
+    public static readonly SystemPackage XdgPortal = new("xdg-desktop-portal", "xdg-desktop-portal", "xdg-desktop-portal", "xdg-desktop-portal");
     public static readonly SystemPackage Pkexec = new("pkexec", "polkit", "polkit", "pkexec");
 
+    public static readonly SystemPackage Flatpak = new("flatpak", "flatpak", "flatpak", "flatpak");
     public static readonly SystemPackage Restic = new("restic", "restic", "restic", "restic");
     public static readonly SystemPackage Podman = new("podman", "podman", "podman", "podman");
     public static readonly SystemPackage Virsh = new("libvirt-clients", "libvirt", "libvirt-client", "libvirt-client");
 
-    /// <summary>Pakiet z poleceniem używanym przez kopie albo null (część systemu, nie do doinstalowania).</summary>
+    public static readonly SystemPackage Poppler = new("poppler-utils", "poppler", "poppler-utils", "poppler-tools");
+    /// <summary>Fedora ma w swoim repozytorium wydanie bez zastrzeżonych kodeków (ffmpeg-free).</summary>
+    public static readonly SystemPackage Ffmpeg = new("ffmpeg", "ffmpeg", "ffmpeg-free", "ffmpeg");
+    public static readonly SystemPackage Bubblewrap = new("bubblewrap", "bubblewrap", "bubblewrap", "bubblewrap");
+    public static readonly SystemPackage UtilLinux = new("util-linux", "util-linux", "util-linux", "util-linux");
+
+    /// <summary>Pakiet z poleceniem używanym przez kopie i podgląd albo null (część systemu, nie do doinstalowania).</summary>
     public static SystemPackage? ForProgram(string program) => program switch
     {
         "restic" => Restic,
         "podman" => Podman,
         "virsh" => Virsh,
         "ssh" or "ssh-keygen" => OpenSshClient,
+        "pdftoppm" or "pdftotext" => Poppler,
+        "ffmpeg" => Ffmpeg,
+        "bwrap" => Bubblewrap,
+        "prlimit" => UtilLinux,
         _ => null,
     };
+
+    /// <summary>Pakiety z tymi programami naraz; null, gdy żadnego nie znamy.</summary>
+    public static SystemPackage? ForPrograms(IEnumerable<string> programs) =>
+        programs.Select(ForProgram).OfType<SystemPackage>().Aggregate((SystemPackage?)null, (all, one) => all == null ? one : all.With(one));
 
     /// <summary>Polecenie instalacji programu na tym systemie (Windows: winget) albo null, gdy go nie znamy.</summary>
     public static string? InstallHint(string program) =>

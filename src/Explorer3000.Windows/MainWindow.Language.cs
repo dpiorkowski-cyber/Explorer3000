@@ -1,3 +1,4 @@
+using Explorer3000.Controls;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -5,7 +6,7 @@ using Explorer3000.Services;
 
 namespace Explorer3000;
 
-/// <summary>Język interfejsu (⚙ → „Język / Language”, kreator): zapis w config.json, zmiana po ponownym uruchomieniu.</summary>
+/// <summary>Język interfejsu (⚙ → Ustawienia programu → „Język / Language”, kreator): zapis w config.json, zmiana po ponownym uruchomieniu.</summary>
 public partial class MainWindow
 {
     /// <summary>Pozycje wyboru: ustawienie i etykieta (nazwy języków zawsze w ich własnym języku).</summary>
@@ -26,11 +27,11 @@ public partial class MainWindow
         if (ask)
         {
             // W obu językach naraz: użytkownik właśnie zmienia język, więc nie wiadomo, który rozumie.
-            var answer = MessageBox.Show(this,
-                "Język zmieni się po ponownym uruchomieniu programu. Uruchomić ponownie teraz?\n\n" + // i18n: bez tłumaczenia
-                "The language will change after the program restarts. Restart now?", // i18n: bez tłumaczenia
-                "Explorer3000", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes) return;
+            if (!Pieces.Confirm(this, "Explorer3000",
+                    "Język zmieni się po ponownym uruchomieniu programu. Uruchomić ponownie teraz?\n\n" + // i18n: bez tłumaczenia
+                    "The language will change after the program restarts. Restart now?", // i18n: bez tłumaczenia
+                    "Tak / Yes", "Nie / No")) // i18n: bez tłumaczenia
+                return;
         }
         RestartApplication();
     }

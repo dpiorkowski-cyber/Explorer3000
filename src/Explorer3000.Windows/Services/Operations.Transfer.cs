@@ -123,18 +123,28 @@ public sealed partial class Operations
             Status(L.T("Nic do zrobienia"));
             return false;
         }
-        if (!AskConflicts(plan, plan.Steps.Where(s => s.IsConflict).ToList(), abort.Token)) return false;
+        if (!await AskConflictsAsync(plan, plan.Steps.Where(s => s.IsConflict).ToList(), abort.Token)) return false;
 
         string what = sources.Count == 1 ? L.T($"„{Path.GetFileName(sources[0].TrimEnd('\\', '/'))}”") : Fmt.Count(sources.Count);
         return await RunAsync(new Run(plan, sources, what, abort) { Kind = kind, Extracted = extracted });
     }
 
     /// <returns>False: anulowano (też wtedy, gdy przerwanie przyszło przy otwartym oknie konfliktów, np. z zamykania programu).</returns>
-    bool AskConflicts(TransferPlan plan, List<TransferStep> conflicts, CancellationToken abort)
+    async Task<bool> AskConflictsAsync(TransferPlan plan, List<TransferStep> conflicts, CancellationToken abort)
     {
+        plan.Trash = ReplacedBin.Create(); // dokańczana operacja: czy z niego korzystać, wie jej dziennik
+        if (conflicts.Count == 0) return !abort.IsCancellationRequested || Cancelled();
         // Okno schowane w tle w czasie przygotowań: pytanie o zastąpienie musi się pokazać.
-        if (conflicts.Count > 0 && !_w.IsVisible) _w.Show();
-        if ((conflicts.Count == 0 || new ConflictDialog(conflicts, plan.Steps.Count, plan.TargetDir) { Owner = _w }.ShowDialog() == true) && !abort.IsCancellationRequested) return true;
+        if (!_w.IsVisible) _w.Show();
+        var (room, instant) = await Task.Run(() => (ReplacedBin.RoomFor(plan.TargetDir), Transfer.IsInstant(plan)));
+        long others = await ConflictTable.OthersAsync(plan, conflicts, TimeSpan.FromMilliseconds(400), abort);
+        var table = new ConflictTable(conflicts, plan.Steps.Count, plan.TargetDir, room, App.Config.KeepReplaced, others, instant);
+        if (new ConflictDialog(plan, table) { Owner = _w }.ShowDialog() == true && !abort.IsCancellationRequested) return true;
+        return Cancelled();
+    }
+
+    bool Cancelled()
+    {
         Status(L.T("Anulowano"));
         return false;
     }
@@ -251,8 +261,9 @@ public sealed partial class Operations
             undo = await Task.Run(() => TransferUndo.Of(plan.IsMove, steps, targetName) with { Trashed = trashed, Work = run.Kind });
             if (previous != null) _history.Remove(previous);
             PushUndo(undo);
-            _w.ShowToast($"{summary} → {targetName}", L.T("Cofnij"), Undo);
-            summary += L.T(" (Ctrl+Z cofa)");
+            var (offer, note) = TransferWords.UndoPromise(plan.IsMove, steps);
+            _w.ShowToast($"{summary} → {targetName}", offer ? L.T("Cofnij") : null, offer ? Undo : null);
+            summary += note;
         }
         Status(summary);
         _w.RefreshVisiblePanes();
@@ -395,7 +406,7 @@ public sealed partial class Operations
             Status(L.T($"{Noun(before.IsMove)}: przygotowanie..."));
             var plan = await Task.Run(() => before.Plan(abort.Token));
             // Na te same pytania użytkownik już raz odpowiedział; tu tylko pliki, które pojawiły się w celu od tamtej pory.
-            if (!AskConflicts(plan, plan.Steps.Where(s => s is { IsConflict: true, IsDecided: false }).ToList(), abort.Token)) return;
+            if (!await AskConflictsAsync(plan, plan.Steps.Where(s => s is { IsConflict: true, IsDecided: false }).ToList(), abort.Token)) return;
             Panel.Remove(row, keepWindow: true);
             await RunAsync(new Run(plan, before.Sources, before.Title, abort, before, previous));
         }
@@ -436,7 +447,7 @@ public sealed partial class Operations
         row.IsEnabled = false;
         using var busy = Busy();
         Status(before.IsMove ? L.T("Cofanie przeniesienia...") : L.T("Cofanie kopiowania..."));
-        var result = await Task.Run(() => Transfer.Undo(before.IsMove, before.Steps(withUnfinished: true)));
+        var result = await Task.Run(() => Transfer.Undo(before.IsMove, before.Steps(withUnfinished: true), ReplacedBin.Create()));
         var target = PathUtil.DisplayName(before.TargetDir);
         var text = UndoneText(before.IsMove, result, target);
         row.Dismiss();
@@ -450,7 +461,8 @@ public sealed partial class Operations
     {
         var text = isMove
             ? L.T($"Cofnięto przeniesienie do „{targetName}”: {Fmt.Count(result.Done)} wróciło na miejsce")
-            : L.T($"Cofnięto kopiowanie do „{targetName}”: usunięto {Fmt.Count(result.Done)} kopii");
+            : L.T($"Cofnięto kopiowanie do „{targetName}”: usunięto {result.Done:N0} {L.Pl(result.Done, "kopię", "kopie", "kopii")}");
+        if (result.Restored > 0) text += L.T($", stare wersje wróciły z kosza: {result.Restored:N0}");
         if (result.Skipped > 0) text += L.T($", pominięto {result.Skipped} (zastąpiły istniejące pliki albo oryginału już nie ma)");
         if (result.Kept > 0) text += L.T($". Zostawiono to, co po kopiowaniu zmieniono lub dodano, i kopie plików, których oryginał się zmienił ({Fmt.Count(result.Kept)})");
         return text;

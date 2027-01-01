@@ -32,9 +32,9 @@ public sealed class SyncJobsReportTests
     public void Headline_says_cancelled_once()
     {
         var r = new SyncResult { Copied = 5, Cancelled = true };
-        Assert.Equal("Przerwano: skopiowano 5", r.Headline());
-        Assert.Equal("skopiowano 5, przerwano", r.Summary()); // status zadania i dziennik: bez początku zdania
-        Assert.Equal("Gotowe: skopiowano 5", new SyncResult { Copied = 5 }.Headline());
+        Assert.Equal("Przerwano: skopiowano 5 plików", r.Headline());
+        Assert.Equal("skopiowano 5 plików, przerwano", r.Summary()); // status zadania i dziennik: bez początku zdania
+        Assert.Equal("Gotowe: skopiowano 5 plików", new SyncResult { Copied = 5 }.Headline());
     }
 
     [Fact]

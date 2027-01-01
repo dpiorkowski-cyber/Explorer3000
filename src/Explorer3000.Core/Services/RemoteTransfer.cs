@@ -8,6 +8,9 @@ public sealed record RemoteStep(string Source, string Target, bool IsDirectory, 
 
     /// <summary>Plik z dysku: rozmiar i czasy przy planowaniu (zmiana z zachowaną datą też jest zmianą).</summary>
     public FileStamp? Stamp { get; init; }
+
+    /// <summary>Prawa pliku na serwerze (tylko SFTP); 0 = nie wiadomo.</summary>
+    public int Mode { get; init; }
 }
 
 public sealed record RemotePlan(List<RemoteStep> Steps, List<string> TopSources, bool IsMove)
@@ -27,6 +30,9 @@ public sealed record RemotePlan(List<RemoteStep> Steps, List<string> TopSources,
 public sealed record RemoteResult(int Done, int Skipped, List<string> Errors, bool Cancelled = false, List<string>? Incomplete = null, bool SourcesKept = false)
 {
     public int Files { get; init; }
+
+    /// <summary>Błąd za błędem (np. zerwane połączenie): reszty pozycji nawet nie próbowano.</summary>
+    public bool Stopped { get; init; }
 
     /// <summary>Zaznaczone pozycje, z których coś dotarło (jak liczy kopiowanie na dysku), do podsumowania po udanej operacji.</summary>
     public int Items { get; init; }
@@ -76,7 +82,18 @@ public static class RemoteTransfer
             }
             var target = Join(targetDir, NameOf(src));
             if (SameOrInside(target, src)) throw new InvalidOperationException(L.T($"Nie można skopiować „{NameOf(src)}” do niego samego."));
-            await AddAsync(src, null, target, src, steps, problems, ct).ConfigureAwait(false);
+            // Przeniesienie nie zabiera podłączonych dysków (sshfs, NAS, pendrive), tak samo jak między dyskami: usunąć ich i tak nie wolno.
+            HashSet<string>? disks = null;
+            if (isMove && !RemotePath.IsRemote(src))
+            {
+                if (MountedDisks.IsMountPoint(src))
+                {
+                    problems.Add((src, $"{NameOf(src)}: {new MountedInsideException(src).Message}"));
+                    continue;
+                }
+                disks = (await Task.Run(() => MountedDisks.Inside(src, ct), ct).ConfigureAwait(false)).Select(p => p.Path).ToHashSet(PathUtil.Comparer);
+            }
+            await AddAsync(src, null, target, src, steps, problems, ct, disks).ConfigureAwait(false);
         }
         // Nic do skopiowania, a jest powód: pokazujemy go, zamiast „Nic do zrobienia”.
         if (steps.Count == 0 && problems.Count > 0) throw new InvalidOperationException(string.Join("\n", problems.Take(10).Select(p => p.Message)));
@@ -94,19 +111,25 @@ public static class RemoteTransfer
 
     /// <param name="entry">Wpis z listy folderu nadrzędnego (bez osobnego pytania serwera o każdy plik).</param>
     /// <param name="target">Null = samo przeglądanie źródła (sprawdzenie przed usunięciem), bez pytań o cel.</param>
+    /// <param name="disks">Dyski podłączone w środku źródła: pominięte, zostają na miejscu.</param>
     static async Task AddAsync(string src, RemoteEntry? entry, string? target, string top, List<RemoteStep> steps,
-        List<(string Top, string Message)> problems, CancellationToken ct)
+        List<(string Top, string Message)> problems, CancellationToken ct, IReadOnlySet<string>? disks = null)
     {
+        if (disks?.Contains(src) == true)
+        {
+            problems.Add((top, L.T($"„{NameOf(src)}”: to podłączony dysk, więc jego zawartości nie przeniesiono i zostaje na miejscu")));
+            return;
+        }
         ct.ThrowIfCancellationRequested();
         bool exists = target != null && await ExistsAsync(target, ct).ConfigureAwait(false);
-        void Add(bool dir, long length, DateTime modified, FileStamp? stamp = null) =>
-            steps.Add(new RemoteStep(src, target ?? "", dir, length, modified, exists) { Top = top, Stamp = stamp });
+        void Add(bool dir, long length, DateTime modified, FileStamp? stamp = null, int mode = 0) =>
+            steps.Add(new RemoteStep(src, target ?? "", dir, length, modified, exists) { Top = top, Stamp = stamp, Mode = mode });
         // Dowiązanie wybrane wprost kopiujemy jak to, na co wskazuje; do dowiązań do folderów w środku nie wchodzimy (pętle).
         void LinkSkipped() => problems.Add((top, L.T($"„{NameOf(src)}”: dowiązanie do folderu - jego zawartości nie skopiowano")));
         if (RemotePath.IsRemote(src))
         {
             var e = entry ?? await Remote.StatAsync(src, ct).ConfigureAwait(false) ?? throw new FileNotFoundException(L.T($"Nie ma już na serwerze: {src}"));
-            Add(e.IsDirectory, e.IsDirectory ? 0 : e.Length, e.Modified);
+            Add(e.IsDirectory, e.IsDirectory ? 0 : e.Length, e.Modified, mode: e.IsLink ? 0 : e.Mode); // prawa dowiązania nic nie mówią o pliku
             if (!e.IsDirectory) return;
             if (e.IsLink && src != top)
             {
@@ -147,7 +170,7 @@ public static class RemoteTransfer
                 return;
             }
             foreach (var child in children)
-                await AddAsync(child.FullName, null, target == null ? null : Join(target, child.Name), top, steps, problems, ct).ConfigureAwait(false);
+                await AddAsync(child.FullName, null, target == null ? null : Join(target, child.Name), top, steps, problems, ct, disks).ConfigureAwait(false);
         }
         else if (File.Exists(src))
         {
@@ -276,7 +299,7 @@ public static class RemoteTransfer
         int streak = 0;                           // ile błędów z rzędu (np. zerwane połączenie)
         var sameFolder = new Dictionary<(string Local, string Remote), bool?>();
         var incomplete = new HashSet<string>();   // pominięte albo nieudane: przy przenoszeniu nie usuwamy źródła
-        bool cancelled = false;
+        bool cancelled = false, stopped = false;
         var arrived = new HashSet<string>(StringComparer.Ordinal); // pozycje z zaznaczenia, z których coś dotarło
 
         // Przeniesienie w obrębie jednego połączenia: zmiana nazwy całego elementu, bez kopiowania.
@@ -392,7 +415,9 @@ public static class RemoteTransfer
                 incomplete.Add(top);
                 if (s.IsDirectory) failedDirs.Add(s.Source);
                 // Pojedynczy błąd nie zatrzymuje reszty folderu; seria błędów (serwer zniknął, brak miejsca) - tak.
-                if (++streak >= MaxErrorsInRow && failedTops.Add(top))
+                if (++streak < MaxErrorsInRow) continue;
+                stopped = true;
+                if (failedTops.Add(top))
                     errors.Add(L.T($"{NameOf(top)}: za dużo błędów z rzędu - reszty nie kopiowano"));
             }
         }
@@ -456,7 +481,7 @@ public static class RemoteTransfer
                 else if (cancelled && local.Count > 0) kept = true;
             }
         }
-        return new RemoteResult(done, skipped, errors, cancelled, partial, kept) { Files = files, Items = arrived.Count };
+        return new RemoteResult(done, skipped, errors, cancelled, partial, kept) { Files = files, Items = arrived.Count, Stopped = stopped };
     }
 
     /// <param name="partial">Tu trafia cel, którego zastępowanie przerwano (plik mógł zostać niekompletny).</param>

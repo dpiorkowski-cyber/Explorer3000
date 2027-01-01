@@ -8,7 +8,7 @@ public enum ThemeSlot
     // okno
     Window, Card, Menu, Stroke, Hover, Text, TextMuted,
     // wyróżnienia i kontrolki
-    Accent, OnAccent, Selection, Drop, Button, ButtonHover, ButtonBorder, Field, FieldFocus, FieldBorder,
+    Accent, AccentText, OnAccent, Selection, Drop, Button, ButtonHover, ButtonBorder, Field, FieldFocus, FieldBorder,
     // ikony plików
     Folder, File, Document, Image, Media, Archive, CodeFile, Program,
     // stany
@@ -52,7 +52,10 @@ public sealed class ThemePalette
 /// </summary>
 public static class ThemeColors
 {
-    /// <summary>Wartości domyślne: wyglądu WPF-UI i Fluent, osobno dla Linuksa i Windows, gdy się różnią.</summary>
+    /// <summary>
+    /// Wartości domyślne: wyglądu WPF-UI i Fluent, osobno dla Linuksa i Windows, gdy się różnią. Każdy kolor, którym
+    /// program pisze, ma na tle panelu kontrast co najmniej 4,5 (pilnuje tego <c>ColorThemeTests</c>).
+    /// </summary>
     static readonly Dictionary<ThemeSlot, (string Dark, string Light, string? WinDark, string? WinLight)> Defaults = new()
     {
         [ThemeSlot.Window] = ("#202020", "#F3F3F3", null, "#FAFAFA"),
@@ -62,7 +65,8 @@ public static class ThemeColors
         [ThemeSlot.Hover] = ("#0FFFFFFF", "#0A000000", "#1FFFFFFF", "#14000000"),
         [ThemeSlot.Text] = ("#FFFFFF", "#1B1B1B", null, "#E4000000"),
         [ThemeSlot.TextMuted] = ("#9E9E9E", "#6E6E6E", "#C5FFFFFF", "#9E000000"),
-        [ThemeSlot.Accent] = ("#12907F", "#007063", null, null),
+        [ThemeSlot.Accent] = ("#0F7F70", "#007063", null, null),
+        [ThemeSlot.AccentText] = ("#1FB59F", "#007063", null, null),
         [ThemeSlot.OnAccent] = ("#FFFFFF", "#FFFFFF", null, null),
         [ThemeSlot.Selection] = ("#9912907F", "#66007063", "#8012907F", "#5C007063"),
         [ThemeSlot.Drop] = ("#5512907F", "#5512907F", "#8012907F", "#5C007063"),
@@ -80,22 +84,22 @@ public static class ThemeColors
         [ThemeSlot.Archive] = ("#D2C3EE", "#D2C3EE", null, null),
         [ThemeSlot.CodeFile] = ("#3F8FD8", "#3F8FD8", null, null),
         [ThemeSlot.Program] = ("#D9534F", "#D9534F", null, null),
-        [ThemeSlot.Ok] = ("#3CA55C", "#3CA55C", null, null),
-        [ThemeSlot.Connected] = ("#3BB273", "#3BB273", null, null),
-        [ThemeSlot.Warning] = ("#E08A2E", "#E08A2E", null, null),
-        [ThemeSlot.Alert] = ("#E8590C", "#E8590C", "#D9822B", "#D9822B"),
-        [ThemeSlot.Held] = ("#B58900", "#B58900", null, null),
-        [ThemeSlot.Error] = ("#CD5C5C", "#CD5C5C", null, null),
+        [ThemeSlot.Ok] = ("#3CA55C", "#2E7D46", null, null),
+        [ThemeSlot.Connected] = ("#3BB273", "#2A7E52", null, null),
+        [ThemeSlot.Warning] = ("#E08A2E", "#9D6120", null, null),
+        [ThemeSlot.Alert] = ("#EB6D29", "#BE490A", "#D9822B", "#9E5F1F"),
+        [ThemeSlot.Held] = ("#B68B05", "#8B6900", null, null),
+        [ThemeSlot.Error] = ("#E57373", "#B25050", null, null),
         [ThemeSlot.Prompt] = ("#8B5CF6", "#8B5CF6", null, null),
         [ThemeSlot.AdminBar] = ("#C42B1C", "#C42B1C", null, null),
-        [ThemeSlot.SyncCopy] = ("#12907F", "#12907F", null, null),
-        [ThemeSlot.SyncUpdate] = ("#3F8FD8", "#3F8FD8", null, null),
-        [ThemeSlot.SyncDelete] = ("#E06C3C", "#E06C3C", null, null),
-        [ThemeSlot.CompareLeft] = ("#3F8FD8", "#3F8FD8", null, null),
-        [ThemeSlot.CompareRight] = ("#12907F", "#12907F", null, null),
-        [ThemeSlot.CompareDifferent] = ("#D9822B", "#D9822B", null, null),
-        [ThemeSlot.GroupRun] = ("#9B6BE0", "#9B6BE0", null, null),
-        [ThemeSlot.GraphData] = ("#12907F", "#12907F", null, null),
+        [ThemeSlot.SyncCopy] = ("#1FB59F", "#007063", null, null),
+        [ThemeSlot.SyncUpdate] = ("#4C97DB", "#3272AD", null, null),
+        [ThemeSlot.SyncDelete] = ("#E57373", "#B25050", null, null),
+        [ThemeSlot.CompareLeft] = ("#4C97DB", "#3272AD", null, null),
+        [ThemeSlot.CompareRight] = ("#1FB59F", "#007063", null, null),
+        [ThemeSlot.CompareDifferent] = ("#D9822B", "#9E5F1F", null, null),
+        [ThemeSlot.GroupRun] = ("#A77DE4", "#825ABC", null, null),
+        [ThemeSlot.GraphData] = ("#1FB59F", "#007063", null, null),
         [ThemeSlot.GraphFiles] = ("#3F8FD8", "#3F8FD8", null, null),
         [ThemeSlot.GraphBack] = ("#14808080", "#14808080", null, null),
         [ThemeSlot.GraphGrid] = ("#30808080", "#30808080", null, null),
@@ -124,9 +128,10 @@ public static class ThemeColors
             ThemeSlot.Menu => From(ThemeSlot.Window, c => dark ? c.Mix(Argb.White, 0.05) : c.Mix(Argb.White, 0.4)),
             ThemeSlot.FieldFocus => From(ThemeSlot.Window, c => dark ? c.Mix(Argb.Black, 0.12) : c.Mix(Argb.White, 0.85)),
             ThemeSlot.TextMuted => p.IsOwn(ThemeSlot.Text) || p.IsOwn(ThemeSlot.Window) ? p[ThemeSlot.Text].Over(p[ThemeSlot.Window]).Mix(p[ThemeSlot.Window], 0.36) : null,
+            ThemeSlot.AccentText => From(ThemeSlot.Accent, c => c), // własny motyw wygląda tak, jak go ułożono
             ThemeSlot.OnAccent => From(ThemeSlot.Accent, c => c.TextOn()),
             ThemeSlot.Selection or ThemeSlot.Drop => From(ThemeSlot.Accent, SameAlpha),
-            ThemeSlot.SyncCopy or ThemeSlot.CompareRight or ThemeSlot.GraphData => From(ThemeSlot.Accent, c => c),
+            ThemeSlot.SyncCopy or ThemeSlot.CompareRight or ThemeSlot.GraphData => From(ThemeSlot.AccentText, c => c) ?? From(ThemeSlot.Accent, c => c),
             ThemeSlot.ButtonHover => From(ThemeSlot.Button, c => c.A == 255 ? c.Mix(p[ThemeSlot.Text].WithAlpha(255), 0.08) : c.Fade(1.4)),
             _ => null,
         };
@@ -187,7 +192,7 @@ public static class ThemeColors
         var groups = new List<(string, List<ThemeSlot>)>
         {
             (L.T("Okno"), new() { ThemeSlot.Window, ThemeSlot.Card, ThemeSlot.Menu, ThemeSlot.Stroke, ThemeSlot.Text, ThemeSlot.TextMuted }),
-            (L.T("Wyróżnienia"), new() { ThemeSlot.Accent, ThemeSlot.OnAccent, ThemeSlot.Selection, ThemeSlot.Hover, ThemeSlot.Drop }),
+            (L.T("Wyróżnienia"), new() { ThemeSlot.Accent, ThemeSlot.AccentText, ThemeSlot.OnAccent, ThemeSlot.Selection, ThemeSlot.Hover, ThemeSlot.Drop }),
             (L.T("Przyciski i pola"), new() { ThemeSlot.Button, ThemeSlot.ButtonHover, ThemeSlot.ButtonBorder, ThemeSlot.Field, ThemeSlot.FieldFocus, ThemeSlot.FieldBorder }),
             (L.T("Ikony plików"), new() { ThemeSlot.Folder, ThemeSlot.File, ThemeSlot.Document, ThemeSlot.Image, ThemeSlot.Media, ThemeSlot.Archive, ThemeSlot.CodeFile, ThemeSlot.Program }),
             (L.T("Stany i komunikaty"), new() { ThemeSlot.Ok, ThemeSlot.Connected, ThemeSlot.Warning, ThemeSlot.Alert, ThemeSlot.Held, ThemeSlot.Error, ThemeSlot.Prompt, ThemeSlot.AdminBar }),
@@ -196,7 +201,7 @@ public static class ThemeColors
         };
         if (windows)
             foreach (var (_, slots) in groups)
-                slots.RemoveAll(s => s is ThemeSlot.Drop or ThemeSlot.AdminBar or ThemeSlot.Document or ThemeSlot.Image or ThemeSlot.Media or ThemeSlot.Archive or ThemeSlot.CodeFile or ThemeSlot.Program);
+                slots.RemoveAll(s => s is ThemeSlot.Drop or ThemeSlot.Document or ThemeSlot.Image or ThemeSlot.Media or ThemeSlot.Archive or ThemeSlot.CodeFile or ThemeSlot.Program);
         return groups;
     }
 
@@ -210,6 +215,7 @@ public static class ThemeColors
         ThemeSlot.Text => L.T("Tekst"),
         ThemeSlot.TextMuted => L.T("Tekst pomocniczy"),
         ThemeSlot.Accent => L.T("Kolor główny"),
+        ThemeSlot.AccentText => L.T("Napisy i ikony w kolorze głównym"),
         ThemeSlot.OnAccent => L.T("Tekst na kolorze głównym"),
         ThemeSlot.Selection => L.T("Zaznaczenie na listach"),
         ThemeSlot.Drop => L.T("Miejsce upuszczenia i włączony przycisk"),
@@ -234,7 +240,7 @@ public static class ThemeColors
         ThemeSlot.Held => L.T("Wstrzymane"),
         ThemeSlot.Error => L.T("Błąd"),
         ThemeSlot.Prompt => L.T("Ważne pytanie u góry okna"),
-        ThemeSlot.AdminBar => L.T("Pasek okna administratora"),
+        ThemeSlot.AdminBar => OperatingSystem.IsWindows() ? L.T("Przycisk „Usuń trwale”") : L.T("Pasek okna administratora i „Usuń trwale”"),
         ThemeSlot.SyncCopy => L.T("Kopiowane"),
         ThemeSlot.SyncUpdate => L.T("Aktualizowane"),
         ThemeSlot.SyncDelete => L.T("Usuwane"),

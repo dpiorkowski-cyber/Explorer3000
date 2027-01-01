@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Explorer3000.Controls;
 using Explorer3000.Models;
 using Explorer3000.Services.Sync;
 using Button = System.Windows.Controls.Button;
@@ -30,6 +31,9 @@ public sealed class SyncPlanDialog : DialogBase
     readonly Action<SyncJob> _edit;
     readonly DataGrid _grid;
     readonly TextBlock _count;
+    /// <summary>Pusta lista: dlaczego jest pusta i co kliknąć.</summary>
+    readonly ListMessage _empty = new() { Margin = new Thickness(20, 44, 20, 0) };
+    readonly Action<FrameworkElement> _addMenu;
     readonly Button _runAll;
     readonly Button _runChecked;
     readonly Button _editButton;
@@ -60,11 +64,12 @@ public sealed class SyncPlanDialog : DialogBase
     public static void RefreshOpen() => _open?.Reload();
 
     SyncPlanDialog(Func<IEnumerable<SyncJob>> jobs, Action<IReadOnlyList<SyncJob>, string> run, Action<SyncJob> edit, Action<FrameworkElement> addMenu)
-        : base(L.T("Panel synchronizacji"), Math.Min(1360, SystemParameters.WorkArea.Width - 20))
+        : base(L.T("Panel synchronizacji"), Math.Min(1460, SystemParameters.WorkArea.Width - 20))
     {
         _jobs = jobs;
         _run = run;
         _edit = edit;
+        _addMenu = addMenu;
         Height = 480;
         MinHeight = 260;
         ResizeMode = ResizeMode.CanResize;
@@ -84,6 +89,7 @@ public sealed class SyncPlanDialog : DialogBase
             SelectionMode = DataGridSelectionMode.Single,
             SelectionUnit = DataGridSelectionUnit.FullRow,
             RowHeight = 28,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Visible, // pojawiający się pasek zwężałby kolumny
             Background = Brushes.Transparent,
             Margin = new Thickness(20, 4, 20, 0),
             RowStyle = (Style)Application.Current.FindResource("E3GridRowStyle"),
@@ -94,11 +100,11 @@ public sealed class SyncPlanDialog : DialogBase
         var status = TextStyle();
         status.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
         var ok = new DataTrigger { Binding = new Binding(nameof(SyncPlanRow.StatusKey)), Value = "OK" };
-        ok.Setters.Add(new Setter(TextBlock.ForegroundProperty, OkBrush));
+        ok.Setters.Add(Look.Setter(TextBlock.ForegroundProperty, OkBrush));
         var err = new DataTrigger { Binding = new Binding(nameof(SyncPlanRow.StatusKey)), Value = "ERR" };
-        err.Setters.Add(new Setter(TextBlock.ForegroundProperty, AlertBrush));
+        err.Setters.Add(Look.Setter(TextBlock.ForegroundProperty, AlertBrush));
         var held = new DataTrigger { Binding = new Binding(nameof(SyncPlanRow.StatusKey)), Value = "HELD" };
-        held.Setters.Add(new Setter(TextBlock.ForegroundProperty, SyncJobDialog.HeldBrush));
+        held.Setters.Add(Look.Setter(TextBlock.ForegroundProperty, SyncJobDialog.HeldBrush));
         status.Triggers.Add(ok);
         status.Triggers.Add(err);
         status.Triggers.Add(held);
@@ -127,17 +133,17 @@ public sealed class SyncPlanDialog : DialogBase
 
         var star = new DataGridLength(1, DataGridLengthUnitType.Star);
         var name = Col(L.T("Zadanie"), nameof(SyncPlanRow.Name), nameof(SyncPlanRow.Name), star, plain);
-        name.MinWidth = 180; // stałe kolumny zajmują ok. 1180 px: bez tego z nazwy zadania zostawała sama kropka
+        name.MinWidth = 180; // stałe kolumny zajmują ok. 1250 px: bez tego z nazwy zadania zostawała sama kropka
         _grid.Columns.Add(name);
         _grid.Columns.Add(Col(L.T("Grupa"), nameof(SyncPlanRow.GroupText), nameof(SyncPlanRow.GroupText), new DataGridLength(130), plain));
         _grid.Columns.Add(Col(L.T("Rodzaj"), nameof(SyncPlanRow.ModeText), nameof(SyncPlanRow.ModeText), new DataGridLength(110), plain));
         _grid.Columns.Add(Col(L.T("Harmonogram"), nameof(SyncPlanRow.ScheduleText), nameof(SyncPlanRow.ScheduleText), new DataGridLength(220), plain));
         // Nagłówki w dwóch wierszach, żeby kolumny z datami zostały wąskie.
-        _grid.Columns.Add(Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(125), plain));
-        _grid.Columns.Add(Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(125), plain));
+        _grid.Columns.Add(Col(L.T("Ostatnio\nręcznie"), nameof(SyncPlanRow.LastManualText), nameof(SyncPlanRow.LastManualSort), new DataGridLength(140), plain));
+        _grid.Columns.Add(Col(L.T("Ostatnio\nautomatycznie"), nameof(SyncPlanRow.LastScheduledText), nameof(SyncPlanRow.LastScheduledSort), new DataGridLength(140), plain));
         _grid.Columns.Add(Col(L.T("Wynik"), nameof(SyncPlanRow.StatusText), nameof(SyncPlanRow.StatusKey), new DataGridLength(100), status));
-        _grid.Columns.Add(Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(125), plain)); // „⚠” = kopia nieaktualna
-        _next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(125), plain);
+        _grid.Columns.Add(Col(L.T("Ostatni\nsukces"), nameof(SyncPlanRow.LastSuccessText), nameof(SyncPlanRow.LastSuccessSort), new DataGridLength(160), plain)); // „⚠” = kopia nieaktualna
+        _next = Col(L.T("Następne\nautomatycznie"), nameof(SyncPlanRow.NextRunText), nameof(SyncPlanRow.NextRunSort), new DataGridLength(145), plain);
         _grid.Columns.Add(_next);
         // Historia synchronizacji z filtrem na to jedno zadanie.
         var history = new DataGridTemplateColumn
@@ -146,7 +152,7 @@ public sealed class SyncPlanDialog : DialogBase
             Width = new DataGridLength(80),
             CanUserSort = false,
             CellTemplate = (DataTemplate)XamlReader.Parse($@"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
-  <TextBlock VerticalAlignment=""Center""><Hyperlink Tag=""history"" Foreground=""{{DynamicResource E3AccentBrush}}"">{System.Security.SecurityElement.Escape(L.T("Pokaż"))}</Hyperlink></TextBlock>
+  <TextBlock VerticalAlignment=""Center""><Hyperlink Tag=""history"" Foreground=""{{DynamicResource E3AccentTextBrush}}"">{System.Security.SecurityElement.Escape(L.T("Pokaż"))}</Hyperlink></TextBlock>
 </DataTemplate>"),
         };
         _grid.Columns.Add(history);
@@ -195,7 +201,7 @@ public sealed class SyncPlanDialog : DialogBase
         };
         _grid.SelectionChanged += (_, _) => UpdateButtons();
 
-        _count = Label("", secondary: true, size: 12);
+        _count = Steady.Lines(Label("", secondary: true, size: 12), 2);
         _count.VerticalAlignment = VerticalAlignment.Center;
 
         var add = new Button
@@ -234,6 +240,8 @@ public sealed class SyncPlanDialog : DialogBase
         var close = new Button { Content = L.T("Zamknij"), MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
 
+        Steady.Captions(_runChecked, L.T("Synchronizuj zaznaczone"), L.T($"Synchronizuj zaznaczone ({999})"));
+        foreach (var b in new[] { _runAll, _runChecked, _editButton }) ToolTipService.SetShowOnDisabled(b, true);
         var footer = new DockPanel { Margin = new Thickness(20, 10, 20, 16), LastChildFill = true };
         DockPanel.SetDock(add, Dock.Left);
         DockPanel.SetDock(report, Dock.Left);
@@ -252,7 +260,7 @@ public sealed class SyncPlanDialog : DialogBase
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
-        root.Children.Add(_grid);
+        root.Children.Add(new Grid { Children = { _grid, _empty } });
         SetBody(root);
 
         Reload();
@@ -306,10 +314,13 @@ public sealed class SyncPlanDialog : DialogBase
     {
         int n = _rows.Count(r => r.Checked);
         _runChecked.Content = n > 0 ? L.T($"Synchronizuj zaznaczone ({n})") : L.T("Synchronizuj zaznaczone");
-        _runChecked.IsEnabled = n > 0 || _grid.SelectedItem is SyncPlanRow;
-        _runChecked.ToolTip = n > 0 ? L.T("Zaznaczone zadania, po kolei") : L.T("Zaznacz zadania polami wyboru (albo wybierz jedno na liście)");
+        bool selected = _grid.SelectedItem is SyncPlanRow;
+        _runChecked.IsEnabled = n > 0 || selected;
+        _runChecked.ToolTip = n > 0 || selected ? L.T("Zaznaczone zadania, po kolei") : L.T("Zaznacz zadania polami wyboru albo wybierz jedno na liście.");
         _runAll.IsEnabled = _rows.Count > 0;
-        _editButton.IsEnabled = _grid.SelectedItem is SyncPlanRow;
+        _runAll.ToolTip = _rows.Count > 0 ? L.T("Wszystkie zadania z listy, po kolei") : L.T("Na liście nie ma żadnego zadania.");
+        _editButton.IsEnabled = selected;
+        _editButton.ToolTip = selected ? null : L.T("Najpierw wybierz zadanie na liście.");
     }
 
     /// <summary>Ta sama lista, odświeżany widok - zmiana ItemsSource skasowałaby sortowanie z nagłówka.</summary>
@@ -347,9 +358,38 @@ public sealed class SyncPlanDialog : DialogBase
     void ShowCount(int count)
     {
         int total = _jobs().Count();
-        _count.Text = count == 0
-            ? L.T("Żadne zadanie nie ma harmonogramu. Termin ustawisz w edycji zadania.")
-            : L.T($"{count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz");
+        _count.Text = count == 0 ? "" : L.T($"{count} z {total} {SyncPreview.Pl(total, "zadania", "zadań", "zadań")} ma harmonogram · dwuklik: edycja · spacja: zaznacz");
+        ShowEmpty(count, total);
+    }
+
+    /// <summary>Lista pokazuje tylko zadania z harmonogramem: pusta mówi, skąd wziąć pierwsze, i ma do tego przycisk.</summary>
+    void ShowEmpty(int count, int total)
+    {
+        if (count > 0)
+        {
+            _empty.Hide();
+            return;
+        }
+        if (total == 0)
+        {
+            var add = new Button { Content = L.T("Dodaj zadanie…") };
+            add.Click += (_, _) => _addMenu(add);
+            _empty.Show(L.T("Nie ma jeszcze żadnego zadania"), L.T("Po dodaniu zadania ustaw mu termin, a pojawi się na tej liście."), add);
+            return;
+        }
+        var schedule = new Button { Content = L.T("Ustaw termin…") };
+        schedule.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = schedule, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var job in _jobs())
+            {
+                var item = new MenuItem { Header = new TextBlock { Text = job.Name, MaxWidth = 480, TextTrimming = TextTrimming.CharacterEllipsis } };
+                item.Click += (_, _) => _edit(job);
+                menu.Items.Add(item); // układ: nowe menu, jeszcze nie jest otwarte
+            }
+            menu.IsOpen = true;
+        };
+        _empty.Show(L.T("Żadne zadanie nie ma harmonogramu"), L.T("Wybierz zadanie i w oknie, które się otworzy, kliknij „+ Dodaj termin”."), schedule);
     }
 
     void OnRowChanged(object? sender, PropertyChangedEventArgs e)
@@ -367,7 +407,8 @@ public sealed class SyncPlanDialog : DialogBase
         }
         catch (Exception ex)
         {
-            _count.Text = L.T($"Nie udało się zapisać raportu: {ex.Message}");
+            if (ChoiceDialog.Retry(this, L.T("Raport zadań"), L.F("Nie udało się zapisać raportu: {0}", SystemMessages.Explain(ex.Message))))
+                ShowJobsReport();
         }
     }
 }
